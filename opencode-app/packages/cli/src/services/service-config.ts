@@ -65,6 +65,10 @@ export function defaultPort(channel = OPENCODE_CHANNEL, platform = process.platf
 function channelPort(channel: string) {
   if (channel === "latest" || channel === "dev" || channel === "beta" || channel === "next") return 0xc0de
   if (channel === "local") return 0xc0df
+  // AxCode is installed beside OpenCode, and both forks derive this channel's port from the same hash: the second one
+  // to start found the port taken and could not register. `prod` therefore takes the port AxCode has always used for
+  // its managed service, one below OpenCode's 13420.
+  if (channel === "prod") return 13_421
   return 10_000 + (Number.parseInt(Hash.fast(channel).slice(0, 8), 16) % 50_000)
 }
 

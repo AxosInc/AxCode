@@ -190,10 +190,14 @@ const prepare = Effect.fn("BackgroundService.prepare")(function* (mode: Backgrou
   return { cli, client, file, isolated, version }
 })
 
-// A CLI built for a custom channel (`0.0.0-<channel>-<timestamp>`) registers in `service-<channel>.json`, not `service.json`.
+// A CLI registers in the file its own channel names. A build stamp (`0.0.0-<channel>-<timestamp>`) carries that
+// channel; a release version (`1.0.2`) carries none, so the app's channel is the one it was built for. Naming this file
+// wrong is not cosmetic: the app polls it for the registration and waits on a loading screen forever if it never lands.
 export function customChannelFile(version: string) {
-  const channel = /^0\.0\.0-(.+)-\d{12}$/.exec(version)?.[1]
-  if (!channel || channel === "dev" || channel.startsWith("dev-")) return undefined
+  const stamped = /^0\.0\.0-(.+)-\d{12}$/.exec(version)?.[1]
+  const channel = stamped ?? CHANNEL
+  if (channel === "latest" || channel === "dev" || channel === "beta" || channel === "next") return undefined
+  if (channel.startsWith("dev-")) return undefined
   return nodePath.join(
     process.env.XDG_STATE_HOME ?? nodePath.join(app.getPath("home"), ".local", "state"),
     "axcode",

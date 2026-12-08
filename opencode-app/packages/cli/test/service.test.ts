@@ -27,6 +27,9 @@ test("managed service ports are stable per installation channel", () => {
   expect(ServiceConfig.defaultPort("beta", "linux")).toBe(0xc0de)
   expect(ServiceConfig.defaultPort("next", "linux")).toBe(0xc0de)
   expect(ServiceConfig.defaultPort("local", "linux")).toBe(0xc0df)
+  // AxCode's prod channel sits beside an OpenCode install, whose prod service keeps 13420.
+  expect(ServiceConfig.defaultPort("prod", "linux")).toBe(13_421)
+  expect(ServiceConfig.defaultPort("prod", "win32")).toBe(13_421)
   expect(ServiceConfig.defaultPort("latest", "darwin")).toBe(0xc0de)
   expect(ServiceConfig.defaultPort("preview-a", "linux")).toBe(ServiceConfig.defaultPort("preview-a", "linux"))
   expect(ServiceConfig.defaultPort("preview-a", "linux")).not.toBe(ServiceConfig.defaultPort("preview-b", "linux"))
