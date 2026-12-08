@@ -21,6 +21,28 @@ gate was. A feature is done when the code exists, the docs moved with it, and th
 
 ## Log
 
+### 2026-12-08 — A recovery survives the restart it interrupts
+
+- **What was wrong.** Recovery lived in two places that died with the process: the desktop's `pending` set of
+  chats waiting for a new address, and the app's in-memory `recoveringSessions`. Closing the window mid-rotation —
+  or the app crashing — left nothing behind, so the reopened chat flashed the failure the rotation was already
+  undoing and the rotation itself was never finished.
+- **The desktop remembers.** `pending` now reports every change through `onPendingChanged`
+  (`packages/desktop/src/main/infinite/infinite.ts`), and `ipc-handlers/infinite.ts` writes that list into the
+  desktop's own SQLite state under `infinite.recovery`. A launch seeds `pending` from it and asks for a rotation
+  again after ten seconds, which is enough for the sidecar to be up. The list is cleared with `syncPending()` the
+  moment the chats are read into the rotation and again when three failed hunts give up, so a restart can never
+  replay a rotation that already ran or announce one that failed.
+- **The app remembers too.** `recoveringSessions` in `shell/infinite-state.ts` is backed by
+  `opencode.infinite.recovery` in local storage: each entry carries the session and when its recovery started, a
+  marker older than the five-minute recovery timeout is dropped on read, and the timeout is re-armed for whatever
+  survives. A reopened window therefore holds the quiet running state for exactly as long as the recovery can
+  still be in flight.
+- **The parent sees the child, quietly.** The composer shows
+  `{{count}} subagent recovering on a new address` while any child of the open chat is in recovery, in the muted
+  warning colour rather than the danger one, and it disappears as each child's next step starts. The parent never
+  reads it as a failure.
+
 ### 2026-12-08 — Auto JB: a file in the project, and a scope per jailbreak
 
 - **Why this exists.** The first Auto JB shipped wired but silent: `SessionContext` read Config through

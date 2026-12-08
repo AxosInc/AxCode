@@ -1018,3 +1018,22 @@ failed while the rotation is already answering it. Two places enforce that:
   (`navigation/source.ts`), the project avatar summary (`layout/project-avatar-state.ts`) and the inbox
   card (`titlebar/inbox-model.ts`) keep the unread state, and the timeline's free-limit row stays
   hidden. `anyRecovering()` is what the bar's self-heal guard reads.
+- **The parent sees it, quietly.** `region.tsx` counts the open chat's subagent tasks whose session is
+  recovering and shows one muted line, `{{count}} subagent recovering on a new address`, in the warning
+  colour rather than the danger one. It is a status, not a failure: the count falls as each child's next
+  step starts.
+
+**A recovery outlives the window.** Both halves of the state used to die with the process, which left a
+chat that stopped on a limit looking failed after a restart, with no rotation coming.
+
+- **The desktop keeps the list.** `pending` (`packages/desktop/src/main/infinite/infinite.ts`) reports
+  every change through `onPendingChanged`, and `ipc-handlers/infinite.ts` writes it into the desktop's
+  own SQLite state (`state.get/set("infinite.recovery", "sessions")`). On launch the list is read back
+  into `pending`, and `trigger("recovery after restart")` runs ten seconds later so the sidecar and
+  service are up before the rotation probes with the CLI. `syncPending()` is called the moment the chats
+  are taken into a rotation and again when three failed hunts give up, so a restart replays neither a
+  finished rotation nor an abandoned one.
+- **The app keeps the marker.** `recoveringSessions` is backed by `opencode.infinite.recovery` in local
+  storage, one `{ id, at }` per recovering session. A marker older than the five-minute recovery timeout
+  is dropped on read, and the timeout is re-armed for whatever survives, so a reopened window holds the
+  quiet running state for exactly as long as a recovery can still be in flight.

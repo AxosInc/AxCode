@@ -42,6 +42,7 @@ import { wireResult } from "../infinite/ipc-result"
 import { deepaiLogin, providerStatus, saveProviders } from "../infinite/providers"
 import { BackgroundService, customChannelFile, registrationFile } from "../service/background-service"
 import { DesktopCli } from "../service/desktop-cli"
+import { DesktopStorage } from "../storage"
 
 // The RPC schema carries the engine as a string; only the three real values reach the saved settings.
 const warpEngineOf = (value: string): "auto" | "client" | "builtin" =>
@@ -51,6 +52,7 @@ export const infiniteHandlers = InfiniteRpcs.toLayer(
   Effect.gen(function* () {
     const background = yield* BackgroundService.Service
     const desktopCli = yield* DesktopCli.Service
+    const storage = yield* DesktopStorage.Service
     const runFork = Effect.runForkWith(yield* Effect.context())
 
     // This CLI registers under its own channel name, so stopping must look in that file, not the default one.
@@ -175,6 +177,8 @@ export const infiniteHandlers = InfiniteRpcs.toLayer(
           if (sessionID) pending.add(sessionID)
           const chats = [...pending]
           pending.clear()
+          // The list is now in `chats`: nothing waits in storage either, so a restart cannot replay this rotation.
+          syncPending()
           const seconds = ((Date.now() - started) / 1000).toFixed(1)
           if (!chats.length) {
             autoStatus(`new IP ${net.ip ?? ""} works in ${seconds}s, no chat to resume`, true)
@@ -229,6 +233,7 @@ export const infiniteHandlers = InfiniteRpcs.toLayer(
               failedHunts = 0
               autoStatus(`no working IP after 3 tries: send "continue" yourself in ${pending.size} chat(s)`, true)
               pending.clear()
+              syncPending()
             }),
           ),
         ),
@@ -275,7 +280,8 @@ export const infiniteHandlers = InfiniteRpcs.toLayer(
     }
 
     // A provider file that is unreadable, a network failure or a rejected sign-in is an answer, not an IPC defect:
-    // the dialog shows the message instead of the window's "Desktop IPC handler failed" page.    const recover = <A>(effect: Effect.Effect<A>, fallback: A) =>
+    // the dialog shows the message instead of the window's "Desktop IPC handler failed" page.
+    const recover = <A>(effect: Effect.Effect<A>, fallback: A) =>
       effect.pipe(Effect.catchCause(() => Effect.succeed(fallback)))
     const emptyProviders = {
       deepai: false,
