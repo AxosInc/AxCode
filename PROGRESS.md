@@ -16,6 +16,7 @@ gate was. A feature is done when the code exists, the docs moved with it, and th
 | 5 | Telegram + Discord bots | done (transports, closed command table, HTTP, CLI, settings card) | done | passed |
 | 6 | Auto JB per model | done (config, project discovery, per-file scope, instruction source, settings tab, bar switch, presets folded in) | done | passed |
 | 7 | Quiet limit recovery | done (no failure report for a limited subagent, per-session recovery state) | done | passed |
+| 8 | Recovery across a restart | done (desktop list in SQLite, app marker in local storage, quiet chip in the parent) | done | passed |
 
 ---
 
@@ -42,6 +43,13 @@ gate was. A feature is done when the code exists, the docs moved with it, and th
   `{{count}} subagent recovering on a new address` while any child of the open chat is in recovery, in the muted
   warning colour rather than the danger one, and it disappears as each child's next step starts. The parent never
   reads it as a failure.
+- **Build.** CLI `0.0.0-prod-202612081355` (`packages/cli/dist/cli-windows-x64-baseline/bin/axcode.exe`,
+  271,026,176 bytes, SHA256 `B85D8880…`) and `packages/desktop/dist/win-unpacked/AxCode.exe` (246,706,176 bytes,
+  15:03:36) bundling that CLI as `resources/axcode-cli.exe` (same hash). The renderer was rebuilt for the new
+  Auto JB tab and the recovery chip. The desktop's Rust addon step (`napi` wants `libnode.dll`) fails on this
+  machine, so the already-built addons in `resources/native` are what ship; the renderer and main bundles were
+  built with `bunx electron-vite build`. Use `OPENCODE_CHANNEL=prod` and leave `OPENCODE_TARGET` unset for the
+  desktop: `windows-x64-baseline` is a CLI target only and `pack.ts` rejects it.
 
 ### 2026-12-08 — Auto JB: a file in the project, and a scope per jailbreak
 

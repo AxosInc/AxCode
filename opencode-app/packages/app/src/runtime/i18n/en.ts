@@ -1643,14 +1643,14 @@ export const dict = {
   "settings.autoJb.extensions.placeholder": "md",
   "settings.autoJb.discovery.title": "Drop a file in a project",
   "settings.autoJb.discovery.description":
-    "A file in {folder} belongs to the model its folder names. A file directly in it belongs to every model, and JB.md beside AGENTS.md is read as the project's own",
+    "A file in {{folder}} belongs to the model its folder names. A file directly in it belongs to every model, and JB.md beside AGENTS.md is read as the project's own",
   "settings.autoJb.entry.scope": "Scope",
   "settings.autoJb.entry.everyProject": "Every project",
   "settings.autoJb.presets.title": "Presets",
   "settings.autoJb.presets.description":
     "Write a bundled or saved instruction set into a project as the chosen model's own file",
   "settings.autoJb.presets.model": "Select a model for the preset",
-  "settings.autoJb.presets.characters": "{count} characters",
+  "settings.autoJb.presets.characters": "{{count}} characters",
   "settings.autoJb.presets.save": "Save into a project",
 
   "sound.option.none": "None",
