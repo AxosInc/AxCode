@@ -290,8 +290,20 @@ break
 }
 case 10: {
 let v0
+v0 = rU8() === 1
+o0["warpStable"] = v0
+break
+}
+case 11: {
+let v0
 v0 = rF64()
 o0["burned"] = v0
+break
+}
+case 12: {
+let v0
+v0 = rU8() === 1
+o0["autoRoute"] = v0
 break
 }
 default: {

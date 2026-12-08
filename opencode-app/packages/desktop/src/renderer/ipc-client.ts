@@ -223,8 +223,15 @@ function failure(cause: ReadonlyArray<{ readonly _tag: string; readonly error?: 
   if (failed) return failed.error
   const died = cause.find((item) => item._tag === "Die")
 
-  if (died) return new Error("Desktop IPC handler failed", { cause: died.defect })
+  if (died) return new Error("Desktop IPC handler failed", { cause: logDefect(died.defect) })
 
   return new Error("Desktop IPC request interrupted")
+}
+
+// A defect reaches the caller as a message with the cause hidden, which is useless in a log. The defect itself is
+// printed here once, with its stack, so the failing handler can be found from the renderer log alone.
+function logDefect(defect: unknown) {
+  console.error("[desktop-ipc] handler defect", defect)
+  return defect
 }
 /* oxlint-enable anti-slop-effect/no-manual-tag-comparison, anti-slop-effect/no-manual-tagged-construction */
