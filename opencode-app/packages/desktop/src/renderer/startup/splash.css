@@ -1,0 +1,23 @@
+[data-component="first-launch-splash"] [data-wordmark-text] {
+  /* The wordmark is text now, so the intro fades it in instead of drawing outline paths. */
+  animation: first-launch-wordmark-draw 1000ms ease-out both;
+}
+
+[data-component="first-launch-splash"][data-drawing="pending"] [data-wordmark-text] {
+  animation-play-state: paused;
+}
+
+@keyframes first-launch-wordmark-draw {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-component="first-launch-splash"] [data-wordmark-text] {
+    animation: none;
+  }
+}

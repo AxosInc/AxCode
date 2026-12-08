@@ -1,0 +1,36 @@
+/* The falling weather band. It hangs off the top edge of the composer, so the last row of pixels is the rim the snow
+   settles on, and it takes no pointer input: the composer underneath stays usable. */
+.ambience-particles {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 100%;
+  width: 100%;
+  height: var(--ambience-band, 190px);
+  pointer-events: none;
+  z-index: 3;
+  /* The pile is drawn at the very bottom row; clipping the sides keeps grains from painting past the bar. */
+  overflow: hidden;
+  border-start-start-radius: 14px;
+  border-start-end-radius: 14px;
+  /* Both halves of the picture fade at the sides, and the top edge fades too, so the band never shows a cut line.
+     Grains still fall the whole width; only the outermost edges are dimmed away. */
+  mask-image:
+    linear-gradient(to right, transparent 0, black 14%, black 86%, transparent 100%),
+    linear-gradient(to bottom, transparent 0, black 16%, black 100%);
+  mask-composite: intersect;
+  -webkit-mask-image:
+    linear-gradient(to right, transparent 0, black 14%, black 86%, transparent 100%),
+    linear-gradient(to bottom, transparent 0, black 16%, black 100%);
+  -webkit-mask-composite: source-in;
+}
+
+/* Calm Mode stops the repaint but keeps the picture, so the snow already on the rim does not vanish. */
+html[data-ambience-calm="true"] .ambience-particles {
+  opacity: 0.75;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-ambience-calm="true"] .ambience-particles {
+    opacity: 0.6;
+  }
+}

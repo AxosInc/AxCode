@@ -1,0 +1,34 @@
+/* The Pets page owns no layout of its own beyond the shared settings shell; this file carries the two details the page
+   needs and nothing else, so the roster grid in ambience.css stays the single source for both pages. */
+.pets-card {
+  min-height: 108px;
+  justify-content: center;
+}
+
+.pets-card:focus-visible {
+  outline: 2px solid var(--v2-border-border-focus);
+  outline-offset: 1px;
+}
+
+.pets-card > span:nth-of-type(2) {
+  color: var(--v2-text-text-muted);
+}
+
+/* A full line-up: the remaining cards stay readable and focusable, but a click cannot add a seventh companion. */
+.pets-card[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.pets-card[aria-disabled="true"]:hover {
+  border-color: var(--v2-border-border-muted);
+}
+
+/* The "six is the limit" note sits above the roster, where the reason a card is dimmed is next to the cards. */
+.pets-limit {
+  margin: 0 0 8px;
+  font-family: var(--font-family-sans);
+  font-size: 11px;
+  line-height: var(--line-height-compact, 16px);
+  color: var(--v2-text-text-muted);
+}

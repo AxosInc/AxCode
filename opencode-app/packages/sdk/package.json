@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "version": "2.4.4",
+  "name": "@axcode/sdk",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/anomalyco/opencode.git",
+    "directory": "packages/sdk"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": "./src/index.ts",
+    "./effect": "./src/effect/index.ts",
+    "./workerd": "./src/workerd.ts",
+    "./workerd/effect": "./src/effect/workerd.ts"
+  },
+  "scripts": {
+    "build": "bun run script/build.ts",
+    "pack": "bun run script/pack.ts",
+    "test": "bun run ../core/script/test.ts --timeout=5000",
+    "typecheck": "bun check --no-script -b",
+    "typecheck:tsc": "tsc -b",
+    "verify:package": "bun run script/verify-package.ts"
+  },
+  "dependencies": {
+    "@axcode/client": "workspace:*",
+    "@axcode/core": "workspace:*",
+    "@axcode/plugin": "workspace:*",
+    "@axcode/schema": "workspace:*",
+    "@axcode/server": "workspace:*",
+    "@axcode/util": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@axcode/ai": "workspace:*",
+    "@axcode/httpapi-codegen": "workspace:*",
+    "@axcode/protocol": "workspace:*",
+    "@tsconfig/bun": "catalog:",
+    "@types/bun": "catalog:",
+    "@typescript/native": "catalog:"
+  }
+}

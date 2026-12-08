@@ -1,0 +1,32 @@
+/* The host sits exactly over the composer box. Everything inside is decoration: the host itself never takes a
+   pointer, and only the companions opt back in, one button each. */
+.ambience-host {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 3;
+  /* The band above the bar is drawn past the host's own box, so nothing may clip it. */
+  overflow: visible;
+}
+
+.ambience-host::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px var(--ambience-accent-color, transparent);
+  opacity: calc(var(--ambience-accent, 0) * 0.18);
+}
+
+/* Calm Mode keeps the picture and drops the colour lift, so the field reads quiet without losing the scene. */
+.ambience-host-calm::after {
+  opacity: 0.06;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ambience-host::after {
+    opacity: 0.05;
+  }
+}

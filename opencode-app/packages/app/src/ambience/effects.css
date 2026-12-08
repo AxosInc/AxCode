@@ -1,0 +1,95 @@
+/* The tactile layer sits over the composer and takes no pointer input: it is decoration on top of a working field. */
+.ambience-effects {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  border-radius: inherit;
+}
+
+/* One ring of a keystroke, born where the caret is and gone in a moment. */
+.ambience-ripple {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  translate: -50% -50%;
+  border-radius: 999px;
+  border: 1px solid var(--ambience-accent-color, var(--v2-border-border-focus));
+  opacity: 0.55;
+  animation: ambience-ripple 620ms ease-out forwards;
+}
+
+/* While a generation runs, the composer keeps a slow accent ring so a long turn reads as alive. */
+.ambience-glow {
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  opacity: 0;
+  transition: opacity 320ms ease;
+  box-shadow: 0 0 0 1px var(--ambience-accent-color, var(--v2-border-border-focus));
+}
+
+.ambience-glow.is-active {
+  opacity: calc(0.25 + var(--ambience-accent, 0.7) * 0.55);
+  animation: ambience-glow 2.6s ease-in-out infinite;
+}
+
+.ambience-glow.is-bursting {
+  opacity: 1;
+  animation: ambience-burst 700ms ease-out;
+}
+
+@keyframes ambience-ripple {
+  0% {
+    opacity: 0.6;
+    scale: 0.35;
+  }
+  100% {
+    opacity: 0;
+    scale: 1.9;
+  }
+}
+
+@keyframes ambience-glow {
+  0%,
+  100% {
+    opacity: 0.28;
+  }
+  50% {
+    opacity: calc(0.3 + var(--ambience-accent, 0.7) * 0.6);
+  }
+}
+
+@keyframes ambience-burst {
+  0% {
+    opacity: 1;
+    box-shadow: 0 0 0 3px var(--ambience-accent-color, var(--v2-border-border-focus));
+  }
+  100% {
+    opacity: 0;
+    box-shadow: 0 0 0 14px transparent;
+  }
+}
+
+/* Calm Mode removes the motion but keeps the colours the user chose. */
+html[data-ambience-calm="true"] .ambience-ripple,
+html[data-ambience-calm="true"] .ambience-glow {
+  animation: none;
+  opacity: 0;
+}
+
+/* Glass, blur and accent, written as custom properties by the host from the settings dials. */
+.ambience-glass {
+  backdrop-filter: blur(var(--ambience-blur, 0px));
+  -webkit-backdrop-filter: blur(var(--ambience-blur, 0px));
+}
+
+.ambience-glass::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: var(--ambience-accent-color, var(--v2-border-border-focus));
+  opacity: calc(var(--ambience-glass, 0) * 0.12);
+}

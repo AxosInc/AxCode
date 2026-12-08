@@ -1,0 +1,216 @@
+import { describe, expect, test } from "bun:test"
+import { DEFAULT_PETS, PET_IDS, PET_LIMIT, clampPets, toggleChosen } from "../contract"
+import { createPets, DWELL, GROUND, MAX_LIFT, meet, rail, step, transition, type Options, type Pet } from "./machine"
+
+const options: Options = { speed: 0.25, roaming: true, reactions: true }
+
+const clicked: Pet = {
+  id: "pixel-cat",
+  mode: "idle",
+  x: 0.5,
+  facing: 1,
+  since: 0,
+  attempt: 0,
+  phase: GROUND,
+  lift: 0,
+  drift: 0,
+}
+
+describe("carrying and throwing", () => {
+  test("a press lifts the companion off the rail without moving it along it", () => {
+    const held = transition(clicked, { type: "grab" }, options)
+    expect(held.phase.type).toBe("held")
+    expect(held.x).toBe(clicked.x)
+    expect(transition(held, { type: "tick", dt: 1, roll: 0.9 }, options)).toBe(held)
+  })
+
+  test("a carried companion follows the pointer, clamped to the rail and to the band", () => {
+    const held = transition(clicked, { type: "grab" }, options)
+    expect(transition(held, { type: "carry", x: 0.8, lift: 40 }, options).x).toBeCloseTo(0.8, 5)
+    expect(transition(held, { type: "carry", x: 9, lift: 9999 }, options).x).toBeCloseTo(1 - 0.04, 5)
+    expect(transition(held, { type: "carry", x: 9, lift: 9999 }, options).lift).toBe(MAX_LIFT)
+    expect(transition(held, { type: "carry", x: -9, lift: -50 }, options).lift).toBe(0)
+  })
+
+  test("carrying and throwing only apply to a companion already in hand", () => {
+    expect(transition(clicked, { type: "carry", x: 0.8, lift: 40 }, options)).toBe(clicked)
+    expect(transition(clicked, { type: "throw", vx: 0.5, vy: 400 }, options)).toBe(clicked)
+  })
+
+  test("a throw flies for as long as gravity keeps it up, then lands as a hop", () => {
+    const held = { ...transition(clicked, { type: "grab" }, options), lift: 60 }
+    const thrown = transition(held, { type: "throw", vx: 0.4, vy: 300 }, options)
+    expect(thrown.phase.type).toBe("air")
+    expect(thrown.drift).toBeCloseTo(0.4, 5)
+
+    const rising = transition(thrown, { type: "tick", dt: 0.1 }, options)
+    expect(rising.lift).toBeGreaterThan(thrown.lift)
+    expect(rising.phase.type).toBe("air")
+
+    // One second of flight is well past the speed the throw gave it, so it has to be down by then.
+    let land = rising
+    for (let frame = 0; frame < 100 && land.phase.type === "air"; frame += 1)
+      land = transition(land, { type: "tick", dt: 1 / 60 }, options)
+    expect(land.phase.type).toBe("ground")
+    expect(land.lift).toBe(0)
+    expect(land.mode).toBe("hop")
+    expect(land.x).toBeGreaterThan(thrown.x)
+  })
+
+  test("a drop with no flick falls straight down from where it was let go", () => {
+    const held = { ...transition(clicked, { type: "grab" }, options), lift: 30 }
+    let pet = transition(held, { type: "throw", vx: 0, vy: 0 }, options)
+
+    for (let frame = 0; frame < 100 && pet.phase.type === "air"; frame += 1)
+      pet = transition(pet, { type: "tick", dt: 1 / 60 }, options)
+
+    expect(pet.phase.type).toBe("ground")
+    expect(pet.x).toBeCloseTo(clicked.x, 5)
+  })
+
+  test("a hold survives the clock and a trick only plays with all four feet on the rail", () => {
+    const held = transition(clicked, { type: "grab" }, options)
+    expect(transition(held, { type: "trick" }, options)).toBe(held)
+    expect(transition(clicked, { type: "trick" }, options).mode).toBe("celebrate")
+  })
+})
+
+describe("companion picks", () => {
+  test("adding a companion keeps the roster order", () => {
+    expect(toggleChosen(DEFAULT_PETS, "crab")).toEqual(["snowman", "block-bot", "crab"])
+  })
+
+  test("picking a companion that is already on the bar takes it off", () => {
+    expect(toggleChosen(DEFAULT_PETS, "snowman")).toEqual(["block-bot"])
+  })
+
+  test("a full bar ignores a new pick instead of dropping someone already chosen", () => {
+    const full = { ...DEFAULT_PETS, chosen: PET_IDS.slice(0, PET_LIMIT.max) }
+    expect(toggleChosen(full, PET_IDS[PET_LIMIT.max])).toEqual(full.chosen)
+  })
+
+  test("a stored line-up with unknown or repeated ids reduces to the real companions, in roster order", () => {
+    const stored = { ...DEFAULT_PETS, chosen: ["slime", "not-a-pet", "slime", "crab"] as typeof DEFAULT_PETS.chosen }
+    expect(clampPets(stored).chosen).toEqual(["crab", "slime"])
+  })
+})
+
+describe("companion line-up", () => {
+  test("spreads the chosen companions across the rail", () => {
+    expect(createPets(PET_IDS.slice(0, 3)).map((pet) => pet.id)).toEqual(PET_IDS.slice(0, 3))
+    expect(createPets([])).toEqual([])
+    // Picked out of roster order, the line-up still runs along the bar in roster order.
+    expect(createPets(["crab", "snowman"]).map((pet) => pet.id)).toEqual(["snowman", "crab"])
+    // Positions are distinct, so startup never stacks two pets in one spot.
+    const xs = createPets(PET_IDS.slice(0, 4)).map((pet) => pet.x)
+    expect(new Set(xs).size).toBe(4)
+  })
+
+  test("a pet walks in its facing direction and turns at the end of the rail", () => {
+    const walking: Pet = { ...clicked, mode: "walk", x: 0.5, facing: 1, since: 0 }
+    const moved = transition(walking, { type: "tick", dt: 1 }, options)
+    expect(moved.x).toBeGreaterThan(0.5)
+
+    const atEdge: Pet = { ...clicked, mode: "walk", x: 0.96, facing: 1, since: 0 }
+    const turned = transition(atEdge, { type: "tick", dt: 1 }, options)
+    expect(turned.x).toBeCloseTo(0.96, 5)
+    expect(turned.facing).toBe(-1)
+  })
+
+  test("a drag puts a pet where it was dropped and clamps it to the rail", () => {
+    expect(transition(clicked, { type: "drag", x: 0.72 }, options).x).toBeCloseTo(0.72, 5)
+    expect(transition(clicked, { type: "drag", x: 9 }, options).x).toBeCloseTo(1 - 0.04, 5)
+    expect(transition(clicked, { type: "drag", x: -9 }, options).x).toBeCloseTo(0.04, 5)
+    expect(rail(0.5)).toBe(0.5)
+  })
+
+  test("a pet changes its own mind once its dwell elapses, and not before", () => {
+    const early = transition(clicked, { type: "tick", dt: DWELL.idle - 0.1, roll: 0.99 }, options)
+    expect(early.mode).toBe("idle")
+
+    const late = transition(clicked, { type: "tick", dt: DWELL.idle + 0.1, roll: 0.99 }, options)
+    expect(late.mode).not.toBe("idle")
+    expect(late.since).toBe(0)
+  })
+
+  test("a pet that may not roam never picks a walk on its own", () => {
+    const still = { ...options, roaming: false }
+    let pet = clicked
+
+    for (const roll of [0, 0.2, 0.4, 0.6, 0.8, 0.99])
+      pet = transition(pet, { type: "tick", dt: DWELL.idle + 1, roll }, still)
+    expect(pet.mode).not.toBe("walk")
+  })
+
+  test("an interaction restarts the reaction and bumps the attempt", () => {
+    const first = transition(clicked, { type: "pet" }, options)
+    expect(first.mode).toBe("clicked")
+    expect(first.attempt).toBe(1)
+
+    const second = transition({ ...first, since: 0.9 }, { type: "pet" }, options)
+    expect(second.mode).toBe("clicked")
+    expect(second.since).toBe(0)
+    expect(second.attempt).toBe(2)
+  })
+
+  test("interactions are inert when the user turned reactions off", () => {
+    const quiet = { ...options, reactions: false }
+    expect(transition(clicked, { type: "pet" }, quiet)).toBe(clicked)
+    expect(transition(clicked, { type: "hop" }, quiet)).toBe(clicked)
+    expect(transition(clicked, { type: "peer", mode: "hop" }, quiet)).toBe(clicked)
+  })
+
+  test("work state comes from outside and outranks typing", () => {
+    const working = transition(clicked, { type: "work", running: true }, options)
+    expect(working.mode).toBe("working")
+    expect(transition(working, { type: "typing" }, options)).toBe(working)
+
+    const done = transition(working, { type: "work", running: false }, options)
+    expect(done.mode).toBe("idle")
+  })
+
+  test("a failure and a success each show their own face", () => {
+    expect(transition(clicked, { type: "fail" }, options).mode).toBe("error")
+    expect(transition(clicked, { type: "succeed" }, options).mode).toBe("celebrate")
+  })
+
+  test("a sleeping pet is not woken by typing", () => {
+    const asleep: Pet = { ...clicked, mode: "sleep" }
+    expect(transition(asleep, { type: "typing" }, options)).toBe(asleep)
+  })
+})
+
+describe("pets meeting", () => {
+  test("an idle pet hops when a neighbour walks past", () => {
+    const idle: Pet = { ...clicked, id: "slime", mode: "idle", x: 0.5 }
+    const walker: Pet = { ...clicked, id: "snow-fox", mode: "walk", x: 0.52 }
+    const next = meet([idle, walker])
+    expect(next.find((pet) => pet.id === "slime")?.mode).toBe("hop")
+    // The walker is untouched by the greeting.
+    expect(next.find((pet) => pet.id === "snow-fox")).toBe(walker)
+  })
+
+  test("two resting pets fall asleep beside each other", () => {
+    const a: Pet = { ...clicked, id: "snowman", mode: "rest", x: 0.4 }
+    const b: Pet = { ...clicked, id: "little-ghost", mode: "rest", x: 0.42 }
+    const next = meet([a, b])
+    expect(next.every((pet) => pet.mode === "sleep")).toBe(true)
+  })
+
+  test("a busy pet ignores a neighbour, and a quiet frame returns the same array", () => {
+    const busy: Pet = { ...clicked, id: "block-bot", mode: "working", x: 0.5 }
+    const walker: Pet = { ...clicked, id: "crab", mode: "walk", x: 0.51 }
+    const together = [busy, walker]
+    expect(meet(together)).toBe(together)
+
+    const far: Pet[] = [clicked, { ...clicked, id: "slime", x: 0.9 }]
+    expect(meet(far)).toBe(far)
+  })
+
+  test("a full step moves and greets in one pass", () => {
+    const pets = createPets(PET_IDS.slice(0, 2))
+    const next = step(pets, { type: "tick", dt: 1 / 60, roll: 0.5 }, options)
+    expect(next).toHaveLength(2)
+    expect(next.map((pet) => pet.id)).toEqual(pets.map((pet) => pet.id))
+  })
+})

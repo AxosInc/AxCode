@@ -1,0 +1,173 @@
+/* The Ambience page: chips for the one-click choices, a range per dial, and the scene actions under them. */
+.ambience-scene-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.ambience-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--v2-border-border-muted);
+  background: var(--v2-background-bg-layer-01);
+  color: var(--v2-text-text-base);
+  font-family: var(--font-family-sans);
+  font-size: 12px;
+  line-height: var(--line-height-compact, 16px);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ambience-chip:hover {
+  background: var(--v2-overlay-simple-overlay-hover);
+}
+
+.ambience-chip[aria-pressed="true"] {
+  border-color: var(--v2-border-border-focus);
+  background: color-mix(in oklab, var(--v2-text-text-accent) 16%, transparent);
+  color: var(--v2-text-text-accent);
+}
+
+.ambience-chip:focus-visible {
+  outline: 2px solid var(--v2-border-border-focus);
+  outline-offset: 1px;
+}
+
+.ambience-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ambience-dial {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A compact range that keeps the theme's accent and the shared track height. */
+.ambience-dial input[type="range"],
+.ambience-row-actions input[type="range"] {
+  width: 140px;
+  height: 4px;
+  appearance: none;
+  border-radius: 999px;
+  background: var(--v2-border-border-muted);
+  accent-color: var(--v2-text-text-accent);
+  cursor: pointer;
+}
+
+.ambience-dial input[type="range"]::-webkit-slider-thumb,
+.ambience-row-actions input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--v2-text-text-accent);
+  border: 2px solid var(--v2-background-bg-base);
+}
+
+.ambience-dial-value {
+  min-width: 40px;
+  text-align: end;
+  font-family: var(--font-family-mono);
+  font-size: 11px;
+  color: var(--v2-text-text-muted);
+}
+
+.ambience-file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ambience-hint {
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: var(--line-height-compact, 16px);
+  color: var(--v2-text-text-muted);
+}
+
+.ambience-hint-error {
+  color: var(--v2-state-fg-danger);
+}
+
+/* The Pets page roster. Each row previews its own companion at a readable size. */
+.pets-roster {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 8px;
+}
+
+.pets-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--v2-border-border-muted);
+  background: var(--v2-background-bg-layer-01);
+  color: var(--v2-text-text-base);
+  font-family: var(--font-family-sans);
+  font-size: 12px;
+  line-height: var(--line-height-compact, 16px);
+  cursor: pointer;
+}
+
+.pets-card[data-active="true"] {
+  border-color: var(--v2-border-border-focus);
+  background: color-mix(in oklab, var(--v2-text-text-accent) 12%, transparent);
+}
+
+.pets-card svg {
+  image-rendering: pixelated;
+}
+
+.pets-card[data-preview="true"] svg {
+  animation: pets-preview 560ms ease-in-out 1;
+}
+
+.pets-skins {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.pets-skin {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  cursor: pointer;
+}
+
+.pets-skin[aria-pressed="true"] {
+  border-color: var(--v2-border-border-focus);
+}
+
+@keyframes pets-preview {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  40% {
+    translate: 0 -6px;
+  }
+  70% {
+    translate: 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pets-card[data-preview="true"] svg {
+    animation: none;
+  }
+}

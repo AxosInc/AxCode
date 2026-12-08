@@ -1,0 +1,154 @@
+/* The background stack. It is fixed to the window, sits under every surface, and takes no pointer input; the props
+   above it opt back in only while the scene editor is on. */
+.scene-root {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
+.scene-layer {
+  position: absolute;
+  inset: -3%;
+  transform-origin: 50% 50%;
+  transition: transform 220ms ease-out;
+  will-change: transform;
+}
+
+.scene-fill {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+}
+
+/* A slow moving wash, for a layer with no image of its own. */
+.scene-animated {
+  background:
+    radial-gradient(circle at 22% 18%, rgb(120 170 255 / 0.28), transparent 58%),
+    radial-gradient(circle at 78% 76%, rgb(180 120 255 / 0.22), transparent 55%),
+    linear-gradient(140deg, #0a1020, #16213c 55%, #0d1526);
+  background-size: 180% 180%;
+  animation: scene-drift 42s ease-in-out infinite alternate;
+}
+
+/* A quiet starfield, for a layer that only wants depth. */
+.scene-stars {
+  background-image:
+    radial-gradient(1px 1px at 12% 22%, rgb(255 255 255 / 0.9), transparent 60%),
+    radial-gradient(1px 1px at 42% 12%, rgb(255 255 255 / 0.7), transparent 60%),
+    radial-gradient(1.5px 1.5px at 68% 32%, rgb(255 255 255 / 0.85), transparent 60%),
+    radial-gradient(1px 1px at 84% 18%, rgb(255 255 255 / 0.6), transparent 60%),
+    radial-gradient(1px 1px at 28% 64%, rgb(255 255 255 / 0.5), transparent 60%),
+    radial-gradient(1px 1px at 58% 82%, rgb(255 255 255 / 0.6), transparent 60%),
+    radial-gradient(1.5px 1.5px at 76% 70%, rgb(255 255 255 / 0.7), transparent 60%);
+  animation: scene-twinkle 7s ease-in-out infinite alternate;
+}
+
+.scene-prop {
+  position: absolute;
+  translate: -50% -50%;
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+}
+
+.scene-prop[data-locked="true"] {
+  opacity: 0.9;
+}
+
+.scene-prop-glyph {
+  font-family: var(--font-family-sans);
+  font-size: 100%;
+  line-height: var(--line-height-base, 20px);
+  color: var(--v2-text-text-base);
+  filter: drop-shadow(0 2px 6px rgb(0 0 0 / 0.45));
+}
+
+.scene-prop-shape {
+  width: 100%;
+  height: 100%;
+  border-radius: 18%;
+  background: color-mix(in oklab, var(--v2-text-text-accent) 40%, transparent);
+  border: 1px solid color-mix(in oklab, var(--v2-text-text-accent) 70%, transparent);
+}
+
+.scene-prop-handle {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--v2-background-bg-layer-01);
+  border: 1px solid var(--v2-border-border-focus);
+  cursor: nwse-resize;
+}
+
+/* The editor is the only time the props take the pointer. */
+html[data-scene-edit="true"] .scene-prop {
+  pointer-events: auto;
+  cursor: grab;
+  outline: 1px dashed color-mix(in oklab, var(--v2-border-border-focus) 60%, transparent);
+}
+
+html[data-scene-edit="true"] .scene-prop[data-locked="true"] {
+  cursor: not-allowed;
+  outline: 1px dashed var(--v2-border-border-muted);
+}
+
+.scene-hud {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  z-index: 60;
+}
+
+.scene-hud-widget {
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--v2-border-border-muted);
+  background: color-mix(in oklab, var(--v2-background-bg-layer-01) 78%, transparent);
+  color: var(--v2-text-text-muted);
+  font-family: var(--font-family-mono);
+  font-size: 11px;
+  line-height: var(--line-height-compact, 16px);
+  backdrop-filter: blur(6px);
+}
+
+@keyframes scene-drift {
+  0% {
+    background-position: 0% 0%;
+  }
+  100% {
+    background-position: 100% 100%;
+  }
+}
+
+@keyframes scene-twinkle {
+  0% {
+    opacity: 0.75;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scene-animated,
+  .scene-stars {
+    animation: none;
+  }
+
+  .scene-layer {
+    transition: none;
+  }
+}

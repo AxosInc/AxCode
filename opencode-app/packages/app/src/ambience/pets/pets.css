@@ -1,0 +1,382 @@
+/* The companions ride the rail just above the composer's top rim. The layer takes no pointer input itself; each pet
+   is its own button, so a click lands on the pet and never on the timeline behind it. */
+.ambience-pets {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 100%;
+  height: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.ambience-pet {
+  position: absolute;
+  bottom: 2px;
+  translate: -50% 0;
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  pointer-events: auto;
+  cursor: grab;
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.35));
+  /* A press that becomes a carry must not scroll the timeline underneath. */
+  touch-action: none;
+  transition:
+    filter 160ms ease,
+    scale 160ms ease;
+}
+
+/* Held: the companion sits in the hand, larger and lit, and the cursor says so. */
+.ambience-pet[data-phase="held"] {
+  cursor: grabbing;
+  z-index: 2;
+  scale: 1.15;
+  filter: drop-shadow(0 8px 10px rgb(0 0 0 / 0.4));
+}
+
+.ambience-pet[data-phase="held"] .ambience-pet-body {
+  animation: none;
+}
+
+/* Flying: a tumble for as long as it is off the rail, so a throw never reads as a teleport. */
+.ambience-pet[data-phase="air"] .ambience-pet-body {
+  animation: pet-tumble calc(520ms / max(0.25, var(--pet-speed, 1))) linear infinite;
+}
+
+.ambience-pet-say {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 6px);
+  translate: -50% 0;
+  max-width: 168px;
+  padding: 3px 7px;
+  border-radius: 9px;
+  border: 1px solid var(--v2-border-border-muted);
+  background: var(--v2-background-bg-layer-01);
+  color: var(--v2-text-text-base);
+  font-family: var(--font-family-sans);
+  font-size: 11px;
+  line-height: var(--line-height-compact, 16px);
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 6px 16px rgb(0 0 0 / 0.28);
+  animation: pet-say-in 200ms ease-out;
+}
+
+.ambience-pet:focus-visible {
+  outline: 2px solid var(--v2-border-border-focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.ambience-pet-body {
+  display: block;
+  transform-origin: 50% 100%;
+  animation-duration: calc(900ms / max(0.25, var(--pet-speed, 1)));
+  animation-iteration-count: infinite;
+  animation-timing-function: ease-in-out;
+}
+
+.ambience-pet[data-mode="walk"] .ambience-pet-body {
+  animation-name: pet-bob;
+  animation-duration: calc(420ms / max(0.25, var(--pet-speed, 1)));
+}
+
+.ambience-pet[data-mode="hop"] .ambience-pet-body,
+.ambience-pet[data-mode="clicked"] .ambience-pet-body {
+  animation-name: pet-hop;
+  animation-duration: calc(560ms / max(0.25, var(--pet-speed, 1)));
+  animation-iteration-count: 1;
+}
+
+/* A trick picks one of four moves, chosen by the interaction counter, so double-clicking twice never repeats. */
+.ambience-pet[data-mode="celebrate"] .ambience-pet-body {
+  animation-duration: calc(900ms / max(0.25, var(--pet-speed, 1)));
+  animation-iteration-count: 1;
+}
+
+.ambience-pet[data-mode="celebrate"][data-trick="0"] .ambience-pet-body {
+  animation-name: pet-spin;
+}
+
+.ambience-pet[data-mode="celebrate"][data-trick="1"] .ambience-pet-body {
+  animation-name: pet-flip;
+}
+
+.ambience-pet[data-mode="celebrate"][data-trick="2"] .ambience-pet-body {
+  animation-name: pet-wiggle;
+}
+
+.ambience-pet[data-mode="celebrate"][data-trick="3"] .ambience-pet-body {
+  animation-name: pet-leap;
+}
+
+.ambience-pet[data-mode="error"] .ambience-pet-body {
+  animation-name: pet-shake;
+  animation-duration: calc(320ms / max(0.25, var(--pet-speed, 1)));
+}
+
+.ambience-pet[data-mode="working"] .ambience-pet-body {
+  animation-name: pet-bob;
+  animation-duration: calc(700ms / max(0.25, var(--pet-speed, 1)));
+}
+
+.ambience-pet[data-mode="sleep"] .ambience-pet-body,
+.ambience-pet[data-mode="rest"] .ambience-pet-body,
+.ambience-pet[data-mode="perch"] .ambience-pet-body,
+.ambience-pet[data-mode="typing-reactive"] .ambience-pet-body {
+  animation: none;
+}
+
+/* Calm Mode keeps the companions on the rim and stops the motion. */
+.ambience-pets-calm .ambience-pet-body {
+  animation: none;
+}
+
+.ambience-pet svg {
+  display: block;
+  image-rendering: pixelated;
+}
+
+/* The face is one overlay for every pet: two eyes and a mouth, so a snowman and a slime read the same emotion. */
+.ambience-pet-face {
+  position: absolute;
+  left: 50%;
+  top: 42%;
+  width: 10px;
+  height: 6px;
+  translate: -50% -50%;
+  pointer-events: none;
+}
+
+.ambience-pet-face::before,
+.ambience-pet-face::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: 2px;
+  height: 2px;
+  background: var(--pet-eye, #1b2431);
+  border-radius: 1px;
+}
+
+.ambience-pet-face::before {
+  left: 1px;
+}
+
+.ambience-pet-face::after {
+  right: 1px;
+}
+
+.ambience-pet-face.is-resting::before,
+.ambience-pet-face.is-resting::after {
+  height: 1px;
+  top: 1px;
+}
+
+.ambience-pet-face.is-sad::before,
+.ambience-pet-face.is-sad::after {
+  height: 3px;
+  top: -1px;
+  rotate: 12deg;
+}
+
+.ambience-pet-face.is-happy {
+  border-bottom: 1px solid var(--pet-eye, #1b2431);
+  border-radius: 0 0 6px 6px;
+  width: 6px;
+}
+
+.ambience-pet-spark {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  pointer-events: none;
+  animation: pet-spark 750ms ease-out forwards;
+  background: radial-gradient(circle, rgb(255 214 240 / 0.95), rgb(255 214 240 / 0));
+}
+
+/* The actions ring: four buttons in a circle around the companion, so a right-click never opens a list that covers the
+   thing it acts on. The wrapper is a transparent disc centred on the pet, which makes "left the ring" a single
+   pointerleave rather than a gap between two buttons. */
+.ambience-pet-ring {
+  position: fixed;
+  z-index: 90;
+  width: 92px;
+  height: 92px;
+  translate: -50% -50%;
+  border-radius: 999px;
+  pointer-events: auto;
+}
+
+.ambience-pet-ring-item {
+  position: absolute;
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--v2-border-border-muted);
+  background: var(--v2-background-bg-layer-01);
+  color: var(--v2-text-text-base);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.3);
+  cursor: pointer;
+}
+
+.ambience-pet-ring-item:hover,
+.ambience-pet-ring-item:focus-visible {
+  border-color: var(--v2-border-border-focus);
+  color: var(--v2-text-text-accent);
+  outline: none;
+}
+
+.ambience-pet-ring-item:focus-visible {
+  outline: 2px solid var(--v2-border-border-focus);
+  outline-offset: 1px;
+}
+
+.ambience-pet-ring-item svg {
+  display: block;
+  image-rendering: pixelated;
+}
+
+@keyframes pet-bob {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  50% {
+    translate: 0 -2px;
+  }
+}
+
+@keyframes pet-hop {
+  0% {
+    translate: 0 0;
+  }
+  35% {
+    translate: 0 -12px;
+  }
+  70% {
+    translate: 0 0;
+  }
+  85% {
+    translate: 0 -4px;
+  }
+  100% {
+    translate: 0 0;
+  }
+}
+
+@keyframes pet-spin {
+  0% {
+    rotate: 0deg;
+    translate: 0 0;
+  }
+  50% {
+    rotate: 180deg;
+    translate: 0 -8px;
+  }
+  100% {
+    rotate: 360deg;
+    translate: 0 0;
+  }
+}
+
+@keyframes pet-shake {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  25% {
+    translate: -2px 0;
+  }
+  75% {
+    translate: 2px 0;
+  }
+}
+
+@keyframes pet-flip {
+  0% {
+    scale: 1 1;
+  }
+  50% {
+    scale: -1 1;
+    translate: 0 -6px;
+  }
+  100% {
+    scale: 1 1;
+  }
+}
+
+@keyframes pet-wiggle {
+  0%,
+  100% {
+    rotate: 0deg;
+  }
+  25% {
+    rotate: -20deg;
+  }
+  60% {
+    rotate: 16deg;
+  }
+  85% {
+    rotate: -8deg;
+  }
+}
+
+@keyframes pet-leap {
+  0% {
+    translate: 0 0;
+    rotate: 0deg;
+  }
+  35% {
+    translate: 0 -18px;
+    rotate: -12deg;
+  }
+  70% {
+    translate: 0 0;
+    rotate: 10deg;
+  }
+  100% {
+    translate: 0 0;
+    rotate: 0deg;
+  }
+}
+
+@keyframes pet-tumble {
+  0% {
+    rotate: 0deg;
+  }
+  100% {
+    rotate: 360deg;
+  }
+}
+
+@keyframes pet-say-in {
+  0% {
+    opacity: 0;
+    translate: -50% 4px;
+  }
+  100% {
+    opacity: 1;
+    translate: -50% 0;
+  }
+}
+
+@keyframes pet-spark {
+  0% {
+    opacity: 1;
+    scale: 0.6;
+    translate: 0 0;
+  }
+  100% {
+    opacity: 0;
+    scale: 1.6;
+    translate: 0 -18px;
+  }
+}
