@@ -340,9 +340,11 @@ export function getConfig() {
         dmg: { icon: "resources/icons/icon.icns" },
         // AxCode: the update button reads latest.yml from the newest release of this fork, not from
         // opencode.ai, whose installer would replace the AxCode build with the plain upstream app.
+        // GitHub serves release assets at a stable path, so the generic provider resolves
+        // <url>/latest.yml to the newest release of AxosInc/AxCode.
         publish: {
           provider: "generic",
-          url: "https://gitlab.com/jekooo/opencode-infinite/-/raw/main/",
+          url: "https://github.com/AxosInc/AxCode/releases/latest/download",
           channel: "latest",
         },
         deb: { fpm: [metainfoFpm(appId), legacyDesktopEntryFpm] },
