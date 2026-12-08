@@ -159,7 +159,9 @@ export const SettingsAutoJb: Component = () => {
     if (!file) return
 
     setState("chosen", undefined)
-    write({ entries: [...state.entries, { model, file, ...(directory ? { directory } : {}) }] })
+    // Attaching a model's file is the whole point of the switch, so adding the first mapping turns it on: a settings
+    // page that saves a mapping and then answers normally reads as broken.
+    write({ entries: [...state.entries, { model, file, ...(directory ? { directory } : {}) }], enabled: true })
   }
 
   const change = async (entry: Entry) => {
