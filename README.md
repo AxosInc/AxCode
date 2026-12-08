@@ -6,7 +6,7 @@ AxCode is built and maintained by **AxosInc**. Everything in this repository is 
 
 ## Downloads
 
-Every build is a GitHub release of this repository. Open the [releases page](https://github.com/i-love-mods-and-codesss/AxCode/releases), take the newest one, and run it.
+Every build is a GitHub release of this repository. Open the [releases page](https://github.com/AxosInc/AxCode/releases), take the newest one, and run it.
 
 | Platform | File | What it is |
 |---|---|---|
