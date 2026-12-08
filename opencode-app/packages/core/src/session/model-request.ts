@@ -332,7 +332,7 @@ export const layer = Layer.effect(
             "User-Agent": App.useragent(app),
             "x-opencode-project": session.projectID,
             "x-opencode-session": affinity,
-            "x-opencode-client": app.name,
+            "x-opencode-client": App.clientName(app),
           },
         },
         // TODO: Persist cache lineage so nested forks reuse the root session's cache key.
