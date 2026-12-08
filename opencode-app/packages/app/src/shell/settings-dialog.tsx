@@ -540,12 +540,14 @@ function ProxySection() {
 function WarpEngineSection() {
   const infinite = usePlatform().infinite
   const [engine, setEngine] = createSignal<"auto" | "client" | "builtin">("auto")
+  const [stable, setStable] = createSignal(false)
   const [note, setNote] = createSignal<string>()
 
   onMount(() =>
     void infinite?.getOptions().then((options) => {
       const value = options.warpEngine
       setEngine(value === "client" || value === "builtin" ? value : "auto")
+      setStable(options.warpStable === true)
     }),
   )
 
@@ -561,6 +563,18 @@ function WarpEngineSection() {
             ? "Cloudflare app selected. It is used when installed; otherwise the built-in tunnel is used."
             : "Saved. The app is used when it is installed, the tunnel otherwise.",
       )
+    } catch (error) {
+      setNote(error instanceof Error ? error.message : String(error))
+    }
+  }
+
+  // Opt-in: the engine keeps the previous tunnel behaviour until the switch is on and WARP restarts.
+  const toggleStable = async (next: boolean) => {
+    if (!infinite) return
+    try {
+      const saved = await infinite.setOptions({ ...(await infinite.getOptions()), warpStable: next })
+      setStable(saved.warpStable === true)
+      setNote("Saved. Turn WARP off and on again to apply it.")
     } catch (error) {
       setNote(error instanceof Error ? error.message : String(error))
     }
@@ -596,6 +610,12 @@ function WarpEngineSection() {
             </button>
           )}
         </For>
+        <ToggleRow
+          title="Reinforced WARP for restrictive networks"
+          hint="Fixes WARP dropping on some Wi-Fi networks: more Cloudflare endpoints, a safer tunnel MTU, faster failover. Off keeps the previous behaviour."
+          checked={stable()}
+          onChange={(next) => void toggleStable(next)}
+        />
         <Show when={note()}>{(value) => <span class="text-12-regular text-v2-text-text-muted">{value()}</span>}</Show>
       </div>
     </Card>
@@ -1324,7 +1344,14 @@ function FastField() {
 function AttemptsField() {
   const infinite = usePlatform().infinite
   const [attempts, setAttempts] = createSignal(15)
-  onMount(() => void infinite?.getOptions().then((options) => setAttempts(options.attempts)))
+  const [forever, setForever] = createSignal(false)
+  const [note, setNote] = createSignal<string>()
+  onMount(() =>
+    void infinite?.getOptions().then((options) => {
+      setAttempts(options.attempts)
+      setForever(options.rotateForever === true)
+    }),
+  )
 
   const save = async (value: string) => {
     const options = await infinite?.getOptions()
@@ -1334,18 +1361,87 @@ function AttemptsField() {
     if (kept) setAttempts(kept.attempts)
   }
 
+  const toggleForever = async (next: boolean) => {
+    const options = await infinite?.getOptions()
+    if (!options) return
+    const kept = await infinite?.setOptions({ ...options, rotateForever: next })
+    setForever(kept?.rotateForever === true)
+    setNote(next ? "Auto-rotate will keep trying new IPs until one succeeds." : undefined)
+  }
+
+  const stopForever = async () => {
+    if (!infinite) return
+    const options = await infinite.getOptions()
+    const kept = await infinite.setOptions({ ...options, rotateForever: false })
+    setForever(kept.rotateForever === true)
+    const stopped = await infinite.stop()
+    setNote(stopped.message || "Stopped continuous rotation and turned the option off.")
+  }
+
   return (
-    <label class="flex items-center gap-2 text-12-regular text-v2-text-text-muted">
-      <input
-        type="number"
-        min="15"
-        max="50"
-        class={field.replace("w-full", "w-20")}
-        value={attempts()}
-        onChange={(event) => void save(event.currentTarget.value)}
-      />
-      IPs to try per rotation
-    </label>
+    <div class="flex flex-col gap-3">
+      <label class="flex items-center gap-2 text-12-regular text-v2-text-text-muted">
+        <input
+          type="number"
+          min="15"
+          max="50"
+          disabled={forever()}
+          class={field.replace("w-full", "w-20")}
+          value={attempts()}
+          onChange={(event) => void save(event.currentTarget.value)}
+        />
+        IPs to try per rotation
+      </label>
+      <div class="flex flex-wrap items-center gap-3">
+        <label class="flex items-center gap-2 text-12-regular text-v2-text-text-muted">
+          <input
+            type="checkbox"
+            checked={forever()}
+            onChange={(event) => void toggleForever(event.currentTarget.checked)}
+          />
+          Rotate until it works
+        </label>
+        <button type="button" class={chip(false)} onClick={() => void stopForever()}>
+          Stop
+        </button>
+      </div>
+      <Show when={note()}>{(text) => <span class="text-12-regular text-v2-text-text-muted">{text()}</span>}</Show>
+    </div>
+  )
+}
+
+function GoalRecoveryField() {
+  const infinite = usePlatform().infinite
+  const [autoResumeGoal, setAutoResumeGoal] = createSignal(false)
+  const [note, setNote] = createSignal<string>()
+  onMount(() =>
+    void infinite?.getOptions().then((options) => setAutoResumeGoal(options.autoResumeGoal === true)),
+  )
+
+  const save = async (next: boolean) => {
+    const options = await infinite?.getOptions()
+    if (!options) return
+    const kept = await infinite?.setOptions({ ...options, autoResumeGoal: next })
+    setAutoResumeGoal(kept?.autoResumeGoal === true)
+    setNote(
+      next
+        ? 'Will automatically resume a goal only when paused by "Free usage limit reached".'
+        : "Auto-resume goal turned off (paused goals stay paused until you click Resume).",
+    )
+  }
+
+  return (
+    <div class="flex flex-col gap-2">
+      <label class="flex items-center gap-2 text-12-regular text-v2-text-text-muted">
+        <input
+          type="checkbox"
+          checked={autoResumeGoal()}
+          onChange={(event) => void save(event.currentTarget.checked)}
+        />
+        Auto-resume goal on free limit
+      </label>
+      <Show when={note()}>{(text) => <span class="text-12-regular text-v2-text-text-muted">{text()}</span>}</Show>
+    </div>
   )
 }
 
@@ -1361,7 +1457,7 @@ function BasicSection() {
     setBusy(true)
     try {
       const options = await infinite.getOptions()
-      await infinite.setOptions({ ...options, auto: true, country: "", custom: "", fast: false })
+      await infinite.setOptions({ ...options, auto: true, country: "", custom: "", fast: false, rotateForever: false, autoResumeGoal: false })
       setAutoRotate(true)
       clearBackground()
       setTextColor("")
@@ -1391,9 +1487,16 @@ function BasicSection() {
 
       <Card
         title="Auto-rotate attempts"
-        hint="How many new IPs Auto-rotate tries, each checked on a temporary session, before it stops and tells you. More attempts find a free IP more often but can take longer. 15 to 50, default 15."
+        hint="How many new IPs Auto-rotate tries, each checked on a temporary session, before it stops and tells you. More attempts find a free IP more often but can take longer. 15 to 50, default 15 — or check Rotate until it works."
       >
         <AttemptsField />
+      </Card>
+
+      <Card
+        title="Goal recovery"
+        hint='Off by default. Resumes a paused /goal after Auto-rotate finds a working IP only when it paused from "Free usage limit reached". Manual pauses, stops, and other errors stay paused.'
+      >
+        <GoalRecoveryField />
       </Card>
 
       <Card title="Recent connection changes" hint="The last ten changes on this computer. Nothing is sent anywhere.">

@@ -286,6 +286,11 @@ fn handle_gate_client(mut client: TcpStream) {
         }
         let _ = up.set_read_timeout(None);
         let _ = up.set_write_timeout(None);
+        // Hardening is opt-in: without it the gate keeps the Nagle-queued behaviour it shipped with.
+        if super::warp_stable() {
+            let _ = client.set_nodelay(true);
+            let _ = up.set_nodelay(true);
+        }
         if client.write_all(&reply[..rn]).is_err() {
             return;
         }

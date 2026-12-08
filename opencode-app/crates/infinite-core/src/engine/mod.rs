@@ -9,7 +9,7 @@ mod probe;
 mod psiphon;
 mod tor_proxy;
 mod urnetwork;
-mod warp;
+pub(crate) mod warp;
 
 pub(crate) use warp::kill_lingering;
 
@@ -98,6 +98,12 @@ pub(self) struct Saved {
     burned: Vec<String>,
     burned_at: f64,
     warp_engine: String,
+    /// Opt-in WARP hardening: MTU/keepalive, wider endpoint pool, per-endpoint check, handshake timings.
+    warp_stable: bool,
+    /// Retry IP rotation indefinitely until a clean exit answers (stopped explicitly by user).
+    rotate_forever: bool,
+    /// Opt-in: automatically run `/goal resume` when a paused goal failed from free usage limit.
+    auto_resume_goal: bool,
     /// The hosted proxy the URnetwork mode is using, with its token in the userinfo, and the client
     /// id the API knows it by. Kept between runs so coming back needs no API call.
     urn_proxy: String,
@@ -112,9 +118,11 @@ pub(self) struct State {
     saved: Option<Saved>,
     warp_tunnel: bool,
     prefer_warp_client: bool,
+    warp_client_failed: bool,
     /// The Cloudflare app's mode (as a `warp-cli mode` argument) and whether it was connected,
     /// before WARP put it in proxy mode. Leaving WARP puts it back.
     warp_client_prev: Option<(String, bool)>,
+    last_warp_endpoint: Option<String>,
     warp_child: Option<Child>,
     locked: bool,
     locked_since: f64,
@@ -225,6 +233,11 @@ fn attempts_of(v: Option<&Value>) -> i64 {
     }
 }
 
+/// Opt-in WARP hardening (see `Saved::warp_stable`). Off keeps the behavior from before it.
+pub(crate) fn warp_stable() -> bool {
+    load_saved().warp_stable
+}
+
 pub(self) fn load_saved() -> Saved {
     let mut guard = match st().lock() {
         Ok(g) => g,
@@ -294,6 +307,9 @@ pub(self) fn load_saved() -> Saved {
                 Some("builtin") => "builtin".into(),
                 _ => "auto".into(),
             },
+            warp_stable: raw["warpStable"].as_bool().unwrap_or(false),
+            rotate_forever: raw["rotateForever"].as_bool().unwrap_or(false),
+            auto_resume_goal: raw["autoResumeGoal"].as_bool().unwrap_or(false),
             urn_proxy: raw["urnProxy"].as_str().unwrap_or("").to_string(),
             urn_client: raw["urnClient"].as_str().unwrap_or("").to_string(),
         },
@@ -340,6 +356,9 @@ pub(self) fn save_saved(s: &Saved) {
         "autoRoute": s.auto_route,
         "urnProxy": s.urn_proxy,
         "urnClient": s.urn_client,
+        "warpStable": s.warp_stable,
+        "rotateForever": s.rotate_forever,
+        "autoResumeGoal": s.auto_resume_goal,
     });
     // Written beside the file and renamed over it, so a reader never sees it half-written.
     // Windows refuses the rename while another process reads the file; then it is written in place.
@@ -563,6 +582,9 @@ pub fn get_options() -> Result<Value, String> {
         "warpEngine": s.warp_engine,
         "burned": s.burned.len(),
         "autoRoute": s.auto_route,
+        "warpStable": s.warp_stable,
+        "rotateForever": s.rotate_forever,
+        "autoResumeGoal": s.auto_resume_goal,
     }))
 }
 
@@ -698,6 +720,19 @@ pub async fn set_options(next: Value) -> Result<Value, String> {
         Some("builtin") => "builtin".into(),
         _ => "auto".into(),
     };
+    if let Some(b) = next["warpStable"].as_bool() {
+        s.warp_stable = b;
+    }
+    if let Some(b) = next["rotateForever"].as_bool() {
+        let turning_off = s.rotate_forever && !b;
+        s.rotate_forever = b;
+        if turning_off {
+            cancel_rotation();
+        }
+    }
+    if let Some(b) = next["autoResumeGoal"].as_bool() {
+        s.auto_resume_goal = b;
+    }
     save_saved(&s);
     Ok(js::undefined())
 }
@@ -1137,6 +1172,24 @@ async fn mode_live(mode: &str) -> bool {
 
 static SWITCH_LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
 static SWITCH_EPOCH: OnceLock<AtomicU64> = OnceLock::new();
+static ROTATE_CANCEL: OnceLock<AtomicU64> = OnceLock::new();
+
+fn rotate_cancel_epoch() -> &'static AtomicU64 {
+    ROTATE_CANCEL.get_or_init(|| AtomicU64::new(0))
+}
+
+pub(crate) fn rotate_cancel_token() -> u64 {
+    rotate_cancel_epoch().load(Ordering::SeqCst)
+}
+
+pub(crate) fn rotation_cancelled(token: u64) -> bool {
+    rotate_cancel_epoch().load(Ordering::SeqCst) != token
+}
+
+/// Signals any active rotation loop (`hunt_chain` / `rotate_until_answer`) to stop immediately.
+pub fn cancel_rotation() {
+    rotate_cancel_epoch().fetch_add(1, Ordering::SeqCst);
+}
 
 fn switch_lock() -> &'static tokio::sync::Mutex<()> {
     SWITCH_LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
@@ -1267,6 +1320,11 @@ pub async fn switch_mode(next: String) -> Result<Value, String> {
         mode_live(&mode).await
     };
     let plan = plan_switch(&previous, &mode, settled);
+    let plan = if warp_stable() && plan == SwitchPlan::Noop && mode == "WARP" && warp::trace_warp().await.is_none() {
+        SwitchPlan::Retry
+    } else {
+        plan
+    };
     let mut value = match plan {
         SwitchPlan::Noop => local_status(&mode),
         SwitchPlan::Retry => remember_result(apply_mode(mode.clone()).await?),
@@ -1316,6 +1374,7 @@ pub async fn leave_mode(previous: String, next: String) -> Result<Value, String>
     if previous == "WARP" {
         if let Ok(mut g) = st().lock() {
             g.warp_tunnel = false;
+            g.warp_client_failed = false;
         }
         warp_direct_stop().await;
         warp::restore_client_mode().await;
@@ -1453,6 +1512,7 @@ pub fn lock(by: Option<String>, now: Option<f64>) -> Result<Value, String> {
 
 /// Port of `forceUnlock` (`infinite.ts:1273`).
 pub fn force_unlock(now: Option<f64>) -> Result<Value, String> {
+    cancel_rotation();
     let mut g = st().lock().map_err(|e| e.to_string())?;
     if !g.locked {
         return Ok(Value::String(String::new()));
@@ -1465,6 +1525,27 @@ pub fn force_unlock(now: Option<f64>) -> Result<Value, String> {
     g.locked_since = 0.0;
     g.locked_by.clear();
     Ok(Value::String(holder))
+}
+
+/// Interrupts any active IP rotation loop immediately, frees the lock, clears pending resumes,
+/// and turns the `rotateForever` option off.
+pub fn stop_rotate_forever() -> Result<Value, String> {
+    cancel_rotation();
+    let mut s = load_saved();
+    s.rotate_forever = false;
+    save_saved(&s);
+    pending_take_all();
+    let holder = force_unlock(None).unwrap_or_else(|_| Value::String(String::new()));
+    let _ = auto_status(
+        "auto-rotate stopped and option turned off.".into(),
+        Some(true),
+        None,
+    );
+    let msg = holder.as_str().filter(|h| !h.is_empty()).map_or_else(
+        || "Stopped continuous rotation and turned the option off.".to_string(),
+        |h| format!("Stopped {h} and turned continuous rotation off."),
+    );
+    Ok(serde_json::json!({ "ok": true, "message": msg }))
 }
 
 /// Port of `lockHolder` (`infinite.ts:1284`).
@@ -1513,8 +1594,17 @@ async fn probe_state(command: Vec<String>) -> String {
 /// tried, up to `max_tries` addresses. With nothing connected it connects WARP first.
 pub(crate) async fn rotate_until_answer(max_tries: i64) -> Result<Value, String> {
     let start = switch_ticket();
+    let cancel_at = rotate_cancel_token();
     let before = load_saved().mode;
     let old_ip = st().lock().ok().and_then(|g| g.known.get(&before).cloned());
+    let stopped = || {
+        serde_json::json!({
+            "ok": false,
+            "stopped": true,
+            "mode": load_saved().mode,
+            "message": "Stopped."
+        })
+    };
     let direct = before.is_empty() || before == "NONE";
     // Direct has no exit address of its own to change. Auto looks for a route again; a Direct the
     // person picked stays Direct and says so.
@@ -1524,6 +1614,9 @@ pub(crate) async fn rotate_until_answer(max_tries: i64) -> Result<Value, String>
             "mode": "NONE",
             "message": "None is a direct connection: it has no IP to change. Pick a route first."
         }));
+    }
+    if rotation_cancelled(cancel_at) {
+        return Ok(stopped());
     }
     let mut net = if direct {
         auto_connect().await?
@@ -1536,6 +1629,9 @@ pub(crate) async fn rotate_until_answer(max_tries: i64) -> Result<Value, String>
         }
         rotated
     };
+    if rotation_cancelled(cancel_at) {
+        return Ok(stopped());
+    }
     let rotated = net["ok"].as_bool() == Some(true);
     if !rotated {
         net["mode"] = Value::String(if before.is_empty() { "WARP".into() } else { before });
@@ -1557,9 +1653,28 @@ pub(crate) async fn rotate_until_answer(max_tries: i64) -> Result<Value, String>
     let mut fails = i64::from(state == "failed");
     // Every attempt the person set is used: a rotation that fails or an address that cannot be
     // tested is one spent attempt, not the end of the search.
-    while state != "ok" && tries < budget {
+    while state != "ok" && (load_saved().rotate_forever || tries < budget) {
+        if rotation_cancelled(cancel_at) {
+            return Ok(stopped());
+        }
+        let forever = load_saved().rotate_forever;
         if fails >= 2 && load_saved().auto_route {
-            break;
+            if !forever {
+                break;
+            }
+            if let Some(next) = auto_next(&command).await {
+                if next["superseded"].as_bool() == Some(true) {
+                    return Ok(next);
+                }
+                if next["ok"].as_bool() == Some(true) {
+                    net = next;
+                    state = "ok".to_string();
+                    break;
+                }
+            }
+            fails = 0;
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            continue;
         }
         let again = {
             let _guard = switch_lock().lock().await;
@@ -1573,6 +1688,9 @@ pub(crate) async fn rotate_until_answer(max_tries: i64) -> Result<Value, String>
             }
             rotated
         };
+        if rotation_cancelled(cancel_at) {
+            return Ok(stopped());
+        }
         tries += 1;
         if again["ok"].as_bool() != Some(true) {
             fails += 1;
@@ -1587,6 +1705,9 @@ pub(crate) async fn rotate_until_answer(max_tries: i64) -> Result<Value, String>
         } else {
             fails = 0;
         }
+    }
+    if rotation_cancelled(cancel_at) {
+        return Ok(stopped());
     }
     // A spent route stays the route the person chose: no jump to another mode. Auto already means
     // WARP with Direct behind it, so the only fallback lives there.
@@ -2187,5 +2308,13 @@ mod tests {
             g.probe_done.remove(fresh);
             g.probe_done.remove(old);
         }
+    }
+
+    #[test]
+    fn cancelling_rotation_invalidates_token() {
+        let tok = super::rotate_cancel_token();
+        assert!(!super::rotation_cancelled(tok));
+        super::cancel_rotation();
+        assert!(super::rotation_cancelled(tok));
     }
 }

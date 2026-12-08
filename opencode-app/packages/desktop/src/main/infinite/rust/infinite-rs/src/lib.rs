@@ -518,7 +518,7 @@ fn wire_io(f: impl FnOnce(&mut wire::Reader, &mut wire::Writer) -> Result<(), St
     })
 }
 
-static S_GET_OPTIONS_OUT: wire::Schema = wire::Schema::Obj(&[("auto", wire::Schema::Bool), ("country", wire::Schema::Str16), ("custom", wire::Schema::Str16), ("fast", wire::Schema::Bool), ("attempts", wire::Schema::Num), ("rotateUrl", wire::Schema::Str16), ("vpnLocations", wire::Schema::Str16), ("socks", wire::Schema::Str16), ("chain", wire::Schema::Str16), ("warpEngine", wire::Schema::Str16), ("burned", wire::Schema::Num)]);
+static S_GET_OPTIONS_OUT: wire::Schema = wire::Schema::Obj(&[("auto", wire::Schema::Bool), ("country", wire::Schema::Str16), ("custom", wire::Schema::Str16), ("fast", wire::Schema::Bool), ("attempts", wire::Schema::Num), ("rotateUrl", wire::Schema::Str16), ("vpnLocations", wire::Schema::Str16), ("socks", wire::Schema::Str16), ("chain", wire::Schema::Str16), ("warpEngine", wire::Schema::Str16), ("warpStable", wire::Schema::Bool), ("burned", wire::Schema::Num), ("autoRoute", wire::Schema::Bool)]);
 
 /// `getOptions` over the binary wire.
 #[napi(js_name = "getOptionsWire")]
