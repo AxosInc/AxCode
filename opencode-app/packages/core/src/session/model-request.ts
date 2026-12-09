@@ -47,6 +47,7 @@ import { SessionSchema } from "./schema.js"
 import { SessionSystemPrompt } from "./system-prompt.js"
 import { toLLMMessages } from "./runner/to-llm-message.js"
 import type { SessionMessage } from "./message.js"
+import { WarpPool } from "../warp/index.js"
 
 const IMAGE_BYTES_TRIGGER = 25 * 1024 * 1024 // 25 MiB
 const IMAGE_BYTES_TARGET = 15 * 1024 * 1024 // 15 MiB
@@ -334,6 +335,10 @@ export const layer = Layer.effect(
             "x-opencode-session": affinity,
             "x-opencode-client": App.clientName(app),
           },
+          // Builtin WARP: the agent's own tunnel carries its model calls. Primary runs and
+          // compaction are the agent's traffic; titles and generated text stay on the default
+          // route so they cannot grow the pool behind the person's back.
+          fetch: kind === "primary" || kind === "compaction" ? WarpPool.route(session.id) : undefined,
         },
         // TODO: Persist cache lineage so nested forks reuse the root session's cache key.
         affinity: /^ses_[0-9a-f]{64}$/.test(affinity) ? affinity.slice(4) : affinity,

@@ -11,6 +11,7 @@ import type { PluginHooks } from "../../plugin/hooks.js"
 import { SessionEvent } from "../event.js"
 import { SessionMessage } from "../message.js"
 import { SessionSchema } from "../schema.js"
+import { WarpPool } from "../../warp/index.js"
 
 // OpenCode Infinite: with Auto-rotate on, the desktop app starts the service with this variable and changes the exit IP
 // as soon as it sees a retry scheduled for the free allowance. The step then waits and resends on the new IP instead
@@ -22,7 +23,13 @@ const FREE_RETRY_DELAY_MS = 1_500
 export const isFreeLimit = (error: AIError) =>
   error.reason._tag === "QuotaExceeded" && error.reason.body?.includes("FreeUsageLimitError") === true
 
-export const isRetryable = (error: AIError) => providerRetryable(error) || (freeRetry && isFreeLimit(error))
+export const isRetryable = (error: AIError) =>
+  providerRetryable(error) || ((freeRetry || WarpPool.enabled()) && isFreeLimit(error))
+
+// A content filter is the model refusing, not the exit being throttled, so it must not spend a
+// warm tunnel. Every other retry that reaches `wait` is a rate, transport, stall, or allowance
+// failure: those are the exit's problem, and a fresh one is the cure.
+const warpRotates = (error: SessionError.Error) => error.type !== "provider.content-filter"
 
 interface Input {
   readonly cause: AIError
@@ -76,6 +83,13 @@ export const make = (bus: Bus.Interface, sessionID: SessionSchema.ID) =>
       readonly error: SessionError.Error
     }) =>
       Effect.gen(function* () {
+        // Builtin WARP: a retry is an exit that ran into a limit. Swap this agent onto a warm
+        // tunnel before the resend, silently. Warm slots are already up, so the swap is instant;
+        // the spent slot is re-registered in the background. A content filter is not the exit's
+        // fault, so it retries on the same tunnel.
+        if (WarpPool.enabled() && warpRotates(input.error)) {
+          yield* Effect.tryPromise(() => WarpPool.rotateFor(sessionID)).pipe(Effect.ignore)
+        }
         const scheduled = yield* Clock.currentTimeMillis
         yield* bus.publish(SessionEvent.RetryScheduled, {
           sessionID,

@@ -586,7 +586,7 @@ function WarpEngineSection() {
         <For
           each={[
             { id: "auto" as const, title: "Automatic", hint: "The Cloudflare app when it is installed, the built-in tunnel otherwise." },
-            { id: "builtin" as const, title: "Built into OpenCode", hint: "Nothing to install: the tunnel registers itself and changes the IP on rotation." },
+            { id: "builtin" as const, title: "Built into OpenCode", hint: "Per-agent WARP pool: every agent run gets its own exit, warm tunnels stand ready, and a rate limit is swapped out silently." },
             { id: "client" as const, title: "Cloudflare app", hint: "Uses the installed WARP client and its proxy on port 40000; falls back to the built-in tunnel if it is absent." },
           ]}
         >

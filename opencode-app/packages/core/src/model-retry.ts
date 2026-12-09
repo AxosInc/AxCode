@@ -22,9 +22,16 @@ const retryAfter = (input: Input) => {
 // Exponential from 2s capped at 10s per gap, for 10 retries: 2, 4, 8, then 10 × 7, about 84s of
 // waiting when every attempt fails (67–101s with jitter). `min` takes the faster schedule, so the
 // cap applies per gap; `max` with `recurs` bounds the count.
+//
+// Builtin WARP turns a retryable failure into a silent IP change, so the budget must outlast the
+// limit rather than give up on it: 120 attempts on a 10s cap is about 20 minutes of rotating before
+// the turn says anything. Non-pool builds keep the original 10.
+const warpPool = process.env.OPENCODE_WARP_POOL === "1"
+const MAX_GENERAL_RETRIES = warpPool ? 120 : 10
+
 const schedule = Schedule.max([
   Schedule.min([Schedule.exponential("2 seconds"), Schedule.spaced("10 seconds")]),
-  Schedule.recurs(10),
+  Schedule.recurs(MAX_GENERAL_RETRIES),
 ]).pipe(
   Schedule.jittered,
   Schedule.setInputType<Input>(),
@@ -61,8 +68,9 @@ const unreachableSchedule = Schedule.max([
 )
 
 // A timed-out attempt already waited minutes before failing, so the general allowance would let a
-// dead provider hold a call for most of an hour. Cap those attempts well below it.
-const MAX_TIMEOUT_RETRIES = 3
+// dead provider hold a call for most of an hour. Cap those attempts well below it. Builtin WARP
+// retries a timeout on a fresh exit, so the cap is wider there.
+const MAX_TIMEOUT_RETRIES = warpPool ? 20 : 3
 
 // A silent lane means the queue slot is stuck, not that the model is dead. Each retry takes a fresh slot. The budget is
 // small because one attempt now costs the full first-output allowance (35 s on DeepAI, sized above the slowest prefill

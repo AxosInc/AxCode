@@ -793,6 +793,14 @@ pub fn service_env() -> Result<Value, String> {
         "OPENCODE_INFINITE_FREE_RETRY".into(),
         Value::String("0".into()),
     );
+    // Builtin WARP is the multi-tunnel pool: the service owns it in-process so each agent run can
+    // carry its own exit. Off for every other mode, where the single local proxy is enough.
+    let saved = load_saved();
+    let pool = saved.warp_engine == "builtin" && saved.mode == "WARP";
+    map.insert(
+        "OPENCODE_WARP_POOL".into(),
+        Value::String(if pool { "1" } else { "0" }.into()),
+    );
     if let Some(dir) = native_dir() {
         map.insert(
             "OPENCODE_NATIVE_DIR".into(),
