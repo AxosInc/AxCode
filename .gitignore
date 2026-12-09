@@ -3,6 +3,9 @@
 node_modules/
 *.log
 
+# AxWarped lives in its own repository: https://github.com/AxosInc/AxWarped
+AxWarped/
+
 # Build output and packaged artifacts live on the build machine, not in the repo.
 release/*.exe
 release/*.zip
