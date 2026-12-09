@@ -159,6 +159,9 @@ class Pool {
       this.nextId = Math.max(this.nextId, slot.id + 1)
     }
     debug(`activated with ${saved.length} saved profiles, bin ${wireproxyBinary()}`)
+    // One line at startup, so a log can tell a pool build from one that still uses the machine's own
+    // address when a free-tier limit lands on an agent.
+    console.info(`[warp] pool active: ${WARM} warm slots, ${saved.length} saved profiles`)
     this.ensureWarm()
     this.sweepTimer = setInterval(() => {
       this.releaseIdle()
