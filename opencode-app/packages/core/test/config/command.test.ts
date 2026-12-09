@@ -327,6 +327,57 @@ Review files`,
     )
   }
 
+  it.effect("loads a Claude Code command whose model is a shorthand", () =>
+    Effect.acquireDisposable(Effect.promise(() => tmpdir())).pipe(
+      Effect.flatMap((tmp) =>
+        Effect.gen(function* () {
+          const directory = path.join(tmp.path, "commands")
+          yield* Effect.promise(() => fs.mkdir(directory, { recursive: true }))
+          yield* Effect.promise(() =>
+            fs.writeFile(
+              path.join(directory, "shorthand.md"),
+              [
+                "---",
+                "description: Review the working tree",
+                "model: sonnet",
+                "allowed-tools: Read, Grep",
+                "---",
+                "Review the working tree.",
+              ].join("\n"),
+            ),
+          )
+
+          const command = yield* Command.Service
+          const configTest = yield* Config.Test
+          yield* ConfigCommandPlugin.Plugin.effect(
+            host({
+              command: {
+                list: () => Effect.die("unused command.list"),
+                transform: command.transform,
+                reload: command.reload,
+              },
+            }),
+          )
+          yield* Effect.yieldNow
+          yield* configTest.emitChange({ type: "create", path: path.join(directory, "shorthand.md") })
+          let loaded = false
+          for (let attempt = 0; attempt < 100; attempt++) {
+            if ((yield* command.get("shorthand")) !== undefined) {
+              loaded = true
+              break
+            }
+            yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 10)))
+          }
+          expect(loaded).toBe(true)
+          expect(yield* command.get("shorthand")).toMatchObject({
+            name: "shorthand",
+            description: "Review the working tree",
+          })
+        }).pipe(Effect.provide(Config.testLayer([directoryEntry(tmp.path)]))),
+      ),
+    ),
+  )
+
   it.effect("coalesces updates inside the debounce window into one rebuild", () =>
     Effect.acquireDisposable(Effect.promise(() => tmpdir())).pipe(
       Effect.flatMap((tmp) =>

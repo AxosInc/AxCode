@@ -111,6 +111,18 @@ export const SettingsMarketplace: Component<{ directory?: string; headerAction?:
       update: () => serverSdk.api["server.marketplace"].update({ location: location(), name: input.name }),
     })[input.type]()
 
+  // An install writes files the other tabs read: refresh skills, commands and agents so they show up without a reload.
+  const refreshInstalled = () => {
+    data.location.skill.invalidate()
+    data.location.command.invalidate()
+    data.location.agent.invalidate()
+    void Promise.all([
+      data.location.skill.sync().catch(() => undefined),
+      data.location.command.sync().catch(() => undefined),
+      data.location.agent.sync().catch(() => undefined),
+    ])
+  }
+
   const run = (effect: MarketplaceEffect) => {
     if (effect.type === "refresh") {
       search.invalidate()
@@ -122,7 +134,10 @@ export const SettingsMarketplace: Component<{ directory?: string; headerAction?:
     const operation = effect.operation
 
     void request(operation).then(
-      () => dispatch({ type: "operation.succeeded", name: operation.name }),
+      () => {
+        refreshInstalled()
+        dispatch({ type: "operation.succeeded", name: operation.name })
+      },
       (error) =>
         dispatch({
           type: "operation.failed",

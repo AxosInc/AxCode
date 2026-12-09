@@ -143,8 +143,12 @@ const decode = Effect.fnUntraced(function* (directory: string, filepath: string,
     yield* Effect.logWarning("command file skipped", { filepath, reason: "markdown" })
     return
   }
+  const data = { ...ConfigMarkdown.joinLegacyVariant(markdown.data) }
+  // Claude Code commands name a model by shorthand (`model: sonnet`), which is not a `provider/model` reference
+  // here. Drop the field so the command runs on the session's model instead of the whole file failing to decode.
+  if (typeof data.model === "string" && !data.model.includes("/")) delete data.model
   const info = decodeCommand({
-    ...ConfigMarkdown.joinLegacyVariant(markdown.data),
+    ...data,
     template: markdown.content.trim(),
   })
   if (Result.isFailure(info)) {

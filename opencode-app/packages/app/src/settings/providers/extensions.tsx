@@ -182,8 +182,12 @@ export const SettingsExtensions: Component<{
   // The desktop window runs the GUIs of its own server's plugins, so only that server's rows control them.
   const own = () => !!platform.plugins && ServerConnection.builtin(serverSdk.server)
 
+  // Sync the skill list when the Skills tab opens, not only on mount: an install writes files after the first
+  // sync, and a sync that ran before the server was ready would otherwise leave the tab empty until a reload.
   createEffect(() => {
     if (serverSdk.connection.status() !== "connected") return
+    if (props.subtab !== "skills") return
+    data.location.skill.invalidate()
     void data.location.skill.sync().catch(() => undefined)
   })
   const skills = createMemo(() => (data.location.skill.list() ?? []).toSorted((a, b) => a.name.localeCompare(b.name)))
