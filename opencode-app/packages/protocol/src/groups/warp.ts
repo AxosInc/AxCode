@@ -56,6 +56,13 @@ const RotatePayload = Schema.Struct({
 }).annotate({ identifier: "Warp.RotatePayload" })
 export type RotatePayload = typeof RotatePayload.Type
 
+const ConfigurePayload = Schema.Struct({
+  enabled: Schema.Boolean.annotate({
+    description: "Turn the builtin pool on or off for this running service.",
+  }),
+}).annotate({ identifier: "Warp.ConfigurePayload" })
+export type ConfigurePayload = typeof ConfigurePayload.Type
+
 export const WarpGroup = HttpApiGroup.make("server.warp")
   .add(
     HttpApiEndpoint.get("experimental.warp.state", "/api/experimental/warp", {
@@ -79,6 +86,19 @@ export const WarpGroup = HttpApiGroup.make("server.warp")
         summary: "Rotate WARP tunnels",
         description:
           "Experimental: may change without compatibility guarantees. Move one agent, rebuild one slot, or rotate the whole pool onto fresh exits, then return the pool as it stands.",
+      }),
+    ),
+  )
+  .add(
+    HttpApiEndpoint.post("experimental.warp.configure", "/api/experimental/warp/configure", {
+      payload: ConfigurePayload,
+      success: WarpState,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "experimental.warp.configure",
+        summary: "Turn the builtin WARP pool on or off",
+        description:
+          "Experimental: may change without compatibility guarantees. Apply the connection the desktop has saved to the running service, which otherwise keeps the switch it started with, then return the pool as it stands.",
       }),
     ),
   )

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import path from "node:path"
 import type { Subprocess } from "bun"
@@ -35,7 +35,7 @@ type Slot = {
   socksPort: number
   httpPort: number
   status: SlotStatus
-  /** The address this slot is identified by: its IPv6 when it has one, else its IPv4. */
+  /** The address this slot is identified by: its IPv4, which follows the endpoint, else its IPv6. */
   ip: string
   /** The exits as the internet returned them. Kept apart for the panel and for the dedupe rule. */
   v4: string
@@ -82,6 +82,12 @@ const ENDPOINT_ROUNDS = 2
 const HANDSHAKE_MS = 15_000
 /** How long an agent's first call waits for a tunnel before it goes out on its own address instead. */
 const ASSIGN_WAIT_MS = 8_000
+/**
+ * How long that wait is stretched while the pool is still building its first tunnels. Dropping to the
+ * machine's own address there spends the account's own exit on a call the pool was asked to carry, so
+ * the first call after a switch waits for the tunnel it can see coming.
+ */
+const COLD_WAIT_MS = 30_000
 /** A slot idle this long is returned to the warm bench: its agent run has finished. */
 const IDLE_RELEASE_MS = 10 * 60 * 1000
 /** How often the bench re-checks for idle slots and warm depth. */
@@ -131,8 +137,17 @@ const wireproxyBinary = () => {
   return path.join(roots[0] ?? "resources", "bin", name)
 }
 
-/** The engine is off unless the desktop starts the service with it selected and WARP connected. */
-export const enabled = () => process.env.OPENCODE_WARP_POOL === "1"
+/**
+ * The runtime switch, set by the desktop when the saved mode or engine changes.
+ *
+ * The environment is only read once, by `serve` at start, and a running service keeps the value it
+ * booted with. That is why the panel could say "Off" while the bar said WARP: the mode changed after
+ * the service was already up. Undefined means "follow the environment", which is the cold start.
+ */
+let runtime: boolean | undefined
+
+/** The engine is on when the desktop started the service with it, or switched it on since. */
+export const enabled = () => runtime ?? process.env.OPENCODE_WARP_POOL === "1"
 
 export type SavedSlot = { id: number; endpoint: string; profile?: Profile; pid?: number }
 
@@ -144,6 +159,9 @@ function loadSaved(): SavedSlot[] {
     return []
   }
 }
+
+/** The exit hook is installed once, however many times the pool is switched on and off. */
+let exitHooked = false
 
 class Pool {
   private slots = new Map<number, Slot>()
@@ -174,7 +192,18 @@ class Pool {
   private record(kind: Event["kind"], detail: string) {
     this.events.push({ at: Date.now(), kind, detail })
     if (this.events.length > EVENTS) this.events.splice(0, this.events.length - EVENTS)
-    console.info(`[warp] ${kind}: ${detail}`)
+    // The background service's stdout is discarded and its stderr is only a failure ring, so a pool
+    // event written to stdout never reached anyone. A file next to the slot logs is where it lands.
+    const line = `${new Date().toISOString()} ${kind}: ${detail}\n`
+    try {
+      const file = path.join(dataDir(), "warp-pool.log")
+      mkdirSync(dataDir(), { recursive: true })
+      if (existsSync(file) && statSync(file).size > 2_000_000) writeFileSync(file, "")
+      appendFileSync(file, line)
+    } catch {
+      // A log that cannot be written must never stop a tunnel.
+    }
+    console.error(`[warp] ${kind}: ${detail}`)
   }
 
   activate() {
@@ -201,7 +230,10 @@ class Pool {
       this.ensureWarm()
     }, SWEEP_MS)
     this.sweepTimer.unref?.()
-    process.once("exit", () => this.killAll())
+    if (!exitHooked) {
+      exitHooked = true
+      process.once("exit", () => this.killAll())
+    }
   }
 
   private makeSlot(id: number): Slot {
@@ -310,6 +342,23 @@ class Pool {
     void pump(child.stdout)
     void pump(child.stderr)
     slot.child = child
+    // A tunnel that dies after it answered still reads "ready", and its shim keeps accepting
+    // connections nothing can carry: the request then hangs instead of failing. Take the slot out of
+    // service the moment its process ends.
+    void child.exited.then(() => {
+      if (this.stopping || slot.run !== run || slot.child !== child) return
+      if (slot.status !== "ready") return
+      slot.child = undefined
+      this.claims.delete(slot.id)
+      const shim = slot.shim
+      slot.shim = undefined
+      void shim?.close().catch(() => undefined)
+      slot.status = "error"
+      slot.progress = ""
+      slot.error = `The tunnel exited (${child.exitCode ?? "killed"}).`
+      this.record("failed", `slot ${slot.id}: ${slot.error}`)
+      if (!slot.assigned) void this.recycle(slot)
+    })
   }
 
   private async stopSlot(slot: Slot) {
@@ -650,12 +699,17 @@ class Pool {
   private async assign(key: string): Promise<Slot | undefined> {
     if (this.stopping) return undefined
     this.activate()
-    const deadline = Date.now() + ASSIGN_WAIT_MS
+    const started = Date.now()
+    const deadline = started + ASSIGN_WAIT_MS
+    const cold = started + COLD_WAIT_MS
 
     while (!this.stopping) {
       const slot = await this.serial(async () => this.claim(key))
       if (slot) return slot
-      if (Date.now() >= deadline) return undefined
+      // Only a slot that is visibly building earns the longer wait; a pool whose builds all failed
+      // answers at once, so the request goes out instead of sitting here for half a minute.
+      const limit = this.all.some((other) => other.status === "starting") ? cold : deadline
+      if (Date.now() >= limit) return undefined
       await sleep(250)
     }
 
@@ -842,6 +896,26 @@ class Pool {
     }
   }
 
+  /**
+   * Puts every tunnel down without ending the service, so a switch away from WARP stops spending
+   * Cloudflare registrations on a pool nothing routes through. Saved profiles stay in
+   * `warp-pool.json`; the bench is rebuilt from them when the pool comes back.
+   */
+  async deactivate() {
+    if (!this.active) return
+    this.active = false
+    if (this.sweepTimer) clearInterval(this.sweepTimer)
+    this.sweepTimer = undefined
+    const agents = this.assignments.size
+    this.assignments.clear()
+    // Overtake the attempts in flight: every await inside a start checks its run number.
+    for (const slot of this.all) slot.run++
+    await Promise.allSettled(this.all.map((slot) => this.stopSlot(slot)))
+    this.slots.clear()
+    this.persist()
+    this.record("shutdown", `pool off: ${agents} agent(s) released`)
+  }
+
   async shutdown() {
     this.stopping = true
     if (this.sweepTimer) clearInterval(this.sweepTimer)
@@ -860,6 +934,20 @@ export const rotateSlot = (id: number) => pool.rotateSlot(id)
 export const restartSlot = (id: number) => pool.restartSlot(id)
 export const route = (key: string) => pool.route(key)
 export const activate = () => pool.activate()
+
+/**
+ * Turns the pool on or off for the running service and answers with the state that results.
+ *
+ * On: the tunnels start building at once, so the panel shows real exits and the first prompt has a
+ * warm one. Off: every tunnel is put down. This is what makes a mode change take effect without a
+ * service restart.
+ */
+export async function setEnabled(on: boolean) {
+  runtime = on
+  if (on) pool.activate()
+  else await pool.deactivate()
+  return pool.diagnostics()
+}
 export const snapshot = () => pool.snapshot()
 export const diagnostics = () => pool.diagnostics()
 export const note = (kind: Event["kind"], detail: string) => pool.note(kind, detail)

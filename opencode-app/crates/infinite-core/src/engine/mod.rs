@@ -784,7 +784,18 @@ pub fn proxy_env() -> Result<Value, String> {
 /// Port of `serviceEnv` (`infinite.ts:475`).
 pub fn service_env() -> Result<Value, String> {
     crate::agents_md::start_refresh();
-    let mut map = proxy_env()?.as_object().cloned().unwrap_or_default();
+    // Builtin WARP is the multi-tunnel pool: the service owns it in-process so each agent run can
+    // carry its own exit. Off for every other mode, where the single local proxy is enough.
+    let saved = load_saved();
+    let pool = saved.warp_engine == "builtin" && saved.mode == "WARP";
+    // With the pool on, a proxy variable as well would send every call the pool does not route — and
+    // every pool fallback — into the gate in front of a second wireproxy, which holds the CONNECT for
+    // up to 75 seconds while it waits for a tunnel the pool already has. The pool is the route.
+    let mut map = if pool {
+        serde_json::Map::new()
+    } else {
+        proxy_env()?.as_object().cloned().unwrap_or_default()
+    };
     map.insert(
         "OPENCODE_DISABLE_CHANNEL_DB".into(),
         Value::String("1".into()),
@@ -793,10 +804,6 @@ pub fn service_env() -> Result<Value, String> {
         "OPENCODE_INFINITE_FREE_RETRY".into(),
         Value::String("0".into()),
     );
-    // Builtin WARP is the multi-tunnel pool: the service owns it in-process so each agent run can
-    // carry its own exit. Off for every other mode, where the single local proxy is enough.
-    let saved = load_saved();
-    let pool = saved.warp_engine == "builtin" && saved.mode == "WARP";
     map.insert(
         "OPENCODE_WARP_POOL".into(),
         Value::String(if pool { "1" } else { "0" }.into()),

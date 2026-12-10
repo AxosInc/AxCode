@@ -6,6 +6,8 @@ import type {
   ExperimentalWarpStateOutput,
   ExperimentalWarpRotateInput,
   ExperimentalWarpRotateOutput,
+  ExperimentalWarpConfigureInput,
+  ExperimentalWarpConfigureOutput,
   LocationGetInput,
   LocationGetOutput,
   LocationReloadOutput,
@@ -604,6 +606,18 @@ export function make(options: ClientOptions) {
               method: "POST",
               path: `/api/experimental/warp/rotate`,
               body: { all: input?.["all"], slot: input?.["slot"], key: input?.["key"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401],
+              empty: false,
+            },
+            requestOptions,
+          ),
+        configure: (input: ExperimentalWarpConfigureInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalWarpConfigureOutput>(
+            {
+              method: "POST",
+              path: `/api/experimental/warp/configure`,
+              body: { enabled: input["enabled"] },
               successStatus: 200,
               declaredStatuses: [400, 401],
               empty: false,

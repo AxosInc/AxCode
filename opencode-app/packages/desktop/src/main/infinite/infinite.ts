@@ -375,3 +375,29 @@ export const agentsMdReset = () => native.agentsMdReset()
 export const agentsMdSavePreset = (name: string, content: string) => native.agentsMdSavePreset(name, content)
 export const agentsMdDeletePreset = (id: string) => native.agentsMdDeletePreset(id)
 export const agentsMdSelectPreset = (id: string) => native.agentsMdSelectPreset(id)
+
+/**
+ * Applies the saved connection to the service that is already running.
+ *
+ * The service reads `OPENCODE_WARP_POOL` once, when it starts, but the mode and engine are saved
+ * here and change while it runs. That is how the bar could say WARP while the pool said Off: the
+ * switch arrived after the service was up, and a restart could not always replace the process. The
+ * pool now answers for itself, so the switch takes effect in the process that carries the requests.
+ */
+export async function syncWarpPool() {
+  const sidecar = SidecarCredentials.get()
+  if (!sidecar) return
+  const url = `${sidecar.url}/api/experimental/warp/configure`
+  const authorization = SidecarCredentials.authorization(sidecar, url)
+  if (!authorization) return
+  const enabled = getMode() === "WARP" && getOptions().warpEngine === "builtin"
+  await nativeFetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization },
+    body: JSON.stringify({ enabled }),
+  }).catch(() => undefined)
+}
+
+// Every connection and reconnect: the service may have been started by an older build, or adopted
+// from a previous run, and this is the moment its address is known.
+SidecarCredentials.onChange(() => void syncWarpPool())

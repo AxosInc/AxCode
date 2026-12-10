@@ -33,6 +33,7 @@ import {
   setOptions,
   startWatch,
   syncPending,
+  syncWarpPool,
   type Result,
 } from "../infinite/infinite"
 import { voiceTyping } from "../infinite/dictate"
@@ -65,13 +66,19 @@ export const infiniteHandlers = InfiniteRpcs.toLayer(
     })
     const startService = Effect.asVoid(background.reconnect)
 
-    // The service reads its proxy environment only when it starts. Where the proxy URL is already known (WARP, Tor,
-    // None) it starts while the network work runs, instead of after it.
+    // The service reads its proxy environment once, at start. That environment is derived from the
+    // saved mode, so the mode has to be written before the service starts: running the two together
+    // started the service against the previous mode (pool off when switching into WARP, and the WARP
+    // proxy still on after switching to None). The restart runs even when the switch threw, because a
+    // stopped service is no chats at all. The pool switch is then applied to whichever service ended
+    // up running, because a restart can adopt the process that was already there.
     const withService = (network: () => Promise<Result>) =>
       Effect.gen(function* () {
-        // The service only ever sees a local address (the door or a bridge), so it starts while the network work runs.
-        const [result] = yield* Effect.all([Effect.tryPromise(network), startService], { concurrency: 2 })
-        return result
+        const attempted = yield* Effect.result(Effect.tryPromise(network))
+        yield* startService
+        yield* Effect.promise(() => syncWarpPool())
+        if (attempted._tag === "Failure") return yield* Effect.fail(attempted.failure)
+        return attempted.success
       })
 
     // One action at a time: the lock is taken before anything is stopped. The name goes into the message, so a busy
@@ -361,6 +368,7 @@ export const infiniteHandlers = InfiniteRpcs.toLayer(
             yield* stopService.pipe(Effect.ignore)
             yield* startService.pipe(Effect.ignore)
           }
+          yield* Effect.promise(() => syncWarpPool()).pipe(Effect.ignore)
           return next
         }),
       InfiniteToolPlan: ({ tool }) =>

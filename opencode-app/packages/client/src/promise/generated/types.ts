@@ -3919,6 +3919,10 @@ export type ExperimentalWarpRotateInput = {
 
 export type ExperimentalWarpRotateOutput = WarpState
 
+export type ExperimentalWarpConfigureInput = { readonly enabled: boolean }
+
+export type ExperimentalWarpConfigureOutput = WarpState
+
 export type LocationGetInput = { readonly location?: { readonly directory?: string | undefined } | undefined }
 
 export type LocationGetOutput = LocationPublicInfo

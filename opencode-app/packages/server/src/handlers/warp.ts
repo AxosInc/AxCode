@@ -6,6 +6,9 @@ import { Api } from "../api"
 export const WarpHandler = HttpApiBuilder.group(Api, "server.warp", (handlers) =>
   handlers
     .handle("experimental.warp.state", () => Effect.sync(() => WarpPool.diagnostics()))
+    .handle("experimental.warp.configure", (ctx) =>
+      Effect.promise(() => WarpPool.setEnabled(ctx.payload.enabled)),
+    )
     .handle("experimental.warp.rotate", (ctx) =>
       Effect.gen(function* () {
         const payload = ctx.payload

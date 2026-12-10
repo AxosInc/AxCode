@@ -12,6 +12,8 @@ import type {
   ExperimentalWarpStateOutput,
   ExperimentalWarpRotateInput,
   ExperimentalWarpRotateOutput,
+  ExperimentalWarpConfigureInput,
+  ExperimentalWarpConfigureOutput,
   LocationGetInput,
   LocationGetOutput,
   LocationReloadOutput,
@@ -463,9 +465,17 @@ const EndpointExperimentalWarpRotate = (raw: RawClient["server.warp"]) => (input
     }).pipe(Effect.mapError(mapClientError)),
   )
 
+const EndpointExperimentalWarpConfigure = (raw: RawClient["server.warp"]) => (input: ExperimentalWarpConfigureInput) =>
+  preserveEffect<ExperimentalWarpConfigureOutput>()(
+    raw["experimental.warp.configure"]({ payload: { enabled: input["enabled"] } }).pipe(
+      Effect.mapError(mapClientError),
+    ),
+  )
+
 const adaptGroupExperimentalWarp = (raw: RawClient["server.warp"]) => ({
   state: EndpointExperimentalWarpState(raw),
   rotate: EndpointExperimentalWarpRotate(raw),
+  configure: EndpointExperimentalWarpConfigure(raw),
 })
 
 const EndpointLocationGet = (raw: RawClient["server.location"]) => (input?: LocationGetInput) =>

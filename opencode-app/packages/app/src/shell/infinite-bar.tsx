@@ -230,10 +230,14 @@ export function InfiniteBar() {
     }
   }
 
-  // Switches the connection and remembers it in the history. The mode only changes when the switch worked.
+  // Switches the connection and remembers it in the history. The mode only changes when the switch worked,
+  // except for None: putting the tunnels down can take minutes, and until it ends the bar used to read
+  // "WARP · Connecting…" — the old mode against a word that only fits a connect. None is named at once,
+  // and a failed cut is corrected from what the engine saved.
   const apply = (next: Mode, label: string) =>
-    run(`Connecting (${label})…`, async () => {
+    run(next === "NONE" ? `Disconnecting (${label})…` : `Connecting (${label})…`, async () => {
       const at = cuts
+      if (next === "NONE") setMode("NONE")
       const applied = await infinite!.setMode(next)
       addHistory({ mode: next, ok: applied.ok, ip: applied.ip })
       if (at !== cuts) return applied
@@ -247,7 +251,7 @@ export function InfiniteBar() {
       setMode(now)
       setSelected(options.autoRoute ? "AUTO" : now)
       return applied
-    }, "Connecting…")
+    }, next === "NONE" ? "Disconnecting…" : "Connecting…")
 
   // Auto: the engine's ordered search, the same one Rune runs.
   const autoConnect = () => {

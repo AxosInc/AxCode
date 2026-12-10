@@ -129,9 +129,38 @@ export type ExperimentalWarpRotateOperation<E = never> = (
   input?: ExperimentalWarpRotateInput,
 ) => Effect.Effect<ExperimentalWarpRotateOutput, E>
 
+export type ExperimentalWarpConfigureInput = { readonly enabled: boolean }
+export type ExperimentalWarpConfigureOutput = {
+  readonly enabled: boolean
+  readonly active: boolean
+  readonly warm: number
+  readonly busy: boolean
+  readonly standing: number
+  readonly slots: ReadonlyArray<{
+    readonly id: number
+    readonly status: string
+    readonly ip: string
+    readonly v4: string
+    readonly v6: string
+    readonly assigned: string | null
+    readonly socks: number
+    readonly http: number
+    readonly endpoint: string
+    readonly since: number
+    readonly attempts: number
+    readonly progress: string
+    readonly error: string
+  }>
+  readonly events: ReadonlyArray<{ readonly at: number; readonly kind: string; readonly detail: string }>
+}
+export type ExperimentalWarpConfigureOperation<E = never> = (
+  input: ExperimentalWarpConfigureInput,
+) => Effect.Effect<ExperimentalWarpConfigureOutput, E>
+
 export interface ExperimentalWarpApi<E = never> {
   readonly state: ExperimentalWarpStateOperation<E>
   readonly rotate: ExperimentalWarpRotateOperation<E>
+  readonly configure: ExperimentalWarpConfigureOperation<E>
 }
 
 export type LocationGetInput = { readonly location?: { readonly directory?: string | undefined } | undefined }
