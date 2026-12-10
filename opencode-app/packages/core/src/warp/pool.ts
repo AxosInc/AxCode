@@ -605,7 +605,9 @@ class Pool {
         for (let tries = 0; tries < 24 && !this.stopping; tries++) {
           const warm = this.all.filter((slot) => slot.status === "ready" && !slot.assigned)
           if (warm.length >= WARM) break
-          const idle = this.all.find((slot) => !slot.assigned && slot.status !== "ready")
+          // A slot another pass is already building is not this pass's work: starting it again
+          // returned immediately as a "failure" and drove the pool to its stop condition.
+          const idle = this.all.find((slot) => !slot.assigned && slot.status !== "ready" && !this.busy.has(slot.id))
           if (idle) {
             if (await this.startSlot(idle, false)) failures = 0
             else failures++
@@ -638,58 +640,60 @@ class Pool {
     this.ensureWarm()
   }
 
-  /** Assign (or keep) a slot for `key`. Serialized so two calls cannot take the same exit. */
-  private assign(key: string): Promise<Slot | undefined> {
-    return this.serial(async () => {
-      if (this.stopping) return undefined
-      this.activate()
-      const currentId = this.assignments.get(key)
-      const current = currentId === undefined ? undefined : this.slots.get(currentId)
-      if (current && current.status === "ready") {
-        current.lastUsed = Date.now()
-        return current
-      }
-      if (current) this.assignments.delete(key)
+  /**
+   * Assigns (or keeps) a slot for `key`.
+   *
+   * Each poll claims inside the lock and returns at once, so agents waiting on a cold pool wait
+   * beside each other instead of in a queue: the first tunnel that comes up goes to whichever agent
+   * asks next. Waiting inside the lock is what left five subagents on "working" behind one swap.
+   */
+  private async assign(key: string): Promise<Slot | undefined> {
+    if (this.stopping) return undefined
+    this.activate()
+    const deadline = Date.now() + ASSIGN_WAIT_MS
 
-      let slot = this.takeWarm()
-      if (!slot) {
-        // An agent's first call waits for a tunnel, but only briefly: a cold build can spend
-        // minutes on registration, and holding the call that long reads as a stuck agent.
-        this.ensureWarm()
-        slot = await this.waitWarm(ASSIGN_WAIT_MS)
-      }
-      if (!slot) {
-        // At the ceiling: take the least recently used slot from another agent.
-        const oldest = this.all
-          .filter((candidate) => candidate.assigned && candidate.assigned !== key)
-          .sort((a, b) => a.lastUsed - b.lastUsed)[0]
-        if (oldest) {
-          this.assignments.delete(oldest.assigned!)
-          oldest.assigned = undefined
-          slot = oldest.status === "ready" ? oldest : undefined
-        }
-      }
-      if (!slot) return undefined
-      slot.assigned = key
-      slot.lastUsed = Date.now()
-      this.assignments.set(key, slot.id)
-      this.ensureWarm()
-      return slot
-    })
-  }
-
-  /** Waits for a warm tunnel that is already coming up, without paying for a cold registration. */
-  private async waitWarm(ms: number) {
-    const deadline = Date.now() + ms
-
-    while (Date.now() < deadline && !this.stopping) {
-      const warm = this.takeWarm()
-
-      if (warm) return warm
+    while (!this.stopping) {
+      const slot = await this.serial(async () => this.claim(key))
+      if (slot) return slot
+      if (Date.now() >= deadline) return undefined
       await sleep(250)
     }
 
     return undefined
+  }
+
+  /** One claim: the agent's own ready slot, a warm one, or the stalest ready slot owned elsewhere. */
+  private claim(key: string): Slot | undefined {
+    const currentId = this.assignments.get(key)
+    const current = currentId === undefined ? undefined : this.slots.get(currentId)
+    if (current && current.status === "ready") {
+      current.lastUsed = Date.now()
+      return current
+    }
+    if (current) this.assignments.delete(key)
+
+    const slot = this.takeWarm() ?? this.stale(key)
+    if (!slot) {
+      // A cold build can spend minutes on registration, so the caller waits outside the lock.
+      this.ensureWarm()
+      return undefined
+    }
+    slot.assigned = key
+    slot.lastUsed = Date.now()
+    this.assignments.set(key, slot.id)
+    this.ensureWarm()
+    return slot
+  }
+
+  /** The least recently used ready slot another agent owns, when the pool is at its ceiling. */
+  private stale(key: string) {
+    const oldest = this.all
+      .filter((slot) => slot.status === "ready" && slot.assigned && slot.assigned !== key)
+      .sort((a, b) => a.lastUsed - b.lastUsed)[0]
+    if (!oldest) return undefined
+    this.assignments.delete(oldest.assigned!)
+    oldest.assigned = undefined
+    return oldest
   }
 
   /** The proxy URL for an agent's model calls, or undefined when the pool is not in play. */

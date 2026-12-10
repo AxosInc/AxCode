@@ -77,8 +77,8 @@ const setup: Plugin.Setup<typeof definition> = (ctx) => {
   ctx.add(TitlebarItem, () => {
     const current = state()
 
-    // Undefined until main's updater has a version to offer. Any state that carries one is worth a
-    // pill: a download in progress had none, so the titlebar went quiet exactly while it worked.
+    // The states that name a release are the ones with something to offer: ready, downloading,
+    // download-required or installing. A state without one (idle, checking, up-to-date) is no pill.
     if (!current || !("version" in current)) return
 
     const action = updaterAction(current, windowState())
