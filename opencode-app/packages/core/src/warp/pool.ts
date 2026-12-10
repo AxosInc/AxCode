@@ -6,6 +6,7 @@ import {
   checkExit,
   endpointCandidates,
   freePort,
+  portFree,
   probeSocks,
   register,
   setRegisterPolicy,
@@ -88,12 +89,12 @@ const WARM = 4
 const DISTINCT_WARM = 2
 /** Slots at most: the traffic ceiling plus the warm bench, with headroom for growth. */
 const MAX_SLOTS = 32
-/** Endpoint attempts per slot. A device that cannot handshake also cannot handshake a ninth time. */
-const ATTEMPTS = 4
 /** Rounds per endpoint: a cold endpoint's first handshake often times out, the second completes. */
 const ENDPOINT_ROUNDS = 2
-/** A fresh WARP device can spend fifteen seconds on its first handshake; four failed tunnels that were coming up. */
-const HANDSHAKE_MS = 15_000
+/** How long one tunnel attempt waits for a real CONNECT. Ten seconds, as asked: a dead endpoint is told apart faster. */
+const HANDSHAKE_MS = 10_000
+/** One device's whole endpoint pass: past this the device is the problem, not the endpoints. */
+const PASS_MS = 20_000
 /**
  * How long a slot that just failed waits before the bench tries it again.
  *
@@ -102,8 +103,6 @@ const HANDSHAKE_MS = 15_000
  * chat keeps resending on a spent address.
  */
 const FAIL_BACKOFF_MS = 20_000
-/** Two starts failing in a row means the stored device is dead, not the endpoint: register again. */
-const FAILS_BEFORE_NEW_DEVICE = 2
 /** How long an endpoint that refused a CONNECT is tried last. */
 const DEAD_ENDPOINT_MS = 2 * 60 * 1000
 /** After the egress runs out of new addresses, how long the bench stops registering more devices. */
@@ -240,10 +239,10 @@ class Pool {
     if (this.active) return
     this.active = true
     mkdirSync(dataDir(), { recursive: true })
-    // Cloudflare counts registrations per source address, and every registration after the first goes
-    // through a live donor slot, so each one spends its own budget. Four at a time with a ten-second
-    // quiet gap was the shape of a rate limiter that never filled a bench: four at six, one second.
-    setRegisterPolicy(6, 1_000)
+    // Cloudflare counts registrations per source address, and the first try is always direct, so a
+    // batch is a short burst rather than a queue: six at a time, half a second apart. A 429 falls back
+    // to a donor tunnel, which spends that tunnel's budget instead.
+    setRegisterPolicy(6, 500)
     const saved = loadSaved()
     this.killStale(saved)
     for (const entry of saved) {
@@ -337,7 +336,13 @@ class Pool {
   }
 
   private async allocPorts(slot: Slot) {
-    if (slot.socksPort && slot.httpPort) return
+    // A saved port is only reusable if nothing holds it. An orphaned wireproxy from a previous run
+    // keeps its listener alive, and the new tunnel then cannot bind: it exits before writing a log
+    // line, the slot retries the same port on every sweep, and the pool reads as permanently broken.
+    if (slot.socksPort && slot.httpPort && (await portFree(slot.socksPort)) && (await portFree(slot.httpPort)))
+      return
+    slot.socksPort = 0
+    slot.httpPort = 0
     for (let tries = 0; tries < 20; tries++) {
       const socks = await freePort()
       const http = await freePort()
@@ -367,12 +372,16 @@ class Pool {
       stderr: "pipe",
       windowsHide: true,
     })
-    const writer = Bun.file(log).writer()
+    // Append per chunk instead of a stream writer: on Windows a writer that is never flushed left the
+    // slot logs at zero bytes, which is the one artefact that explains a tunnel that never came up.
     const pump = async (stream: ReadableStream<Uint8Array> | null) => {
       if (!stream) return
       for await (const chunk of stream) {
-        writer.write(chunk)
-        await writer.flush()
+        try {
+          appendFileSync(log, chunk)
+        } catch {
+          // A log that cannot be written must never stop a tunnel.
+        }
       }
     }
     void pump(child.stdout)
@@ -452,6 +461,22 @@ class Pool {
     }
   }
 
+  /**
+   * Whether this attempt's tunnel ever exchanged a WireGuard packet, read from wireproxy's own log.
+   *
+   * An endpoint that never answers at all and a device Cloudflare dropped look identical from the
+   * SOCKS side; this is the one place they can be told apart, and it decides whether the endpoint is
+   * marked dead for everyone or only this device is replaced.
+   */
+  private exchanged(slot: Slot) {
+    try {
+      const log = readFileSync(path.join(dataDir(), `warp-slot-${slot.id}.log`), "utf8")
+      return log.includes("Received handshake response") || log.includes("Sending keepalive packet")
+    } catch {
+      return false
+    }
+  }
+
   private async ensureHttp(slot: Slot) {
     if (slot.shim) return
     slot.shim = await startConnectProxy(slot.httpPort, slot.socksPort)
@@ -522,81 +547,103 @@ class Pool {
       slot.status = "starting"
       slot.progress = "reserving ports"
       await this.allocPorts(slot)
-      const pool = endpointCandidates(slot.profile?.endpoint ?? "", ENDPOINTS)
-      let profile = slot.profile
       let problem = ""
-      const ranked = this.rank(pool, slot)
-      const order = avoid ? [...ranked.filter((one) => one !== avoid), ...ranked.filter((one) => one === avoid)] : ranked
+      const reused = slot.profile !== undefined
 
-      for (const endpoint of order) {
-        for (let round = 0; round < ENDPOINT_ROUNDS; round++) {
-          if (!live() || slot.attempts >= ATTEMPTS) break
-          slot.attempts++
-          slot.endpoint = endpoint
-          slot.progress = `attempt ${slot.attempts}/${ATTEMPTS} · ${endpoint}`
-          if (!profile) {
-            try {
-              profile = await register(() => this.donorFor(slot))
-            } catch (error) {
-              problem = error instanceof Error ? error.message : String(error)
-              slot.error = problem
+      // Two passes: the saved device first, then a fresh registration. A device Cloudflare stopped
+      // answering fails on every endpoint, and waiting for the next sweep to notice costs minutes that
+      // a registration costs a third of a second to save.
+      for (let pass = 0; pass < 2; pass++) {
+        if (!live()) return false
+        if (pass === 1) slot.profile = undefined
+        let profile = slot.profile
+        const ranked = this.rank(endpointCandidates(profile?.endpoint ?? "", ENDPOINTS), slot)
+        const order = avoid
+          ? [...ranked.filter((one) => one !== avoid), ...ranked.filter((one) => one === avoid)]
+          : ranked
+        const deadline = Date.now() + PASS_MS
+        slot.attempts = 0
+        let stop = false
+
+        for (const endpoint of order) {
+          for (let round = 0; round < ENDPOINT_ROUNDS; round++) {
+            if (!live()) return false
+            if (Date.now() > deadline) {
+              problem = problem || `No handshake on any endpoint within ${Math.round(PASS_MS / 1000)}s.`
+              stop = true
+              break
+            }
+            slot.attempts++
+            slot.endpoint = endpoint
+            slot.progress = `attempt ${slot.attempts} · ${endpoint}`
+            if (!profile) {
+              try {
+                profile = await register(() => this.donorFor(slot))
+              } catch (error) {
+                problem = error instanceof Error ? error.message : String(error)
+                slot.error = problem
+                stop = true
+                break
+              }
               if (!live()) return false
-              await sleep(2_000)
+              slot.profile = profile
+              this.persist()
+            }
+
+            const started = Date.now()
+            const exit = await this.handshake(slot, profile, endpoint, run)
+            if (!exit) {
+              problem = slot.error || "The tunnel never came up."
+              // Only an endpoint that never exchanged a WireGuard packet is refusing: blaming it when
+              // the device is at fault poisons endpoints that work for every other slot. A tunnel that
+              // did exchange one is being rate-limited or is slow, so that endpoint gets the second round.
+              const talked = this.exchanged(slot)
+              if (!talked) this.dead.set(endpoint, Date.now() + DEAD_ENDPOINT_MS)
+              await this.stopSlot(slot)
+              if (!live()) return false
+              if (!talked) break
               continue
             }
-            if (!live()) return false
+            // The exit a provider's allowance follows is the IPv4, and a WARP session's IPv4 follows
+            // the endpoint it connected to: two slots on one endpoint leave from one address. So the
+            // IPv4 is the key, read from one lookup so it cannot answer differently per request.
+            const identity = exit.v4 || exit.v6
+            if (!identity) {
+              problem = "The tunnel did not answer an IP lookup."
+              slot.error = problem
+              await this.stopSlot(slot)
+              continue
+            }
+            this.rememberIp(endpoint, identity)
+            this.dead.delete(endpoint)
+            // A shared exit still carries traffic, and refusing it starved the bench: WARP's free
+            // egress is a handful of addresses per network, so the sixth tunnel always duplicates one
+            // of the first five. Keep the tunnel, mark it, and let the swap prefer a different address.
+            const duplicate = this.otherIps(slot).has(identity)
+            this.claims.set(slot.id, identity)
+            await this.ensureHttp(slot)
+            slot.status = "ready"
+            slot.ip = identity
+            slot.v4 = exit.v4
+            slot.v6 = exit.v6
+            slot.since = Date.now()
+            slot.progress = ""
+            slot.error = ""
             slot.profile = profile
+            slot.duplicate = duplicate
+            slot.fails = 0
+            slot.retryAt = 0
             this.persist()
+            this.record(
+              "ready",
+              `slot ${slot.id} ${identity} in ${Date.now() - started}ms${duplicate ? " (shared exit)" : ""}`,
+            )
+            return true
           }
-
-          const started = Date.now()
-          const exit = await this.handshake(slot, profile, endpoint, run)
-          if (!exit) {
-            problem = slot.error || "The tunnel never came up."
-            // A CONNECT that never answers is the endpoint refusing, not a slow start: put it at the
-            // back of every other slot's list for a few minutes instead of burning a budget on it.
-            this.dead.set(endpoint, Date.now() + DEAD_ENDPOINT_MS)
-            await this.stopSlot(slot)
-            if (!live()) return false
-            continue
-          }
-          // The exit a provider's allowance follows is the IPv4, and a WARP session's IPv4 follows
-          // the endpoint it connected to: two slots on one endpoint leave from one address. So the
-          // IPv4 is the key, read from one lookup so it cannot answer differently per request.
-          const identity = exit.v4 || exit.v6
-          if (!identity) {
-            problem = "The tunnel did not answer an IP lookup."
-            slot.error = problem
-            await this.stopSlot(slot)
-            continue
-          }
-          this.rememberIp(endpoint, identity)
-          this.dead.delete(endpoint)
-          // A shared exit still carries traffic, and refusing it starved the bench: WARP's free
-          // egress is a handful of addresses per network, so the sixth tunnel always duplicates one
-          // of the first five. Keep the tunnel, mark it, and let the swap prefer a different address.
-          const duplicate = this.otherIps(slot).has(identity)
-          this.claims.set(slot.id, identity)
-          await this.ensureHttp(slot)
-          slot.status = "ready"
-          slot.ip = identity
-          slot.v4 = exit.v4
-          slot.v6 = exit.v6
-          slot.since = Date.now()
-          slot.progress = ""
-          slot.error = ""
-          slot.profile = profile
-          slot.duplicate = duplicate
-          slot.fails = 0
-          slot.retryAt = 0
-          this.persist()
-          this.record(
-            "ready",
-            `slot ${slot.id} ${identity} in ${Date.now() - started}ms${duplicate ? " (shared exit)" : ""}`,
-          )
-          return true
+          if (stop) break
         }
-        if (slot.attempts >= ATTEMPTS) break
+        // No saved device to replace means the second pass would repeat this one exactly.
+        if (!reused) break
       }
 
       await this.stopSlot(slot)
@@ -605,10 +652,7 @@ class Pool {
       slot.error = problem || "The WARP tunnel never came up."
       slot.fails++
       slot.retryAt = Date.now() + FAIL_BACKOFF_MS
-      // The endpoint is not the problem when every endpoint fails: the device is. Drop it so the
-      // next start registers a fresh one instead of replaying a key Cloudflare no longer answers.
-      if (slot.fails >= FAILS_BEFORE_NEW_DEVICE) slot.profile = undefined
-      this.record("failed", `slot ${slot.id}: ${slot.error}${slot.fails >= FAILS_BEFORE_NEW_DEVICE ? " (new device next)" : ""}`)
+      this.record("failed", `slot ${slot.id}: ${slot.error}`)
       return false
     } catch (error) {
       await this.stopSlot(slot)
@@ -617,7 +661,6 @@ class Pool {
       slot.error = error instanceof Error ? error.message : String(error)
       slot.fails++
       slot.retryAt = Date.now() + FAIL_BACKOFF_MS
-      if (slot.fails >= FAILS_BEFORE_NEW_DEVICE) slot.profile = undefined
       this.record("failed", `slot ${slot.id}: ${slot.error}`)
       return false
     } finally {
@@ -699,43 +742,52 @@ class Pool {
     this.warming = true
     void (async () => {
       try {
-        // Three cold builds in a row that fail is a registration problem, not a slot problem: stop
-        // and try again on the next sweep instead of spending the whole Cloudflare budget. A pass
-        // never touches a slot twice and skips anything in backoff, so one dead tunnel cannot eat the
-        // sweep and leave the bench empty.
         let failures = 0
         let duplicates = 0
         const touched = new Set<number>()
-        for (let tries = 0; tries < 24 && !this.stopping; tries++) {
+        // Three tunnels at a time, and a pass never touches a slot twice: a bench of four is warm about
+        // a second and a half after activation instead of six, and one dead slot can no longer eat the
+        // whole pass before the others are even tried.
+        while (!this.stopping && failures < 6) {
           if (this.benchFull()) break
-          const now = Date.now()
-          const idle = this.all.find(
-            (slot) =>
-              !slot.assigned &&
-              slot.status !== "ready" &&
-              !this.busy.has(slot.id) &&
-              !touched.has(slot.id) &&
-              slot.retryAt <= now,
-          )
-          const slot =
-            idle ?? (Date.now() >= this.growPauseUntil ? this.addSlot() : undefined)
-          if (!slot) break
-          touched.add(slot.id)
-          if (await this.startSlot(slot)) {
-            failures = 0
-            // Three builds in a row that all landed on an address the bench already holds means the
-            // egress has no new address to give right now. Keep the tunnels, stop growing for a while:
-            // a fourth registration buys the same address and spends the budget for it.
-            duplicates = slot.duplicate ? duplicates + 1 : 0
-            if (!slot.duplicate) this.growPauseUntil = 0
-            if (duplicates < 3) continue
+          // Three builds in a row that all landed on an address the bench already holds means the
+          // egress has no new address to give right now: stop registering for a while.
+          if (duplicates >= 3) {
             this.growPauseUntil = Date.now() + GROW_PAUSE_MS
             break
           }
-          failures++
-          // A record that just failed has no saved device worth keeping: drop it, not just the tunnel.
-          if (!idle) this.slots.delete(slot.id)
-          if (failures >= 3) break
+          const batch: { slot: Slot; fresh: boolean }[] = []
+          while (batch.length < 3) {
+            const now = Date.now()
+            const idle = this.all.find(
+              (slot) =>
+                !slot.assigned &&
+                slot.status !== "ready" &&
+                !this.busy.has(slot.id) &&
+                !touched.has(slot.id) &&
+                slot.retryAt <= now,
+            )
+            const fresh = !idle && now >= this.growPauseUntil
+            const slot = idle ?? (fresh ? this.addSlot() : undefined)
+            if (!slot) break
+            touched.add(slot.id)
+            batch.push({ slot, fresh })
+          }
+          if (!batch.length) break
+          const results = await Promise.allSettled(batch.map((entry) => this.startSlot(entry.slot)))
+          for (let index = 0; index < batch.length; index++) {
+            const entry = batch[index]!
+            const result = results[index]!
+            if (result.status !== "fulfilled" || !result.value) {
+              failures++
+              // A record that just failed has no saved device worth keeping: drop it, not just the tunnel.
+              if (entry.fresh) this.slots.delete(entry.slot.id)
+              continue
+            }
+            failures = 0
+            duplicates = entry.slot.duplicate ? duplicates + 1 : 0
+            if (!entry.slot.duplicate) this.growPauseUntil = 0
+          }
         }
       } finally {
         this.warming = false

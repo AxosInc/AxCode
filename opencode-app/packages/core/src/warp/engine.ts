@@ -43,7 +43,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
  *    exit and gets its own rate budget instead of stacking onto this machine's.
  */
 let batchSize = 4
-let batchDelayMs = 10_000
+let batchDelayMs = 500
 let batchGateUntil = 0
 let batchDone = 0
 let active = 0
@@ -59,10 +59,10 @@ async function acquire() {
   if (active >= batchSize) await new Promise<void>((resolve) => waiting.push(resolve))
   const wait = Math.max(batchGateUntil - Date.now(), coolUntil - Date.now(), 0)
   if (wait > 0) await sleep(wait)
-  const index = active
+  // No per-slot stagger any more: a registration is one POST, and tenths of a second matter to a bench
+  // that has to be warm before the next request fails. Cloudflare's 429 is the only brake that counts,
+  // and it is handled where it arrives.
   active++
-  // Spread a batch: Cloudflare counts a burst, not a batch.
-  if (index > 0) await sleep(index * 2_000)
 }
 
 function release() {
@@ -174,6 +174,10 @@ async function registerOnce(donorPort?: number): Promise<Profile> {
 /**
  * Registers a WARP device. `donor` is a running slot's SOCKS5 port; resolving it lazily keeps a
  * slot that rotated during the batch wait from being used by mistake.
+ *
+ * The first try always goes direct: one POST, about a third of a second. A donor tunnel carries the
+ * retries, so a Cloudflare rate limit on this machine's address costs the second attempt instead of
+ * the first. Spawning curl through SOCKS on every registration is what made the bench take minutes.
  */
 export function register(donor?: number | (() => number | undefined)): Promise<Profile> {
   return (async () => {
@@ -183,16 +187,16 @@ export function register(donor?: number | (() => number | undefined)): Promise<P
       let lastError = "unknown"
       for (let attempt = 1; attempt <= 3; attempt++) {
         try {
-          return await registerOnce(pick())
+          return await registerOnce(attempt === 1 ? undefined : pick())
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error)
           lastError = message
           if (!message.includes("429")) {
             if (attempt >= 2) throw error
-            await sleep(1_000 * attempt)
+            await sleep(250 * attempt)
             continue
           }
-          coolUntil = Math.max(coolUntil, Date.now() + 60_000)
+          coolUntil = Math.max(coolUntil, Date.now() + 20_000)
           if (attempt >= 3) throw new Error(message)
           await sleep(Math.max(coolUntil - Date.now(), 0))
         }
@@ -343,6 +347,21 @@ export function freePort(): Promise<number> {
       const port = address.port
       server.close(() => resolve(port))
     })
+  })
+}
+
+/**
+ * Whether this local port can be bound right now.
+ *
+ * `freePort` asks the OS for one, which is always free; a port remembered from a previous run is not.
+ * An orphaned wireproxy keeps its listener after the process that spawned it died, and a tunnel that
+ * cannot bind exits before it writes anything, which reads as "no handshake" forever.
+ */
+export function portFree(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const server = createServer()
+    server.once("error", () => resolve(false))
+    server.listen(port, "127.0.0.1", () => server.close(() => resolve(true)))
   })
 }
 
