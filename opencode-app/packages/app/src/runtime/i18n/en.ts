@@ -1673,7 +1673,7 @@ export const dict = {
   "settings.background.kind.animation": "Animations",
   "settings.background.apply": "Apply",
   "settings.background.revert": "Revert",
-  "settings.background.applied": "Applying to the background",
+  "settings.background.applied": "Applied to the background",
   "settings.background.draft": "Preview only, not applied",
   "settings.background.preview": "Animation preview",
   "settings.background.preview.hint":

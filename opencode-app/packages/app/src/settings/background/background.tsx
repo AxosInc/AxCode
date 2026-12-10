@@ -2,7 +2,6 @@ import { Button } from "@axcode/ui/button"
 import { Select } from "@axcode/ui/select"
 import { Switch } from "@axcode/ui/switch"
 import { For, Show, createEffect, createSignal, onCleanup, type Component } from "solid-js"
-import { createStore } from "solid-js/store"
 import { useLanguage } from "@/runtime/i18n/language"
 import { SettingsList } from "@/settings/list"
 import { SettingsRow } from "@/settings/row"
@@ -79,14 +78,14 @@ const same = (a: AnimationSettings, b: AnimationSettings) => JSON.stringify(a) =
  */
 export const SettingsBackground: Component = () => {
   const language = useLanguage()
-  const [state, setState] = createStore({ applied: getAnimation(), draft: getAnimation() })
-  // Two copies of the same shape: the applied wall and the draft the preview follows.
-  const applied = () => state.applied
-  const draft = () => state.draft
-  const setDraft = (next: AnimationSettings) => setState("draft", next)
-  const setApplied = (next: AnimationSettings) => setState("applied", next)
+  // Two separate copies: a store would merge into the object both properties shared, so a draft
+  // change would land on the applied wall too and Apply would never be offered.
+  const [applied, setApplied] = createSignal<AnimationSettings>(getAnimation())
+  const [draft, setDraft] = createSignal<AnimationSettings>({ ...getAnimation() })
   const [preview, setPreview] = createSignal<Animation>()
-  let canvas: HTMLCanvasElement | undefined
+  // A signal, not a plain variable: the canvas is created with the animation kind, and the preview
+  // must start whenever it appears, not only when the page first rendered.
+  const [canvas, setCanvas] = createSignal<HTMLCanvasElement>()
 
   const update = (patch: Partial<AnimationSettings>) => {
     setDraft({ ...draft(), ...patch })
@@ -140,10 +139,12 @@ export const SettingsBackground: Component = () => {
 
   createEffect(() => {
     // The canvas only exists while the animation kind is chosen, so the preview is created with it.
-    if (kind() !== "animation" || !canvas) return
+    const element = canvas()
+
+    if (kind() !== "animation" || !element) return
 
     const animation = createAnimation({
-      canvas,
+      canvas: element,
       read: draft,
       preview: true,
       onCycle: (preset, colors) => update({ preset, colors }),
@@ -228,7 +229,7 @@ export const SettingsBackground: Component = () => {
         <Show when={kind() === "animation"}>
           <div class="settings-section">
             <canvas
-              ref={canvas}
+              ref={setCanvas}
               class="aspect-[16/9] w-full rounded-2xl border border-v2-border-border-muted bg-v2-background-bg-layer-02"
               aria-label={language.t("settings.background.preview")}
             />
