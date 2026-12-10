@@ -11,6 +11,7 @@ import { DialogServer } from "@/servers/connect/dialog"
 import { LocationProvider } from "@/workspaces/location"
 import { SettingsGeneral } from "./general/general"
 import { SettingsAppearance } from "./appearance/appearance"
+import { SettingsBackground } from "./background/background"
 import { SettingsAmbience } from "./ambience/ambience"
 import { SettingsPets } from "./pets/pets"
 import { experimentalSettingsAvailable, SettingsExperimental } from "./experimental/experimental"
@@ -44,6 +45,7 @@ import "@/settings/settings.css"
 const rootClientTabs = [
   { value: "general", icon: pageIcons.general, label: "settings.tab.preferences" },
   { value: "appearance", icon: pageIcons.appearance, label: "settings.general.section.appearance" },
+  { value: "background", icon: pageIcons.background, label: "settings.background.title" },
   { value: "ambience", icon: pageIcons.ambience, label: "settings.tab.ambience" },
   { value: "pets", icon: pageIcons.pets, label: "settings.tab.pets" },
   { value: "notifications", icon: pageIcons.notifications, label: "settings.tab.notifications" },
@@ -270,6 +272,9 @@ function RootSettings() {
       </SettingsPanel>
       <SettingsPanel value="appearance">
         <SettingsAppearance />
+      </SettingsPanel>
+      <SettingsPanel value="background">
+        <SettingsBackground />
       </SettingsPanel>
       <SettingsPanel value="ambience">
         <SettingsAmbience />

@@ -1,6 +1,8 @@
 // Custom background image, custom text color and the moving "rainbow" colors of OpenCode Infinite. Everything lives in the renderer:
 // the image is stored (downscaled) in localStorage, and the surfaces are made translucent by overriding their color
 // variables inline, so the image shows through and the theme keeps working.
+import { animationOn, applyAnimation, destroy as destroyAnimation, setAnimation } from "./background-animation"
+
 const KEY_IMAGE = "infinite-bg"
 const KEY_OPACITY = "infinite-bg-opacity"
 const KEY_DIALOG_OPACITY = "infinite-dialog-opacity"
@@ -85,6 +87,8 @@ export const getBackground = () => ({
   fit: read(KEY_FIT) === "fit" ? ("fit" as const) : ("fill" as const),
   blur: Math.min(100, Math.max(0, Math.round(Number(read(KEY_BLUR) ?? 0)) || 0)),
   paused: read(KEY_PAUSED) === "true",
+  // An animated wall owns the layer whenever one is applied, even if a picture is still saved behind it.
+  animation: animationOn(),
 })
 
 const clampOpacity = (value: number) => (Number.isFinite(value) ? Math.min(100, Math.max(0, Math.round(value))) : 78)
@@ -248,14 +252,16 @@ export function applyBackground() {
   const look = getBackground()
   for (const name of PAINTED) root.style.removeProperty(name)
   // body and #root paint the same deep color under everything; without a picture they keep it.
+  const picture = look.image || look.animation
   const frame = [document.body, document.getElementById("root")]
-  for (const element of frame) element?.style.setProperty("background-color", look.image ? "transparent" : "")
+  for (const element of frame) element?.style.setProperty("background-color", picture ? "transparent" : "")
   surfaceAlpha = 100
   // The settings window repaints every fill from its solid color at the window opacity.
   const solid = getComputedStyle(root)
   paintSettings(PAINTED.map((name) => [name, solid.getPropertyValue(name).trim()]))
+  applyAnimation()
   paintWallpaper(look)
-  if (!look.image) return
+  if (!picture) return
   // Two translucent layers (window and panel) stack over the picture, so each one gets the alpha that adds up to the setting.
   const alpha = Math.round((1 - Math.sqrt(1 - look.opacity / 100)) * 100)
   surfaceAlpha = alpha
@@ -279,7 +285,8 @@ function paintSettings(fills: string[][]) {
 // One fixed layer under the whole app holds the picture or the looping, muted video, so both can be blurred and fitted.
 function paintWallpaper(look: ReturnType<typeof getBackground>) {
   const existing = document.getElementById("infinite-wallpaper")
-  if (!look.image) {
+  // An animated wall owns the layer, so the picture goes even if one is still saved for later.
+  if (!look.image || look.animation) {
     existing?.remove()
     return
   }
@@ -366,6 +373,8 @@ export function clearBackground() {
     localStorage.removeItem(KEY_IMAGE)
   } catch {}
   void saveVideo(undefined).catch(() => {})
+  if (animationOn()) setAnimation({ mode: "none" })
+  destroyAnimation()
   applyBackground()
 }
 

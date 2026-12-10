@@ -3,6 +3,7 @@
 export type SettingsRootTab =
   | "general"
   | "appearance"
+  | "background"
   | "ambience"
   | "pets"
   | "notifications"
@@ -60,6 +61,7 @@ export type SettingsTransientView = Pick<SettingsView, "target" | "searchActivat
 const rootTabs: Record<SettingsRootTab, true> = {
   general: true,
   appearance: true,
+  background: true,
   ambience: true,
   pets: true,
   notifications: true,

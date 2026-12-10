@@ -1612,9 +1612,34 @@ export const dict = {
   "settings.remote.remove": "Remove",
   "settings.remote.saved": "Saved",
 
-  "settings.warp.title": "WARP pool",
+  "settings.warp.title": "IP Rotation",
   "settings.warp.description":
-    "Every tunnel the built-in WARP engine keeps for model calls, with the exit it is on and what the pool did lately",
+    "Every tunnel the built-in WARP engine keeps for model calls, and the connections the bottom bar offers",
+  "settings.warp.tabs.basic": "Basic",
+  "settings.warp.tabs.advanced": "Advanced",
+  "settings.warp.bar.title": "Bottom bar",
+  "settings.warp.bar.description": "What the connection strip shows and how much of it there is.",
+  "settings.warp.bar.modes.title": "Show every connection",
+  "settings.warp.bar.modes.description":
+    "Off: only Auto and None show in the bottom bar. On: adds WARP, Tor, Proxy, SOCKS5, Psiphon, Lantern, URnetwork, Mullvad and Windscribe, plus the Advanced group.",
+  "settings.warp.bar.detail.title": "Full detail",
+  "settings.warp.bar.detail.description":
+    "On: IP, timings and what was resumed. Off: the connection and a one-word state.",
+  "settings.warp.dictation.title": "Microphone next to Send",
+  "settings.warp.dictation.description":
+    "Windows voice typing (Win+H) inside the message box. Talk and your words are typed into the message you are writing; press Enter yourself to send.",
+  "settings.warp.proxy.title": "Proxies",
+  "settings.warp.proxy.description":
+    "One proxy or a whole list: host:port, host:port:user:password or http://user:password@host:port, separated by lines, spaces or commas. HTTP proxies only; SOCKS5 goes below. A rotating proxy goes in the list too. Empty means the free list. Used by the Proxy choice in the bottom bar.",
+  "settings.warp.socks.title": "SOCKS5 servers",
+  "settings.warp.socks.description":
+    "What the SOCKS5 choice in the bottom bar connects through: host:port, host:port:user:password, socks5://host:port or socks5://user:password@host:port, one per line. They are only reachable from this computer.",
+  "settings.warp.used.title": "Used IPs",
+  "settings.warp.used.description":
+    "Moving to another route when this one runs out of clean IPs is what Auto does.",
+  "settings.warp.vpn.title": "VPN locations",
+  "settings.warp.vpn.description":
+    "Mullvad or Windscribe locations to switch between, separated by commas. Empty means the defaults.",
   "settings.warp.state.title": "Pool",
   "settings.warp.state.description":
     "The pool is on only while the built-in engine is selected and WARP is connected, so a limit on a chat is answered by a swap instead of a stop",
@@ -1638,6 +1663,88 @@ export const dict = {
   "settings.warp.events.description":
     "Newest first. A spent allowance lands as limit, and the swap that followed it lands as rotate",
 
+  "settings.background.title": "Background",
+  "settings.background.description":
+    "What is behind the window: a picture or video of your own, or an animated wall drawn live",
+  "settings.background.kind.title": "Kind",
+  "settings.background.kind.description":
+    "A picture stays still or loops as it was saved. An animation is drawn every frame from a shader, so it never repeats exactly",
+  "settings.background.kind.picture": "Picture or video",
+  "settings.background.kind.animation": "Animations",
+  "settings.background.apply": "Apply",
+  "settings.background.revert": "Revert",
+  "settings.background.applied": "Applying to the background",
+  "settings.background.draft": "Preview only, not applied",
+  "settings.background.preview": "Animation preview",
+  "settings.background.preview.hint":
+    "The preview follows every change at once. The background itself only changes when you press Apply.",
+  "settings.background.picture.hint":
+    "A picture or a video is stored in this app only. PNG, JPG, GIF, WebP, MP4 or WebM.",
+  "settings.background.mode.title": "Animation",
+  "settings.background.mode.description":
+    "Each animation is a mode with its own colours and flow. The preview shows the mode you pick",
+  "settings.background.mode.brushed": "Brushed Light",
+  "settings.background.mode.brushed.description":
+    "Soft brushing light over a dark field: light streaks follow the flow, the palette carries the mood",
+  "settings.background.mode.choose": "Use this mode",
+  "settings.background.mode.chosen": "In use",
+  "settings.background.mode.pick.title": "Mode",
+  "settings.background.mode.pick.description":
+    "The look of the wall. Every mode takes the same five colour stops and the same flow settings",
+  "settings.background.colors.title": "Colors",
+  "settings.background.colors.description":
+    "Five stops, dark to light. A preset fills all five; picking a colour by hand makes it Custom",
+  "settings.background.colors.preset.title": "Preset",
+  "settings.background.colors.preset.description": "A ready palette, or Custom once you change a stop",
+  "settings.background.colors.custom": "Custom",
+  "settings.background.colors.default": "The mode's own palette",
+  "settings.background.preset.original": "Original",
+  "settings.background.preset.sunset": "Sunset",
+  "settings.background.preset.aurora": "Aurora",
+  "settings.background.preset.ocean": "Ocean",
+  "settings.background.preset.mono": "Mono",
+  "settings.background.preset.ember": "Ember",
+  "settings.background.colors.stops.title": "Stops",
+  "settings.background.colors.stops.description": "Darkest first, brightest last. The wall takes its colours from these five",
+  "settings.background.colors.stop": "Color stop {{count}}",
+  "settings.background.colors.cycle.title": "Cycle the presets",
+  "settings.background.colors.cycle.description":
+    "Moves to the next preset every twelve seconds, easing across in eight",
+  "settings.background.flow.title": "Flow",
+  "settings.background.flow.description": "How the light moves and how much of it there is",
+  "settings.background.speed.title": "Speed",
+  "settings.background.speed.description": "How fast the streaks travel",
+  "settings.background.streaks.title": "Streaks",
+  "settings.background.streaks.description": "Strength of the brushed light",
+  "settings.background.softness.title": "Softness",
+  "settings.background.softness.description": "Length of each brush stroke",
+  "settings.background.detail.title": "Detail",
+  "settings.background.detail.description": "Grain of the paper under the light",
+  "settings.background.contrast.title": "Contrast",
+  "settings.background.contrast.description": "How far the darks and the lights separate",
+  "settings.background.glow.title": "Bottom glow",
+  "settings.background.glow.description": "Light pooling toward the bottom of the window",
+  "settings.background.seed.title": "Seed",
+  "settings.background.seed.description": "The same seed draws the same wall every time; 7 is the original",
+  "settings.background.seed.shuffle": "Shuffle",
+  "settings.background.pause.title": "Pause",
+  "settings.background.pause.description": "Hold the current frame. It resumes where it stopped",
+  "settings.background.render.title": "Rendering",
+  "settings.background.render.description": "Cost of the wall. A lower quality and a frame cap keep the editor smooth",
+  "settings.background.render.resolution.title": "Resolution",
+  "settings.background.render.resolution.description":
+    "Native follows the window, including high-density screens. A fixed size scales to fit",
+  "settings.background.render.native": "Native (fit the window)",
+  "settings.background.render.quality.title": "Flow quality",
+  "settings.background.render.quality.description":
+    "Lines the flow is drawn at. The colours are painted at full size either way",
+  "settings.background.render.quality.light": "Light",
+  "settings.background.render.quality.balanced": "Balanced",
+  "settings.background.render.quality.fine": "Fine",
+  "settings.background.render.fps.title": "Frame cap",
+  "settings.background.render.fps.description":
+    "Frames per second the wall is allowed to draw. Uncapped follows the display",
+  "settings.background.render.uncapped": "Uncapped",
   "settings.autoJb.title": "Auto JB",
   "settings.autoJb.description":
     "Give a model its own Markdown file of extra instructions, chosen here and attached to every request that model runs",

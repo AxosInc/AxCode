@@ -38,7 +38,7 @@ const field =
   "w-full px-3.5 py-2.5 rounded-xl text-13-regular bg-v2-background-bg-layer-02 text-v2-text-text-base border border-v2-border-border-muted focus:outline-none focus:border-v2-background-bg-accent"
 
 // A bordered group with a title and one line saying what it does. Every tab uses it, so the dialog reads the same everywhere.
-function Card(props: { title: string; hint?: string; children: JSX.Element }) {
+export function Card(props: { title: string; hint?: string; children: JSX.Element }) {
   return (
     <section class="group flex flex-col gap-4 rounded-2xl border border-v2-border-border-muted bg-v2-background-bg-layer-01 p-5 transition-colors hover:border-v2-border-border-base">
       <div class="flex flex-col gap-1">
@@ -53,7 +53,7 @@ function Card(props: { title: string; hint?: string; children: JSX.Element }) {
 }
 
 // One setting that is on or off: the words on the left, the switch on the right. Same shape for every boolean.
-function ToggleRow(props: { title: string; hint?: string; checked: boolean; onChange: (next: boolean) => void; disabled?: boolean }) {
+export function ToggleRow(props: { title: string; hint?: string; checked: boolean; onChange: (next: boolean) => void; disabled?: boolean }) {
   return (
     <div class="flex items-start justify-between gap-6 rounded-xl bg-v2-background-bg-layer-02 px-4 py-3">
       <div class="flex min-w-0 flex-col gap-0.5">
@@ -397,7 +397,7 @@ function SoundChannelRow(props: {
   )
 }
 
-function ProxySection() {
+export function ProxySection() {
   const infinite = usePlatform().infinite
   const [custom, setCustom] = createSignal("")
   const [url, setUrl] = createSignal("")
@@ -537,7 +537,7 @@ function ProxySection() {
 }
 
 // Which WARP the app drives: Cloudflare's own client, the tunnel built into OpenCode, or whichever is there.
-function WarpEngineSection() {
+export function WarpEngineSection() {
   const infinite = usePlatform().infinite
   const [engine, setEngine] = createSignal<"auto" | "client" | "builtin">("auto")
   const [stable, setStable] = createSignal(false)
@@ -622,7 +622,7 @@ function WarpEngineSection() {
   )
 }
 
-function UsedIpsSection() {
+export function UsedIpsSection() {
   const infinite = usePlatform().infinite
   const [burned, setBurned] = createSignal(0)
   const [note, setNote] = createSignal<string>()
@@ -651,7 +651,7 @@ function UsedIpsSection() {
   )
 }
 
-function SocksSection() {
+export function SocksSection() {
   const infinite = usePlatform().infinite
   const [text, setText] = createSignal("")
   const [note, setNote] = createSignal<string>()
@@ -807,7 +807,7 @@ function DialogOpacitySection() {
 }
 
 // Your own picture behind the window; the opacity is how much of the normal interface color stays over it.
-function BackgroundSection() {
+export function BackgroundSection() {
   const [look, setLook] = createSignal(getBackground())
   const [note, setNote] = createSignal<string | undefined>()
   let file: HTMLInputElement | undefined
@@ -984,7 +984,7 @@ function Swatches(props: { colors: [string, string][]; value: string; onPick: (v
   )
 }
 
-function AccentColorSection() {
+export function AccentColorSection() {
   const [color, setColor] = createSignal(getAccentColor())
   const pick = (value: string) => {
     setAccentColor(value)
@@ -1009,7 +1009,7 @@ function AccentColorSection() {
   )
 }
 
-function LookFileSection() {
+export function LookFileSection() {
   const [note, setNote] = createSignal<string | undefined>()
   let file: HTMLInputElement | undefined
   return (
@@ -1051,7 +1051,7 @@ function LookFileSection() {
   )
 }
 
-function TextColorSection() {
+export function TextColorSection() {
   const [color, setColor] = createSignal(getTextColor())
   const pick = (value: string) => {
     setTextColor(value)
@@ -1082,7 +1082,7 @@ function TextColorSection() {
   )
 }
 
-function ComposerBoxSection() {
+export function ComposerBoxSection() {
   const [color, setColor] = createSignal(getComposerColor())
   const [opacity, setOpacity] = createSignal(getComposerOpacity())
   const [border, setBorder] = createSignal(getComposerBorder())
@@ -1148,7 +1148,7 @@ function ComposerBoxSection() {
   )
 }
 
-function RecoveryBoxSection() {
+export function RecoveryBoxSection() {
   const [color, setColor] = createSignal(getRecoveryColor())
   const [opacity, setOpacity] = createSignal(getRecoveryOpacity())
   const pick = (value: string) => {
@@ -1193,7 +1193,7 @@ function RecoveryBoxSection() {
 }
 
 // Optional URL that changes the IP when opened; Proxy mode calls it before each rotation.
-function ChangeIpSection() {
+export function ChangeIpSection() {
   const infinite = usePlatform().infinite
   const [rotateUrl, setRotateUrl] = createSignal("")
   const [note, setNote] = createSignal<string>()
@@ -1240,7 +1240,7 @@ function ChangeIpSection() {
   )
 }
 
-function VpnLocationsSection() {
+export function VpnLocationsSection() {
   const infinite = usePlatform().infinite
   const [locations, setLocations] = createSignal("")
   const [note, setNote] = createSignal<string>()
@@ -1447,7 +1447,7 @@ function GoalRecoveryField() {
 
 // Basic: the connection itself is picked in the bottom bar. Here are the settings that change how it behaves.
 // Restore defaults: free proxy list, Auto-rotate on, no background, theme text color; the theme itself is kept.
-function BasicSection() {
+export function BasicSection() {
   const infinite = usePlatform().infinite
   const [note, setNote] = createSignal<{ ok: boolean; text: string }>()
   const [busy, setBusy] = createSignal(false)
@@ -1540,7 +1540,7 @@ const rainbowTargets: { id: RainbowTarget; label: string }[] = [
 ]
 
 // Only the rainbow theme reads this: the letters or the window change color, never the buttons and borders.
-function RainbowSection() {
+export function RainbowSection() {
   const [target, setTarget] = createSignal<RainbowTarget>(getRainbow())
   const pick = (id: RainbowTarget) => {
     setRainbow(id)

@@ -5,6 +5,7 @@ import type { SettingsRootTab } from "./surface"
 export const pageIcons = {
   general: "sliders",
   appearance: "appearance",
+  background: "photo",
   ambience: "photo",
   pets: "models",
   notifications: "notifications",
@@ -25,6 +26,7 @@ export const pageIcons = {
 export const pageLabels = {
   general: "settings.tab.preferences",
   appearance: "settings.general.section.appearance",
+  background: "settings.background.title",
   ambience: "settings.tab.ambience",
   pets: "settings.tab.pets",
   notifications: "settings.tab.notifications",
