@@ -20,6 +20,7 @@ export const WarpSlot = Schema.Struct({
   endpoint: Schema.String,
   since: Schema.Number,
   attempts: Schema.Int,
+  progress: Schema.String,
   error: Schema.String,
 }).annotate({ identifier: "Warp.Slot" })
 export type WarpSlot = typeof WarpSlot.Type
@@ -35,6 +36,8 @@ export const WarpState = Schema.Struct({
   enabled: Schema.Boolean,
   active: Schema.Boolean,
   warm: Schema.Int,
+  busy: Schema.Boolean,
+  standing: Schema.Int,
   slots: Schema.Array(WarpSlot),
   events: Schema.Array(WarpEvent),
 }).annotate({ identifier: "Warp.State" })

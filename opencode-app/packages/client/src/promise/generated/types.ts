@@ -25,6 +25,7 @@ export type WarpSlot = {
   endpoint: string
   since: number
   attempts: number
+  progress: string
   error: string
 }
 
@@ -530,6 +531,8 @@ export type WarpState = {
   enabled: boolean
   active: boolean
   warm: number
+  busy: boolean
+  standing: number
   slots: Array<WarpSlot>
   events: Array<WarpEvent>
 }

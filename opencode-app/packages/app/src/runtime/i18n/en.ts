@@ -1618,7 +1618,8 @@ export const dict = {
   "settings.warp.state.title": "Pool",
   "settings.warp.state.description":
     "The pool is on only while the built-in engine is selected and WARP is connected, so a limit on a chat is answered by a swap instead of a stop",
-  "settings.warp.state.on": "On · {{count}} tunnels · {{warm}} kept warm",
+  "settings.warp.state.on": "On · {{count}} tunnels · {{standing}} of {{warm}} warm",
+  "settings.warp.state.busy": " · building",
   "settings.warp.state.off": "Off · model calls leave on this machine's own address",
   "settings.warp.loading": "Reading the pool…",
   "settings.warp.rotateAll": "Rotate everything",
@@ -1630,6 +1631,8 @@ export const dict = {
     "A tunnel's IPv4 follows the endpoint it connected to, so two rows on one IPv4 came through one endpoint and the provider sees one address",
   "settings.warp.slots.exit": "Exit",
   "settings.warp.slots.agent": "Agent",
+  "settings.warp.slots.attempt": "Attempt {{count}}",
+  "settings.warp.slots.noExit": "The tunnel never came up",
   "settings.warp.free": "warm",
   "settings.warp.events.title": "Recent events",
   "settings.warp.events.description":

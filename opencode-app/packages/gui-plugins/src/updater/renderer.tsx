@@ -76,17 +76,21 @@ const setup: Plugin.Setup<typeof definition> = (ctx) => {
 
   ctx.add(TitlebarItem, () => {
     const current = state()
-    const installing = current?.status === "installing"
-    const ready = current?.status === "ready" || current?.status === "download-required"
 
-    if (!ready && !installing) return
+    // Undefined until main's updater has a version to offer. Any state that carries one is worth a
+    // pill: a download in progress had none, so the titlebar went quiet exactly while it worked.
+    if (!current || !("version" in current)) return
+
+    const action = updaterAction(current, windowState())
+    const running = current.status === "downloading" || current.status === "installing"
 
     return {
       id: "update",
-      label: ctx.t("status.label"),
-      title: ctx.t(updaterAction(current, windowState()).label),
-      busy: installing,
-      run: () => act("install"),
+      // The release it is about, not a bare word: the pill says which build is waiting.
+      label: current.version,
+      title: ctx.t(action.label),
+      busy: running,
+      run: action.run ? () => act(action.run) : undefined,
     }
   })
 
