@@ -175,6 +175,7 @@ export const SettingsWarp: Component = () => {
                             count: current().slots.length,
                             standing: current().standing,
                             warm: current().warm,
+                            distinct: current().distinct,
                           })
                         : language.t("settings.warp.state.off")}
                       <Show when={current().busy}>

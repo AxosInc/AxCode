@@ -1643,7 +1643,7 @@ export const dict = {
   "settings.warp.state.title": "Pool",
   "settings.warp.state.description":
     "The pool is on only while the built-in engine is selected and WARP is connected, so a limit on a chat is answered by a swap instead of a stop",
-  "settings.warp.state.on": "On · {{count}} tunnels · {{standing}} of {{warm}} warm",
+  "settings.warp.state.on": "On · {{count}} tunnels · {{standing}} of {{warm}} warm, {{distinct}} address(es)",
   "settings.warp.state.busy": " · building",
   "settings.warp.state.off": "Off · model calls leave on this machine's own address",
   "settings.warp.loading": "Reading the pool…",

@@ -53,6 +53,12 @@ type Slot = {
   /** What the current attempt is doing, so a slot that is still starting says why. */
   progress: string
   error: string
+  /** When the bench may try this slot again after a failure. */
+  retryAt: number
+  /** Consecutive failed starts, reset by a ready one; the stored device is dropped after two. */
+  fails: number
+  /** This tunnel egresses from an address another live slot already holds. Usable, worth less. */
+  duplicate: boolean
   /** Bumped whenever a start begins, so an attempt that was overtaken stops touching the slot. */
   run: number
 }
@@ -72,14 +78,38 @@ const ENDPOINTS = [
 
 /** Verified, unassigned tunnels kept ready for an instant swap. */
 const WARM = 4
+/**
+ * Exits a swap must have behind it, counted by address rather than slot.
+ *
+ * WARP's free egress is a small shared set per network, so four tunnels can easily be two addresses.
+ * The bench depth is what an agent swaps onto; this is what a *different* address behind it is worth,
+ * and a bench that only ever held one address would swap an agent onto the exit it just spent.
+ */
+const DISTINCT_WARM = 2
 /** Slots at most: the traffic ceiling plus the warm bench, with headroom for growth. */
 const MAX_SLOTS = 32
-/** Endpoint attempts per slot before it reports the duplicate it is holding. */
-const ATTEMPTS = 8
+/** Endpoint attempts per slot. A device that cannot handshake also cannot handshake a ninth time. */
+const ATTEMPTS = 4
 /** Rounds per endpoint: a cold endpoint's first handshake often times out, the second completes. */
 const ENDPOINT_ROUNDS = 2
 /** A fresh WARP device can spend fifteen seconds on its first handshake; four failed tunnels that were coming up. */
 const HANDSHAKE_MS = 15_000
+/**
+ * How long a slot that just failed waits before the bench tries it again.
+ *
+ * Without this the bench picks the lowest-numbered broken slot every pass, spends its whole budget on
+ * it, gives up, and leaves the bench empty: the panel then reads "no warm slot yet" forever while the
+ * chat keeps resending on a spent address.
+ */
+const FAIL_BACKOFF_MS = 20_000
+/** Two starts failing in a row means the stored device is dead, not the endpoint: register again. */
+const FAILS_BEFORE_NEW_DEVICE = 2
+/** How long an endpoint that refused a CONNECT is tried last. */
+const DEAD_ENDPOINT_MS = 2 * 60 * 1000
+/** After the egress runs out of new addresses, how long the bench stops registering more devices. */
+const GROW_PAUSE_MS = 5 * 60 * 1000
+/** How long a swap waits for the bench to produce a tunnel before it lets the resend keep its exit. */
+const ROTATE_WAIT_MS = 10_000
 /** How long an agent's first call waits for a tunnel before it goes out on its own address instead. */
 const ASSIGN_WAIT_MS = 8_000
 /**
@@ -210,7 +240,10 @@ class Pool {
     if (this.active) return
     this.active = true
     mkdirSync(dataDir(), { recursive: true })
-    setRegisterPolicy(4, 10_000)
+    // Cloudflare counts registrations per source address, and every registration after the first goes
+    // through a live donor slot, so each one spends its own budget. Four at a time with a ten-second
+    // quiet gap was the shape of a rate limiter that never filled a bench: four at six, one second.
+    setRegisterPolicy(6, 1_000)
     const saved = loadSaved()
     this.killStale(saved)
     for (const entry of saved) {
@@ -251,6 +284,9 @@ class Pool {
       attempts: 0,
       progress: "",
       error: "",
+      retryAt: 0,
+      fails: 0,
+      duplicate: false,
       run: 0,
     }
   }
@@ -422,9 +458,12 @@ class Pool {
   }
 
   /**
-   * Endpoint order for one slot: addresses no live slot holds and none this pool has already seen
-   * come back from this endpoint first. A slot's IPv4 follows its endpoint, so a fresh endpoint is
-   * the only way to land on an address the provider has not already counted.
+   * Endpoint order for one slot: addresses no live slot holds first, then the rest, with endpoints that
+   * just failed a handshake last.
+   *
+   * An endpoint that refuses a CONNECT costs a full {@link HANDSHAKE_MS} before the slot gives up, so
+   * the one thing this order must not do is spend a slot's whole attempt budget on dead endpoints in
+   * the order they happen to be listed.
    */
   private rank(pool: string[], slot: Slot) {
     const taken = this.otherIps(slot)
@@ -434,21 +473,13 @@ class Pool {
         .map((other) => other.endpoint),
     )
     const fresh = (endpoint: string) => !used.has(endpoint)
+    const alive = (endpoint: string) => (this.dead.get(endpoint) ?? 0) <= Date.now()
     return [
-      ...pool.filter((endpoint) => {
-        const ip = this.cachedIp(endpoint)
-        return ip && !taken.has(ip) && fresh(endpoint)
-      }),
-      ...pool.filter((endpoint) => fresh(endpoint) && !this.cachedIp(endpoint)),
-      ...pool.filter((endpoint) => {
-        const ip = this.cachedIp(endpoint)
-        return ip && !taken.has(ip)
-      }),
-      ...pool.filter((endpoint) => !this.cachedIp(endpoint)),
-      ...pool.filter((endpoint) => {
-        const ip = this.cachedIp(endpoint)
-        return ip && taken.has(ip)
-      }),
+      ...pool.filter((endpoint) => alive(endpoint) && fresh(endpoint) && !taken.has(this.cachedIp(endpoint) ?? "")),
+      ...pool.filter((endpoint) => alive(endpoint) && fresh(endpoint)),
+      ...pool.filter((endpoint) => alive(endpoint) && !taken.has(this.cachedIp(endpoint) ?? "")),
+      ...pool.filter(alive),
+      ...pool.filter((endpoint) => !alive(endpoint)),
     ]
   }
 
@@ -467,8 +498,14 @@ class Pool {
     }
   }
 
-  /** Brings one slot up. Reuses the stored device unless `rotate` asks for a fresh one. */
-  private async startSlot(slot: Slot, rotate: boolean): Promise<boolean> {
+  /**
+   * Brings one slot up. Reuses the stored device unless `rotate` asks for a fresh one.
+   *
+   * `avoid` is the endpoint this slot was last on, tried last so a rebuilt tunnel lands on a different
+   * address: the exit follows the endpoint, and a rebuild that reconnects to the same one changes
+   * nothing for the allowance that just ran out.
+   */
+  private async startSlot(slot: Slot, avoid?: string): Promise<boolean> {
     if (this.busy.has(slot.id)) return slot.status === "ready"
     this.busy.add(slot.id)
     // Bumping the run is what stops an attempt that was overtaken: every await after this checks it.
@@ -486,12 +523,12 @@ class Pool {
       slot.progress = "reserving ports"
       await this.allocPorts(slot)
       const pool = endpointCandidates(slot.profile?.endpoint ?? "", ENDPOINTS)
-      let profile = rotate ? undefined : slot.profile
-      let lastExit: Exit = { v4: "", v6: "" }
-      let lastEndpoint = ""
+      let profile = slot.profile
       let problem = ""
+      const ranked = this.rank(pool, slot)
+      const order = avoid ? [...ranked.filter((one) => one !== avoid), ...ranked.filter((one) => one === avoid)] : ranked
 
-      for (const endpoint of this.rank(pool, slot)) {
+      for (const endpoint of order) {
         for (let round = 0; round < ENDPOINT_ROUNDS; round++) {
           if (!live() || slot.attempts >= ATTEMPTS) break
           slot.attempts++
@@ -516,6 +553,9 @@ class Pool {
           const exit = await this.handshake(slot, profile, endpoint, run)
           if (!exit) {
             problem = slot.error || "The tunnel never came up."
+            // A CONNECT that never answers is the endpoint refusing, not a slow start: put it at the
+            // back of every other slot's list for a few minutes instead of burning a budget on it.
+            this.dead.set(endpoint, Date.now() + DEAD_ENDPOINT_MS)
             await this.stopSlot(slot)
             if (!live()) return false
             continue
@@ -531,14 +571,11 @@ class Pool {
             continue
           }
           this.rememberIp(endpoint, identity)
-          lastExit = exit
-          lastEndpoint = endpoint
-          if (this.otherIps(slot).has(identity)) {
-            problem = `Every endpoint answered a neighbour's exit (${identity}).`
-            slot.error = problem
-            await this.stopSlot(slot)
-            continue
-          }
+          this.dead.delete(endpoint)
+          // A shared exit still carries traffic, and refusing it starved the bench: WARP's free
+          // egress is a handful of addresses per network, so the sixth tunnel always duplicates one
+          // of the first five. Keep the tunnel, mark it, and let the swap prefer a different address.
+          const duplicate = this.otherIps(slot).has(identity)
           this.claims.set(slot.id, identity)
           await this.ensureHttp(slot)
           slot.status = "ready"
@@ -549,44 +586,38 @@ class Pool {
           slot.progress = ""
           slot.error = ""
           slot.profile = profile
+          slot.duplicate = duplicate
+          slot.fails = 0
+          slot.retryAt = 0
           this.persist()
-          this.record("ready", `slot ${slot.id} ${identity} in ${Date.now() - started}ms`)
+          this.record(
+            "ready",
+            `slot ${slot.id} ${identity} in ${Date.now() - started}ms${duplicate ? " (shared exit)" : ""}`,
+          )
           return true
         }
         if (slot.attempts >= ATTEMPTS) break
-      }
-
-      // Every endpoint landed on a neighbour's exit. Keep the last tunnel that did answer and say
-      // so: a shared exit still beats no tunnel, and the panel shows the duplicate.
-      if (live() && lastEndpoint && (lastExit.v4 || lastExit.v6) && profile) {
-        const exit = await this.handshake(slot, profile, lastEndpoint, run)
-        if (exit) {
-          const identity = exit.v4 || exit.v6
-          this.claims.set(slot.id, identity)
-          await this.ensureHttp(slot)
-          slot.ip = identity
-          slot.v4 = exit.v4
-          slot.v6 = exit.v6
-          slot.since = Date.now()
-          slot.status = "ready"
-          slot.progress = ""
-          slot.error = ""
-          this.record("ready", `slot ${slot.id} ${identity} (shared exit: every endpoint answered it)`)
-          return true
-        }
       }
 
       await this.stopSlot(slot)
       slot.status = "error"
       slot.progress = ""
       slot.error = problem || "The WARP tunnel never came up."
-      this.record("failed", `slot ${slot.id}: ${slot.error}`)
+      slot.fails++
+      slot.retryAt = Date.now() + FAIL_BACKOFF_MS
+      // The endpoint is not the problem when every endpoint fails: the device is. Drop it so the
+      // next start registers a fresh one instead of replaying a key Cloudflare no longer answers.
+      if (slot.fails >= FAILS_BEFORE_NEW_DEVICE) slot.profile = undefined
+      this.record("failed", `slot ${slot.id}: ${slot.error}${slot.fails >= FAILS_BEFORE_NEW_DEVICE ? " (new device next)" : ""}`)
       return false
     } catch (error) {
       await this.stopSlot(slot)
       slot.status = "error"
       slot.progress = ""
       slot.error = error instanceof Error ? error.message : String(error)
+      slot.fails++
+      slot.retryAt = Date.now() + FAIL_BACKOFF_MS
+      if (slot.fails >= FAILS_BEFORE_NEW_DEVICE) slot.profile = undefined
       this.record("failed", `slot ${slot.id}: ${slot.error}`)
       return false
     } finally {
@@ -595,6 +626,12 @@ class Pool {
   }
 
   private cachedIps = new Map<string, { ip: string; at: number }>()
+
+  /** Endpoints that just failed a handshake, and when the pool may try them again. */
+  private dead = new Map<string, number>()
+
+  /** No new devices are registered before this, once the egress answered only addresses the bench holds. */
+  private growPauseUntil = 0
 
   private cachedIp(endpoint: string) {
     const entry = this.cachedIps.get(endpoint)
@@ -607,23 +644,37 @@ class Pool {
   }
 
   /** A ready slot nobody owns. */
-  private takeWarm(): Slot | undefined {
+  private takeWarm(avoid?: string): Slot | undefined {
     const warm = this.all.filter((slot) => slot.status === "ready" && !slot.assigned && slot.ip)
-    warm.sort((a, b) => a.lastUsed - b.lastUsed)
+    // A swap onto the address the agent just spent is not a swap: try a different one first.
+    warm.sort(
+      (a, b) => Number(a.ip === avoid) - Number(b.ip === avoid) || a.lastUsed - b.lastUsed,
+    )
     return warm[0]
   }
 
-  private async createSlot(): Promise<Slot | undefined> {
-    // The bench is a bench, not a farm: a pool that keeps growing for every agent spends the
-    // whole Cloudflare registration budget on tunnels nobody is waiting for.
-    if (this.slots.size >= Math.min(MAX_SLOTS, Math.max(WARM, this.assignments.size + WARM))) return undefined
+  private warmSlots() {
+    return this.all.filter((slot) => slot.status === "ready" && !slot.assigned && slot.ip)
+  }
+
+  private distinctWarm() {
+    return new Set(this.warmSlots().map((slot) => slot.ip)).size
+  }
+
+  /** The bench is deep enough when it holds WARM tunnels covering DISTINCT_WARM addresses. */
+  private benchFull() {
+    return this.warmSlots().length >= WARM && this.distinctWarm() >= DISTINCT_WARM
+  }
+
+  /** A new slot record to build, or undefined at the ceiling. */
+  private addSlot(): Slot | undefined {
+    // The bench is a bench, not a farm: a pool that keeps growing for every agent spends the whole
+    // Cloudflare registration budget on tunnels nobody is waiting for. Past this the pool shares
+    // exits the way `stale` does, which is all a small WARP egress can offer anyway.
+    const ceiling = Math.min(MAX_SLOTS, Math.max(WARM + 2, Math.min(this.assignments.size + WARM, WARM * 3)))
+    if (this.slots.size >= ceiling) return undefined
     const slot = this.makeSlot(this.nextId++)
     this.slots.set(slot.id, slot)
-    const ok = await this.startSlot(slot, false)
-    if (!ok) {
-      this.slots.delete(slot.id)
-      return undefined
-    }
     return slot
   }
 
@@ -642,28 +693,48 @@ class Pool {
     }
   }
 
-  /** Keeps `WARM` ready tunnels on the bench, growing the pool only as far as it needs to. */
+  /** Keeps the bench stocked, growing the pool only as far as it needs to. */
   private ensureWarm() {
     if (this.warming || this.stopping || !this.active) return
     this.warming = true
     void (async () => {
       try {
         // Three cold builds in a row that fail is a registration problem, not a slot problem: stop
-        // and try again on the next sweep instead of spending the whole Cloudflare budget.
+        // and try again on the next sweep instead of spending the whole Cloudflare budget. A pass
+        // never touches a slot twice and skips anything in backoff, so one dead tunnel cannot eat the
+        // sweep and leave the bench empty.
         let failures = 0
+        let duplicates = 0
+        const touched = new Set<number>()
         for (let tries = 0; tries < 24 && !this.stopping; tries++) {
-          const warm = this.all.filter((slot) => slot.status === "ready" && !slot.assigned)
-          if (warm.length >= WARM) break
-          // A slot another pass is already building is not this pass's work: starting it again
-          // returned immediately as a "failure" and drove the pool to its stop condition.
-          const idle = this.all.find((slot) => !slot.assigned && slot.status !== "ready" && !this.busy.has(slot.id))
-          if (idle) {
-            if (await this.startSlot(idle, false)) failures = 0
-            else failures++
-          } else {
-            if (await this.createSlot()) failures = 0
-            else failures++
+          if (this.benchFull()) break
+          const now = Date.now()
+          const idle = this.all.find(
+            (slot) =>
+              !slot.assigned &&
+              slot.status !== "ready" &&
+              !this.busy.has(slot.id) &&
+              !touched.has(slot.id) &&
+              slot.retryAt <= now,
+          )
+          const slot =
+            idle ?? (Date.now() >= this.growPauseUntil ? this.addSlot() : undefined)
+          if (!slot) break
+          touched.add(slot.id)
+          if (await this.startSlot(slot)) {
+            failures = 0
+            // Three builds in a row that all landed on an address the bench already holds means the
+            // egress has no new address to give right now. Keep the tunnels, stop growing for a while:
+            // a fourth registration buys the same address and spends the budget for it.
+            duplicates = slot.duplicate ? duplicates + 1 : 0
+            if (!slot.duplicate) this.growPauseUntil = 0
+            if (duplicates < 3) continue
+            this.growPauseUntil = Date.now() + GROW_PAUSE_MS
+            break
           }
+          failures++
+          // A record that just failed has no saved device worth keeping: drop it, not just the tunnel.
+          if (!idle) this.slots.delete(slot.id)
           if (failures >= 3) break
         }
       } finally {
@@ -672,19 +743,21 @@ class Pool {
     })()
   }
 
-  /** Fresh device, same ports: puts a spent slot back on the warm bench. */
+  /** Fresh device, same ports: puts a spent slot back on the warm bench with a new address. */
   private async recycle(slot: Slot) {
     if (this.stopping) return
     slot.assigned = undefined
     slot.status = "starting"
-    for (let tries = 0; tries < 6 && !this.stopping; tries++) {
+    // A new device is what produces a new exit: moving the same device to another endpoint answered
+    // the same address every time it was measured. The endpoint it just used still goes last, so a
+    // rebuild at least does not reconnect to the tunnel that just ran out.
+    for (let tries = 0; tries < 4 && !this.stopping; tries++) {
       slot.profile = undefined
-      slot.endpoint = ""
-      if (await this.startSlot(slot, true)) {
+      if (await this.startSlot(slot, slot.endpoint)) {
         this.ensureWarm()
         return
       }
-      await sleep(2_000 * (tries + 1))
+      await sleep(1_000 * (tries + 1))
     }
     this.ensureWarm()
   }
@@ -740,10 +813,10 @@ class Pool {
   }
 
   /** The least recently used ready slot another agent owns, when the pool is at its ceiling. */
-  private stale(key: string) {
+  private stale(key: string, avoid?: string) {
     const oldest = this.all
       .filter((slot) => slot.status === "ready" && slot.assigned && slot.assigned !== key)
-      .sort((a, b) => a.lastUsed - b.lastUsed)[0]
+      .sort((a, b) => Number(a.ip === avoid) - Number(b.ip === avoid) || a.lastUsed - b.lastUsed)[0]
     if (!oldest) return undefined
     this.assignments.delete(oldest.assigned!)
     oldest.assigned = undefined
@@ -761,37 +834,93 @@ class Pool {
   }
 
   /**
-   * Swaps a failing agent onto a warm tunnel. Never waits on a registration: the swap is only worth
-   * anything if the resend happens now, and a bench build in the background fills it for the next
-   * failure. This used to hold the pool's lock through a registration storm, which left every other
-   * agent queued behind it and stuck on "working".
+   * Swaps a failing agent onto a warm tunnel. Waits a little for the bench when it is empty, because
+   * a swap is only worth anything if it lands before the resend. The wait is bounded and happens
+   * outside the pool lock, so a registration storm cannot leave other agents queued behind it.
    */
   async rotateFor(key: string, reason = "retry"): Promise<boolean> {
     if (!enabled()) return false
     this.activate()
-    return this.serial(async () => {
-      const replacement = this.takeWarm()
-      if (!replacement) {
-        this.record("rotate", `${key}: no warm slot yet, the resend keeps its exit (${reason})`)
+    const currentId = this.assignments.get(key)
+    const current = currentId === undefined ? undefined : this.slots.get(currentId)
+    const swap = () =>
+      this.serial(async () => {
+        // Warm bench first, preferring an address the agent did not just spend. At the ceiling there
+        // is no bench, so take the agent that used its exit longest ago: sharing is what a five-address
+        // WARP egress does when eight agents want one each. The other agent re-claims on its next call.
+        const replacement = this.takeWarm(current?.ip) ?? this.stale(key, current?.ip) ?? this.takeWarm()
+        if (!replacement) {
+          this.ensureWarm()
+          return false
+        }
+        this.assignments.set(key, replacement.id)
+        replacement.assigned = key
+        replacement.lastUsed = Date.now()
+        this.record(
+          "rotate",
+          `${key}: slot ${current?.id ?? "none"} ${current?.ip || "direct"} -> slot ${replacement.id} ${replacement.ip} (${reason})`,
+        )
+        if (current?.ip) this.spentFor(key).add(current.ip)
+        if (current && current !== replacement) {
+          current.assigned = undefined
+          void this.recycle(current)
+        }
         this.ensureWarm()
-        return false
-      }
-      const currentId = this.assignments.get(key)
-      const current = currentId === undefined ? undefined : this.slots.get(currentId)
-      this.assignments.set(key, replacement.id)
-      replacement.assigned = key
-      replacement.lastUsed = Date.now()
-      this.record(
-        "rotate",
-        `${key}: slot ${current?.id ?? "none"} ${current?.ip || "direct"} -> slot ${replacement.id} ${replacement.ip} (${reason})`,
-      )
-      if (current && current !== replacement) {
-        current.assigned = undefined
-        void this.recycle(current)
-      }
-      this.ensureWarm()
-      return true
-    })
+        return true
+      })
+
+    if (await swap()) return true
+    const deadline = Date.now() + ROTATE_WAIT_MS
+    while (Date.now() < deadline && !this.stopping) {
+      await sleep(250)
+      if (await swap()) return true
+    }
+    // No bench at all, which happens under a burst: eight agents hit the limit faster than tunnels can
+    // be built. Rebuilding this agent's own slot in place needs no free slot and no bench, and it answers
+    // in about two seconds, so the resend still leaves from a different address.
+    if (current && (await this.rebuildFor(key, current))) return true
+    this.record("rotate", `${key}: no warm slot yet, the resend keeps its exit (${reason})`)
+    this.ensureWarm()
+    return false
+  }
+
+  /** Fresh device on the agent's own slot, waited for. The swap of last resort. */
+  private async rebuildFor(key: string, slot: Slot): Promise<boolean> {
+    const spent = slot.ip
+    slot.profile = undefined
+    if (!(await this.startSlot(slot, slot.endpoint))) return false
+    if (slot.status !== "ready") return false
+    if (spent) this.spentFor(key).add(spent)
+    this.assignments.set(key, slot.id)
+    slot.assigned = key
+    slot.lastUsed = Date.now()
+    this.record("rotate", `${key}: slot ${slot.id} ${spent || "direct"} -> ${slot.ip} (rebuilt in place)`)
+    this.ensureWarm()
+    return true
+  }
+
+  /** The addresses an agent has already been charged on, for telling "no exit left" from "not yet". */
+  private spent = new Map<string, Set<string>>()
+
+  private spentFor(key: string) {
+    const set = this.spent.get(key)
+    if (set) return set
+    const created = new Set<string>()
+    this.spent.set(key, created)
+    return created
+  }
+
+  /** Every address the pool can offer this agent has already been spent on it: rotating cannot clear the limit. */
+  exhausted(key: string) {
+    const spent = this.spent.get(key)
+    if (!spent?.size) return false
+    // A rebuild in flight is an address about to exist again; calling that exhausted ends a turn that
+    // would have cleared on the next attempt.
+    if (this.all.some((slot) => slot.status === "starting")) return false
+    const addresses = new Set(this.all.filter((slot) => slot.status === "ready" && slot.ip).map((slot) => slot.ip))
+    if (!addresses.size) return false
+    for (const address of addresses) if (!spent.has(address)) return false
+    return true
   }
 
   /** A fetch that sends each model call through the agent's slot. Resolved per call, not per request. */
@@ -800,7 +929,11 @@ class Pool {
     const routed: typeof globalThis.fetch = async (input, init) => {
       const proxy = await this.proxyFor(key).catch(() => undefined)
       const options = proxy ? ({ ...init, proxy } as RequestInit & { proxy: string }) : init
-      return fetch(input, options)
+      const response = await fetch(input, options)
+      // An address that still answers is not spent: forget the agent's spent list so the next limit
+      // has every exit to try again rather than giving up on the last rotation's leftovers.
+      if (response.ok) this.spent.delete(key)
+      return response
     }
     routed.preconnect = (url, options) => globalThis.fetch.preconnect(url, options)
     return routed
@@ -822,18 +955,20 @@ class Pool {
       attempts: slot.attempts,
       progress: slot.progress,
       error: slot.error,
+      duplicate: slot.duplicate,
     }))
   }
 
   /** Everything the panel needs in one answer: the switch, the bench, and what happened lately. */
   diagnostics() {
-    const ready = this.all.filter((slot) => slot.status === "ready")
     return {
       enabled: enabled(),
       active: this.active,
       warm: WARM,
+      distinctWarm: DISTINCT_WARM,
+      standing: this.warmSlots().length,
+      distinct: this.distinctWarm(),
       busy: this.warming,
-      standing: ready.filter((slot) => !slot.assigned).length,
       slots: this.snapshot(),
       events: [...this.events],
     }
@@ -854,7 +989,7 @@ class Pool {
     const bench = this.all.filter((slot) => !slot.assigned && slot.status === "ready")
     void (async () => {
       for (const key of agents) await this.rotateFor(key, "manual")
-      for (const slot of bench) await this.serial(() => this.startSlot(slot, true))
+      for (const slot of bench) await this.serial(() => this.startSlot(slot, slot.endpoint))
       this.ensureWarm()
     })()
   }
@@ -870,7 +1005,7 @@ class Pool {
       return
     }
     this.record("manual", `rebuild slot ${id} (${slot.ip || "no exit"})`)
-    void this.serial(() => this.startSlot(slot, true))
+    void this.serial(() => this.startSlot(slot, slot.endpoint))
   }
 
   /** Rebuild one tunnel in place without moving its agent. Answers at once; the rebuild runs on. */
@@ -880,7 +1015,7 @@ class Pool {
     const slot = this.slots.get(id)
     if (!slot) return
     this.record("manual", `restart slot ${id} (${slot.ip || "no exit"})`)
-    void this.serial(() => this.startSlot(slot, true))
+    void this.serial(() => this.startSlot(slot, slot.endpoint))
   }
 
   /** Something outside the pool that the panel should show, such as a free-tier limit landing. */
@@ -934,6 +1069,7 @@ export const rotateSlot = (id: number) => pool.rotateSlot(id)
 export const restartSlot = (id: number) => pool.restartSlot(id)
 export const route = (key: string) => pool.route(key)
 export const activate = () => pool.activate()
+export const exhausted = (key: string) => pool.exhausted(key)
 
 /**
  * Turns the pool on or off for the running service and answers with the state that results.

@@ -27,6 +27,7 @@ export type WarpSlot = {
   attempts: number
   progress: string
   error: string
+  duplicate: boolean
 }
 
 export type WarpEvent = { at: number; kind: string; detail: string }
@@ -531,8 +532,10 @@ export type WarpState = {
   enabled: boolean
   active: boolean
   warm: number
+  distinctWarm: number
   busy: boolean
   standing: number
+  distinct: number
   slots: Array<WarpSlot>
   events: Array<WarpEvent>
 }

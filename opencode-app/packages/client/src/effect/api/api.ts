@@ -76,8 +76,10 @@ export type ExperimentalWarpStateOutput = {
   readonly enabled: boolean
   readonly active: boolean
   readonly warm: number
+  readonly distinctWarm: number
   readonly busy: boolean
   readonly standing: number
+  readonly distinct: number
   readonly slots: ReadonlyArray<{
     readonly id: number
     readonly status: string
@@ -92,6 +94,7 @@ export type ExperimentalWarpStateOutput = {
     readonly attempts: number
     readonly progress: string
     readonly error: string
+    readonly duplicate: boolean
   }>
   readonly events: ReadonlyArray<{ readonly at: number; readonly kind: string; readonly detail: string }>
 }
@@ -106,8 +109,10 @@ export type ExperimentalWarpRotateOutput = {
   readonly enabled: boolean
   readonly active: boolean
   readonly warm: number
+  readonly distinctWarm: number
   readonly busy: boolean
   readonly standing: number
+  readonly distinct: number
   readonly slots: ReadonlyArray<{
     readonly id: number
     readonly status: string
@@ -122,6 +127,7 @@ export type ExperimentalWarpRotateOutput = {
     readonly attempts: number
     readonly progress: string
     readonly error: string
+    readonly duplicate: boolean
   }>
   readonly events: ReadonlyArray<{ readonly at: number; readonly kind: string; readonly detail: string }>
 }
@@ -134,8 +140,10 @@ export type ExperimentalWarpConfigureOutput = {
   readonly enabled: boolean
   readonly active: boolean
   readonly warm: number
+  readonly distinctWarm: number
   readonly busy: boolean
   readonly standing: number
+  readonly distinct: number
   readonly slots: ReadonlyArray<{
     readonly id: number
     readonly status: string
@@ -150,6 +158,7 @@ export type ExperimentalWarpConfigureOutput = {
     readonly attempts: number
     readonly progress: string
     readonly error: string
+    readonly duplicate: boolean
   }>
   readonly events: ReadonlyArray<{ readonly at: number; readonly kind: string; readonly detail: string }>
 }
