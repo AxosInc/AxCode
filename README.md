@@ -1,3 +1,17 @@
+> [!WARNING]
+> **This build is unfinished, buggy, and does not work correctly.**
+>
+> AxCode is an experimental, heavily modified fork of OpenCode, published as-is while it is still being
+> built. Known problems at the time of writing: the builtin WARP tunnel pool can hand out dead tunnels
+> and stall model requests, switching the connection back to **None** can leave the status bar stuck,
+> subagents can sit on "working" without producing output, and the auto-updater feed has never
+> completed an end-to-end update on a real install.
+>
+> Expect incomplete features, broken behaviour, half-finished UI, and data or settings that change
+> between builds. Do not use it for anything you depend on. No support is offered and no warranty is
+> given; install it only if you are willing to debug it. Upstream OpenCode is at
+> <https://github.com/anomalyco/opencode> and is the maintained project.
+
 # AxCode
 
 AxCode keeps a chat working when the free-tier allowance runs out. Instead of showing a visible `continue`, it changes the exit IP, checks the new route on a disposable session, and resumes the same conversation. In the interface the app is **AxCode**.
