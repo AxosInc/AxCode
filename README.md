@@ -1,5 +1,6 @@
 > [!WARNING]
-> IM AM RN WORKING ON FIXING MANY THINGS AS THE OPENCODE API HAS CHANGED ITS RESPONSES SO MANY THINGS ARE BROKEN ()
+>
+> **IM AM RN WORKING ON FIXING MANY THINGS AS THE OPENCODE API HAS CHANGED ITS RESPONSES SO MANY THINGS ARE BROKEN**
 > **This build is unfinished, buggy, and does not work correctly.**
 >
 > AxCode is an experimental, heavily modified fork of OpenCode, published as-is while it is still being
