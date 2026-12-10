@@ -10,17 +10,17 @@ Every build is a GitHub release of this repository. Open the [releases page](htt
 
 | Platform / Asset | File | Size | SHA-256 | What it is |
 |---|---|---|---|---|
-| macOS (Apple Silicon) | [`axcode-darwin-arm64`](https://github.com/AxosInc/AxCode/releases/download/v1.0.7/axcode-darwin-arm64) | 223 MB | `8f7f7cc382380e8fcd3a42509a5c05716ae3b39f550f815f7d8184cd96e9fe2a` | macOS ARM64 (`darwin-arm64`) binary |
-| macOS (Intel) | [`axcode-darwin-x64`](https://github.com/AxosInc/AxCode/releases/download/v1.0.7/axcode-darwin-x64) | 224 MB | `b69a014332416fd1741d27c7451a30714002ead2796184ba5c0390531db59574` | macOS x64 (`darwin-x64`) binary |
-| Windows x64 (Desktop) | [`axcode-desktop-win-x64.exe`](https://github.com/AxosInc/AxCode/releases/download/v1.0.7/axcode-desktop-win-x64.exe) | 296 MB | `9c2e7acbe94e63c52f0bca64d6f8e7c48311bd2b740ec6249c28eb258923abce` | Windows x64 desktop build |
-| Windows x64 (Blockmap) | [`axcode-desktop-win-x64.exe.blockmap`](https://github.com/AxosInc/AxCode/releases/download/v1.0.7/axcode-desktop-win-x64.exe.blockmap) | 317 KB | `38a17ef399c19adca51c5b47a4438db5875f24c268ed6c13960ab74418f2ead8` | Delta update blockmap for `axcode-desktop-win-x64.exe` |
-| Linux ARM64 | [`axcode-linux-arm64`](https://github.com/AxosInc/AxCode/releases/download/v1.0.7/axcode-linux-arm64) | 250 MB | `5a1e4fb4605eacacb29e1e7be8c05adb765cba004899703306d33714e3984921` | Linux ARM64 (`linux-arm64`) binary |
-| Linux x64 | [`axcode-linux-x64`](https://github.com/AxosInc/AxCode/releases/download/v1.0.7/axcode-linux-x64) | 256 MB | `6cd0b12aa103ec1b87b0c4f4d25b927740ca8d2bfda6f73ab53dcbe55042bfa5` | Linux x64 (`linux-x64`) binary |
-| Windows x64 | [`axcode-windows-x64.exe`](https://github.com/AxosInc/AxCode/releases/download/v1.0.7/axcode-windows-x64.exe) | 259 MB | `9ba9b8b7d2524aa55a607a46531f022d70fa09a59b401e55bc4e9b0af9801c19` | Windows x64 (`windows-x64`) executable |
-| Windows launcher | [`AxCode.bat`](https://github.com/AxosInc/AxCode/releases/download/v1.0.7/AxCode.bat) | 580 KB | `dc44985ee713766325b2ed153c6dcc7431fc7d5b91e2d46fc3691ea59209cb8b` | One file, no installation, pulls the `axcode` CLI itself |
-| Linux launcher | [`axcode.sh`](https://github.com/AxosInc/AxCode/releases/download/v1.0.7/axcode.sh) | 95 KB | `e3f88c66053305e054e913fdc85f778d079abe5b56795c1c9846ec4f0f09449a` | The same launcher for Linux |
-| Auto-Updater Metadata | [`latest.yml`](https://github.com/AxosInc/AxCode/releases/download/v1.0.7/latest.yml) | 349 Bytes | `9c19713722d57a77c3e98bc4f8c449388921b578b5e1167389767777e2e94540` | Release metadata for automatic updates |
-| Checksums | [`SHA256SUMS`](https://github.com/AxosInc/AxCode/releases/download/v1.0.7/SHA256SUMS) | — | — | Release checksum manifest |
+| macOS (Apple Silicon) | [`axcode-darwin-arm64`](https://github.com/AxosInc/AxCode/releases/download/v1.0.8/axcode-darwin-arm64) | 223 MB | `f54342c66f0ddfa6ee60813eb70af081bf15ed7a96f892bc7d3af98c2767d79d` | macOS ARM64 (`darwin-arm64`) binary |
+| macOS (Intel) | [`axcode-darwin-x64`](https://github.com/AxosInc/AxCode/releases/download/v1.0.8/axcode-darwin-x64) | 224 MB | `44091fb45699f53b0442db0c9dc25bc1ce2264b9b2868f661ffe96af001639f3` | macOS x64 (`darwin-x64`) binary |
+| Windows x64 (Desktop) | [`axcode-desktop-win-x64.exe`](https://github.com/AxosInc/AxCode/releases/download/v1.0.8/axcode-desktop-win-x64.exe) | 296 MB | `6c7e14c8563bd28a2af770ee7d658282a9591507abc24b795388094e1dba97c6` | Windows x64 desktop build |
+| Windows x64 (Blockmap) | [`axcode-desktop-win-x64.exe.blockmap`](https://github.com/AxosInc/AxCode/releases/download/v1.0.8/axcode-desktop-win-x64.exe.blockmap) | 318 KB | `37869cb707a1fe7fa6d0599091d4104c7e20eecd7a8210337a4ff99c7417d09a` | Delta update blockmap for `axcode-desktop-win-x64.exe` |
+| Linux ARM64 | [`axcode-linux-arm64`](https://github.com/AxosInc/AxCode/releases/download/v1.0.8/axcode-linux-arm64) | 250 MB | `ca3bc95aa3659b3912812716adc93f6d7bf51ea2565bcd48adbe6692198010b2` | Linux ARM64 (`linux-arm64`) binary |
+| Linux x64 | [`axcode-linux-x64`](https://github.com/AxosInc/AxCode/releases/download/v1.0.8/axcode-linux-x64) | 256 MB | `2af38c4b999e30c6b6dc2a54db6e8ae994a9069df9641925f63f282d1b8c9ec2` | Linux x64 (`linux-x64`) binary |
+| Windows x64 | [`axcode-windows-x64.exe`](https://github.com/AxosInc/AxCode/releases/download/v1.0.8/axcode-windows-x64.exe) | 259 MB | `88efe4c6cc12fddb894f23af167ca24a25ab873499d8c9988a50b4a3cf1fc4f9` | Windows x64 (`windows-x64`) executable |
+| Windows launcher | [`AxCode.bat`](https://github.com/AxosInc/AxCode/releases/download/v1.0.8/AxCode.bat) | 580 KB | `dc44985ee713766325b2ed153c6dcc7431fc7d5b91e2d46fc3691ea59209cb8b` | One file, no installation, pulls the `axcode` CLI itself |
+| Linux launcher | [`axcode.sh`](https://github.com/AxosInc/AxCode/releases/download/v1.0.8/axcode.sh) | 95 KB | `e3f88c66053305e054e913fdc85f778d079abe5b56795c1c9846ec4f0f09449a` | The same launcher for Linux |
+| Auto-Updater Metadata | [`latest.yml`](https://github.com/AxosInc/AxCode/releases/download/v1.0.8/latest.yml) | 349 Bytes | `b2bd7e5df9f3696a04c9f92b17b33606919e67205bfb9fa2f93b6a75451e30dd` | Release metadata for automatic updates |
+| Checksums | [`SHA256SUMS`](https://github.com/AxosInc/AxCode/releases/download/v1.0.8/SHA256SUMS) | — | — | Release checksum manifest |
 
 Verify a download against `SHA256SUMS` before running it. Nothing is code-signed, so the checksum is the only signature there is.
 
