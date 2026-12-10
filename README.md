@@ -1,4 +1,5 @@
 > [!WARNING]
+> IM AM RN WORKING ON FIXING MANY THINGS AS THE OPENCODE API HAS CHANGED ITS RESPONSES SO MANY THINGS ARE BROKEN ()
 > **This build is unfinished, buggy, and does not work correctly.**
 >
 > AxCode is an experimental, heavily modified fork of OpenCode, published as-is while it is still being
@@ -34,7 +35,7 @@ Every build is a GitHub release of this repository. Open the [releases page](htt
 | Windows launcher | [`AxCode.bat`](https://github.com/AxosInc/AxCode/releases/download/v1.0.8/AxCode.bat) | 580 KB | `dc44985ee713766325b2ed153c6dcc7431fc7d5b91e2d46fc3691ea59209cb8b` | One file, no installation, pulls the `axcode` CLI itself |
 | Linux launcher | [`axcode.sh`](https://github.com/AxosInc/AxCode/releases/download/v1.0.8/axcode.sh) | 95 KB | `e3f88c66053305e054e913fdc85f778d079abe5b56795c1c9846ec4f0f09449a` | The same launcher for Linux |
 | Auto-Updater Metadata | [`latest.yml`](https://github.com/AxosInc/AxCode/releases/download/v1.0.8/latest.yml) | 349 Bytes | `b2bd7e5df9f3696a04c9f92b17b33606919e67205bfb9fa2f93b6a75451e30dd` | Release metadata for automatic updates |
-| Checksums | [`SHA256SUMS`](https://github.com/AxosInc/AxCode/releases/download/v1.0.8/SHA256SUMS) | � | � | Release checksum manifest |
+| Checksums | [`SHA256SUMS`](https://github.com/AxosInc/AxCode/releases/download/v1.0.8/SHA256SUMS) | — | — | Release checksum manifest |
 
 Verify a download against `SHA256SUMS` before running it. Nothing is code-signed, so the checksum is the only signature there is.
 
@@ -47,7 +48,7 @@ Verify a download against `SHA256SUMS` before running it. Nothing is code-signed
 
 ## Quick start
 
-| I want… | Do this |
+| I wantâ€¦ | Do this |
 |---|---|
 | The desktop app | run `AxCode-Setup-<version>.exe` |
 | A single file in a terminal | run `AxCode.bat` on Windows or `axcode.sh` on Linux |
@@ -55,9 +56,9 @@ Verify a download against `SHA256SUMS` before running it. Nothing is code-signed
 
 ## Documentation
 
-- [Build from source](docs/build.md) — both versions, from one checkout.
-- [Releases and update feeds](docs/releases.md) — what a release publishes and why some files live at the repository root.
-- [Repo map](docs/repo-map.md) — every top-level path.
+- [Build from source](docs/build.md) â€” both versions, from one checkout.
+- [Releases and update feeds](docs/releases.md) â€” what a release publishes and why some files live at the repository root.
+- [Repo map](docs/repo-map.md) â€” every top-level path.
 
 ## Security and privacy
 
@@ -67,8 +68,8 @@ Nothing is collected and nothing is phoned home. The app talks to the model prov
 
 AxCode is a fork that stands on two projects:
 
-- [OpenCode](https://github.com/anomalyco/opencode) — the agent, the CLI and the editor UI AxCode is built on.
-- [OpenCode-Infinite](https://gitlab.com/jekooo/opencode-infinite) — the free-limit recovery engine and the desktop shells AxCode grew out of.
+- [OpenCode](https://github.com/anomalyco/opencode) â€” the agent, the CLI and the editor UI AxCode is built on.
+- [OpenCode-Infinite](https://gitlab.com/jekooo/opencode-infinite) â€” the free-limit recovery engine and the desktop shells AxCode grew out of.
 
 OpenCode is a registered trademark of Anomaly Innovations, Inc.; AxCode is an independent fork, made by AxosInc.
 
