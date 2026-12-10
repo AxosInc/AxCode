@@ -13,6 +13,23 @@ export type PairingCode = { code: string; expires_in: number }
 
 export type PairingSession = { token: string }
 
+export type WarpSlot = {
+  id: number
+  status: string
+  ip: string
+  v4: string
+  v6: string
+  assigned: string | null
+  socks: number
+  http: number
+  endpoint: string
+  since: number
+  attempts: number
+  error: string
+}
+
+export type WarpEvent = { at: number; kind: string; detail: string }
+
 export type AbsolutePath = string
 
 export type ProjectID = string
@@ -507,6 +524,14 @@ export type MarketplaceChange = {
   files: Array<string>
   mcp: Array<string>
   notes: Array<string>
+}
+
+export type WarpState = {
+  enabled: boolean
+  active: boolean
+  warm: number
+  slots: Array<WarpSlot>
+  events: Array<WarpEvent>
 }
 
 export type LocationPublicRef = { directory: AbsolutePath }
@@ -3880,6 +3905,16 @@ export type ServerPairOutput = PairingCode
 export type ServerConnectInput = { readonly code: string }
 
 export type ServerConnectOutput = PairingSession
+
+export type ExperimentalWarpStateOutput = WarpState
+
+export type ExperimentalWarpRotateInput = {
+  readonly all?: boolean | undefined
+  readonly slot?: number | undefined
+  readonly key?: string | undefined
+}
+
+export type ExperimentalWarpRotateOutput = WarpState
 
 export type LocationGetInput = { readonly location?: { readonly directory?: string | undefined } | undefined }
 

@@ -9,6 +9,9 @@ import type {
   ServerPairOutput,
   ServerConnectInput,
   ServerConnectOutput,
+  ExperimentalWarpStateOutput,
+  ExperimentalWarpRotateInput,
+  ExperimentalWarpRotateOutput,
   LocationGetInput,
   LocationGetOutput,
   LocationReloadOutput,
@@ -446,6 +449,23 @@ const adaptGroupServer = (raw: RawClient["server.server"]) => ({
   info: EndpointServerInfo(raw),
   pair: EndpointServerPair(raw),
   connect: EndpointServerConnect(raw),
+})
+
+const EndpointExperimentalWarpState = (raw: RawClient["server.warp"]) => () =>
+  preserveEffect<ExperimentalWarpStateOutput>()(
+    raw["experimental.warp.state"]({}).pipe(Effect.mapError(mapClientError)),
+  )
+
+const EndpointExperimentalWarpRotate = (raw: RawClient["server.warp"]) => (input?: ExperimentalWarpRotateInput) =>
+  preserveEffect<ExperimentalWarpRotateOutput>()(
+    raw["experimental.warp.rotate"]({
+      payload: { all: input?.["all"], slot: input?.["slot"], key: input?.["key"] },
+    }).pipe(Effect.mapError(mapClientError)),
+  )
+
+const adaptGroupExperimentalWarp = (raw: RawClient["server.warp"]) => ({
+  state: EndpointExperimentalWarpState(raw),
+  rotate: EndpointExperimentalWarpRotate(raw),
 })
 
 const EndpointLocationGet = (raw: RawClient["server.location"]) => (input?: LocationGetInput) =>
@@ -2497,12 +2517,9 @@ const adaptGroupServerMarketplace = (raw: RawClient["server.marketplace"]) => ({
 const adaptClient = (raw: RawClient) => {
   const client = {
     server: adaptGroupServer(raw["server.server"]),
-    location: adaptGroupLocation(raw["server.location"]),
-    agent: adaptGroupAgent(raw["server.agent"]),
-    plugin: adaptGroupPlugin(raw["server.plugin"]),
-    session: adaptGroupSession(raw["server.session"]),
     experimental: {
       ...adaptGroupExperimental(raw["server.experimental"]),
+      warp: adaptGroupExperimentalWarp(raw["server.warp"]),
       session: adaptGroupExperimentalSession(raw["server.session"]),
       generate: adaptGroupExperimentalGenerate(raw["server.generate"]),
       voice: adaptGroupExperimentalVoice(raw["server.voice"]),
@@ -2514,6 +2531,10 @@ const adaptClient = (raw: RawClient) => {
       flag: adaptGroupExperimentalFlag(raw["server.flag"]),
       config: adaptGroupExperimentalConfig(raw["server.config"]),
     },
+    location: adaptGroupLocation(raw["server.location"]),
+    agent: adaptGroupAgent(raw["server.agent"]),
+    plugin: adaptGroupPlugin(raw["server.plugin"]),
+    session: adaptGroupSession(raw["server.session"]),
     message: adaptGroupMessage(raw["server.message"]),
     model: adaptGroupModel(raw["server.model"]),
     provider: adaptGroupProvider(raw["server.provider"]),

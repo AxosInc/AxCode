@@ -72,6 +72,62 @@ export interface ServerApi<E = never> {
   readonly connect: ServerConnectOperation<E>
 }
 
+export type ExperimentalWarpStateOutput = {
+  readonly enabled: boolean
+  readonly active: boolean
+  readonly warm: number
+  readonly slots: ReadonlyArray<{
+    readonly id: number
+    readonly status: string
+    readonly ip: string
+    readonly v4: string
+    readonly v6: string
+    readonly assigned: string | null
+    readonly socks: number
+    readonly http: number
+    readonly endpoint: string
+    readonly since: number
+    readonly attempts: number
+    readonly error: string
+  }>
+  readonly events: ReadonlyArray<{ readonly at: number; readonly kind: string; readonly detail: string }>
+}
+export type ExperimentalWarpStateOperation<E = never> = () => Effect.Effect<ExperimentalWarpStateOutput, E>
+
+export type ExperimentalWarpRotateInput = {
+  readonly all?: boolean | undefined
+  readonly slot?: number | undefined
+  readonly key?: string | undefined
+}
+export type ExperimentalWarpRotateOutput = {
+  readonly enabled: boolean
+  readonly active: boolean
+  readonly warm: number
+  readonly slots: ReadonlyArray<{
+    readonly id: number
+    readonly status: string
+    readonly ip: string
+    readonly v4: string
+    readonly v6: string
+    readonly assigned: string | null
+    readonly socks: number
+    readonly http: number
+    readonly endpoint: string
+    readonly since: number
+    readonly attempts: number
+    readonly error: string
+  }>
+  readonly events: ReadonlyArray<{ readonly at: number; readonly kind: string; readonly detail: string }>
+}
+export type ExperimentalWarpRotateOperation<E = never> = (
+  input?: ExperimentalWarpRotateInput,
+) => Effect.Effect<ExperimentalWarpRotateOutput, E>
+
+export interface ExperimentalWarpApi<E = never> {
+  readonly state: ExperimentalWarpStateOperation<E>
+  readonly rotate: ExperimentalWarpRotateOperation<E>
+}
+
 export type LocationGetInput = { readonly location?: { readonly directory?: string | undefined } | undefined }
 export type LocationGetOutput = Location.PublicInfo
 export type LocationGetOperation<E = never> = (input?: LocationGetInput) => Effect.Effect<LocationGetOutput, E>
@@ -3839,11 +3895,8 @@ export type UsageApi<E = never> = ExperimentalUsageApi<E>
 
 export interface AppApi<E = never> {
   readonly server: ServerApi<E>
-  readonly location: LocationApi<E>
-  readonly agent: AgentApi<E>
-  readonly plugin: PluginApi<E>
-  readonly session: SessionApi<E>
   readonly experimental: ExperimentalApi<E> & {
+    readonly warp: ExperimentalWarpApi<E>
     readonly session: ExperimentalSessionApi<E>
     readonly generate: ExperimentalGenerateApi<E>
     readonly voice: ExperimentalVoiceApi<E>
@@ -3855,6 +3908,10 @@ export interface AppApi<E = never> {
     readonly flag: ExperimentalFlagApi<E>
     readonly config: ExperimentalConfigApi<E>
   }
+  readonly location: LocationApi<E>
+  readonly agent: AgentApi<E>
+  readonly plugin: PluginApi<E>
+  readonly session: SessionApi<E>
   readonly message: MessageApi<E>
   readonly model: ModelApi<E>
   readonly provider: ProviderApi<E>

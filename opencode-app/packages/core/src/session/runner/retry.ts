@@ -63,6 +63,10 @@ export const policy = (sessionID: SessionSchema.ID) =>
         }
         yield* input.hook(event)
         if (!event.decision.retry) return event.decision
+        // A free-allowance answer is the one failure the panel must be able to explain: record it
+        // beside the slot the agent was on, so a rotation that changed nothing is visible.
+        if (WarpPool.enabled() && isFreeLimit(input.cause))
+          WarpPool.note("limit", `${sessionID}: free allowance spent on ${input.model.providerID}/${input.model.id}`)
         const normalized =
           Number.isFinite(event.decision.delay) && event.decision.delay >= 0
             ? Math.ceil(event.decision.delay)
@@ -88,7 +92,7 @@ export const make = (bus: Bus.Interface, sessionID: SessionSchema.ID) =>
         // the spent slot is re-registered in the background. A content filter is not the exit's
         // fault, so it retries on the same tunnel.
         if (WarpPool.enabled() && warpRotates(input.error)) {
-          yield* Effect.tryPromise(() => WarpPool.rotateFor(sessionID)).pipe(Effect.ignore)
+          yield* Effect.tryPromise(() => WarpPool.rotateFor(sessionID, input.error.type)).pipe(Effect.ignore)
         }
         const scheduled = yield* Clock.currentTimeMillis
         yield* bus.publish(SessionEvent.RetryScheduled, {

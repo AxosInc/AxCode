@@ -3,13 +3,14 @@ import { homedir } from "node:os"
 import path from "node:path"
 import type { Subprocess } from "bun"
 import {
-  checkIp,
+  checkExit,
   endpointCandidates,
   freePort,
   probeSocks,
   register,
   setRegisterPolicy,
   wireproxyConfig,
+  type Exit,
   type Profile,
 } from "./engine"
 import { startConnectProxy, type ConnectProxy } from "./connect-proxy"
@@ -34,7 +35,11 @@ type Slot = {
   socksPort: number
   httpPort: number
   status: SlotStatus
+  /** The address this slot is identified by: its IPv6 when it has one, else its IPv4. */
   ip: string
+  /** The exits as the internet returned them. Kept apart for the panel and for the dedupe rule. */
+  v4: string
+  v6: string
   endpoint: string
   profile?: Profile
   child?: Subprocess
@@ -42,6 +47,8 @@ type Slot = {
   /** The agent run currently using this slot; undefined means warm. */
   assigned?: string
   lastUsed: number
+  /** When this tunnel last became ready, so the panel can show its age. */
+  since: number
   attempts: number
   error: string
 }
@@ -59,8 +66,6 @@ const ENDPOINTS = [
   "162.159.193.1:4500",
 ]
 
-const IP_URLS = ["https://api.ipify.org", "https://ifconfig.me/ip", "https://icanhazip.com"]
-
 /** Verified, unassigned tunnels kept ready for an instant swap. */
 const WARM = 4
 /** Slots at most: the traffic ceiling plus the warm bench, with headroom for growth. */
@@ -71,10 +76,19 @@ const ATTEMPTS = 8
 const IDLE_RELEASE_MS = 10 * 60 * 1000
 /** How often the bench re-checks for idle slots and warm depth. */
 const SWEEP_MS = 60 * 1000
+/** How many pool events the panel can see, newest last. */
+const EVENTS = 200
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const debug = (...parts: unknown[]) => {
   if (process.env.OPENCODE_WARP_DEBUG === "1") console.error("[warp]", ...parts)
+}
+
+/** One thing the pool did, at the time it did it. `kind` is a short tag the panel groups on. */
+export type Event = {
+  at: number
+  kind: "activate" | "ready" | "rotate" | "recycle" | "failed" | "manual" | "release" | "limit" | "shutdown"
+  detail: string
 }
 
 const dataDir = () =>
@@ -132,6 +146,8 @@ class Pool {
   private warming = false
   private lock: Promise<unknown> = Promise.resolve()
   private sweepTimer?: ReturnType<typeof setInterval>
+  /** What the pool has done lately, for the settings panel. Bounded: the panel shows a window, not a database. */
+  private events: Event[] = []
 
   get all(): Slot[] {
     return [...this.slots.values()].sort((a, b) => a.id - b.id)
@@ -142,6 +158,13 @@ class Pool {
     const next = this.lock.then(work, work)
     this.lock = next.catch(() => undefined)
     return next
+  }
+
+  /** The one place the pool says what it is doing: the panel reads this, and the log keeps a line. */
+  private record(kind: Event["kind"], detail: string) {
+    this.events.push({ at: Date.now(), kind, detail })
+    if (this.events.length > EVENTS) this.events.splice(0, this.events.length - EVENTS)
+    console.info(`[warp] ${kind}: ${detail}`)
   }
 
   activate() {
@@ -161,7 +184,7 @@ class Pool {
     debug(`activated with ${saved.length} saved profiles, bin ${wireproxyBinary()}`)
     // One line at startup, so a log can tell a pool build from one that still uses the machine's own
     // address when a free-tier limit lands on an agent.
-    console.info(`[warp] pool active: ${WARM} warm slots, ${saved.length} saved profiles`)
+    this.record("activate", `${WARM} warm slots, ${saved.length} saved profiles`)
     this.ensureWarm()
     this.sweepTimer = setInterval(() => {
       this.releaseIdle()
@@ -178,8 +201,11 @@ class Pool {
       httpPort: 0,
       status: "idle",
       ip: "",
+      v4: "",
+      v6: "",
       endpoint: "",
       lastUsed: 0,
+      since: 0,
       attempts: 0,
       error: "",
     }
@@ -352,12 +378,26 @@ class Pool {
       let registered = false
       let attempt = 0
       let lastIp = ""
+      let lastExit: Exit = { v4: "", v6: "" }
       let lastEndpoint = ""
 
       while (attempt < ATTEMPTS) {
         if (this.stopping) return false
         const taken = this.otherIps(slot)
+        // A slot's IPv4 follows its endpoint, so an endpoint another live slot already holds is the
+        // surest way to land on an address that is already spent. Fresh endpoints come first.
+        const used = new Set(
+          this.all
+            .filter((other) => other.id !== slot.id && other.endpoint && other.status !== "idle" && other.status !== "error")
+            .map((other) => other.endpoint),
+        )
+        const fresh = (endpoint: string) => !used.has(endpoint)
         const ranked = [
+          ...pool.filter((endpoint) => {
+            const ip = this.cachedIp(endpoint)
+            return ip && !taken.has(ip) && fresh(endpoint)
+          }),
+          ...pool.filter((endpoint) => fresh(endpoint) && !this.cachedIp(endpoint)),
           ...pool.filter((endpoint) => {
             const ip = this.cachedIp(endpoint)
             return ip && !taken.has(ip)
@@ -382,29 +422,37 @@ class Pool {
           slot.status = "starting"
           slot.attempts = attempt
           slot.endpoint = endpoint
-          const ip = await this.within(
+          const exit = await this.within(
             (async () => {
               this.spawnWireproxy(slot, wireproxyConfig(profile!, slot.socksPort, endpoint))
               if (!(await this.waitUp(slot))) throw new Error("No handshake.")
-              return await checkIp(slot.socksPort, IP_URLS)
+              return await checkExit(slot.socksPort)
             })(),
-            5_000,
-          ).catch(() => "")
-          if (!ip) {
+            12_000,
+          ).catch((): Exit => ({ v4: "", v6: "" }))
+          // The exit a provider's allowance follows is the IPv4, and a WARP session's IPv4 follows
+          // the endpoint it connected to: two slots on one endpoint leave from one address. So the
+          // IPv4 is the key, read from one service so it cannot answer differently per request.
+          const identity = exit.v4 || exit.v6
+          if (!identity) {
             await this.stopSlot(slot)
             continue
           }
-          lastIp = ip
-          this.rememberIp(endpoint, ip)
-          if (!this.otherIps(slot).has(ip)) {
-            this.claims.set(slot.id, ip)
+          lastIp = identity
+          lastExit = exit
+          this.rememberIp(endpoint, identity)
+          if (!this.otherIps(slot).has(identity)) {
+            this.claims.set(slot.id, identity)
             await this.ensureHttp(slot)
             slot.status = "ready"
-            slot.ip = ip
+            slot.ip = identity
+            slot.v4 = exit.v4
+            slot.v6 = exit.v6
+            slot.since = Date.now()
             slot.error = ""
             slot.profile = profile
             this.persist()
-            debug(`slot ${slot.id} ready ${ip} in ${Date.now() - started}ms`)
+            this.record("ready", `slot ${slot.id} ${identity} in ${Date.now() - started}ms`)
             return true
           }
           await this.stopSlot(slot)
@@ -422,20 +470,25 @@ class Pool {
         this.spawnWireproxy(slot, wireproxyConfig(active, slot.socksPort, lastEndpoint))
         if (await this.waitUp(slot)) {
           slot.ip = lastIp
+          slot.v4 = lastExit.v4
+          slot.v6 = lastExit.v6
+          slot.since = Date.now()
           slot.status = "ready"
           slot.error = ""
           await this.ensureHttp(slot)
+          this.record("ready", `slot ${slot.id} ${lastIp} (shared exit: every endpoint answered it)`)
         }
         return true
       }
       slot.status = "error"
       slot.error = "The WARP tunnel never came up."
+      this.record("failed", `slot ${slot.id}: the tunnel never came up`)
       return false
     } catch (error) {
       await this.stopSlot(slot)
       slot.status = "error"
       slot.error = error instanceof Error ? error.message : String(error)
-      debug(`slot ${slot.id} failed: ${slot.error}`)
+      this.record("failed", `slot ${slot.id}: ${slot.error}`)
       return false
     } finally {
       this.busy.delete(slot.id)
@@ -574,7 +627,7 @@ class Pool {
    * Swaps a failing agent onto a warm tunnel. Warm is instant; if the bench is empty one is built.
    * The stale tunnel is recycled in the background, so the next failure has another swap ready.
    */
-  async rotateFor(key: string): Promise<void> {
+  async rotateFor(key: string, reason = "retry"): Promise<void> {
     if (!enabled()) return
     this.activate()
     await this.serial(async () => {
@@ -593,7 +646,12 @@ class Pool {
         this.assignments.set(key, replacement.id)
         replacement.assigned = key
         replacement.lastUsed = Date.now()
-        debug(`rotated ${key} to slot ${replacement.id} (${replacement.ip})`)
+        this.record(
+          "rotate",
+          `${key}: slot ${current?.id ?? "none"} ${current?.ip || "direct"} -> slot ${replacement.id} ${replacement.ip} (${reason})`,
+        )
+      } else {
+        this.record("rotate", `${key}: no warm slot available, stayed on ${current?.ip || "direct"} (${reason})`)
       }
       if (current && current !== replacement) {
         current.assigned = undefined
@@ -615,16 +673,73 @@ class Pool {
     return routed
   }
 
-  /** Diagnostic snapshot; the server logs it once at startup and on change. */
+  /** Diagnostic snapshot; the settings panel renders it and the log shows the same shape. */
   snapshot() {
     return this.all.map((slot) => ({
       id: slot.id,
-      ip: slot.ip,
       status: slot.status,
+      ip: slot.ip,
+      v4: slot.v4,
+      v6: slot.v6,
       assigned: slot.assigned ?? null,
       socks: slot.socksPort,
       http: slot.httpPort,
+      endpoint: slot.endpoint,
+      since: slot.since,
+      attempts: slot.attempts,
+      error: slot.error,
     }))
+  }
+
+  /** Everything the panel needs in one answer: the switch, the bench, and what happened lately. */
+  diagnostics() {
+    return {
+      enabled: enabled(),
+      active: this.active,
+      warm: WARM,
+      slots: this.snapshot(),
+      events: [...this.events],
+    }
+  }
+
+  /** A manual "new address for everyone": every agent moves and the bench is rebuilt fresh. */
+  async rotateAll() {
+    if (!enabled()) return
+    this.activate()
+    this.record("manual", `rotate all: ${this.assignments.size} agent(s), ${this.all.length} slot(s)`)
+    for (const key of [...this.assignments.keys()]) await this.rotateFor(key, "manual")
+    for (const slot of this.all.filter((candidate) => !candidate.assigned && candidate.status === "ready")) {
+      await this.serial(() => this.startSlot(slot, true))
+    }
+    this.ensureWarm()
+  }
+
+  /** A manual rotate aimed at one row: its agent moves, or a warm tunnel is rebuilt in place. */
+  async rotateSlot(id: number) {
+    if (!enabled()) return
+    this.activate()
+    const slot = this.slots.get(id)
+    if (!slot) return
+    if (slot.assigned) return this.rotateFor(slot.assigned, "manual")
+    this.record("manual", `rebuild slot ${id} (${slot.ip || "no exit"})`)
+    await this.serial(() => this.startSlot(slot, true))
+    this.ensureWarm()
+  }
+
+  /** Rebuild one tunnel in place without moving its agent. */
+  async restartSlot(id: number) {
+    if (!enabled()) return
+    this.activate()
+    const slot = this.slots.get(id)
+    if (!slot) return
+    this.record("manual", `restart slot ${id} (${slot.ip || "no exit"})`)
+    await this.serial(() => this.startSlot(slot, true))
+    this.ensureWarm()
+  }
+
+  /** Something outside the pool that the panel should show, such as a free-tier limit landing. */
+  note(kind: Event["kind"], detail: string) {
+    this.record(kind, detail)
   }
 
   private killAll() {
@@ -647,8 +762,13 @@ class Pool {
 const pool = new Pool()
 
 export const proxyFor = (key: string) => pool.proxyFor(key)
-export const rotateFor = (key: string) => pool.rotateFor(key)
+export const rotateFor = (key: string, reason?: string) => pool.rotateFor(key, reason)
+export const rotateAll = () => pool.rotateAll()
+export const rotateSlot = (id: number) => pool.rotateSlot(id)
+export const restartSlot = (id: number) => pool.restartSlot(id)
 export const route = (key: string) => pool.route(key)
 export const activate = () => pool.activate()
 export const snapshot = () => pool.snapshot()
+export const diagnostics = () => pool.diagnostics()
+export const note = (kind: Event["kind"], detail: string) => pool.note(kind, detail)
 export const shutdown = () => pool.shutdown()

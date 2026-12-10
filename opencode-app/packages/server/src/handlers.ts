@@ -15,6 +15,7 @@ import { EventHandler } from "./handlers/event"
 import { AgentHandler } from "./handlers/agent"
 import { PluginHandler } from "./handlers/plugin"
 import { ServerHandler } from "./handlers/server"
+import { WarpHandler } from "./handlers/warp"
 import { DebugHandler } from "./handlers/debug"
 import { PtyHandler } from "./handlers/pty"
 import { PersistentPtyHandler } from "./handlers/persistent-pty"
@@ -41,6 +42,7 @@ import { RemoteHandler } from "./handlers/remote"
 
 export const handlers = Layer.mergeAll(
   ServerHandler,
+  WarpHandler,
   DebugHandler,
   MigrationHandler,
   LocationHandler,

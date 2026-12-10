@@ -18,6 +18,10 @@ export type Profile = {
 
 const b64 = (value: string) => Buffer.from(value, "base64url").toString("base64")
 
+/** Family-specific lookups, so an IPv6 answer can never be mistaken for an IPv4 one or the reverse. */
+const V4_URL = "https://api.ipify.org"
+const V6_URL = "https://api6.ipify.org"
+
 /** A fresh WireGuard key pair. Two slots never share an identity. */
 export function keyPair() {
   const { publicKey, privateKey } = generateKeyPairSync("x25519")
@@ -276,7 +280,12 @@ export function probeSocks(port: number, timeoutMs = 2_000): Promise<boolean> {
   })
 }
 
-/** The exit IP as the internet sees it, asked through the slot's SOCKS5 port. First answer wins. */
+/**
+ * One address family as the internet sees it, asked through the slot's SOCKS5 port. First answer wins.
+ *
+ * `--socks5-hostname` hands the name to the tunnel, so the answer is the address the tunnel actually
+ * egressed from and not one this machine resolved.
+ */
 export async function checkIp(port: number, urls: string[], timeoutSec = 8): Promise<string> {
   const lookups = urls.map(async (url) => {
     const child = Bun.spawn(
@@ -293,6 +302,31 @@ export async function checkIp(port: number, urls: string[], timeoutSec = 8): Pro
   } catch {
     throw new Error("The tunnel did not answer an IP lookup.")
   }
+}
+
+/** The v4 and v6 exits of one tunnel, looked up in parallel. Either may be empty. */
+export type Exit = { v4: string; v6: string }
+
+/**
+ * Both address families at once, each over a family-specific lookup so one cannot answer for the other.
+ *
+ * This matters because a WARP session's IPv4 is a shared Cloudflare egress while its IPv6 is the
+ * session's own address. Keying tunnels on the IPv4 alone makes every slot look identical and
+ * rotation hands back the address the spent allowance was already on.
+ */
+export async function checkExit(port: number, timeoutSec = 8): Promise<Exit> {
+  const read = async (url: string) => {
+    const child = Bun.spawn(
+      [curlBinary(), "-s", "--max-time", String(timeoutSec), "--socks5-hostname", `127.0.0.1:${port}`, url],
+      { stdout: "pipe", stderr: "ignore", windowsHide: true },
+    )
+    const text = (await new Response(child.stdout).text()).trim()
+    await child.exited
+    return /^[0-9a-fA-F.:]+$/.test(text) && text.length >= 3 ? text : ""
+  }
+  const [v4, v6] = await Promise.all([read(V4_URL), read(V6_URL)])
+  if (!v4 && !v6) throw new Error("The tunnel did not answer an IP lookup.")
+  return { v4, v6 }
 }
 
 /** A port the OS says is free right now. The gap before the tunnel binds is small; callers retry. */

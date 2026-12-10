@@ -29,6 +29,7 @@ import { SettingsProjects } from "./workspaces/projects"
 import { SettingsExtensions } from "./providers/extensions"
 import { SettingsAutomation } from "./automation/automation"
 import { SettingsAutoJb } from "./autojb/auto-jb"
+import { SettingsWarp } from "./warp/warp"
 import { SettingsAbout } from "./about/about"
 import { SettingsServerDataScope, SettingsServerGate } from "./server-scope"
 import { SettingsNavigation, SettingsPanel, type SettingsNavGroup } from "./navigation"
@@ -55,6 +56,7 @@ const serverTabs = [
   { value: "extensions", icon: pageIcons.extensions, label: "settings.tab.extensions" },
   { value: "automation", icon: pageIcons.automation, label: "settings.tab.automation" },
   { value: "auto-jb", icon: pageIcons["auto-jb"], label: "settings.autoJb.title" },
+  { value: "warp", icon: pageIcons.warp, label: "settings.warp.title" },
   { value: "projects", icon: pageIcons.projects, label: "settings.tab.projects" },
   { value: "workspaces", icon: pageIcons.workspaces, label: "settings.tab.workspaces" },
 ] as const
@@ -66,6 +68,7 @@ const serverPages = {
   extensions: { title: "settings.tab.extensions", description: "settings.extensions.description" },
   automation: { title: "settings.tab.automation", description: "settings.automation.description" },
   "auto-jb": { title: "settings.autoJb.title", description: "settings.autoJb.tabDescription" },
+  warp: { title: "settings.warp.title", description: "settings.warp.description" },
   projects: { title: "settings.projects.title", description: "settings.projects.description" },
   workspaces: { title: "settings.tab.workspaces", description: "settings.workspaces.description" },
 } as const
@@ -347,6 +350,9 @@ function RootSettings() {
             </SettingsPanel>
             <SettingsPanel value="auto-jb">
               <SettingsAutoJb />
+            </SettingsPanel>
+            <SettingsPanel value="warp">
+              <SettingsWarp />
             </SettingsPanel>
             <SettingsPanel value="projects">
               <SettingsProjects

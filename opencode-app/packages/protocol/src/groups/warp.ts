@@ -1,0 +1,87 @@
+import { Schema } from "effect"
+import { HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api"
+
+/**
+ * The builtin WARP pool as the settings panel sees it.
+ *
+ * One slot is one registered Cloudflare device with its own tunnel. `ip` is the address the pool
+ * keys the slot on (the IPv4 the provider sees), while `v4` and `v6` are the exits exactly as the
+ * internet returned them, so two rows on one IPv4 show a rotation that changed nothing.
+ */
+export const WarpSlot = Schema.Struct({
+  id: Schema.Int,
+  status: Schema.String,
+  ip: Schema.String,
+  v4: Schema.String,
+  v6: Schema.String,
+  assigned: Schema.NullOr(Schema.String),
+  socks: Schema.Int,
+  http: Schema.Int,
+  endpoint: Schema.String,
+  since: Schema.Number,
+  attempts: Schema.Int,
+  error: Schema.String,
+}).annotate({ identifier: "Warp.Slot" })
+export type WarpSlot = typeof WarpSlot.Type
+
+export const WarpEvent = Schema.Struct({
+  at: Schema.Number,
+  kind: Schema.String,
+  detail: Schema.String,
+}).annotate({ identifier: "Warp.Event" })
+export type WarpEvent = typeof WarpEvent.Type
+
+export const WarpState = Schema.Struct({
+  enabled: Schema.Boolean,
+  active: Schema.Boolean,
+  warm: Schema.Int,
+  slots: Schema.Array(WarpSlot),
+  events: Schema.Array(WarpEvent),
+}).annotate({ identifier: "Warp.State" })
+export type WarpState = typeof WarpState.Type
+
+const RotatePayload = Schema.Struct({
+  all: Schema.optional(Schema.Boolean).annotate({
+    description: "Rotate every agent and rebuild the warm bench.",
+  }),
+  slot: Schema.optional(Schema.Int).annotate({
+    description: "Rebuild one slot in place, or move the agent assigned to it when one is.",
+  }),
+  key: Schema.optional(Schema.String).annotate({
+    description: "Rotate one agent by its session id.",
+  }),
+}).annotate({ identifier: "Warp.RotatePayload" })
+export type RotatePayload = typeof RotatePayload.Type
+
+export const WarpGroup = HttpApiGroup.make("server.warp")
+  .add(
+    HttpApiEndpoint.get("experimental.warp.state", "/api/experimental/warp", {
+      success: WarpState,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "experimental.warp.state",
+        summary: "Get the WARP pool",
+        description:
+          "Experimental: may change without compatibility guarantees. Return every tunnel in the builtin WARP pool with the exit it is on, the agent it carries, and the pool's recent events.",
+      }),
+    ),
+  )
+  .add(
+    HttpApiEndpoint.post("experimental.warp.rotate", "/api/experimental/warp/rotate", {
+      payload: RotatePayload,
+      success: WarpState,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "experimental.warp.rotate",
+        summary: "Rotate WARP tunnels",
+        description:
+          "Experimental: may change without compatibility guarantees. Move one agent, rebuild one slot, or rotate the whole pool onto fresh exits, then return the pool as it stands.",
+      }),
+    ),
+  )
+  .annotateMerge(
+    OpenApi.annotations({
+      title: "warp",
+      description: "Experimental builtin WARP pool routes.",
+    }),
+  )

@@ -1612,6 +1612,29 @@ export const dict = {
   "settings.remote.remove": "Remove",
   "settings.remote.saved": "Saved",
 
+  "settings.warp.title": "WARP pool",
+  "settings.warp.description":
+    "Every tunnel the built-in WARP engine keeps for model calls, with the exit it is on and what the pool did lately",
+  "settings.warp.state.title": "Pool",
+  "settings.warp.state.description":
+    "The pool is on only while the built-in engine is selected and WARP is connected, so a limit on a chat is answered by a swap instead of a stop",
+  "settings.warp.state.on": "On · {{count}} tunnels · {{warm}} kept warm",
+  "settings.warp.state.off": "Off · model calls leave on this machine's own address",
+  "settings.warp.loading": "Reading the pool…",
+  "settings.warp.rotateAll": "Rotate everything",
+  "settings.warp.rotate": "Rotate",
+  "settings.warp.refresh": "Refresh",
+  "settings.warp.error.title": "The pool did not answer",
+  "settings.warp.slots.title": "Tunnels",
+  "settings.warp.slots.description":
+    "A tunnel's IPv4 follows the endpoint it connected to, so two rows on one IPv4 came through one endpoint and the provider sees one address",
+  "settings.warp.slots.exit": "Exit",
+  "settings.warp.slots.agent": "Agent",
+  "settings.warp.free": "warm",
+  "settings.warp.events.title": "Recent events",
+  "settings.warp.events.description":
+    "Newest first. A spent allowance lands as limit, and the swap that followed it lands as rotate",
+
   "settings.autoJb.title": "Auto JB",
   "settings.autoJb.description":
     "Give a model its own Markdown file of extra instructions, chosen here and attached to every request that model runs",

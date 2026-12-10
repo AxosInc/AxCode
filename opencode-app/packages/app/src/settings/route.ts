@@ -14,6 +14,7 @@ export type SettingsRootTab =
   | "extensions"
   | "automation"
   | "auto-jb"
+  | "warp"
   | "servers"
   | "experimental"
   | "about"
@@ -70,6 +71,7 @@ const rootTabs: Record<SettingsRootTab, true> = {
   extensions: true,
   automation: true,
   "auto-jb": true,
+  warp: true,
   servers: true,
   experimental: true,
   about: true,
