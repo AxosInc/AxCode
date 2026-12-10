@@ -1,4 +1,6 @@
 import { execFile } from "node:child_process"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { promisify } from "node:util"
 import { app, autoUpdater } from "electron"
 import pkg from "electron-updater"
@@ -13,17 +15,38 @@ const restartTimeout = 10_000
 
 const unpackTimeout = 120_000
 
+/**
+ * The feed this build shipped with, read from app-update.yml, so the dev channel is the same folder
+ * under the rolling `dev` tag and the fork's URL is written in one place only.
+ */
+const readFeedUrl = () => {
+  if (!app.isPackaged) return undefined
+  try {
+    const match = /^url:\s*(\S+)\s*$/m.exec(readFileSync(join(process.resourcesPath, "app-update.yml"), "utf8"))
+    return match?.[1]
+  } catch {
+    return undefined
+  }
+}
+
+const readStableFeed = readFeedUrl()
+
+const readDevFeed = readStableFeed?.replace(/\/releases\/latest\/download\/?$/, "/releases/download/dev")
+
 export type DesktopPlatform = Platform & {
   /** Updates whether a downloaded update installs automatically when the app quits. */
   readonly setInstallOnQuit: (enabled: boolean) => void
   /** macOS only: true once Squirrel.Mac has staged an update for the next quit. */
   readonly isPendingQuitInstall: () => boolean
+  /** Points the next check at the stable feed or the dev tag's feed. */
+  readonly setChannel: (channel: "stable" | "dev") => void
 }
 
 export const make = Effect.fn("Updater.platform")(function* (
   channel: string,
   options: {
     readonly installOnQuit: boolean
+    readonly channel: "stable" | "dev"
     readonly onQuitPendingChanged?: () => void
   },
 ) {
@@ -56,8 +79,29 @@ export const make = Effect.fn("Updater.platform")(function* (
   updateClient.allowDowngrade = process.env.OPENCODE_ALLOW_DOWNGRADE === "1"
   updateClient.autoDownload = false
   updateClient.autoInstallOnAppQuit = options.installOnQuit
+  // The dev channel is the fork's rolling `dev` release tag: GitHub serves a tag's assets under its
+  // name, so the feed is the stable folder with that one segment swapped. A build with no GitHub feed
+  // (an unpackaged run, or a distro build that deleted the file) keeps pointing at nothing.
+  const setChannel = (next: "stable" | "dev") => {
+    const url = next === "dev" ? readDevFeed : readStableFeed
+
+    if (url === undefined || (next === "dev" && url === readStableFeed)) {
+      runFork(
+        Effect.logWarning("update channel has no feed: app-update.yml does not point at a GitHub release folder", {
+          channel: next,
+        }),
+      )
+
+      return
+    }
+
+    updateClient.setFeedURL({ provider: "generic", url, channel: "latest" })
+    runFork(Effect.logInfo("update feed selected", { channel: next, url }))
+  }
+  setChannel(options.channel)
   yield* Effect.logInfo("auto updater configured", {
     channel: updateClient.channel,
+    feed: options.channel,
     allowPrerelease: updateClient.allowPrerelease,
     allowDowngrade: updateClient.allowDowngrade,
     autoInstallOnAppQuit: updateClient.autoInstallOnAppQuit,
@@ -281,6 +325,7 @@ export const make = Effect.fn("Updater.platform")(function* (
     installAndRestart,
     setInstallOnQuit,
     isPendingQuitInstall: () => quitState.squirrelStaged,
+    setChannel,
   } satisfies DesktopPlatform
 })
 
