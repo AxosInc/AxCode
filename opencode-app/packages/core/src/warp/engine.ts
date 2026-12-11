@@ -92,22 +92,32 @@ type RawRegistration = {
 
 const curlBinary = () => (process.platform === "win32" ? "curl.exe" : "curl")
 
-/** The POST itself: direct, or tunnelled through a donor slot's SOCKS5 port. */
-async function postRegistration(
-  body: unknown,
-  donorPort?: number,
-): Promise<{ status: number; retryAfter: number; json: RawRegistration }> {
-  if (!donorPort) {
-    const res = await fetch(REG_URL, {
-      method: "POST",
-      headers: REG_HEADERS,
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(30_000),
-    })
-    const json = (await res.json().catch(() => ({}))) as RawRegistration
-    return { status: res.status, retryAfter: Number(res.headers.get("retry-after") ?? 0), json }
-  }
+/**
+ * A live tunnel lent to a registration: its SOCKS5 port carries the POST, and `release` returns it to
+ * the pool the moment the POST ends. The pool holds the tunnel out of rotation while the lease is open,
+ * so a swap can never take the address out from under a registration halfway through.
+ */
+export type DonorLease = { port: number; release: () => void }
 
+export type DonorPicker = () => DonorLease | undefined
+
+/** The POST direct from this machine, which is where every registration starts. */
+async function postDirect(body: unknown): Promise<{ status: number; retryAfter: number; json: RawRegistration }> {
+  const res = await fetch(REG_URL, {
+    method: "POST",
+    headers: REG_HEADERS,
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(30_000),
+  })
+  const json = (await res.json().catch(() => ({}))) as RawRegistration
+  return { status: res.status, retryAfter: Number(res.headers.get("retry-after") ?? 0), json }
+}
+
+/** The same POST through a donor tunnel; undefined when the donor died before answering. */
+async function postDonor(
+  body: unknown,
+  port: number,
+): Promise<{ status: number; retryAfter: number; json: RawRegistration } | undefined> {
   // fetch has no SOCKS support, so the tunnelled POST is curl's job. The last stdout line is the status.
   const file = path.join(tmpdir(), `axcode-reg-${randomUUID()}.json`)
   await Bun.write(file, JSON.stringify(body))
@@ -119,7 +129,7 @@ async function postRegistration(
         "--max-time",
         "30",
         "--socks5-hostname",
-        `127.0.0.1:${donorPort}`,
+        `127.0.0.1:${port}`,
         "-X",
         "POST",
         REG_URL,
@@ -136,17 +146,29 @@ async function postRegistration(
     const lines = out.split("\n")
     const status = Number(lines.pop() ?? 0) || 0
     const json = (JSON.parse(lines.join("\n") || "{}") ?? {}) as RawRegistration
-    // A donor that died between selection and POST is not a registration failure: go direct.
-    if (status === 0) return postRegistration(body)
+    if (status === 0) return undefined
     return { status, retryAfter: 0, json }
   } catch {
-    return postRegistration(body)
+    return undefined
   } finally {
     void rm(file, { force: true })
   }
 }
 
-async function registerOnce(donorPort?: number): Promise<Profile> {
+async function postRegistration(body: unknown, donor?: DonorLease) {
+  try {
+    if (donor) {
+      const throughDonor = await postDonor(body, donor.port)
+      if (throughDonor) return throughDonor
+      // A donor that died between selection and POST is not a registration failure: go direct.
+    }
+    return await postDirect(body)
+  } finally {
+    donor?.release()
+  }
+}
+
+async function registerOnce(donor?: DonorLease): Promise<Profile> {
   const { publicKey, privateKey } = keyPair()
   const body = {
     key: publicKey,
@@ -159,7 +181,7 @@ async function registerOnce(donorPort?: number): Promise<Profile> {
     type: process.platform === "win32" ? "Windows" : process.platform === "darwin" ? "macOS" : "Linux",
     warp_enabled: true,
   }
-  const { status, retryAfter, json } = await postRegistration(body, donorPort)
+  const { status, retryAfter, json } = await postRegistration(body, donor)
   const address = json.config?.interface?.addresses?.v4 ?? ""
   const address6 = json.config?.interface?.addresses?.v6 ?? ""
   const peerKey = json.config?.peers?.[0]?.public_key ?? ""
@@ -172,22 +194,22 @@ async function registerOnce(donorPort?: number): Promise<Profile> {
 }
 
 /**
- * Registers a WARP device. `donor` is a running slot's SOCKS5 port; resolving it lazily keeps a
- * slot that rotated during the batch wait from being used by mistake.
+ * Registers a WARP device. `donor` picks a live tunnel to carry the retries; the lease it returns is
+ * held until the POST ends, so the pool keeps that tunnel out of rotation for exactly as long as it is
+ * carrying a registration.
  *
  * The first try always goes direct: one POST, about a third of a second. A donor tunnel carries the
  * retries, so a Cloudflare rate limit on this machine's address costs the second attempt instead of
  * the first. Spawning curl through SOCKS on every registration is what made the bench take minutes.
  */
-export function register(donor?: number | (() => number | undefined)): Promise<Profile> {
+export function register(donor?: DonorPicker): Promise<Profile> {
   return (async () => {
     await acquire()
     try {
-      const pick = () => (typeof donor === "function" ? donor() : donor)
       let lastError = "unknown"
       for (let attempt = 1; attempt <= 3; attempt++) {
         try {
-          return await registerOnce(attempt === 1 ? undefined : pick())
+          return await registerOnce(attempt === 1 ? undefined : donor?.())
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error)
           lastError = message

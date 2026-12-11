@@ -11,6 +11,7 @@ import {
   register,
   setRegisterPolicy,
   wireproxyConfig,
+  type DonorLease,
   type Exit,
   type Profile,
 } from "./engine"
@@ -78,7 +79,7 @@ const ENDPOINTS = [
 ]
 
 /** Verified, unassigned tunnels kept ready for an instant swap. */
-const WARM = 4
+const WARM = 6
 /**
  * Exits a swap must have behind it, counted by address rather than slot.
  *
@@ -88,7 +89,15 @@ const WARM = 4
  */
 const DISTINCT_WARM = 2
 /** Slots at most: the traffic ceiling plus the warm bench, with headroom for growth. */
-const MAX_SLOTS = 32
+const MAX_SLOTS = 48
+/**
+ * Tunnels that may carry a registration at once.
+ *
+ * A donor's address is what buys a fresh device when Cloudflare rate-limits this machine, so the pool
+ * holds two warm tunnels still for it. Every other tunnel stays free to move an agent, which is why a
+ * registration and a swap never compete for the same one.
+ */
+const DONORS = 2
 /** Rounds per endpoint: a cold endpoint's first handshake often times out, the second completes. */
 const ENDPOINT_ROUNDS = 2
 /** How long one tunnel attempt waits for a real CONNECT. Ten seconds, as asked: a dead endpoint is told apart faster. */
@@ -329,10 +338,36 @@ class Pool {
     return ips
   }
 
-  private donorFor(slot: Slot): number | undefined {
-    const ready = this.all.filter((other) => other.id !== slot.id && other.status === "ready" && other.ip)
+  /** Slots lent to a registration right now, by slot id, with how many registrations each carries. */
+  private donors = new Map<number, number>()
+
+  /** A tunnel carrying a registration stays where it is: no swap, no rebuild, no manual rotate. */
+  private leased(slot: Slot) {
+    return this.donors.has(slot.id)
+  }
+
+  /**
+   * One warm tunnel for a registration POST, held out of rotation until the POST ends.
+   *
+   * Only an unassigned tunnel is lent: an agent's own exit must never move mid-request. Two are lent at
+   * once, because Cloudflare's own rate limit is the only thing a donor buys and a third would just
+   * empty the bench a swap needs.
+   */
+  private donorLease(slot: Slot): DonorLease | undefined {
+    if (this.donors.size >= DONORS) return undefined
+    const ready = this.all.filter(
+      (other) =>
+        other.id !== slot.id && other.status === "ready" && other.ip && !other.assigned && !this.leased(other),
+    )
     if (!ready.length) return undefined
-    return ready[slot.id % ready.length].socksPort
+    const donor = ready[slot.id % ready.length]!
+    this.donors.set(donor.id, 1)
+    return {
+      port: donor.socksPort,
+      release: () => {
+        this.donors.delete(donor.id)
+      },
+    }
   }
 
   private async allocPorts(slot: Slot) {
@@ -462,6 +497,27 @@ class Pool {
   }
 
   /**
+   * Why a tunnel that never answered looks the way it does, read from wireproxy's own log.
+   *
+   * The three cases are told apart by what the tunnel wrote before it gave up: nothing means it never
+   * got as far as binding its port, initiations without responses mean the endpoint is not answering,
+   * and a completed handshake means the device is being throttled rather than the network being wrong.
+   */
+  private diagnose(slot: Slot, endpoint: string) {
+    let log = ""
+    try {
+      log = readFileSync(path.join(dataDir(), `warp-slot-${slot.id}.log`), "utf8")
+    } catch {
+      log = ""
+    }
+    if (!log.trim()) return `no tunnel output on ${endpoint}: its local port could not be bound`
+    if (log.includes("Received handshake response"))
+      return `${endpoint} handshook but carried no traffic: the device is being throttled`
+    if (log.includes("Sending handshake initiation")) return `${endpoint} never answered the WireGuard handshake`
+    return `${endpoint} started the tunnel and stayed silent`
+  }
+
+  /**
    * Whether this attempt's tunnel ever exchanged a WireGuard packet, read from wireproxy's own log.
    *
    * An endpoint that never answers at all and a device Cloudflare dropped look identical from the
@@ -513,7 +569,9 @@ class Pool {
     try {
       this.spawnWireproxy(slot, wireproxyConfig(profile, slot.socksPort, endpoint), run)
       if (!(await this.waitUp(slot, run))) {
-        slot.error = `No handshake within ${Math.round(HANDSHAKE_MS / 1000)}s on ${endpoint}.`
+        // Why, not just that: the log says whether the tunnel never bound, the endpoint never answered,
+        // or the device was throttled. The panel shows this line, so a retry is never blind.
+        slot.error = `No handshake within ${Math.round(HANDSHAKE_MS / 1000)}s: ${this.diagnose(slot, endpoint)}.`
         return undefined
       }
       return await checkExit(slot.socksPort)
@@ -539,6 +597,7 @@ class Pool {
     try {
       await this.stopSlot(slot)
       this.claims.delete(slot.id)
+      this.donors.delete(slot.id)
       slot.ip = ""
       slot.v4 = ""
       slot.v6 = ""
@@ -578,7 +637,7 @@ class Pool {
             slot.progress = `attempt ${slot.attempts} · ${endpoint}`
             if (!profile) {
               try {
-                profile = await register(() => this.donorFor(slot))
+                profile = await register(() => this.donorLease(slot))
               } catch (error) {
                 problem = error instanceof Error ? error.message : String(error)
                 slot.error = problem
@@ -597,8 +656,13 @@ class Pool {
               // Only an endpoint that never exchanged a WireGuard packet is refusing: blaming it when
               // the device is at fault poisons endpoints that work for every other slot. A tunnel that
               // did exchange one is being rate-limited or is slow, so that endpoint gets the second round.
+              // A tunnel another slot is already carrying traffic through proves the endpoint answers,
+              // so this one's silence is its device's problem and the endpoint keeps its place.
               const talked = this.exchanged(slot)
-              if (!talked) this.dead.set(endpoint, Date.now() + DEAD_ENDPOINT_MS)
+              const carried = this.all.some(
+                (other) => other.id !== slot.id && other.endpoint === endpoint && other.status === "ready",
+              )
+              if (!talked && !carried) this.dead.set(endpoint, Date.now() + DEAD_ENDPOINT_MS)
               await this.stopSlot(slot)
               if (!live()) return false
               if (!talked) break
@@ -686,9 +750,11 @@ class Pool {
     this.cachedIps.set(endpoint, { ip, at: Date.now() })
   }
 
-  /** A ready slot nobody owns. */
+  /** A ready slot nobody owns, and nobody is carrying a registration on. */
   private takeWarm(avoid?: string): Slot | undefined {
-    const warm = this.all.filter((slot) => slot.status === "ready" && !slot.assigned && slot.ip)
+    const warm = this.all.filter(
+      (slot) => slot.status === "ready" && !slot.assigned && slot.ip && !this.leased(slot),
+    )
     // A swap onto the address the agent just spent is not a swap: try a different one first.
     warm.sort(
       (a, b) => Number(a.ip === avoid) - Number(b.ip === avoid) || a.lastUsed - b.lastUsed,
@@ -697,7 +763,9 @@ class Pool {
   }
 
   private warmSlots() {
-    return this.all.filter((slot) => slot.status === "ready" && !slot.assigned && slot.ip)
+    return this.all.filter(
+      (slot) => slot.status === "ready" && !slot.assigned && slot.ip && !this.leased(slot),
+    )
   }
 
   private distinctWarm() {
@@ -867,7 +935,7 @@ class Pool {
   /** The least recently used ready slot another agent owns, when the pool is at its ceiling. */
   private stale(key: string, avoid?: string) {
     const oldest = this.all
-      .filter((slot) => slot.status === "ready" && slot.assigned && slot.assigned !== key)
+      .filter((slot) => slot.status === "ready" && slot.assigned && slot.assigned !== key && !this.leased(slot))
       .sort((a, b) => Number(a.ip === avoid) - Number(b.ip === avoid) || a.lastUsed - b.lastUsed)[0]
     if (!oldest) return undefined
     this.assignments.delete(oldest.assigned!)
@@ -1038,7 +1106,7 @@ class Pool {
     this.activate()
     this.record("manual", `rotate all: ${this.assignments.size} agent(s), ${this.all.length} slot(s)`)
     const agents = [...this.assignments.keys()]
-    const bench = this.all.filter((slot) => !slot.assigned && slot.status === "ready")
+    const bench = this.all.filter((slot) => !slot.assigned && slot.status === "ready" && !this.leased(slot))
     void (async () => {
       for (const key of agents) await this.rotateFor(key, "manual")
       for (const slot of bench) await this.serial(() => this.startSlot(slot, slot.endpoint))
@@ -1052,6 +1120,10 @@ class Pool {
     this.activate()
     const slot = this.slots.get(id)
     if (!slot) return
+    if (this.leased(slot)) {
+      this.record("manual", `slot ${id} is carrying a registration: left alone`)
+      return
+    }
     if (slot.assigned) {
       void this.rotateFor(slot.assigned, "manual")
       return
@@ -1066,6 +1138,10 @@ class Pool {
     this.activate()
     const slot = this.slots.get(id)
     if (!slot) return
+    if (this.leased(slot)) {
+      this.record("manual", `slot ${id} is carrying a registration: left alone`)
+      return
+    }
     this.record("manual", `restart slot ${id} (${slot.ip || "no exit"})`)
     void this.serial(() => this.startSlot(slot, slot.endpoint))
   }
@@ -1095,6 +1171,7 @@ class Pool {
     this.sweepTimer = undefined
     const agents = this.assignments.size
     this.assignments.clear()
+    this.donors.clear()
     // Overtake the attempts in flight: every await inside a start checks its run number.
     for (const slot of this.all) slot.run++
     await Promise.allSettled(this.all.map((slot) => this.stopSlot(slot)))
