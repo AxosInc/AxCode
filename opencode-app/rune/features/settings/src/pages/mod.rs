@@ -4,6 +4,7 @@
 
 pub mod about;
 pub mod appearance;
+pub mod auto_jb;
 pub mod console_link;
 pub mod experimental;
 pub mod extensions;
@@ -49,6 +50,8 @@ pub enum Page {
     Appearance,
     Notifications,
     Shortcuts,
+    /// Auto JB (`auto-jb`): a Markdown file of extra instructions per model.
+    AutoJb,
     Servers,
     Experimental,
     About,
@@ -71,6 +74,7 @@ impl Page {
             Page::Appearance => "appearance",
             Page::Notifications => "notifications",
             Page::Shortcuts => "shortcuts",
+            Page::AutoJb => "auto-jb",
             Page::Servers => "servers",
             Page::Experimental => "experimental",
             Page::About => "about",
@@ -92,6 +96,7 @@ impl Page {
             "appearance" => Page::Appearance,
             "notifications" => Page::Notifications,
             "shortcuts" | "keybinds" => Page::Shortcuts,
+            "auto-jb" | "autojb" => Page::AutoJb,
             "servers" | "server" => Page::Servers,
             "experimental" => Page::Experimental,
             "about" => Page::About,
@@ -113,6 +118,7 @@ impl Page {
             Page::Appearance => t!("settings.general.section.appearance"),
             Page::Notifications => t!("settings.tab.notifications"),
             Page::Shortcuts => t!("settings.shortcuts.title"),
+            Page::AutoJb => t!("settings.autoJb.title"),
             Page::Servers => t!("settings.section.server"),
             Page::Experimental => t!("settings.tab.experimental"),
             Page::About => t!("settings.tab.about"),
@@ -147,6 +153,7 @@ impl Page {
             Page::Appearance => &ic::APPEARANCE,
             Page::Notifications => &ic::NOTIFICATIONS,
             Page::Shortcuts => &ic::KEYBOARD,
+            Page::AutoJb => &ic::SHIELD,
             Page::Servers => &ic::SERVER,
             Page::Experimental => &ic::FLASK,
             Page::About => &ic::INFO,
@@ -203,6 +210,8 @@ pub struct State {
     pub server: servers::Scope,
     /// Preferences' Timeline section.
     pub timeline: timeline::State,
+    /// Auto JB's config read and its rows.
+    pub auto_jb: auto_jb::State,
     /// A project's own pages.
     pub project: project::State,
     /// Fallback target so provider rename `on_edit` never panics if fired after close.
@@ -274,6 +283,7 @@ pub fn show_page(host: &mut dyn SettingsHost, page: Page) {
             host.settings_pages_mut().fonts = fields;
         }
         Page::Servers => servers::load(host),
+        Page::AutoJb => auto_jb::load(host),
         Page::Worktrees => {
             host.settings_pages_mut().worktrees.filter = worktrees::Filter::All;
             worktrees::load(host);
@@ -731,6 +741,7 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
         Page::Appearance => appearance::view(s, p),
         Page::Notifications => notifications::view(s, p),
         Page::Shortcuts => shortcuts::view(s, p),
+        Page::AutoJb => auto_jb::view(s, p),
         Page::Servers => servers::view(s, p),
         Page::Experimental => experimental::view(s, p),
         Page::About => about::view(s, p),

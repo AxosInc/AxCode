@@ -173,6 +173,14 @@ impl Server {
         Ok((value, crate::client::ReadTiming { first_byte, bytes, parsing }))
     }
 
+    /// `PATCH path` with `body` as JSON, for the routes that rewrite a document in place: the
+    /// global config (`config.update` at `/api/experimental/config`,
+    /// `packages/protocol/src/groups/config.ts`) and the project's own patches.
+    pub fn patch_json(&self, path: &str, body: &Value) -> Result<(), WireError> {
+        let bytes = serde_json::to_vec(body).unwrap_or_default();
+        self.exchange("PATCH", path, Some(&bytes), Some(Duration::from_secs(20)), &[])?.json("PATCH", path).map(|_| ())
+    }
+
     /// `GET path` of OpenCode's JSON within `timeout`.
     pub fn get_within(&self, path: &str, timeout: Duration) -> Result<Value, WireError> {
         self.get_json(path, None, timeout).map(|(v, _)| v)

@@ -12,6 +12,7 @@ use rune::Tx;
 use serde_json::{Value, json};
 
 use crate::host::SettingsHost;
+use crate::pages::auto_jb;
 use crate::pages::extensions;
 use crate::pages::plugin_update;
 use crate::pages::project::Field as ProjectField;
@@ -117,6 +118,12 @@ pub enum SettingsRequest {
         active: Option<String>,
         linked: bool,
     },
+    /// Reads the global config documents for Auto JB (`settings/autojb/auto-jb.tsx:59-75`).
+    LoadAutoJb,
+    /// `PATCH /api/experimental/config` with `body`, the Auto JB section a row changed.
+    PatchAutoJb {
+        body: Value,
+    },
 }
 
 /// Outcome of `POST /api/plugin/check`.
@@ -221,6 +228,15 @@ pub enum SettingsReply {
         attempt: u64,
         target: Target,
         result: Result<(), Skip>,
+    },
+    /// The global config documents Auto JB reads its saved state out of, or why they couldn't be
+    /// read.
+    AutoJbLoaded {
+        config: Result<Vec<Value>, String>,
+    },
+    /// A write to `auto_jb`, applied optimistically; a failure puts the rows back.
+    AutoJbPatched {
+        result: Result<(), String>,
     },
 }
 
@@ -433,6 +449,18 @@ pub fn execute_request(srv: &Server, request: SettingsRequest) -> SettingsReply 
             };
             SettingsReply::WorktreeDeleted { attempt, target, result }
         }
+        SettingsRequest::LoadAutoJb => {
+            let config = match srv.config_entries(None) {
+                Ok(PluginEndpoint::Supported(entries)) => Ok(entries),
+                Ok(PluginEndpoint::Unsupported) => Ok(Vec::new()),
+                Err(e) => Err(format_wire_error(&e)),
+            };
+            SettingsReply::AutoJbLoaded { config }
+        }
+        SettingsRequest::PatchAutoJb { body } => {
+            let result = srv.patch_json("/api/experimental/config", &body).map_err(|e| format_wire_error(&e));
+            SettingsReply::AutoJbPatched { result }
+        }
     }
 }
 
@@ -621,6 +649,14 @@ pub fn apply_reply(host: &mut dyn SettingsHost, reply: SettingsReply, tx: &mut T
                 tx.animated();
                 tx.motion_curve(worktrees::COLLAPSE);
             }
+        }
+        SettingsReply::AutoJbLoaded { config } => {
+            tx.instant();
+            auto_jb::apply_loaded(host, config);
+        }
+        SettingsReply::AutoJbPatched { result } => {
+            tx.instant();
+            auto_jb::apply_patched(host, result);
         }
     }
 }

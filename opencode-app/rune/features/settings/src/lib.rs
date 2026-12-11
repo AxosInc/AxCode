@@ -31,8 +31,8 @@ use rune::{Color, Key, KeyEvent, Tx};
 use serde_json::{Value, json};
 
 pub use host::{
-    AboutInfo, CommandItem, HttpServer, PluginPageMeta, PluginSearchItem, PluginServerInfo, ProviderRow, ServerEntry, ServerKind, SettingsConfig, SettingsHost, build_channel,
-    build_version, configure,
+    AboutInfo, CommandItem, HttpServer, PickDone, PluginPageMeta, PluginSearchItem, PluginServerInfo, PresetRow, ProviderRow, ServerEntry, ServerKind, SettingsConfig, SettingsHost,
+    build_channel, build_version, configure,
 };
 pub use jobs::{SettingsJob, SettingsReply, SettingsRequest, apply_reply, execute_request};
 pub use prefs::{BackgroundActivity, Choice, FileLinks, FollowUp, Navigation, Organize, QuestionSubmitKey, SOUNDS, Sounds, StartIn, TabGrouping, TimelineWidth, TitlebarPosition, Worktree};

@@ -1,10 +1,10 @@
-//! Native Rune UI surfaces for OpenCode Infinite:
+﻿//! Native Rune UI surfaces for OpenCode Infinite:
 //! - Window bottom bar (mode selector, Advanced toggle, Status, Change IP, Auto-rotate, Settings)
 //! - Session header persistent Total + IP token counter pill with breakdown popup menu
 //! - Full Status/Connection + Settings (Basic & Advanced) modal overlays matching Electron
 
-use rune::{Color, Cx, Drag, El, FileDialogOptions, TextEdit, TextStyle, Transition, Tx, col, el, icon, row, rule, text};
-use rune_kit::{ButtonVariant, Switch, TextArea, TextInput};
+use rune::{Color, Cx, Drag, El, FileDialogOptions, TextStyle, Transition, Tx, col, el, icon, row, rule, text};
+use rune_kit::{ButtonVariant, Switch, TextInput};
 
 use opencode_ui::dialog::DialogSize;
 use opencode_ui::focus::FocusExt;
@@ -182,7 +182,7 @@ fn bar_btn(p: &Pal, key: &str, label: &str, disabled: bool) -> El {
     }
 }
 
-/// Persistent session header token readout (`Total ... · IP ...`) beside the context ring.
+/// Persistent session header token readout (`Total ... Â· IP ...`) beside the context ring.
 pub fn header_tokens<H: InfiniteHost + PopupHost + 'static>(
     s: &H,
     p: &Pal,
@@ -193,9 +193,9 @@ pub fn header_tokens<H: InfiniteHost + PopupHost + 'static>(
     let all_compact = format_compact(stats.all_time.total);
     let ip_compact = format_compact(stats.ip_tokens.total);
     let label = if compact {
-        format!("{all_compact} · {ip_compact}")
+        format!("{all_compact} Â· {ip_compact}")
     } else {
-        format!("Total {all_compact} · IP {ip_compact}")
+        format!("Total {all_compact} Â· IP {ip_compact}")
     };
     let ip_label = if stats.ip.is_empty() {
         "IP".to_string()
@@ -203,7 +203,7 @@ pub fn header_tokens<H: InfiniteHost + PopupHost + 'static>(
         format!("IP ({})", stats.ip)
     };
     let tip = format!(
-        "Total: {} · {ip_label}: {}",
+        "Total: {} Â· {ip_label}: {}",
         format_exact(stats.all_time.total),
         format_exact(stats.ip_tokens.total)
     );
@@ -350,13 +350,6 @@ pub fn bottom_bar<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
         )
         .child(text("Auto-rotate").font(SMALL).color(p.text));
 
-    let agents_md_btn = bar_btn(p, "inf-agents-md-btn", "Auto JB", false)
-        .help("Auto JB: a custom project instruction set every request carries, with bundled and saved presets.".to_string())
-        .on_press_tx(|s: &mut H, tx: &mut Tx| {
-        tx.instant();
-        crate::open_dialog(s, DialogKind::AgentsMd);
-    });
-
     let settings_btn = bar_btn(p, "inf-settings-btn", "Settings", false)
         .help("Connection options, appearance and window size.".to_string())
         .on_press_tx(|s: &mut H, tx: &mut Tx| {
@@ -371,20 +364,20 @@ pub fn bottom_bar<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
     } else {
         p.success
     };
-    // Under Auto the bar names the route Auto found: "Auto · WARP", as the Electron bar does.
+    // Under Auto the bar names the route Auto found: "Auto Â· WARP", as the Electron bar does.
     let mode_text = if st.selected == "AUTO" {
-        format!("Auto · {}", mode_label(&st.mode))
+        format!("Auto Â· {}", mode_label(&st.mode))
     } else {
         mode_label(&st.mode).to_string()
     };
     // shortcut: told apart by the message `select_mode` / `fix_connection` set; a mode switch
     // connects, only a rotation changes the IP. Upgrade to a field when more busy kinds appear.
     let busy_word = if st.status_message.starts_with("Switching connection")
-        || st.status_message == "Finding a working route…"
+        || st.status_message == "Finding a working routeâ€¦"
     {
-        "Connecting…"
+        "Connectingâ€¦"
     } else {
-        "Changing IP…"
+        "Changing IPâ€¦"
     };
     let summary = if st.verbose_status {
         let mut parts = vec![mode_text];
@@ -396,7 +389,7 @@ pub fn bottom_bar<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
         } else if !st.status_message.is_empty() {
             parts.push(st.status_message.clone());
         }
-        parts.join(" · ")
+        parts.join(" Â· ")
     } else {
         // Short status: the mode and one word, no IP (verbose carries it), like the Electron bar.
         let state_word = if busy {
@@ -406,7 +399,7 @@ pub fn bottom_bar<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
         } else {
             "Working"
         };
-        format!("{mode_text} · {state_word}")
+        format!("{mode_text} Â· {state_word}")
     };
 
     let status_pill = row()
@@ -443,7 +436,6 @@ pub fn bottom_bar<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
         .child(status_btn)
         .child(new_ip_btn)
         .child(auto_btn)
-        .child(agents_md_btn)
         .child(settings_btn)
         .child(status_slot);
 
@@ -495,10 +487,6 @@ pub fn dialog_layer<H: InfiniteHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> Ve
         DialogKind::SettingsBasic | DialogKind::SettingsAdvanced | DialogKind::Personalization => (
             "Settings",
             "Connection and appearance. Basic has what most people need.",
-        ),
-        DialogKind::AgentsMd => (
-            "AGENTS.md",
-            "The instruction set every request carries while it is on. Presets and the active set stay on this computer.",
         ),
         DialogKind::Closed => ("", ""),
     };
@@ -585,7 +573,6 @@ pub fn dialog_layer<H: InfiniteHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> Ve
         DialogKind::SettingsAdvanced => advanced_settings_body(s, p),
         DialogKind::Providers => providers_body(s, p),
         DialogKind::Personalization => personalization_body(s, p),
-        DialogKind::AgentsMd => agents_md_body(s, p),
         DialogKind::Closed => col(),
     };
     let scroll = scroller("inf-dialog-scroll")
@@ -826,9 +813,9 @@ fn basic_settings_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
     } else {
         for (idx, h) in st.history.iter().enumerate() {
             let outcome = if h.ok { "ok" } else { "failed" };
-            let ip_part = if h.ip.is_empty() { String::new() } else { format!(" · IP {}", h.ip) };
+            let ip_part = if h.ip.is_empty() { String::new() } else { format!(" Â· IP {}", h.ip) };
             history_col = history_col.child(
-                text(format!("{} · {} · {}{}", h.time_label, h.mode, outcome, ip_part))
+                text(format!("{} Â· {} Â· {}{}", h.time_label, h.mode, outcome, ip_part))
                     .key(format!("inf-hist-{idx}"))
                     .font(SMALL)
                     .color(if h.ok { p.muted } else { p.danger }),
@@ -1058,7 +1045,7 @@ fn advanced_settings_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
         warp_col = warp_col.child(crate::pool::panel(s, p));
     }
 
-    let proxy_file_btn = button("Choose file…", ButtonVariant::Ghost)
+    let proxy_file_btn = button("Choose fileâ€¦", ButtonVariant::Ghost)
         .disabled(busy)
         .on_press_tx(|_s: &mut H, tx: &mut Tx| {
             let options = FileDialogOptions {
@@ -1208,7 +1195,7 @@ fn advanced_settings_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
                 .child(text("Some providers change the IP when a URL is opened. Leave empty if your proxy already changes the IP per request.").font(BODY).color(p.muted).w_full().wrap())
                 .child(
                     TextInput::new(&st.rotate_url_input)
-                        .placeholder("https://provider.example/rotate?key=…")
+                        .placeholder("https://provider.example/rotate?key=â€¦")
                         .label("Change IP URL")
                         .width(None)
                         .height(34.0)
@@ -1282,21 +1269,21 @@ fn providers_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
     } else if deep_key {
         "connected"
     } else {
-        "listed — sign in"
+        "listed â€” sign in"
     };
     let omni_label = if !omni_listed {
         "not listed"
     } else if omni_key {
         "configured"
     } else {
-        "listed — add a key"
+        "listed â€” add a key"
     };
 
     let login_btn = chip::<H>(
         p,
         "inf-prov-login",
         if busy {
-            "Waiting for DeepAI…"
+            "Waiting for DeepAIâ€¦"
         } else if deep_key {
             "Sign in again"
         } else {
@@ -1325,7 +1312,7 @@ fn providers_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
     let save_btn = chip::<H>(
         p,
         "inf-prov-save",
-        if busy { "Saving…" } else { "Save providers" },
+        if busy { "Savingâ€¦" } else { "Save providers" },
         true,
         busy,
         "",
@@ -1369,14 +1356,14 @@ fn providers_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
         .child(card_box(
             p,
             "inf-prov-deepai",
-            &format!("DeepAI  ·  {deep_label}"),
+            &format!("DeepAI  Â·  {deep_label}"),
             "Sign in with your DeepAI account. The browser opens DeepAI, you approve access, and this window saves the resulting account key automatically. No API key is needed.",
             deep_col,
         ))
         .child(card_box(
             p,
             "inf-prov-omniroute",
-            &format!("OmniRoute  ·  {omni_label}"),
+            &format!("OmniRoute  Â·  {omni_label}"),
             "Put any OpenAI-compatible address: a local OmniRoute such as http://127.0.0.1:20128/v1 or a server. When you save, the app asks that address for its real model list and stores it.",
             col()
                 .w_full()
@@ -1650,7 +1637,7 @@ fn personalization_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
         );
     }
 
-    let bg_pick_btn = button("Choose image or video…", ButtonVariant::Ghost)
+    let bg_pick_btn = button("Choose image or videoâ€¦", ButtonVariant::Ghost)
         .on_press_tx(|_s: &mut H, tx: &mut Tx| {
             let options = FileDialogOptions {
                 title: "Choose background image or video".into(),
@@ -1845,7 +1832,7 @@ fn personalization_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
                         .child(button("Apply", ButtonVariant::Ghost).on_press_tx(|s: &mut H, tx: &mut Tx| { tx.instant(); crate::apply_modal_size(s); }).build(kit(p)))
                         .child(button("Reset size", ButtonVariant::Ghost).on_press_tx(|s: &mut H, tx: &mut Tx| { tx.instant(); crate::reset_modal_size(s); }).build(kit(p))),
                 )
-                .child(text("Minimum 420 × 320. Dragging the window's edges works too.").font(SMALL).color(p.faint)),
+                .child(text("Minimum 420 Ã— 320. Dragging the window's edges works too.").font(SMALL).color(p.faint)),
         ))
         .child(card_box(
             p,
@@ -1921,7 +1908,7 @@ fn personalization_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
                         .wrap()
                         .center_y()
                         .child(
-                            button("Export…", ButtonVariant::Ghost)
+                            button("Exportâ€¦", ButtonVariant::Ghost)
                                 .on_press_tx(|_s: &mut H, tx: &mut Tx| {
                                     let options = FileDialogOptions {
                                         title: "Save look".into(),
@@ -1938,7 +1925,7 @@ fn personalization_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
                                 .build(kit(p)),
                         )
                         .child(
-                            button("Import…", ButtonVariant::Ghost)
+                            button("Importâ€¦", ButtonVariant::Ghost)
                                 .on_press_tx(|_s: &mut H, tx: &mut Tx| {
                                     let options = FileDialogOptions { title: "Load look".into(), ..Default::default() }.filter("Look", &["json"]);
                                     tx.open_file(options, |s: &mut H, result, _| {
@@ -2071,7 +2058,7 @@ pub fn recovery_banner<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> Option<El> 
     let fill_c = scale_alpha(base_bg, st.look.recovery_opacity);
     let border_c = crate::parse_hex_color(&st.look.recovery_color).unwrap_or(p.danger);
     let detail = if st.recovery_message.is_empty() {
-        "Free limit reached. Changing the IP…".to_string()
+        "Free limit reached. Changing the IPâ€¦".to_string()
     } else {
         st.recovery_message.clone()
     };
@@ -2088,7 +2075,7 @@ pub fn recovery_banner<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> Option<El> 
                     .center()
                     .gap(6.0)
                     .child(el().size(8.0, 8.0).radius(4.0).fill(p.danger))
-                    .child(text("Changing exit IP…").font(BODY_MED).color(p.text)),
+                    .child(text("Changing exit IPâ€¦").font(BODY_MED).color(p.text)),
             )
             .child(
                 row()
@@ -2132,230 +2119,4 @@ pub fn dictate_button<H: InfiniteHost + 'static>(
             })
             .child(icon(&WIN_MIC, 16.0).color(p.icon_muted)),
     )
-}
-
-fn agents_md_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
-    let st = s.infinite();
-    let active = st.agents_md_active.clone();
-    let bundled = st.agents_md_bundled.clone();
-    let presets = st.agents_md_presets.clone();
-    let chars = st.agents_md_content.text.chars().count();
-
-    let toggle = toggle_row::<H>(
-        p,
-        "inf-agents-md-toggle",
-        "AGENTS.md",
-        "Every request carries the instruction set below while this is on.",
-        st.agents_md_enabled,
-        |s: &mut H, tx: &mut Tx| {
-            tx.instant();
-            let next = !s.infinite().agents_md_enabled;
-            match infinite_core::agents_md::set_enabled(next) {
-                Ok(()) => crate::refresh_agents_md(s),
-                Err(e) => s.infinite_mut().agents_md_note = Some((false, e)),
-            }
-        },
-    );
-
-    let mut preset_row = row().w_full().gap(8.0).wrap().child(
-        chip::<H>(
-            p,
-            "inf-agents-md-default",
-            "Default",
-            active == "default",
-            false,
-            "The instruction set that ships with OpenCode Infinite.",
-        )
-        .on_press_tx(|s: &mut H, tx: &mut Tx| {
-            tx.instant();
-            match infinite_core::agents_md::reset_content() {
-                Ok(()) => {
-                    s.infinite_mut().agents_md_note = Some((true, "Back on the default set.".into()));
-                    crate::refresh_agents_md(s);
-                }
-                Err(e) => s.infinite_mut().agents_md_note = Some((false, e)),
-            }
-        }),
-    );
-    let pick_preset = |id: String| {
-        move |s: &mut H, tx: &mut Tx| {
-            tx.instant();
-            let result = infinite_core::agents_md::preset_content(&id)
-                .ok_or_else(|| "That preset is gone.".to_string())
-                .and_then(|content| infinite_core::agents_md::set_content(&content));
-            match result {
-                Ok(()) => crate::refresh_agents_md(s),
-                Err(e) => s.infinite_mut().agents_md_note = Some((false, e)),
-            }
-        }
-    };
-    for preset in &bundled {
-        let id = preset.id.clone();
-        let on = active == id;
-        let source = if id.starts_with("local:") { "your own agents-md/custom folder" } else { "the repository's shared agents/ folder" };
-        let help = format!("From {source}. {} characters.", preset.length);
-        preset_row = preset_row.child(
-            chip::<H>(p, &format!("inf-agents-md-bundled-{id}"), &preset.name, on, false, &help)
-                .on_press_tx(pick_preset(id)),
-        );
-    }
-    for preset in &presets {
-        let id = preset.id.clone();
-        let on = active == id;
-        let help = format!("{} characters.", preset.length);
-        preset_row = preset_row.child(
-            chip::<H>(p, &format!("inf-agents-md-preset-{id}"), &preset.name, on, false, &help)
-                .on_press_tx(pick_preset(id)),
-        );
-    }
-
-    let editor = TextArea::new(&st.agents_md_content)
-        .rows(14)
-        .plain()
-        .scroll_bar(true)
-        .placeholder("The instructions sent with every request while AGENTS.md is on.")
-        .on_edit(|s: &mut H| &mut s.infinite_mut().agents_md_content)
-        .build(kit(p));
-
-    let save_btn = chip::<H>(
-        p,
-        "inf-agents-md-save",
-        "Save",
-        true,
-        false,
-        "Keeps what you typed as the instruction set every request carries.",
-    )
-    .on_press_tx(|s: &mut H, tx: &mut Tx| {
-        tx.instant();
-        let content = s.infinite().agents_md_content.text.clone();
-        match infinite_core::agents_md::set_content(&content) {
-            Ok(()) => {
-                s.infinite_mut().agents_md_note = Some((true, "Saved. Every request carries it from now on.".into()));
-                crate::refresh_agents_md(s);
-            }
-            Err(e) => s.infinite_mut().agents_md_note = Some((false, e)),
-        }
-    });
-
-    let reset_btn = chip::<H>(
-        p,
-        "inf-agents-md-reset",
-        "Reset",
-        false,
-        false,
-        "Loads the default instruction set back into the editor.",
-    )
-    .on_press_tx(|s: &mut H, tx: &mut Tx| {
-        tx.instant();
-        match infinite_core::agents_md::reset_content() {
-            Ok(()) => {
-                s.infinite_mut().agents_md_note = Some((true, "Default set loaded.".into()));
-                crate::refresh_agents_md(s);
-            }
-            Err(e) => s.infinite_mut().agents_md_note = Some((false, e)),
-        }
-    });
-
-    let mut edit_row = row().w_full().gap(10.0).wrap().center_y().child(save_btn).child(reset_btn);
-    // Only a user-saved preset can be deleted; a bundled one from agents/ is read-only.
-    if presets.iter().any(|preset| preset.id == active) {
-        let id = active.clone();
-        edit_row = edit_row.child(
-            chip::<H>(
-                p,
-                "inf-agents-md-delete",
-                "Delete preset",
-                false,
-                false,
-                "Removes this preset from the list. The instructions in the editor stay.",
-            )
-            .on_press_tx(move |s: &mut H, tx: &mut Tx| {
-                tx.instant();
-                match infinite_core::agents_md::delete_preset(&id) {
-                    Ok(_) => {
-                        s.infinite_mut().agents_md_note = Some((true, "Preset deleted.".into()));
-                        crate::refresh_agents_md(s);
-                    }
-                    Err(e) => s.infinite_mut().agents_md_note = Some((false, e)),
-                }
-            }),
-        );
-    }
-
-    let name_input = TextInput::new(&st.agents_md_name)
-        .placeholder("Preset name")
-        .label("Preset name")
-        .width(Some(220.0))
-        .height(34.0)
-        .on_edit(|s: &mut H| &mut s.infinite_mut().agents_md_name)
-        .build(kit(p));
-
-    let save_preset_btn = chip::<H>(
-        p,
-        "inf-agents-md-savepreset",
-        "Save preset",
-        true,
-        false,
-        "Adds the instructions in the editor to the list under this name.",
-    )
-    .on_press_tx(|s: &mut H, tx: &mut Tx| {
-        tx.instant();
-        let name = s.infinite().agents_md_name.text.clone();
-        let content = s.infinite().agents_md_content.text.clone();
-        match infinite_core::agents_md::save_preset(&name, &content) {
-            Ok(preset) => {
-                s.infinite_mut().agents_md_name = TextEdit::new("");
-                s.infinite_mut().agents_md_note = Some((true, format!("Saved preset \"{}\".", preset.name)));
-                crate::refresh_agents_md(s);
-            }
-            Err(e) => s.infinite_mut().agents_md_note = Some((false, e)),
-        }
-    });
-
-    let save_row = row()
-        .w_full()
-        .gap(10.0)
-        .wrap()
-        .center_y()
-        .child(name_input)
-        .child(save_preset_btn);
-
-    let meta = text(format!("{chars} of {} characters", infinite_core::agents_md::MAX_CONTENT))
-        .font(SMALL)
-        .color(p.faint);
-
-    let local_folder = text(format!("Drop a .md file here for your own preset: {}", infinite_core::agents_md::local_folder()))
-        .font(SMALL)
-        .color(p.faint);
-
-    let mut body = col()
-        .w_full()
-        .gap(14.0)
-        .child(toggle)
-        .child(card_box(
-            p,
-            "inf-agents-md-presets",
-            "Presets",
-            "Pick one, or keep what you typed as a new preset. Presets stay on this computer.",
-            preset_row,
-        ))
-        .child(card_box(
-            p,
-            "inf-agents-md-editor",
-            "Instructions",
-            "Sent with every request while AGENTS.md is on.",
-            col().w_full().gap(10.0).child(editor).child(edit_row).child(meta),
-        ))
-        .child(card_box(
-            p,
-            "inf-agents-md-new",
-            "Save as preset",
-            "Everything in the editor becomes a preset under this name.",
-            save_row,
-        ))
-        .child(local_folder);
-    if let Some((ok, msg)) = &st.agents_md_note {
-        body = body.child(status_dot_note(p, *ok, msg));
-    }
-    body
 }

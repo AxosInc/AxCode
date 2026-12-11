@@ -16,7 +16,7 @@ use opencode_servers::health::Health;
 use opencode_servers::settings::Availability;
 use opencode_kit::wire_error::WireError;
 use opencode_ui::keymap::Section as KeymapSection;
-use rune::{Chord, El, Icon, Tx, el, icon};
+use rune::{Chord, El, FileDialogOptions, Icon, Tx, el, icon};
 use rune_theme_opencode::icons as ic;
 use opencode_ui::palette::Pal;
 use opencode_kit::model::Model;
@@ -25,6 +25,19 @@ use crate::Settings;
 use crate::jobs::SettingsJob;
 use crate::pages;
 use crate::types::{ReduceMotion, TabLayout, TextRenderer};
+
+/// An Auto JB preset the Infinite feature ships or the person saved: its id, its name, and how
+/// many characters it would write (`platform.infinite.agentsMdState`).
+#[derive(Clone, Debug)]
+pub struct PresetRow {
+    pub id: String,
+    pub name: String,
+    pub length: usize,
+}
+
+/// What a native file dialog answered: the path, none when it was dismissed, or why it couldn't
+/// show. Runs on the UI thread with the page under it, so the row that asked can write its state.
+pub type PickDone = Box<dyn FnOnce(&mut dyn SettingsHost, Result<Option<std::path::PathBuf>, String>, &mut Tx)>;
 
 /// Process-wide configuration registered once at startup by the host binary.
 #[derive(Clone, Copy)]
@@ -366,6 +379,30 @@ pub trait SettingsHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback +
     }
     fn set_model_visibility(&mut self, key: &str, visible: bool) {
         let _ = (key, visible);
+    }
+
+    // ── Auto JB ───────────────────────────────────────────────────────────────────────────────
+
+    /// Opens the native file chooser for a page that must read one file.
+    fn open_file_picker(&mut self, options: FileDialogOptions, tx: &mut Tx, on_done: PickDone) {
+        drop((options, tx, on_done));
+    }
+    /// Opens the native folder chooser (a project root, for a project's own entry).
+    fn open_folder_picker(&mut self, options: FileDialogOptions, tx: &mut Tx, on_done: PickDone) {
+        drop((options, tx, on_done));
+    }
+    /// Opens the native save chooser (writing a preset into a project).
+    fn save_file_picker(&mut self, options: FileDialogOptions, tx: &mut Tx, on_done: PickDone) {
+        drop((options, tx, on_done));
+    }
+    /// The bundled and saved instruction presets (`agentsMdState`), or none in a browser session.
+    fn auto_jb_presets(&self) -> Vec<PresetRow> {
+        Vec::new()
+    }
+    /// One preset's text by id (`agentsMdSelectPreset`).
+    fn auto_jb_preset_content(&mut self, id: &str) -> Option<String> {
+        let _ = id;
+        None
     }
 
     // ── MCP & Extensions ──────────────────────────────────────────────────────────────────────

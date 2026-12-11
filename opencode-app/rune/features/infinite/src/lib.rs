@@ -1,4 +1,4 @@
-//! OpenCode Infinite feature crate for Rune.
+﻿//! OpenCode Infinite feature crate for Rune.
 //!
 //! Wraps `infinite-core` and `infinite-tokens` so Rune desktop shares the exact same core proxy,
 //! IP rotation, provider setup, and persistent token counter logic as Electron.
@@ -89,7 +89,6 @@ pub enum DialogKind {
     #[allow(dead_code)]
     Providers,
     Personalization,
-    AgentsMd,
 }
 
 pub fn parse_hex_color(raw: &str) -> Option<Color> {
@@ -143,14 +142,6 @@ pub trait InfiniteHost: opencode_kernel::AppEnv + opencode_kernel::AppOverlays {
         true
     }
     fn toggle_appearance_interface_sounds(&mut self) {}
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-#[derive(Clone)]
-pub struct AgentsMdPreset {
-    pub id: String,
-    pub name: String,
-    pub length: usize,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -222,15 +213,6 @@ pub struct InfiniteState {
     pub pool_busy: bool,
     pub last_pool_poll: f64,
     pub pending_sidecar_restart: bool,
-    pub agents_md_enabled: bool,
-    pub agents_md_custom: bool,
-    pub agents_md_active: String,
-    /// Read-only, from the shared `agents/*.md` folder at the repository root.
-    pub agents_md_bundled: Vec<AgentsMdPreset>,
-    pub agents_md_presets: Vec<AgentsMdPreset>,
-    pub agents_md_content: TextEdit,
-    pub agents_md_name: TextEdit,
-    pub agents_md_note: Option<(bool, String)>,
     tx: mpsc::Sender<worker::WorkerMsg>,
     rx: mpsc::Receiver<worker::WorkerMsg>,
 }
@@ -250,7 +232,7 @@ impl Default for InfiniteState {
             win_dictation: false,
             busy: false,
             recovering: false,
-            recovery_message: "Free limit reached. Changing the IP…".into(),
+            recovery_message: "Free limit reached. Changing the IPâ€¦".into(),
             status_ok: None,
             status_message: String::new(),
             current_ip: String::new(),
@@ -304,14 +286,6 @@ impl Default for InfiniteState {
             pool_error: None,
             pool_busy: false,
             pending_sidecar_restart: false,
-            agents_md_enabled: false,
-            agents_md_custom: false,
-            agents_md_active: "default".into(),
-            agents_md_bundled: Vec::new(),
-            agents_md_presets: Vec::new(),
-            agents_md_content: TextEdit::new(""),
-            agents_md_name: TextEdit::new(""),
-            agents_md_note: None,
             tx,
             rx,
         }
@@ -393,7 +367,7 @@ pub fn boot(
     let cache_waker = waker.clone().unwrap_or_else(|| Arc::new(|| {}));
     st.bg_cache = Some(Arc::new(rune::ImageCache::new(cache_waker)));
     st.busy = true;
-    st.status_message = "Preparing connection…".into();
+    st.status_message = "Preparing connectionâ€¦".into();
     worker::spawn_boot(st.tx.clone(), waker, sidecar_fn, restart_fn);
 }
 
@@ -697,7 +671,7 @@ fn pool_shown(host: &dyn InfiniteHost) -> bool {
         && matches!(st.dialog, DialogKind::Status | DialogKind::SettingsBasic | DialogKind::SettingsAdvanced)
 }
 
-/// Rotates the builtin pool: `{ "all": true }`, `{ "slot": n }` or `{ "key": "ses_…" }`. The route
+/// Rotates the builtin pool: `{ "all": true }`, `{ "slot": n }` or `{ "key": "ses_â€¦" }`. The route
 /// answers as soon as the rebuild is queued, so the poll shows it advancing (`warp.tsx:85-100`).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn rotate_pool(host: &mut dyn InfiniteHost, request: Value) {
@@ -765,7 +739,7 @@ pub fn select_mode(host: &mut dyn InfiniteHost, choice: String) {
     }
     st.busy = true;
     st.selected = choice.clone();
-    st.status_message = format!("Switching connection ({})…", mode_label(&choice));
+    st.status_message = format!("Switching connection ({})â€¦", mode_label(&choice));
     worker::spawn_set_mode(st.tx.clone(), waker, choice);
 }
 
@@ -777,7 +751,7 @@ pub fn rotate_now(host: &mut dyn InfiniteHost) {
         return;
     }
     st.busy = true;
-    st.status_message = "Rotating IP…".into();
+    st.status_message = "Rotating IPâ€¦".into();
     // The engine's New IP path: it remembers the address and keeps Auto showing as Auto.
     worker::spawn_new_ip(st.tx.clone(), waker);
 }
@@ -791,7 +765,7 @@ pub fn new_ip_now(host: &mut dyn InfiniteHost) {
         return;
     }
     st.busy = true;
-    st.status_message = "Getting a new IP…".into();
+    st.status_message = "Getting a new IPâ€¦".into();
     worker::spawn_new_ip(st.tx.clone(), waker);
 }
 
@@ -803,7 +777,7 @@ pub fn fix_connection(host: &mut dyn InfiniteHost) {
         return;
     }
     st.busy = true;
-    st.status_message = "Finding a working route…".into();
+    st.status_message = "Finding a working routeâ€¦".into();
     worker::spawn_fix_connection(st.tx.clone(), waker);
 }
 
@@ -812,7 +786,7 @@ pub fn stop_connection_lock(host: &mut dyn InfiniteHost) {
     let waker = host.waker();
     let st = host.infinite_mut();
     st.busy = false;
-    st.status_message = "Stopping pending connection action…".into();
+    st.status_message = "Stopping pending connection actionâ€¦".into();
     worker::spawn_stop_lock(st.tx.clone(), waker);
 }
 
@@ -1100,7 +1074,7 @@ pub fn fetch_proxy_url(host: &mut dyn InfiniteHost) {
     }
     st.busy = true;
     st.status_ok = Some(true);
-    st.status_message = "Downloading the proxy list…".into();
+    st.status_message = "Downloading the proxy listâ€¦".into();
     worker::spawn_fetch_proxy_list(st.tx.clone(), waker, val);
 }
 
@@ -1139,7 +1113,7 @@ pub fn use_free_proxy_list(host: &mut dyn InfiniteHost) {
     }
     st.busy = true;
     st.status_ok = Some(true);
-    st.status_message = "Clearing custom list…".into();
+    st.status_message = "Clearing custom listâ€¦".into();
     worker::spawn_use_free_list(st.tx.clone(), waker);
 }
 
@@ -1152,7 +1126,7 @@ pub fn providers_login_deepai(host: &mut dyn InfiniteHost) {
         return;
     }
     st.providers_busy = true;
-    st.providers_note = Some((true, "Opening the DeepAI sign-in page in your browser…".into()));
+    st.providers_note = Some((true, "Opening the DeepAI sign-in page in your browserâ€¦".into()));
     worker::spawn_providers_login(st.tx.clone(), waker);
 }
 
@@ -1164,7 +1138,7 @@ pub fn providers_save_now(host: &mut dyn InfiniteHost) {
         return;
     }
     st.providers_busy = true;
-    st.providers_note = Some((true, "Saving and reading the OmniRoute model list…".into()));
+    st.providers_note = Some((true, "Saving and reading the OmniRoute model listâ€¦".into()));
     let deepai_key = st.deepai_key_input.text.clone();
     let omni_url = st.omniroute_url_input.text.clone();
     let omni_key = st.omniroute_key_input.text.clone();
@@ -1489,9 +1463,7 @@ pub fn open_dialog(host: &mut dyn InfiniteHost, kind: DialogKind) {
             st.code_font_input = TextEdit::new(&code_f);
             st.terminal_font_input = TextEdit::new(&term_f);
         }
-        if kind == DialogKind::AgentsMd {
-            refresh_agents_md(host);
-        }
+
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -1509,28 +1481,7 @@ pub fn open_dialog(host: &mut dyn InfiniteHost, kind: DialogKind) {
     }
 }
 
-/// Pulls the whole AGENTS.md state from the core, so the dialog always matches the file on disk.
-#[cfg(not(target_arch = "wasm32"))]
-pub fn refresh_agents_md(host: &mut dyn InfiniteHost) {
-    let enabled = infinite_core::agents_md::enabled();
-    let custom = infinite_core::agents_md::custom();
-    let active = infinite_core::agents_md::active_preset();
-    let content = infinite_core::agents_md::content();
-    let to_preset = |preset: infinite_core::agents_md::Preset| AgentsMdPreset {
-        id: preset.id,
-        name: preset.name,
-        length: preset.content.len(),
-    };
-    let bundled = infinite_core::agents_md::bundled().into_iter().map(to_preset).collect();
-    let presets = infinite_core::agents_md::presets().into_iter().map(to_preset).collect();
-    let st = host.infinite_mut();
-    st.agents_md_enabled = enabled;
-    st.agents_md_custom = custom;
-    st.agents_md_active = active;
-    st.agents_md_content = TextEdit::new(&content);
-    st.agents_md_bundled = bundled;
-    st.agents_md_presets = presets;
-}
+
 
 pub fn close_dialog(host: &mut dyn InfiniteHost, tx: &mut Tx) {
     if host.infinite().dialog == DialogKind::Closed {

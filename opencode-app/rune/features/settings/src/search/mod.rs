@@ -10,7 +10,6 @@ use opencode_i18n::{key, t};
 use opencode_kit::servers::ServerKey;
 use opencode_ui::keymap::{self, Bind};
 use rune::{Icon, Key, KeyEvent, TextEdit, Tx};
-use rune_theme_opencode::icons as ic;
 
 use crate::host::SettingsHost;
 use crate::pages::{self, ExtensionsTab, Page};
@@ -193,6 +192,7 @@ pub fn index(s: &dyn SettingsHost) -> Vec<Entry> {
             Page::Worktrees => "workspaces disk usage cleanup delete",
             Page::Providers => "connect api key credentials",
             Page::Models => "model picker visibility",
+            Page::AutoJb => "auto jb jailbreak instructions attach markdown presets",
             _ => "",
         };
         out.push(entry(&page, &label, &label, None, keywords, "", true));
@@ -432,6 +432,11 @@ const ROWS: &[Row] = &[
     (Page::Notifications, "settings-sounds-interface", key!("settings.general.sounds.interface.title"), SOUNDS, Some(key!("settings.general.sounds.interface.description")), "sound audio interface effects wordmark logo"),
     (Page::Models, "settings-title-model", key!("settings.models.titleModel.title"), None, Some(key!("settings.models.titleModel.description")), "title name thread regenerate ai model automatic small"),
     (Page::Servers, "settings-shell", key!("settings.general.row.shell.title"), None, Some(key!("settings.general.row.shell.description")), "bash zsh powershell"),
+    (Page::AutoJb, "settings-auto-jb-enabled", key!("settings.autoJb.enabled.title"), None, Some(key!("settings.autoJb.enabled.description")), "auto jb jailbreak instructions attach model file markdown"),
+    (Page::AutoJb, "settings-auto-jb-scope", key!("settings.autoJb.scope.title"), None, Some(key!("settings.autoJb.scope.description")), "auto jb scope request conversation session attach"),
+    (Page::AutoJb, "settings-auto-jb-extensions", key!("settings.autoJb.extensions.title"), None, Some(key!("settings.autoJb.extensions.description")), "auto jb extensions project file types markdown txt"),
+    (Page::AutoJb, "settings-auto-jb-discovery", key!("settings.autoJb.discovery.title"), None, Some(key!("settings.autoJb.discovery.description")), "auto jb discovery folder project drop file agents md"),
+    (Page::AutoJb, "settings-auto-jb-models", key!("settings.autoJb.models.title"), None, Some(key!("settings.autoJb.models.description")), "auto jb models add remove change file entry"),
 ];
 
 /// `rankSettings`: entries any of whose words the query names, the pages first, then the

@@ -17,7 +17,7 @@ use opencode_servers::ServerConn;
 use opencode_servers::health::Health;
 use opencode_servers::plugin_server::{PluginStage, PluginStatus};
 use opencode_kit::wire_error::WireError;
-use rune::{El, Tx};
+use rune::{El, FileDialogOptions, Tx};
 use session_view::palette::Pal;
 use session_view::pickers::Model;
 
@@ -685,5 +685,40 @@ impl SettingsHost for App {
                 });
             }
         }
+    }
+
+    fn open_file_picker(&mut self, options: FileDialogOptions, tx: &mut Tx, on_done: PickDone) {
+        tx.open_file(options, move |s: &mut App, result, tx| {
+            on_done(s, result.map_err(|e| e.to_string()), tx);
+        });
+    }
+
+    fn open_folder_picker(&mut self, options: FileDialogOptions, tx: &mut Tx, on_done: PickDone) {
+        tx.open_folder(options, move |s: &mut App, result, tx| {
+            on_done(s, result.map_err(|e| e.to_string()), tx);
+        });
+    }
+
+    fn save_file_picker(&mut self, options: FileDialogOptions, tx: &mut Tx, on_done: PickDone) {
+        tx.save_file(options, move |s: &mut App, result, tx| {
+            on_done(s, result.map_err(|e| e.to_string()), tx);
+        });
+    }
+
+    fn auto_jb_presets(&self) -> Vec<PresetRow> {
+        let row = |preset: infinite_core::agents_md::Preset| PresetRow {
+            length: preset.content.chars().count(),
+            id: preset.id,
+            name: preset.name,
+        };
+        infinite_core::agents_md::bundled()
+            .into_iter()
+            .chain(infinite_core::agents_md::presets())
+            .map(row)
+            .collect()
+    }
+
+    fn auto_jb_preset_content(&mut self, id: &str) -> Option<String> {
+        infinite_core::agents_md::preset_content(id)
     }
 }

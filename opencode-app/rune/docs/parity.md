@@ -32,7 +32,7 @@ These live in the CLI that both shells bundle, so one implementation serves both
 | Pets (roster, sprites, machine) | `ambience/pets/` | — | **missing** |
 | Ambience settings page | `settings/ambience/ambience.tsx` | — | **missing** |
 | Pets settings page | `settings/pets/pets.tsx` | — | **missing** |
-| Auto JB | `settings/autojb/auto-jb.tsx` | — | **missing** |
+| Auto JB | `settings/autojb/auto-jb.tsx` | `features/settings/src/pages/auto_jb.rs` (switch, scope, extensions, discovery, per-model entries, presets) + `jobs.rs`'s `LoadAutoJb`/`PatchAutoJb` | **built, not yet run** |
 | IP rotation slot bench, handshake reasons | `settings/warp/warp.tsx` | `features/infinite/src/pool.rs` (slots, exits, events, rotate all / one) + `infinite-core/src/engine/warp_pool.rs` | **built, not yet run** |
 | Subagent Continue on a stopped card | `session-ui/tools/tool-renderer.tsx` | `activity/event_row.rs` (Continue on a stopped/failed subagent row), `timeline/subagents.rs` | **ported** |
 | Continue stopped agents (bulk) | `session/commands/use-session-commands.tsx` | `features/subagents` (`continue_stopped`) + `continueAgents` command | **ported** |
@@ -45,7 +45,8 @@ These live in the CLI that both shells bundle, so one implementation serves both
 
 1. ~~Subagent Continue and Continue stopped agents~~ — done (`2ba650a0`).
 2. ~~IP rotation slot bench~~ — built (`pool.rs`, `warp_pool.rs`); needs a run against a 1.0.13 service.
-3. Auto JB settings page.
+3. ~~Auto JB settings page~~ — built (`pages/auto_jb.rs`); the Infinite window's own AGENTS.md
+   dialog is gone, so the page is the only surface. Needs a run.
 4. Ambience (particles, effects, weather, scene) and its settings page.
 5. Pets and their settings page.
 6. Animated backgrounds — needs a decision first: native GPU pass in Rune's renderer, or the
