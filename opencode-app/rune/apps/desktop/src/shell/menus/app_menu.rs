@@ -125,7 +125,8 @@ const MENUS: [(&str, opencode_i18n::Key, &[Row]); 6] = [
     ]),
     ("Help", opencode_i18n::key!("desktop.menu.help"), &[
         it(opencode_i18n::key!("desktop.menu.documentation"), Act::Open("https://opencode.ai/docs"), Keys::None),
-        it(opencode_i18n::key!("desktop.menu.supportForum"), Act::Open("https://discord.com/invite/opencode"), Keys::None),
+        it(opencode_i18n::key!("desktop.menu.supportForum"), Act::Open("https://axcode.hehe0399.cc/discord"), Keys::None),
+        it(opencode_i18n::key!("rune.menu.support"), Act::Open("https://axcode.hehe0399.cc/support"), Keys::None),
         it(opencode_i18n::key!("desktop.menu.exportLogs"), Act::ExportLogs, Keys::None),
         None,
         it(opencode_i18n::key!("desktop.menu.shareFeedback"), Act::Open("https://github.com/anomalyco/opencode/issues/new?template=feature_request.yml"), Keys::None),
