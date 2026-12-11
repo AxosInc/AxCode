@@ -1,0 +1,59 @@
+# Parity with the Electron app
+
+The web UI (`opencode-app/packages/app`) is the reference. This file is the ledger of every
+surface it has and what Rune has instead. A feature is not done until both trees have it and the
+row for it says so.
+
+## Rule
+
+- A change that adds or alters a user-visible surface lands in **both** trees in the same piece of
+  work, or the ledger gets a row that says which one is behind and why.
+- A row moves to **ported** only after the Rune build was run and the surface was used: this repo
+  has no tests, so the build and the click are the verification.
+- New fork-only work (WARP, ambience, branding, links) is named here when it is added, in the same
+  change that adds it.
+
+## Engine (shared, not ported)
+
+These live in the CLI that both shells bundle, so one implementation serves both.
+
+| Surface | Source | State |
+| --- | --- | --- |
+| Model traffic IP rotation, donor leases, warm bench | `packages/core/src/warp/` | shared |
+| Subagent run model, stopping, resume prompt | `packages/app/src/session/requests/` | shared (behaviour), UI separate |
+| Settings search ranking | `packages/app/src/settings/search-*.ts` | Rune has its own typed search |
+
+## Web UI surfaces
+
+| Surface | Electron source | Rune source | State |
+| --- | --- | --- | --- |
+| Animated backgrounds (modes, presets, live preview) | `settings/background/background.tsx`, `shell/background-animation.ts` | — | **missing** |
+| Ambience: particles, effects, weather, scene layers | `ambience/` (`particles.tsx`, `effects.tsx`, `weather.ts`, `scene/`) | — | **missing** |
+| Pets (roster, sprites, machine) | `ambience/pets/` | — | **missing** |
+| Ambience settings page | `settings/ambience/ambience.tsx` | — | **missing** |
+| Pets settings page | `settings/pets/pets.tsx` | — | **missing** |
+| Auto JB | `settings/autojb/auto-jb.tsx` | — | **missing** |
+| IP rotation slot bench, handshake reasons | `settings/warp/warp.tsx` | `features/infinite` (modes only) | **missing** |
+| Subagent Continue on a stopped card | `session-ui/tools/tool-renderer.tsx` | `activity/event_row.rs`, `timeline/subagents.rs` | **missing** |
+| Continue stopped agents (bulk) | `session/commands/use-session-commands.tsx` | `commands` | **missing** |
+| Discord / support links | `shell/commands/desktop-menu.ts` | `shell/menus/app_menu.rs`, `menubar.rs` | **ported** |
+| Settings search | `settings/search-*.ts` | `features/settings/src/search` | **ported** (own implementation) |
+| Timeline, composer, tabs, sidebar, inbox, browser, office, terminal | `session/`, `shell/`, `workspaces/` | `session/`, `shell/`, `surfaces/`, `crates/session-view` | **ported** |
+| Settings pages: general, appearance, models, notifications, extensions, project(s), about, experimental | `settings/*` | `features/settings/src/*` and `dialogs/settings/pages` | **ported** |
+
+## Order of work
+
+1. Subagent Continue and Continue stopped agents — state already exists, the affordance does not.
+2. IP rotation slot bench — data and rows, no renderer work.
+3. Auto JB settings page.
+4. Ambience (particles, effects, weather, scene) and its settings page.
+5. Pets and their settings page.
+6. Animated backgrounds — needs a decision first: native GPU pass in Rune's renderer, or the
+   Chromium surface. The web app draws these with CSS/DOM and one PNG, so a native port is new
+   drawing code, not a translation.
+
+## Renderer note
+
+Rune draws with its own GPU scene; the web app draws with DOM and CSS. Anything that animates in
+the web app is new drawing code here. That is the cost of the parity rule for ambience, pets and
+backgrounds, and it is why those rows are last rather than first.
