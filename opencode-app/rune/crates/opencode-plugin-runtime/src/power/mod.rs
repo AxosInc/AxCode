@@ -1,14 +1,3 @@
-//! `Power`: keeps the display awake while any plugin holds a lock (Desktop's
-//! `powerSaveBlocker.start("prevent-display-sleep")`). One blocker serves the whole process:
-//! - Windows: `SetThreadExecutionState` on the UI thread (every window runs there).
-//! - macOS: supervised `caffeinate -d -w <pid>`.
-//! - Linux: session D-Bus desktop/portal inhibitors (`org.gnome.SessionManager`,
-//!   `org.freedesktop.ScreenSaver`, `org.freedesktop.portal.Inhibit`) with `org.freedesktop.login1`
-//!   and `systemd-inhibit` fallbacks on a background worker thread so GNOME/Wayland, KDE, Flatpak,
-//!   and headless environments all keep the display awake without blocking the UI thread.
-//!
-//! A lock goes with the plugin half that took it.
-// Only Windows' `SetThreadExecutionState` FFI uses `unsafe`; Linux and macOS stay safe Rust.
 #![cfg_attr(target_os = "windows", allow(unsafe_code))]
 
 #[cfg(target_os = "linux")]
@@ -25,7 +14,6 @@ use crate::js::{arg_opt_str, method};
 
 const DEFAULT_REASON: &str = "Keep screen active";
 
-/// The display blocker: released, or held by a set of locks.
 #[derive(Debug, PartialEq, Eq)]
 enum Blocker {
     Released,
@@ -94,33 +82,24 @@ fn dispatch(event: Event) {
     }
 }
 
-/// Acquires a display-sleep lock with the default reason and returns its id.
-/// Pass the id to [`release`] when done.
 pub fn acquire() -> u64 {
     acquire_with_reason(None)
 }
 
-/// Acquires a display-sleep lock with an optional human-readable `reason` and returns its id.
-/// Pass the id to [`release`] when done.
 pub fn acquire_with_reason(reason: Option<&str>) -> u64 {
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
     dispatch(Event::Acquire { id, reason: normalize_reason(reason) });
     id
 }
 
-/// Lets lock `id` go (released, or its half went away).
 pub fn release(id: u64) {
     dispatch(Event::Release(id));
 }
 
-/// Whether at least one display-sleep lock is currently held on this thread.
 pub fn is_held() -> bool {
     BLOCKER.with_borrow(|b| matches!(b, Blocker::Held { .. }))
 }
 
-/// Populates the JS `Power` service object (`Power.KeepAwake(reason?)`).
-/// `on_acquire(id)` lets the host record ownership for reaping when the plugin half stops;
-/// `on_release(id)` fires after [`release`] when JS explicitly calls `lock.Release()`.
 pub fn build(
     ctx: &mut HostCtx<'_>,
     obj: Val,
@@ -149,9 +128,7 @@ mod platform {
         ES_CONTINUOUS, ES_DISPLAY_REQUIRED, SetThreadExecutionState,
     };
 
-    /// The UI thread holds it; every window runs there.
     pub fn hold(on: bool, _reason: &str) {
-        // SAFETY: plain flags in, the previous state out.
         unsafe {
             SetThreadExecutionState(if on {
                 ES_CONTINUOUS | ES_DISPLAY_REQUIRED
@@ -173,7 +150,6 @@ mod platform {
 mod platform {
     use crate::process::{Spec, launch};
 
-    /// `caffeinate -d` (macOS) or `systemd-inhibit` (other non-Linux Unix), for as long as it's held.
     pub fn hold(on: bool, reason: &str) {
         super::INHIBITOR.with_borrow_mut(|held| {
             if let Some(p) = held.take() {

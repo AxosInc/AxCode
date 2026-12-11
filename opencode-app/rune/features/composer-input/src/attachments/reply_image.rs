@@ -1,5 +1,3 @@
-//! Kit's captures of a reply's screenshots letterboxed in 4:3 boxes (t1378): a Read tool returns
-//! a tall and a wide screenshot as `media:` refs, then three (a bento block). `--scene reply-image`.
 
 use opencode_kit::model::{Assistant, Attachment, Message, Part, ToolStatus, Transcript};
 use serde_json::json;
@@ -9,7 +7,6 @@ const TALL: &str = "b1378b1378b1378b1378b1378b1378b1378b1378b1378b1378b1378b1378
 const WIDE: &str = "c1378c1378c1378c1378c1378c1378c1378c1378c1378c1378c1378c1378c137";
 const PHONE: &str = "d1378d1378d1378d1378d1378d1378d1378d1378d1378d1378d1378d1378d137";
 
-/// A screenshot the size of Kit's (1560×1728 tall, 1600×1000 wide): a dark page of headings and rows.
 fn screenshot(w: u32, h: u32) -> Vec<u8> {
     let image = image::RgbImage::from_fn(w, h, |x, y| {
         let margin = x > 120 && x < w - 120;
@@ -31,8 +28,6 @@ fn screenshot(w: u32, h: u32) -> Vec<u8> {
     out.into_inner()
 }
 
-/// Appends the `reply-image` scene's user/assistant turns to `transcript` and installs its
-/// synthetic screenshots in `media`.
 pub fn add_reply_image(transcript: &mut Transcript, media: &MediaStore) {
     transcript.messages.push(Message::User {
         id: "msg_zzreplyimage0".into(),

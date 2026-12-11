@@ -1,55 +1,30 @@
-//! What a session's run is doing, read in one place: the turn's tail (Working's words, Move to
-//! background, Copy and Interrupted) asks [`TimelineHost::run_state`] rather than each part
-//! keeping its own busy, stopped and blocking predicates, so they never disagree. A stopped run
-//! can't show Move to background, and a finished one can't show Working.
 
 use opencode_kit::model::{Message, Part, Retry, ToolStatus, Transcript};
 
 use crate::TimelineHost;
 use crate::working::Waiting;
 
-/// A session's run, as its turn's tail shows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SessionRunState {
-    /// Nothing runs, and the last turn ended as it should.
     Idle,
-    /// The run is active with this activity.
     Running(LiveActivity),
-    /// The user pressed Stop and the server hasn't confirmed it yet: the turn reads as
-    /// interrupted, and what the server still sends about the run changes nothing in its tail.
     Stopping,
-    /// The run was stopped.
     Interrupted,
 }
 
-/// What a running turn is doing, as its status line says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LiveActivity {
     Working,
-    /// The host's words while it starts the session ("Creating worktree", Desktop's
-    /// `PreparingSession` status line).
     Preparing(&'static str),
-    /// The turn ends in the thoughts the model is writing (`working::thinking`): the live
-    /// thought row stands at the end of the turn in place of the status line wherever thinking
-    /// shows (`turns::live_thinking_shows`).
     Thinking,
-    /// The step's last call is a running shell command.
     WaitingShell,
-    /// The step's last call is a running Code Mode script the run can move to the background.
     WaitingScript,
-    /// The run waits on its foreground subagents: the step's last calls, or those still
-    /// running once the session's own run is over. A `background: true` launch never counts.
     WaitingSubagents { count: usize },
-    /// The run waits on the user (a permission or a question).
     WaitingUser(Waiting),
-    /// The server will try the failed step again (`open_retry`).
     Retrying,
 }
 
 impl LiveActivity {
-    /// The status line's words (`timeline-next/status.ts`'s `timelineStatus`): Working unless
-    /// the turn thinks or waits on the user, on a shell command or on its subagents. A script and
-    /// a retry read as Working (the retry's countdown stands beside it, `tail::status_row`).
     pub fn words(self) -> &'static str {
         match self {
             LiveActivity::Preparing(words) => words,
@@ -76,14 +51,11 @@ impl SessionRunState {
             _ => None,
         }
     }
-    /// The user stopped the run, confirmed or not.
     pub fn stopped(self) -> bool {
         matches!(self, SessionRunState::Stopping | SessionRunState::Interrupted)
     }
 }
 
-/// What the last turn's tail shows: the status line while the run works, then the reply's
-/// footer, Copy and its meta, with Interrupted after it when the run was stopped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TurnTailState {
     Live(LiveActivity),
@@ -92,15 +64,12 @@ pub enum TurnTailState {
 }
 
 impl TurnTailState {
-    /// The tail of a turn whose anchor message is `message`: `busy`, the lane is the run's.
     pub fn of(run: SessionRunState, busy: bool, message: &Message) -> TurnTailState {
         if busy {
             return TurnTailState::Live(run.activity().unwrap_or(LiveActivity::Working));
         }
         if aborted(message) || run.stopped() { TurnTailState::Interrupted } else { TurnTailState::Completed }
     }
-    /// The status line's activity while it shows: `None` while a live thought row stands in for
-    /// it (`LiveActivity::Thinking` is only produced when thinking isn't hidden).
     pub fn status(self) -> Option<LiveActivity> {
         match self {
             TurnTailState::Live(a) => Some(a),
@@ -109,13 +78,10 @@ impl TurnTailState {
     }
 }
 
-/// Whether `message` is a step the user stopped (`timeline::interrupted`).
 pub fn aborted(message: &Message) -> bool {
     matches!(message, Message::Assistant(a) if a.failure.as_ref().is_some_and(|f| crate::timeline::interrupted(&f.kind)))
 }
 
-/// The retry the server waits on: the last step shown before a staged revert (`revert`), still
-/// open, and waiting to try again.
 pub fn open_retry<'a>(t: &'a Transcript, revert: Option<&str>) -> Option<&'a Retry> {
     let visible = &t.messages[..t.visible_len(revert)];
     visible.iter().rev().find_map(|m| match m {
@@ -124,11 +90,7 @@ pub fn open_retry<'a>(t: &'a Transcript, revert: Option<&str>) -> Option<&'a Ret
     }).filter(|a| a.completed.is_none()).and_then(|a| a.retry.as_ref())
 }
 
-/// [`TimelineHost::run_state`] from what any host knows: whether the session is live and
-/// stopped, and its transcript.
 pub fn derive<S: TimelineHost>(s: &S, session: &str) -> SessionRunState {
-    // A stop on record wins over a run the server still reports: what it sends about the run
-    // until it confirms changes nothing in the tail. A new run or prompt forgets the stop.
     if s.is_session_stopped(session) {
         return SessionRunState::Interrupted;
     }
@@ -143,7 +105,6 @@ pub fn derive<S: TimelineHost>(s: &S, session: &str) -> SessionRunState {
     if stopped == Some(true) { SessionRunState::Interrupted } else { SessionRunState::Idle }
 }
 
-/// What a live session's turn is doing.
 fn activity<S: TimelineHost>(s: &S, session: &str) -> LiveActivity {
     if let Some(words) = s.working_label_for(session) {
         return LiveActivity::Preparing(words);
@@ -152,22 +113,15 @@ fn activity<S: TimelineHost>(s: &S, session: &str) -> LiveActivity {
         return LiveActivity::WaitingUser(w);
     }
     let revert = s.session_revert(session);
-    // Rate-limit / provider retries beat Thinking so a reasoning step waiting to retry always
-    // shows its countdown beside Working.
     if s.with_transcript(session, |t| open_retry(t, revert).is_some()) == Some(true) {
         return LiveActivity::Retrying;
     }
     if crate::working::thinking(s, session) {
         return LiveActivity::Thinking;
     }
-    // The call the turn's last step ends on while it runs, and how many foreground subagents
-    // run there: a foreground subagent holds its turn as a shell command does. A subagent
-    // launched with `background: true` returns at once and never holds it.
     let step = s.with_transcript(session, |t| {
         let visible = &t.messages[..t.visible_len(revert)];
         let Some(Message::Assistant(a)) = visible.iter().rev().find(|m| matches!(m, Message::Assistant(_))) else { return None };
-        // Match `timelineStatus` (`packages/session-ui/src/timeline-next/status.ts:31-38`, `opencode#67350`):
-        // report `WaitingShell` if any active tool part is a shell or a running `execute` with an active inner shell.
         if a.parts.iter().any(is_waiting_shell) {
             return Some((Call::Shell, 0));
         }
@@ -187,7 +141,6 @@ fn activity<S: TimelineHost>(s: &S, session: &str) -> LiveActivity {
     }
 }
 
-/// A running call, by what it holds its turn on.
 enum Call {
     Shell,
     Script,
@@ -195,7 +148,6 @@ enum Call {
     Other,
 }
 
-/// Matches `isWaitingShell` (`packages/session-ui/src/timeline-next/status.ts:10-16`, `opencode#67350`).
 fn is_waiting_shell(p: &Part) -> bool {
     let Part::Tool { name, status, metadata, .. } = p else { return false };
     if !matches!(status, ToolStatus::Running | ToolStatus::Pending) {

@@ -1,5 +1,3 @@
-//! Plugin discovery, staged startup (first screen before first frame, dormant records, and
-//! one-per-turn deferred loading), plugin folder scanning, and tier adoption.
 
 pub(crate) use opencode_plugin_runtime::boot::{Boot, BootEffect, BootEvent, Doze};
 use opencode_plugin_spec::Manifest;
@@ -11,8 +9,6 @@ use crate::plugin_host::{
     Half, Hot, Life, LifeEvent, Plugin, Tier, Trust, contrib, drive, process, servers, services, stores, tasks,
 };
 
-/// Starts a single built-in plugin synchronously on `app` when not yet running (used by
-/// standalone storybook stages, which construct a fresh `App` without booting every plugin).
 pub fn boot_builtin(app: &mut App, id: &str) {
     if app.plugins.waker.is_none() {
         app.plugins.waker = (*app.waker).clone();
@@ -32,7 +28,6 @@ pub fn boot_builtin(app: &mut App, id: &str) {
     }
 }
 
-/// Discovers and starts the plugins once the window's waker exists (`--no-plugins` skips it).
 pub fn setup(app: &mut App, waker: Waker) {
     let host = &mut app.plugins;
     host.shared.images.borrow_mut().start(waker.clone());
@@ -43,23 +38,14 @@ pub fn setup(app: &mut App, waker: Waker) {
         return;
     }
     stores::begin();
-    // Non-realtime headless runs (`--script`/`--snap`/`--tree` with `--harness-writes`) have no
-    // `on_ready` hook to call `storage::presented()`, so join stage B here rather than stranding
-    // `start_later` in `Phase::Booted` until process exit when SQLite WAL init is still running.
     if crate::headless() && !crate::realtime() {
         crate::storage::join_for_headless();
     }
-    // What the user turned off and trusted: in memory, or in the boot record. A launch whose
-    // plugin files weren't imported yet knows them only from stage B, so nothing starts before it.
     let known = refresh_records(app) || (crate::storage::need() && refresh_records(app));
-    // Plugins start processes and compare against the app's own server's version.
     services::process::init_resolver();
     process::warm();
     servers::read_own_version(app);
-    // The servers added by address are in the registry from launch, their health checked.
     crate::servers::refresh(app);
-    // The built-ins this launch's first screen shows start now, the rest after its first frame
-    // (`first_screen`); a headless run (no first-frame hook) starts them all.
     let builtins = sources::builtins();
     app.plugins.dormant.ensure_read();
     let first = (!crate::headless()).then(|| {
@@ -73,8 +59,6 @@ pub fn setup(app: &mut App, waker: Waker) {
         .into_iter()
         .partition(|f| first.as_ref().is_none_or(|ids| ids.contains(&f.manifest.id.as_str())));
     let start_now = known && stores::answers();
-    // The ones with a record of this build go to sleep with it just after the first frame
-    // (`doze_owed`): nothing they contribute draws in it (`first_screen`).
     let doze = if known && first.is_some() { Doze::Owed } else { Doze::Done };
     let (adopt_now, later) = if start_now {
         (now, later)
@@ -87,13 +71,9 @@ pub fn setup(app: &mut App, waker: Waker) {
     if !adopt_now.is_empty() {
         adopt(app, adopt_now);
     }
-    // A side panel open on New tab lists the sleeping built-ins' entries from their records
-    // (`first_screen`): those go to sleep before this frame, not after it.
     if app.active_session_id().is_some_and(|session| dormant::shows_launchers(app, session)) {
         doze_owed(app);
     }
-    // A headless run (a capture, a check) reads the plugin folders before it draws; a window
-    // reads them on a worker after its first frame ([`first_frame`]).
     if crate::headless() {
         let found = sources::folders();
         if start_now {
@@ -103,16 +83,12 @@ pub fn setup(app: &mut App, waker: Waker) {
         }
         folders_read(app);
         app.plugins.boot.step(BootEvent::FoldersLoaded);
-        // It has no first-frame hook either: what waits for the storage's records (a scratch
-        // profile the harness writes to has none yet) starts once they're read.
         if !start_now {
             start_later(app);
         }
     }
 }
 
-/// Takes the plugins' enabled overrides and trust from the storage (memory or the boot record);
-/// false when neither knows them yet.
 fn refresh_records(app: &mut App) -> bool {
     let Some((overrides, trusted)) = crate::storage::plugin_records() else { return false };
     app.plugins.disabled = overrides.into_iter().filter(|(_, on)| !on).map(|(id, _)| id).collect();
@@ -122,8 +98,6 @@ fn refresh_records(app: &mut App) -> bool {
 
 pub(super) type SaveRecordCallback = Box<dyn FnOnce(&mut App, &mut Tx, Result<(), String>) + Send>;
 
-/// Writes plugin `id`'s record (its off switch and the files it's trusted for) as the window holds
-/// it, in one durable commit; `then` gets how it went, on this window's thread.
 pub(super) fn save_record(
     app: &App,
     id: &str,
@@ -146,7 +120,6 @@ pub(super) fn save_record(
         record,
         Box::new(move |result| {
             let result = result.map_err(|e| e.0);
-            // Proof runs kill the app around this line: it says the record is on disk.
             match &result {
                 Ok(()) => eprintln!("plugins: record saved: {line}"),
                 Err(e) => eprintln!("plugins: record not saved: {line}: {e}"),
@@ -158,8 +131,6 @@ pub(super) fn save_record(
     );
 }
 
-/// Starts the plugins waiting for their values: one read for all of them on the storage thread,
-/// then one per turn ([`start_one_later`]).
 fn start_later(app: &mut App) {
     let ids: Vec<String> = app
         .plugins
@@ -169,7 +140,6 @@ fn start_later(app: &mut App) {
         .chain(app.plugins.boot.later().iter().map(|f| f.manifest.id.clone()))
         .collect();
     stores::load(app, ids, true, |app, tx| {
-        // Stage B is in: what the record couldn't say about overrides and trust, it does now.
         refresh_records(app);
         settle_later(app);
         if app.kernel.slots.get(&crate::switcher::SWITCHER).is_open() {
@@ -213,11 +183,6 @@ fn start_later(app: &mut App) {
     });
 }
 
-/// The built-ins the first screen doesn't draw: each with a record of this build of it in this
-/// language sleeps until its first use (`dormant`), from before the first frame when the boot record
-/// knows the plugins, else once stage B does; the rest start one per turn after the first frame and
-/// record themselves. `--plugins-eager` starts them all, as before. A page does the same: its
-/// records are in the boot record its storage reads before the first frame.
 fn settle_later(app: &mut App) {
     if crate::flag("--plugins-eager") {
         return;
@@ -233,10 +198,6 @@ fn settle_later(app: &mut App) {
     }
 }
 
-/// Adopts, now, any queued plugins still in `later` whose static contribution kinds intersect
-/// `kinds` (or non-bundled plugins, whose contributions aren't pre-scanned), so opening a surface
-/// like the command palette, slash menu, Settings, or panel launchers on a first launch before
-/// `start_one_later` reaches them lists their entries at once.
 pub(in crate::plugin_host) fn adopt_later_kinds(app: &mut App, kinds: &[&str]) -> bool {
     if app.plugins.boot.later().is_empty() {
         return false;
@@ -263,9 +224,6 @@ pub(in crate::plugin_host) fn adopt_later_kinds(app: &mut App, kinds: &[&str]) -
     any
 }
 
-/// Adopts, now, any queued plugins still in `later` that connect to watched host signal `signal`
-/// (or non-bundled plugins, whose signals aren't pre-scanned), so opening a host surface before
-/// `start_one_later` reaches them delivers the event in that same turn.
 pub(in crate::plugin_host) fn adopt_later_signal(app: &mut App, signal: &str) -> bool {
     if app.plugins.boot.later().is_empty() {
         return false;
@@ -291,8 +249,6 @@ pub(in crate::plugin_host) fn adopt_later_signal(app: &mut App, signal: &str) ->
     any
 }
 
-/// Ensures plugin `id` is running now when it is an eligible dormant or deferred plugin (never
-/// overriding user disable, trust refusal, or `--no-plugins`). Returns `true` if `id` is running.
 pub fn ensure_plugin_running(app: &mut App, id: &str) -> bool {
     if app.plugins.find(id).is_some_and(|i| app.plugins.list[i].running()) {
         return true;
@@ -312,7 +268,6 @@ pub fn ensure_plugin_running(app: &mut App, id: &str) -> bool {
         && app.plugins.find(id).is_some_and(|i| app.plugins.list[i].running())
 }
 
-/// Adopts queued plugin `id` from `later` immediately when its enabled/trust records are known.
 pub(in crate::plugin_host) fn adopt_later_id(app: &mut App, id: &str) -> bool {
     if !app.plugins.boot.later().iter().any(|f| f.manifest.id == id) {
         return false;
@@ -338,9 +293,6 @@ pub(in crate::plugin_host) fn adopt_later_id(app: &mut App, id: &str) -> bool {
     true
 }
 
-/// Whether built-in `id` has work of its own to do from launch, without a use: the updater's check,
-/// pill and What's new, and Pairing while Keep screen active holds the display. Those start in idle
-/// time rather than waiting for a use.
 pub(super) fn background(id: &str) -> bool {
     match id {
         "updater" => true,
@@ -349,26 +301,18 @@ pub(super) fn background(id: &str) -> bool {
     }
 }
 
-/// In a page, how long after the first frame its other built-ins start: a key typed in that time
-/// isn't held behind their JS start-up on the page's one thread (about 200 ms in all).
 #[cfg(target_arch = "wasm32")]
 const PAGE_LATER_AFTER: std::time::Duration = std::time::Duration::from_millis(400);
 
-/// In a page, how long without input before the next built-in starts (`start_one_later`).
 #[cfg(target_arch = "wasm32")]
 const PAGE_IDLE: std::time::Duration = std::time::Duration::from_secs(1);
 
-/// In a page, the next built-in starts from a timer task of its own: the page takes the input that
-/// came meanwhile first, where the next turn (`App::later`) runs before it.
 #[cfg(target_arch = "wasm32")]
 fn next_later(app: &App, after: std::time::Duration) {
     let deliver = app.deliverer();
     let _ = rune::task::spawn_after("plugin-later", after, move || deliver(Box::new(start_one_later)));
 }
 
-/// The built-ins the first screen doesn't draw that have a record of this build go to sleep with
-/// it, so their commands, keys and menus are listed: once, after the first frame is presented,
-/// at its after-frame turn (`launch::ready`) or at the first key if that comes first.
 pub fn doze_owed(app: &mut App) {
     if !matches!(app.plugins.boot, Boot::Started { doze: Doze::Owed, .. }) {
         return;
@@ -384,13 +328,8 @@ pub fn doze_owed(app: &mut App) {
     rune::marks::mark("plugins.dozed");
 }
 
-/// The window's first frame is up: the built-ins it didn't show start one per turn from the next
-/// one, so the first key isn't held behind all of them, and its plugin folders are read now, off
-/// the app's thread. True when some start (the window redraws for them).
 pub fn first_frame(app: &mut App) -> bool {
     doze_owed(app);
-    // What the routed session's screen draws that slept through the first frame (a composer
-    // pill, `first_screen`) starts from the next turn, one per turn.
     if app.active_session_id().is_some() && dormant::want_pills(app)
         && let Some(wake) = &*app.waker
     {
@@ -408,14 +347,10 @@ pub fn first_frame(app: &mut App) -> bool {
     later
 }
 
-/// Starts the next built-in the first screen didn't show, and queues the one after for the next turn.
 fn start_one_later(app: &mut App, tx: &mut Tx) {
     if app.plugins.boot.later().is_empty() {
         return;
     }
-    // In a page, a start waits for a second without input: Safari's engine takes 200-650 ms to
-    // start a built-in (Chromium about 17), so one started between keys holds the next key that
-    // long. Typing pushes them back; the first pause starts them, one per timer task.
     #[cfg(target_arch = "wasm32")]
     if let Some(wait) = rune::last_input()
         .map(|at| PAGE_IDLE.saturating_sub(at.elapsed()))
@@ -424,14 +359,10 @@ fn start_one_later(app: &mut App, tx: &mut Tx) {
         next_later(app, wait);
         return;
     }
-    // The user's input waiting for this frame goes first: the start waits a turn, so the
-    // input's frame comes without it.
     if tx.input_waiting() {
         app.later(Box::new(start_one_later));
         return;
     }
-    // In pieces, one a turn: its app half first, then the rest, so the input that comes meanwhile
-    // waits for one piece.
     let Some(first) = app.plugins.boot.later().first() else { return };
     if let Some(entry) = first.manifest.app.clone()
         && !app_half::runs(&first.manifest.id)
@@ -469,16 +400,12 @@ fn spawn_read_folders(app: &mut App) {
     });
 }
 
-/// Takes plugins found in tier order (higher first) into the window and starts the ones that
-/// may run. One from `--plugin-dir` or an override with a built-in's id replaces the built-in;
-/// an installed one can't, and shows refused beside it.
 fn adopt(app: &mut App, found: Vec<sources::Found>) {
     for found in found {
         adopt_one(app, found, None);
     }
 }
 
-/// [`adopt`] for one plugin; with `record`, one that may run sleeps until its first use instead.
 fn adopt_one(app: &mut App, found: sources::Found, record: Option<dormant::Record>) {
     let builtins: Vec<&str> = sources::builtin_ids().collect();
     let id = found.manifest.id.clone();
@@ -534,7 +461,6 @@ fn adopt_one(app: &mut App, found: sources::Found, record: Option<dormant::Recor
     }
 }
 
-/// Every plugin is in: save-to-reload watches their folders, and `--plugin-index` lists them.
 fn folders_read(app: &mut App) {
     if crate::flag("--plugin-hot") || (cfg!(debug_assertions) && !crate::headless()) {
         let dirs = app

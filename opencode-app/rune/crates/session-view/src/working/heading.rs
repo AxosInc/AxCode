@@ -1,4 +1,3 @@
-//! Live thought summary heading extraction and linear-masked vertical drum beside "Thinking".
 
 use opencode_ui::drum::Drum;
 use opencode_ui::roll::HEADING_STAGGER;
@@ -8,14 +7,10 @@ use crate::TimelineHost;
 use crate::palette::Pal;
 use crate::style::UI;
 
-/// Renders the thought-summary heading beside shimmering "Thinking" in a unified linear-masked
-/// vertical drum (`Drum`), with `lead` leading gap opening/closing smoothly with the cell.
 pub fn heading_row<S: TimelineHost>(s: &S, p: &Pal, key: &str, heading: &str) -> El {
     heading_row_with(s, p, key, heading, 0.0, 0.0)
 }
 
-/// Like [`heading_row`], with a leading gap (`lead`) that opens/closes with the cell and an
-/// optional stagger delay when entering alongside `Working -> Thinking`.
 pub fn heading_row_with<S: TimelineHost>(s: &S, p: &Pal, key: &str, heading: &str, lead: f32, delay: f32) -> El {
     Drum::new(format!("heading/{key}"), heading, UI, p.muted)
         .lead(lead)
@@ -25,14 +20,8 @@ pub fn heading_row_with<S: TimelineHost>(s: &S, p: &Pal, key: &str, heading: &st
         .build()
 }
 
-/// Stagger delay when a heading enters on the same frame as `Working -> Thinking`.
 pub const STAGGER: f32 = HEADING_STAGGER;
 
-/// Extracts the latest completed heading from a streaming reasoning body, matching Desktop's
-/// `reasoningHeading` (`packages/session-ui/src/timeline/projection.ts`): picks the latest by
-/// position among HTML `<h1..6>`, ATX `#` headings, and standalone bold lines (`**...**` or
-/// `__...__`), falling back to the last setext heading (`===` / `---`). Partial/unclosed bold
-/// headings still streaming at the tail are ignored so the previous heading stays visible.
 pub fn reasoning_heading(src: &str) -> Option<String> {
     let mut best: Option<(usize, String)> = None;
     let mut setext: Option<String> = None;

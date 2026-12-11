@@ -1,4 +1,3 @@
-//! Desktop host adapter for `opencode-feature-settings` (`features/settings`).
 
 pub use opencode_feature_settings::*;
 
@@ -25,7 +24,6 @@ use crate::App;
 use crate::jobs::Apply;
 use crate::pickers::PickerHost as _;
 
-/// Configures the extracted settings crate with desktop's build metadata.
 pub fn init() {
     opencode_feature_settings::configure(SettingsConfig {
         build_channel: crate::updater::build_channel(),
@@ -54,7 +52,6 @@ fn make_server_entry(
         health: health.as_ref(),
         signed_out: false,
     });
-    // A plugin's server has its connection only while it's ready.
     let connection = connection.filter(|c| !matches!(c, ServerConn::Plugin { status: PluginStatus::Stage(_), .. }));
     let name = if name.is_empty() { key.as_str().to_owned() } else { name };
     ServerEntry { key, name, kind, connection, health, availability }
@@ -63,7 +60,6 @@ fn make_server_entry(
 static ABOUT_OTHERS: AtomicU32 = AtomicU32::new(0);
 static ABOUT_ASKED: std::sync::Once = std::sync::Once::new();
 
-/// The contributors past the 16 credited, as GitHub's contributor list's last page says.
 fn about_other_contributors(s: &App) -> u32 {
     if !crate::headless() {
         ABOUT_ASKED.call_once(|| {
@@ -99,7 +95,6 @@ fn last_page(link: &str) -> Option<u32> {
     last[at..].chars().take_while(char::is_ascii_digit).collect::<String>().parse().ok()
 }
 
-/// `--about-trace <file>` (proof runs): records wordmark letters on each tick while moving.
 fn trace_about_wordmark(now: f64, letters: &str) {
     use std::io::Write;
     thread_local! {
@@ -367,8 +362,6 @@ impl SettingsHost for App {
     }
 
     fn commands_catalog(&self) -> Vec<CommandItem> {
-        // Desktop registers the speed command only for a model that has speeds
-        // (`composer/commands.tsx`): no row for it while the server offers none.
         let speeds = self.composer_ext.pickers.models.iter().any(|m| m.speed.is_some());
         self.catalog()
             .into_iter()
@@ -448,8 +441,6 @@ impl SettingsHost for App {
         App::list_worktrees(self, project_id);
     }
 
-    /// Settings > Worktrees lists the worktrees OpenCode made, not every checkout Git knows
-    /// (`managedWorkspaceDirectories`, `app/src/workspaces/paths.ts:26-31`).
     fn project_worktrees(&self, project_id: &str, _directory: &str) -> Vec<String> {
         App::managed_worktrees(self, project_id)
     }
@@ -490,7 +481,6 @@ impl SettingsHost for App {
                         })
                     }
                 };
-                // A sign-in on its way shows as starting (`selectPluginStatus`).
                 let conn = match e.conn {
                     ServerConn::Plugin { key: k, plugin, managed, display_name, label, .. }
                         if crate::plugin_host::server_authenticating(k.as_str()) =>

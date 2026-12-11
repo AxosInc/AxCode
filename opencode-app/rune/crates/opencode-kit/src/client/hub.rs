@@ -1,6 +1,3 @@
-//! One event stream for several windows of one app: each window has its own fetch and write
-//! threads, answering only it (`connect_workers`), while `/api/event` is read once per server
-//! and every event, reconnect and stream error reaches whoever subscribed to its hub.
 
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -12,22 +9,16 @@ use rune::time::Instant;
 use super::worker::{read_events, spawn_workers};
 use super::{Incoming, Request, Server, Write};
 
-/// The shared event stream of one server. Its threads run until it drops and the stream next
-/// speaks (the server's heartbeat comes every 15 s).
 pub struct EventHub {
     base: String,
     fan: Arc<Mutex<Fan>>,
 }
 
-/// Where a hub's stream goes.
 enum Fan {
-    /// To these subscribers, each woken once per batch.
     Open(Vec<Sub>),
-    /// Nowhere: the hub dropped, and its threads end.
     Closed,
 }
 
-/// One subscriber: its channel, its waker, and the one event type it takes, if it takes only one.
 struct Sub {
     tx: Sender<Incoming>,
     wake: Waker,
@@ -39,7 +30,6 @@ impl Sub {
         self.only.is_none_or(|ty| matches!(m, Incoming::Event { ty: t, .. } if t == ty))
     }
 
-    /// Sends what it wants of `batch`, woken once if that's anything; false once it stopped listening.
     fn send(&self, batch: &[Incoming]) -> bool {
         let mut sent = false;
         for m in batch.iter().filter(|m| self.wants(m)) {
@@ -56,15 +46,12 @@ impl Sub {
 }
 
 impl EventHub {
-    /// Opens `server`'s event stream, dropped and reopened after `idle` of silence.
     pub fn start(server: Server, idle: Duration) -> EventHub {
         let fan = Arc::new(Mutex::new(Fan::Open(Vec::new())));
         let (events, inbox) = channel();
         let to = fan.clone();
         let base = server.base.clone();
         let wake: Waker = Arc::new(|| {});
-        // The page has no threads: the stream is a task on its event loop, and Rune drains what
-        // it heard to the subscribers.
         #[cfg(target_arch = "wasm32")]
         {
             if let Err(e) = rune::task::serve("opencode-events-fan", inbox, move |m| fan_one(m, &to)) {
@@ -89,19 +76,14 @@ impl EventHub {
         EventHub { base, fan }
     }
 
-    /// The server whose stream this is.
     pub fn base(&self) -> &str {
         &self.base
     }
 
-    /// Everything the stream says from now on, with `wake` called once per batch.
     pub fn subscribe(&self, wake: Waker) -> Receiver<Incoming> {
         self.add(wake, None)
     }
 
-    /// Only the stream's events of type `ty` from now on, with `wake` called once per batch that
-    /// has one: for a reader that answers them sooner than a window's next frame. Its main
-    /// subscription still gets them too.
     pub fn subscribe_to(&self, ty: &'static str, wake: Waker) -> Receiver<Incoming> {
         self.add(wake, Some(ty))
     }
@@ -121,20 +103,14 @@ impl Drop for EventHub {
     }
 }
 
-/// The key a stream event's data carries the time the hub heard it under, in microseconds from
-/// the process's first hub (`heard_at` reads it back), for timing an event to the frame that
-/// shows it.
 pub const HUB_AT: &str = "hubAt";
 
 static EPOCH: OnceLock<Instant> = OnceLock::new();
 
-/// When the hub heard stream event `data`.
 pub fn heard_at(data: &serde_json::Value) -> Option<Instant> {
     Some(*EPOCH.get()? + Duration::from_micros(data[HUB_AT].as_u64()?))
 }
 
-/// Every stream message to every subscriber still listening, each woken once per batch, until
-/// the hub closes; then the stream thread's next send fails and it ends too.
 #[cfg(not(target_arch = "wasm32"))]
 fn fan_out(inbox: &Receiver<Incoming>, fan: &Mutex<Fan>) {
     let epoch = *EPOCH.get_or_init(Instant::now);
@@ -153,7 +129,6 @@ fn fan_out(inbox: &Receiver<Incoming>, fan: &Mutex<Fan>) {
     }
 }
 
-/// [`fan_out`] for one message, on the web, where Rune drains the stream's channel.
 #[cfg(target_arch = "wasm32")]
 fn fan_one(mut m: Incoming, fan: &Mutex<Fan>) -> std::ops::ControlFlow<()> {
     let epoch = *EPOCH.get_or_init(Instant::now);
@@ -167,8 +142,6 @@ fn fan_one(mut m: Incoming, fan: &Mutex<Fan>) -> std::ops::ControlFlow<()> {
     std::ops::ControlFlow::Continue(())
 }
 
-/// [`super::connect_with_idle`] for one window of several: its own fetch and write threads,
-/// answering into the receiver; the event stream comes from its server's [`EventHub`].
 pub fn connect_workers(server: Server, wake: Waker) -> (Sender<Request>, Sender<Write>, Receiver<Incoming>) {
     let (inbox_tx, inbox) = channel();
     let (req_tx, write_tx) = spawn_workers(&server, &inbox_tx, &wake);

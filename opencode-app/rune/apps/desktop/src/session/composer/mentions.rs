@@ -1,4 +1,3 @@
-//! Desktop host adapter for `opencode-feature-mentions` (`features/mentions`).
 
 pub use opencode_feature_mentions::*;
 
@@ -190,7 +189,6 @@ impl MentionsHost for App {
 }
 
 impl App {
-    /// The composer's directory: the open session's, or where a new one starts.
     pub fn composer_directory(&self) -> String {
         match &*self.route {
             Route::Session { id, .. } => self.session(id).map(|s| s.directory.clone()).unwrap_or_default(),
@@ -198,83 +196,67 @@ impl App {
         }
     }
 
-    /// There's a server to search; the fixture's files and sessions are searched here.
     pub(crate) fn mention_server(&self) -> bool {
         is_server(self)
     }
 
-    /// The open `@` list's query.
     pub fn mention_query(&self) -> Option<String> {
         query(self)
     }
 
-    /// The highlighted row.
     pub fn mention_active(&self) -> Option<String> {
         active(self)
     }
 
-    /// The popover's rows (`contextList`).
     pub fn mention_items(&self) -> Vec<Item> {
         mention_items(self)
     }
 
-    /// Replaces the `@query` before the caret with the picked row's pill.
     pub fn pick_mention(&mut self, key: &str) {
         pick(self, key);
     }
 
-    /// The open list's searches follow its query, and the directory's catalog is read once it opens.
     pub(crate) fn sync_mention_search(&mut self, tx: &mut Tx) {
         sync_search(self, tx);
     }
 
-    /// Takes in what the searches answered and the timers that came due.
     pub fn poll_mentions(&mut self, tx: &mut Tx) -> bool {
         poll(self, tx)
     }
 
-    /// The prompt's text and mentions for what's in the composer.
     pub fn mention_wire(&self) -> Wire {
         mention_wire(self)
     }
 
-    /// A session's title for a mention of it: a loaded session's, or one the `@` search found.
     pub fn mention_title(&self, id: &str) -> Option<String> {
         mention_title(self, id)
     }
 
-    /// Records the composer's mentions for the prompt about to leave as message `id`.
     pub fn echo_mentions(&self, id: &str) {
         echo_mentions(self, id);
     }
 
-    /// Records `Wire::marks` for message `id`, whose echo shows `Wire::text`.
     pub fn echo_wire_mentions(&self, id: &str, marks: Vec<UserMention>) {
         echo_wire_mentions(id, marks);
     }
 
-    /// Opens the session a prompt's badge mentions.
     pub fn open_mentioned(&mut self, id: &str, tx: &mut Tx) {
         open_mentioned(self, id, tx);
     }
 
-    /// Message `id`'s rendered bubble text, borrowing `body` when it holds no `@` mentions.
     pub fn bubble_text<'a>(&self, id: &str, body: &'a str) -> Cow<'a, str> {
         bubble_text(self, id, body)
     }
 
-    /// What session `id` is, as loaded or as the `@` search found it.
     pub fn session_ref_of(&self, id: &str) -> Option<SessionRef> {
         session_ref_of(self, id)
     }
 
-    /// The chip's menu at the pointer: Copy Session ID.
     pub fn open_session_chip_menu(&mut self, id: &str, press: PointerPress, tx: &mut Tx) {
         open_session_chip_menu(self, id, press, tx);
     }
 }
 
-/// Kernel feature registration for `@` mentions waker wiring.
 pub struct MentionsFeature;
 
 impl Feature<App> for MentionsFeature {
@@ -302,9 +284,6 @@ impl Feature<App> for MentionsFeature {
 }
 
 mod chip_stories {
-    //! Timeline › Session chips (scene `session-chips`): a reply naming its subagent's session id
-    //! as plain text and in inline code, one the server doesn't have, and the same id in a code
-    //! block. The known ids read as the session's title; the rest stay as written. R replays.
 
     use opencode_kit::model::Message;
     use rune::Play;
@@ -315,7 +294,6 @@ mod chip_stories {
 
     const ASK: &str = "msg_zzzzsessionchips0";
     const REPLY: &str = "msg_zzzzsessionchips1";
-    /// A well-formed id no session has.
     const GONE: &str = "ses_fx999900aaaaaaaaaaaaaaaaaa";
 
     fn words() -> String {
@@ -324,7 +302,6 @@ mod chip_stories {
         )
     }
 
-    /// The open session with Kit's question and the finished reply.
     fn scene(s: &mut App) {
         crate::scenes::open_scene(s);
         s.finish_stream();

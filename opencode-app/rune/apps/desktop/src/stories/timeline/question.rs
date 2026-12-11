@@ -1,7 +1,3 @@
-//! The storybook's Question answers story (Timeline › Question answers): the agent asks, the dock
-//! opens while the timeline shows nothing for the call, and the answer lands as the call's row
-//! listing each question over its answer. Variants: one question, several, multi-select, a typed
-//! answer, dismissed. A answers the pending one, R replays.
 
 use opencode_kit::model::{Message, Part};
 use rune::{Play, Tx};
@@ -23,7 +19,6 @@ const STEP: &str = "msg_zzzzstoryquestion";
 const CALL: &str = "call_story_question";
 const FORM: &str = "frm_story_question";
 
-/// A question: header, text, options, whether it takes several.
 type Q = (&'static str, &'static str, &'static [&'static str], bool);
 
 const CLOCK: Q = ("Backoff test", "How should the backoff test control time?", &["Fake clock", "Real timers", "Only the math"], false);
@@ -31,7 +26,6 @@ const CASES: Q = ("Cases", "Which cases should it cover?", &["Reset after succes
 const HOME: Q = ("Location", "Where should the test live?", &["Next to backoff.ts", "In test/net/"], false);
 const CI: Q = ("CI", "Should it run on every push, or only nightly with the slow suite?", &["Every push", "Nightly"], false);
 
-/// Variant `v`'s questions and the answers given (`None`: dismissed).
 fn variant(v: usize) -> (&'static [Q], Option<Vec<Vec<&'static str>>>) {
     match v {
         1 => (&[CLOCK, CASES, HOME, CI], Some(vec![vec!["Fake clock"], vec!["Reset after success", "Cap at 30 s"], vec!["Next to backoff.ts"], vec!["Every push"]])),
@@ -42,10 +36,8 @@ fn variant(v: usize) -> (&'static [Q], Option<Vec<Vec<&'static str>>>) {
     }
 }
 
-/// The agent asks a beat in; the answer comes back a beat and a half later.
 fn open(s: &mut App, tx: &mut Play<App>) {
     s.finish_stream();
-    // The story's question alone: without the one the fixture's turn ends on.
     let id = crate::stories::sid(s);
     if let Some(t) = s.transcripts.get_mut(&id) {
         for m in &mut t.messages {
@@ -64,7 +56,6 @@ fn ask(s: &mut App, tx: &mut Tx) {
     }
 }
 
-/// A pending question's answer comes back (or it's dismissed) and the step ends.
 fn answer(s: &mut App, tx: &mut Tx) {
     if s.question_shown() {
         for (ty, d) in answered(*s.fixture_run.variant) {
@@ -73,7 +64,6 @@ fn answer(s: &mut App, tx: &mut Tx) {
     }
 }
 
-/// The events of variant `v` being asked: a step calls the question tool and the dock opens.
 pub fn asked(v: usize) -> Vec<(&'static str, Value)> {
     let (qs, _) = variant(v);
     let input = json!({ "questions": qs.iter().map(|(header, question, options, multiple)| json!({
@@ -97,8 +87,6 @@ pub fn asked(v: usize) -> Vec<(&'static str, Value)> {
     ]
 }
 
-/// The events of variant `v` being answered (or dismissed): the dock closes, the call returns
-/// and the step ends.
 pub fn answered(v: usize) -> Vec<(&'static str, Value)> {
     let call = json!({ "assistantMessageID": STEP, "id": CALL });
     let (close, result) = match variant(v).1 {

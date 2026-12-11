@@ -1,5 +1,3 @@
-//! Pure contribution-record serialization and the [`Records`] state machine for dormant
-//! built-in plugins.
 
 use std::collections::{BTreeMap, VecDeque};
 
@@ -9,8 +7,6 @@ use serde::{Deserialize, Serialize};
 use crate::contribs::{Contrib, Contribs};
 use crate::icons;
 
-/// One recorded contribution: its key (`<plugin>.<id>`), its spec and the names of the functions it
-/// handed over (`run`, `enabled`, `when`, ...).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
     pub key: String,
@@ -18,20 +14,13 @@ pub struct Entry {
     pub fns: Vec<String>,
 }
 
-/// What a plugin contributed when it last started, and what it was keyed by.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Record {
-    /// Its files' hash (`sources::files_hash`).
     pub hash: String,
-    /// The interface language its strings were made in.
     pub locale: String,
-    /// Its window half's contributions by kind (`commands`, `panels`, ...).
     pub window: BTreeMap<String, Vec<Entry>>,
-    /// Its app half's: app menu rows and MCP tools.
     pub app: BTreeMap<String, Vec<Entry>>,
-    /// The server event prefixes its window half listened for (`Server:OnEvent`).
     pub events: Vec<String>,
-    /// The watched host signals its window half connected to (`Composer.PickerChanged`, ...).
     #[serde(default)]
     pub signals: Vec<String>,
 }
@@ -44,7 +33,6 @@ struct File {
 
 pub const VERSION: u32 = 2;
 
-/// Why a dormant plugin starts: its first use, the next turn after it was asked for, or idle time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Why {
     Use,
@@ -52,14 +40,6 @@ pub enum Why {
     Idle,
 }
 
-/// When a dormant plugin starts if nothing uses it first: at its first use only; in idle time (a
-/// background duty, or a surface asked something only its VM answers); or at the next turn (a
-/// session it draws is near, or a surface shows its part now). It only moves later in the list.
-///
-/// ```text
-/// FirstUse ─ want ▶ Idle ─ want_now / near ▶ Next
-/// FirstUse ─────────── want_now / near ───▶ Next
-/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Wait {
     #[default]
@@ -68,31 +48,23 @@ pub enum Wait {
     Next,
 }
 
-/// A dormant plugin's side of the host: its record, the server events kept for it, and when it
-/// starts unless used first.
 #[derive(Default)]
 pub struct Asleep {
     pub record: Record,
-    /// In a cell: keeping an event for a sleeping plugin shows nothing, so it must not write the
-    /// host's tracked state (every region showing a plugin surface would build again for each
-    /// text piece of a streaming reply).
     pub events: std::cell::RefCell<VecDeque<(String, String, serde_json::Value)>>,
     pub wait: Wait,
 }
 
-/// The built-ins' recorded contributions, as this window has read and updated them.
 #[derive(Default)]
 pub enum Records {
     #[default]
     Unread,
     Clean {
         records: BTreeMap<String, Record>,
-        /// The database had no records: an older build's file may be in the cache folder.
         old_file: bool,
     },
     Dirty {
         records: BTreeMap<String, Record>,
-        /// The database had no records: an older build's file may be in the cache folder.
         old_file: bool,
     },
 }
@@ -163,7 +135,6 @@ impl Records {
     }
 }
 
-/// Parses a serialized contribution records file; returns an empty map on schema mismatch.
 pub fn parse_records(text: &str) -> BTreeMap<String, Record> {
     match serde_json::from_str::<File>(text) {
         Ok(f) if f.version == VERSION => f.plugins,
@@ -196,7 +167,6 @@ macro_rules! kinds {
     };
 }
 
-/// `contribs`' kinds as record entries (`only`: just those kinds; empty: all).
 pub fn record_kinds(contribs: &Contribs, only: &[&str]) -> BTreeMap<String, Vec<Entry>> {
     fn entries<S: Serialize>(list: &[Contrib<S>]) -> Vec<Entry> {
         list.iter()
@@ -223,7 +193,6 @@ pub fn record_kinds(contribs: &Contribs, only: &[&str]) -> BTreeMap<String, Vec<
     out
 }
 
-/// Contributions as a record lists them: their specs and keys, no functions.
 pub fn contribs_of(kinds: &BTreeMap<String, Vec<Entry>>) -> Contribs {
     fn list<S: serde::de::DeserializeOwned>(kinds: &BTreeMap<String, Vec<Entry>>, kind: &str) -> Vec<Contrib<S>> {
         kinds
@@ -249,7 +218,6 @@ pub fn contribs_of(kinds: &BTreeMap<String, Vec<Entry>>) -> Contribs {
     c
 }
 
-/// `value` without its null fields, at any depth: a spec's options that are none.
 fn without_nulls(value: serde_json::Value) -> serde_json::Value {
     match value {
         serde_json::Value::Object(map) => map.into_iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k, without_nulls(v))).collect::<serde_json::Map<_, _>>().into(),

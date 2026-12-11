@@ -1,6 +1,3 @@
-//! `opencode-office-engine`: standalone lazy-downloaded sidecar process for Word, Excel and
-//! PowerPoint previews. Speaks the versioned binary-framed `office-protocol` over stdin/stdout so
-//! the installed engine survives across OpenCode desktop updates.
 
 mod raster;
 mod worker;
@@ -77,8 +74,6 @@ fn self_check(path: Option<String>) {
 fn run_stdio() -> Result<(), String> {
     let (out_tx, out_rx) = mpsc::channel::<(Response, Vec<u8>)>();
 
-    // Dedicated stdout writer thread. Handles oversized Copied replies cleanly and terminates the
-    // process on broken stdout so the host never hangs waiting for a dead writer.
     std::thread::Builder::new()
         .name("office-stdout".into())
         .spawn(move || {
@@ -186,7 +181,5 @@ fn run_stdio() -> Result<(), String> {
         }
     }
 
-    // Exit immediately once stdin closes or Shutdown arrives so in-flight GPU/parser threads
-    // never keep an orphan process alive.
     std::process::exit(0);
 }

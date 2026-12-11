@@ -1,5 +1,3 @@
-//! Browser device viewport (`viewport-layout.ts` and `mobile-emulation.ts`, 1cb0633c8b).
-//! Shared with the CEF executable so its wire types don't drift.
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -18,7 +16,6 @@ pub struct Device {
     pub height: u16,
     pub preset: Option<String>,
     pub profile: Profile,
-    /// None fits the available area; a manual scale may overflow it.
     pub scale: Option<f32>,
 }
 

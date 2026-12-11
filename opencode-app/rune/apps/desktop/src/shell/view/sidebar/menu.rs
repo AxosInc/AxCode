@@ -1,22 +1,15 @@
-//! Customize's View options (`SidebarViewMenu`, `sidebar-view-menu.tsx`): Group by, Sort by and
-//! Show, then a menu per filter (Server only once there are two servers), then Reset filters and
-//! Mark all as read.
 
 use super::grouping::{Grouping, Ordering, Status, groupings};
 use super::*;
 use crate::popup::{self, Item, Menu};
 use opencode_i18n::t;
 
-/// The trigger's key, which the menu opens under.
 pub(super) const TRIGGER: &str = "customize-options";
 
-/// What the menu lists besides the view: the servers and projects to filter by, and whether a
-/// visible row is unread.
 pub(super) struct Options {
     pub servers: Vec<(String, String)>,
     pub projects: Vec<(String, String)>,
     pub can_mark_read: bool,
-    /// The unread sessions Mark all as read clears, on the server the window works against.
     pub unread: Vec<String>,
 }
 
@@ -103,7 +96,6 @@ fn pick(s: &mut App, id: &str, unread: &[String]) {
     }
 }
 
-/// Mark all as read: every listed unread session on the server the window works against.
 pub(super) fn mark_read(s: &mut App, ids: &[String]) {
     for id in ids {
         crate::session_menu::unread::read(s, id);

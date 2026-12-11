@@ -1,9 +1,3 @@
-//! Host-level metadata and state for Contract 1.15 `App` & `Workspace` features:
-//! - Window visibility state machine (`App.VisibilityChanged`) stored in an `opencode_kernel::Slot`
-//! - Memoized per-plugin `PluginDataDir` (`<data>/plugin-data/<id>`) and random-suffixed `0700` `TempDir`
-//! - Cached `App:PluginOptions()` from `/api/config` + local `opencode.json` / `opencode.jsonc`
-//! - `App:SetBadge(count?)` keyed per `(half_token, vm)` feeding `windows::taskbar`
-//! - Process-wide `App.HostWindowClosed` and `Workspace.Removed` event rings
 
 #![forbid(unsafe_code)]
 
@@ -21,7 +15,6 @@ use serde_json::{Map, Value};
 
 use crate::App;
 
-/// Explicit visibility state machine for one host window (`App.VisibilityChanged`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WindowVisibility {
     #[default]
@@ -66,10 +59,8 @@ impl WindowVisibility {
     }
 }
 
-/// Per-window visibility slot registered in `PluginHostFeature::register`.
 pub static WINDOW_VISIBILITY: Slot<WindowVisibility> = Slot::new();
 
-/// Updates window visibility and returns true when effective visibility toggled.
 pub fn step_visibility(app: &mut App, event: VisibilityEvent) -> bool {
     let cur = *app.kernel.slots.get(&WINDOW_VISIBILITY);
     let (next, changed) = cur.step(event);
@@ -79,12 +70,10 @@ pub fn step_visibility(app: &mut App, event: VisibilityEvent) -> bool {
     changed
 }
 
-/// Current effective visibility of `app`'s host window.
 pub fn window_visible(app: &App) -> bool {
     app.kernel.slots.get(&WINDOW_VISIBILITY).is_visible()
 }
 
-// ── Per-plugin data & scratch temp directories ───────────────────────────────────────────────────
 
 #[cfg(not(target_arch = "wasm32"))]
 static DATA_DIRS: OnceLock<Mutex<HashMap<String, PathBuf>>> = OnceLock::new();
@@ -135,7 +124,6 @@ fn process_temp_root() -> Option<&'static PathBuf> {
         .as_ref()
 }
 
-/// Per-plugin persistent data directory: `<data>/plugin-data/<id>` (memoized after creation).
 pub fn plugin_data_dir(plugin_id: &str) -> Option<String> {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -158,7 +146,6 @@ pub fn plugin_data_dir(plugin_id: &str) -> Option<String> {
     }
 }
 
-/// Per-plugin scratch temporary directory, strictly scoped with `0700` permissions and cleaned on exit.
 pub fn plugin_temp_dir(plugin_id: &str) -> Option<String> {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -181,7 +168,6 @@ pub fn plugin_temp_dir(plugin_id: &str) -> Option<String> {
     }
 }
 
-/// Allowed local roots for `System:OpenPath` belonging to `plugin_id` (data dir + temp dir).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn plugin_owned_roots(plugin_id: &str) -> Vec<PathBuf> {
     let Some(safe) = sanitize_plugin_id(plugin_id) else {
@@ -206,7 +192,6 @@ pub fn plugin_owned_roots(plugin_id: &str) -> Vec<PathBuf> {
     roots
 }
 
-/// Removes all per-plugin scratch temp directories created during this process run.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn cleanup_temp_dirs() {
     let is_real_dir = |p: &std::path::Path| {
@@ -229,20 +214,15 @@ pub fn cleanup_temp_dirs() {
     }
 }
 
-// ── Dock / Taskbar badge override ────────────────────────────────────────────────────────────────
 
 thread_local! {
-    /// Per-(half_token, vm) badge counts paired with owning plugin ID, set via `App:SetBadge(count?)`.
     static BADGES: RefCell<BTreeMap<(usize, u64), (Rc<str>, u32)>> = const { RefCell::new(BTreeMap::new()) };
-    /// Process-wide sequence + history of `App.HostWindowClosed` events: `(seq, remaining_count)`.
     static CLOSED_EVENTS: RefCell<(u64, Vec<(u64, usize)>)> = const { RefCell::new((0, Vec::new())) };
-    /// Process-wide sequence + history of `Workspace.Removed` events: `(seq, server, directory)`.
     static REMOVED_EVENTS: RefCell<(u64, Vec<(u64, String, String)>)> = const { RefCell::new((0, Vec::new())) };
 }
 
 const MAX_BROADCAST_HISTORY: usize = 64;
 
-/// Sets or clears a plugin half VM's dock/taskbar badge count and wakes open windows to apply it.
 pub fn set_plugin_badge(token: usize, vm: u64, plugin: Rc<str>, count: Option<i64>) {
     let next = count.filter(|&n| n > 0).map(|n| u32::try_from(n.min(9999)).unwrap_or(9999));
     let changed = BADGES.with_borrow_mut(|map| match next {
@@ -254,7 +234,6 @@ pub fn set_plugin_badge(token: usize, vm: u64, plugin: Rc<str>, count: Option<i6
     }
 }
 
-/// Reaps badge entries owned by `token` for VMs other than `keep_vm`.
 pub fn reap_plugin_badge(token: usize, keep_vm: Option<u64>) {
     let changed = BADGES.with_borrow_mut(|map| {
         let before = map.len();
@@ -266,8 +245,6 @@ pub fn reap_plugin_badge(token: usize, keep_vm: Option<u64>) {
     }
 }
 
-/// Combined plugin badge count across unique plugins (max across each plugin's halves so multi-window
-/// halves do not multiply the badge), added onto the host's own waiting/unread count in `taskbar.rs`.
 pub fn plugin_badge_count() -> u32 {
     BADGES.with_borrow(|map| {
         let mut by_plugin: BTreeMap<&str, u32> = BTreeMap::new();
@@ -279,7 +256,6 @@ pub fn plugin_badge_count() -> u32 {
     })
 }
 
-/// Records a host window closing event with `remaining` open host windows.
 pub fn push_host_window_closed(remaining: usize) -> u64 {
     let seq = CLOSED_EVENTS.with_borrow_mut(|(seq, list)| {
         *seq += 1;
@@ -294,12 +270,10 @@ pub fn push_host_window_closed(remaining: usize) -> u64 {
     seq
 }
 
-/// Current `HostWindowClosed` sequence watermark.
 pub fn host_window_closed_seq() -> u64 {
     CLOSED_EVENTS.with_borrow(|(seq, _)| *seq)
 }
 
-/// Returns `HostWindowClosed` remaining counts strictly newer than `after_seq`, plus new seq.
 pub fn host_window_closed_since(after_seq: u64) -> (u64, Vec<usize>) {
     CLOSED_EVENTS.with_borrow(|(seq, list)| {
         let items = list.iter().filter(|(s, _)| *s > after_seq).map(|(_, n)| *n).collect();
@@ -307,7 +281,6 @@ pub fn host_window_closed_since(after_seq: u64) -> (u64, Vec<usize>) {
     })
 }
 
-/// Records a workspace/project removal event for `Workspace.Removed`.
 pub fn push_workspace_removed(server: String, directory: String) -> u64 {
     let seq = REMOVED_EVENTS.with_borrow_mut(|(seq, list)| {
         *seq += 1;
@@ -322,12 +295,10 @@ pub fn push_workspace_removed(server: String, directory: String) -> u64 {
     seq
 }
 
-/// Current `Workspace.Removed` sequence watermark.
 pub fn workspace_removed_seq() -> u64 {
     REMOVED_EVENTS.with_borrow(|(seq, _)| *seq)
 }
 
-/// Returns `Workspace.Removed` events strictly newer than `after_seq`, plus new seq.
 pub fn workspace_removed_since(after_seq: u64) -> (u64, Vec<(String, String)>) {
     REMOVED_EVENTS.with_borrow(|(seq, list)| {
         let items = list
@@ -339,13 +310,11 @@ pub fn workspace_removed_since(after_seq: u64) -> (u64, Vec<(String, String)>) {
     })
 }
 
-// ── Plugin options from opencode.json / /api/config ──────────────────────────────────────────────
 
 static SERVER_OPTIONS: OnceLock<Mutex<BTreeMap<String, Value>>> = OnceLock::new();
 #[cfg(not(target_arch = "wasm32"))]
 static LOCAL_OPTIONS: OnceLock<BTreeMap<String, Value>> = OnceLock::new();
 
-/// Extracts per-plugin options from `/api/config` documents (called when config loads).
 pub fn update_from_config(config: &Value) {
     let docs = config.as_array().or_else(|| config["data"].as_array());
     let mut merged: BTreeMap<String, Value> = BTreeMap::new();
@@ -357,9 +326,6 @@ pub fn update_from_config(config: &Value) {
     *store.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = merged;
 }
 
-/// Returns the user-configured options object for `plugin_id` from cached `opencode.json` +
-/// `/api/config`, or an empty JSON object `{}` when none are configured (zero disk I/O after
-/// first read).
 pub fn plugin_options(plugin_id: &str) -> Value {
     let mut merged = Map::new();
     #[cfg(not(target_arch = "wasm32"))]
@@ -405,7 +371,6 @@ fn extract_plugin_options(doc: &Value, out: &mut BTreeMap<String, Value>) {
                     {
                         merge_into(out, id, &arr[1]);
                     } else if let Some(obj) = item.as_object()
-                        // v2 plugin entries identify the plugin by `"package"` (`packages/schema/src/config/plugin.ts:6-14`).
                         && let Some(id) = obj.get("package").or_else(|| obj.get("id")).or_else(|| obj.get("name")).and_then(Value::as_str)
                         && let Some(opts) = obj.get("options")
                     {
@@ -455,7 +420,6 @@ fn load_all_local_options() -> BTreeMap<String, Value> {
     merged
 }
 
-/// Strips `//` & `/* ... */` comments and trailing commas before `}` or `]` outside string literals.
 #[cfg(not(target_arch = "wasm32"))]
 fn strip_jsonc(input: &str) -> String {
     let mut no_comments = String::with_capacity(input.len());
@@ -498,7 +462,6 @@ fn strip_jsonc(input: &str) -> String {
             no_comments.push(c);
         }
     }
-    // Second pass: drop trailing commas immediately followed by whitespace and `}` or `]`.
     let bytes = no_comments.as_bytes();
     let mut out = String::with_capacity(no_comments.len());
     in_str = false;

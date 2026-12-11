@@ -1,15 +1,6 @@
-//! Experimental › Sidebar sections' saved shape (`sidebar.sections`, one row per window): named,
-//! collapsible sections of side tabs, each tab in at most one.
-//!
-//! The list is one order: tabs in no section and sections stand anywhere in it, a section where
-//! its first tab is in the window's tab order. Every change writes the tab order back as the list
-//! shows it (`items`, then `split`), so a section's tabs stay together and ⌘1–9, Ctrl+Tab and the
-//! setting turned off keep the order a person sees. A row saved before (`v` missing) listed every
-//! section above the other tabs: `legacy_order` reads it so.
 
 use serde_json::{Value, json};
 
-/// Shared vertical geometry of the sections list (matching `TabStrip`'s 28 pt rows and 3 pt gap).
 pub const ROW_H: f32 = 28.0;
 pub const REACH: f32 = 1.5;
 pub const SLOT_H: f32 = ROW_H + REACH * 2.0;
@@ -17,7 +8,6 @@ pub const HEAD_H: f32 = 26.0;
 pub const HEAD_ABOVE: f32 = 12.0;
 pub const LINE_AROUND: f32 = 6.0;
 
-/// A section: its name, whether it's folded, and its tabs (`Tab::uid`) in the order it shows them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Section {
     pub id: String,
@@ -26,7 +16,6 @@ pub struct Section {
     pub members: Vec<String>,
 }
 
-/// Every section of a window, top to bottom.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Doc {
     pub sections: Vec<Section>,
@@ -66,12 +55,10 @@ impl Doc {
         self.sections.iter_mut().find(|s| s.id == id)
     }
 
-    /// The section tab `uid` is in.
     pub fn section_of(&self, uid: &str) -> Option<&Section> {
         self.sections.iter().find(|s| s.members.iter().any(|m| m == uid))
     }
 
-    /// Takes `uids` out of every section; a section left empty goes.
     pub fn pull(&mut self, uids: &[String]) {
         for s in &mut self.sections {
             s.members.retain(|m| !uids.contains(m));
@@ -79,7 +66,6 @@ impl Doc {
         self.sections.retain(|s| !s.members.is_empty());
     }
 
-    /// Keeps only the tabs still open; whether anything went.
     pub fn retain_open(&mut self, open: &[String]) -> bool {
         let before = self.clone();
         for s in &mut self.sections {
@@ -89,7 +75,6 @@ impl Doc {
         *self != before
     }
 
-    /// `name`, or with " 2", " 3"… after it while another section has it (case aside).
     pub fn unique_name(&self, name: &str, own: &str) -> String {
         let taken = |n: &str| self.sections.iter().any(|s| s.id != own && s.name.eq_ignore_ascii_case(n));
         if !taken(name) {
@@ -98,7 +83,6 @@ impl Doc {
         (2..).map(|i| format!("{name} {i}")).find(|n| !taken(n)).unwrap_or_else(|| name.to_owned())
     }
 
-    /// A file edited by hand could list a tab twice: it stays in its first section.
     fn dedupe(&mut self) {
         let mut seen: Vec<String> = Vec::new();
         for s in &mut self.sections {
@@ -112,21 +96,15 @@ impl Doc {
     }
 }
 
-/// Where dragged tab(s) land.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Drop {
-    /// Into section `id`: at its start when open (`prepend`), at its end when folded or from menu.
     Into { id: String, prepend: bool },
-    /// Just before or after a tab, in whatever holds it (a section or the list).
     Before(String),
     After(String),
-    /// In no section, just above a section's header.
     BeforeSection(String),
-    /// In no section, at the end.
     End,
 }
 
-/// One thing at the list's top level: a tab in no section (`Tab::uid`), or a section.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
     Tab(String),
@@ -134,7 +112,6 @@ pub enum Item {
 }
 
 impl Item {
-    /// Whether tab `uid` is this or in it.
     pub fn holds(&self, uid: &str) -> bool {
         match self {
             Item::Tab(u) => u == uid,
@@ -147,8 +124,6 @@ impl Item {
     }
 }
 
-/// The list's top level from `order` (every shown tab's uid in tab order): a section where its
-/// first tab is, its tabs in its own order.
 pub fn items(doc: &Doc, order: &[String]) -> Vec<Item> {
     let mut out = Vec::new();
     let mut placed: Vec<&str> = Vec::new();
@@ -167,7 +142,6 @@ pub fn items(doc: &Doc, order: &[String]) -> Vec<Item> {
     out
 }
 
-/// `items` back to a doc (sections in list order, an empty one gone) and the tab order.
 pub fn split(items: Vec<Item>) -> (Doc, Vec<String>) {
     let mut doc = Doc::default();
     let mut order = Vec::new();
@@ -184,25 +158,21 @@ pub fn split(items: Vec<Item>) -> (Doc, Vec<String>) {
     (doc, order)
 }
 
-/// Removes empty sections in place so previewing `land` compares cleanly against `items`.
 pub fn compact(items: &mut Vec<Item>) {
     items.retain(|it| !matches!(it, Item::Section(s) if s.members.is_empty()));
 }
 
-/// The tab order a row saved before `v` 2 showed: every section's tabs, then the rest.
 pub fn legacy_order(doc: &Doc, order: &[String]) -> Vec<String> {
     let grouped = doc.sections.iter().flat_map(|s| s.members.iter()).filter(|m| order.contains(m)).cloned();
     grouped.chain(order.iter().filter(|u| doc.section_of(u).is_none()).cloned()).collect()
 }
 
-/// `uids` (in list order) leave where they were and land at `drop`.
 pub fn land(items: &mut Vec<Item>, uids: &[String], drop: &Drop) {
     enum At {
         Top(usize),
         In(String, usize),
     }
     let carried = |it: &Item| matches!(it, Item::Tab(u) if uids.contains(u));
-    // A place among what stays: the carried bare tabs before it no longer count.
     let top = |items: &[Item], i: usize| At::Top(i - items[..i].iter().filter(|it| carried(it)).count());
     let after = usize::from(matches!(drop, Drop::After(_)));
     let at = match drop {
@@ -240,8 +210,6 @@ pub fn land(items: &mut Vec<Item>, uids: &[String], drop: &Drop) {
     compact(items);
 }
 
-/// A new section `sec` of `uids` (in list order) where the first of them is: in its place, or
-/// just after the section that held it.
 pub fn gather(items: &mut Vec<Item>, uids: &[String], sec: Section) {
     let Some(first) = uids.first() else { return };
     let at = items.iter().position(|it| it.holds(first)).map_or(items.len(), |i| if matches!(items[i], Item::Section(_)) { i + 1 } else { i });
@@ -256,7 +224,6 @@ pub fn gather(items: &mut Vec<Item>, uids: &[String], sec: Section) {
     compact(items);
 }
 
-/// Section `id` goes, its tabs left in its place.
 pub fn dissolve(items: &mut Vec<Item>, id: &str) {
     if let Some(i) = items.iter().position(|it| it.is_section(id))
         && let Item::Section(s) = items.remove(i)
@@ -265,7 +232,6 @@ pub fn dissolve(items: &mut Vec<Item>, id: &str) {
     }
 }
 
-/// `uids` out of their sections, each just below the section it left.
 pub fn ungroup(items: &mut Vec<Item>, uids: &[String]) {
     let mut out = Vec::with_capacity(items.len());
     for it in std::mem::take(items) {
@@ -284,7 +250,6 @@ pub fn ungroup(items: &mut Vec<Item>, uids: &[String]) {
     *items = out;
 }
 
-/// Section `id` moved to index `to` among the list's top-level items (`0..items.len()`).
 pub fn place_section(items: &mut Vec<Item>, id: &str, to: usize) {
     let Some(from) = items.iter().position(|it| it.is_section(id)) else { return };
     if from != to {
@@ -293,7 +258,6 @@ pub fn place_section(items: &mut Vec<Item>, id: &str, to: usize) {
     }
 }
 
-/// One visible tab's resting position in `sidebar-sections-items` points.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RowPos {
     pub uid: String,
@@ -301,7 +265,6 @@ pub struct RowPos {
     pub pill: [f32; 2],
 }
 
-/// One top-level block's resting position in `sidebar-sections-items` points.
 #[derive(Clone, Debug, PartialEq)]
 pub enum BlockPos {
     Tab(RowPos),
@@ -327,7 +290,6 @@ impl BlockPos {
     }
 }
 
-/// Exact laid-out positions of every block, header, visible row and hairline in `items`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Layout {
     pub blocks: Vec<BlockPos>,
@@ -365,7 +327,6 @@ impl Layout {
     }
 }
 
-/// Exact positions of `items` inside `sidebar-sections-items`, matching `view/sidebar/sections`.
 pub fn measure(items: &[Item]) -> Layout {
     let mut blocks = Vec::with_capacity(items.len());
     let mut y = 0.0;
@@ -423,19 +384,16 @@ pub fn measure(items: &[Item]) -> Layout {
     Layout { blocks, total_h: y }
 }
 
-/// One thing the list shows at its top level, as indices into the window's tabs.
 pub enum Entry {
     Tab(usize),
     Section(Section, Vec<usize>),
 }
 
-/// The tabs as the sidebar lists them, top to bottom.
 pub struct Laid {
     pub entries: Vec<Entry>,
 }
 
 impl Laid {
-    /// The tabs a reader sees, in order: a folded section's are hidden.
     pub fn visible(&self) -> impl Iterator<Item = usize> + '_ {
         self.entries.iter().flat_map(|e| match e {
             Entry::Tab(i) => std::slice::from_ref(i),
@@ -444,7 +402,6 @@ impl Laid {
         }).copied()
     }
 
-    /// Every listed tab, a folded section's too.
     pub fn all(&self) -> impl Iterator<Item = usize> + '_ {
         self.entries.iter().flat_map(|e| match e {
             Entry::Tab(i) => std::slice::from_ref(i),
@@ -453,7 +410,6 @@ impl Laid {
     }
 }
 
-/// Lays `shown` (the tabs the sidebar lists: their index and uid, in tab order) out by `doc`.
 pub fn lay(doc: &Doc, shown: &[(usize, String)]) -> Laid {
     let at = |uid: &str| shown.iter().find(|(_, u)| u == uid).map(|(i, _)| *i);
     let mut entries = Vec::new();

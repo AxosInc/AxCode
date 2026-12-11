@@ -1,6 +1,3 @@
-//! The list beside the inspector (`packages/app/src/automations/{route,view}.tsx`,
-//! `opencode#67373`): Active leads without a header, Paused has a quiet heading, Completed folds
-//! behind a disclosure triangle; each row shows its action icon with an optional live/failed dot.
 
 use opencode_i18n::t;
 use opencode_kit::model::{AutomationAction, AutomationOutcome, AutomationStatus, AutomationTrigger};

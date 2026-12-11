@@ -1,6 +1,3 @@
-//! `Contracts`: values one plugin half provides and others use, across VMs. Plain data crosses
-//! as [`Data`]; functions at any path are proxied back into the provider's VM and invalidated
-//! when the provider reloads or withdraws.
 
 #![forbid(unsafe_code)]
 
@@ -14,16 +11,12 @@ use rune_psychoscript::{Data, JsError, JsFn, JsResult, JsVal};
 use crate::Kind;
 use crate::js::{arg_str, arg_val, call_fn_val, method};
 
-/// Host callbacks used by [`build`] to record contract reads, bump surface epochs, trace calls,
-/// and invoke a pinned [`JsFn`] inside another plugin VM.
 #[derive(Clone, Copy)]
 pub struct Hooks {
     pub on_read: fn(&str),
     pub on_change: fn(),
     pub trace_on: fn() -> bool,
     pub trace_call: fn(&str, &str, &str, u64),
-    /// Invokes a pinned [`JsFn`] belonging to another VM `vm_id` with `args`. Same-VM calls run
-    /// re-entrantly on the caller's [`HostCtx`] without calling this hook.
     pub invoke_in_vm: fn(vm_id: u64, f: &JsFn, args: &[Data]) -> Result<Data, String>,
 }
 
@@ -31,11 +24,8 @@ thread_local! {
     static CONTRACTS: RefCell<HashMap<String, Provided>> = RefCell::default();
 }
 
-/// A value a plugin half provided: plain data, and its functions by path, called in the
-/// provider's VM.
 struct Provided {
     owner: Rc<str>,
-    /// The half that provided it: each half withdraws only its own.
     kind: Kind,
     vm: u64,
     data: Data,
@@ -43,13 +33,10 @@ struct Provided {
     generation: u64,
 }
 
-/// The generation of contract `id` (0 when nothing provides it).
 pub fn generation(id: &str) -> u64 {
     CONTRACTS.with_borrow(|c| c.get(id).map_or(0, |p| p.generation))
 }
 
-/// Forgets what plugin `owner`'s `kind` half provided from any VM but `keep`. Returns `true`
-/// when at least one contract was removed.
 pub fn withdraw_owner(owner: &str, kind: Kind, keep: Option<u64>) -> bool {
     CONTRACTS.with_borrow_mut(|c| {
         let before = c.len();
@@ -58,7 +45,6 @@ pub fn withdraw_owner(owner: &str, kind: Kind, keep: Option<u64>) -> bool {
     })
 }
 
-/// Populates the `Contracts` service object (`Provide`, `Use`, `Summary`).
 pub fn build(
     ctx: &mut HostCtx<'_>,
     obj: Val,
@@ -125,7 +111,6 @@ pub fn build(
     Ok(())
 }
 
-/// Splits a provided value into plain data and its functions by path.
 fn split(
     ctx: &mut HostCtx<'_>,
     v: Val,

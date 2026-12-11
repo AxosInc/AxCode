@@ -1,8 +1,3 @@
-//! Read-only discovery of installed Chromium browser profiles and their extensions for explicit
-//! user import ("Add an extension -> From your browsers").
-//!
-//! Mirrors `packages/gui-plugins/src/browser/profile/sources.ts` (`chromiumProfileDirectory`,
-//! `profileExtensions`). Never reads Windows Registry and never imports without user selection.
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
@@ -22,7 +17,6 @@ use crate::{BrowserExtensionCandidate, ExtensionSource, StoredExtension};
 const MAX_LOCAL_STATE_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_BROWSER_EXTENSIONS: usize = 512;
 
-/// Injected host OS directories (avoids calling `std::env::var` inside library code).
 #[derive(Clone, Debug, Default)]
 pub struct PlatformDirs {
     pub home: Option<PathBuf>,
@@ -31,7 +25,6 @@ pub struct PlatformDirs {
     pub xdg_config_home: Option<PathBuf>,
 }
 
-/// An installed Chromium browser and its discovered profile directories.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChromiumBrowserSource {
     pub id: String,
@@ -53,8 +46,6 @@ struct BrowserDef {
     flat: bool,
 }
 
-/// Lists installed Chromium browsers on this machine that have at least one profile directory
-/// containing a non-symlink `Extensions/` folder.
 pub fn list_chromium_sources(dirs: &PlatformDirs) -> Vec<ChromiumBrowserSource> {
     let mut out = Vec::new();
     for def in browser_definitions(dirs) {
@@ -73,8 +64,6 @@ pub fn list_chromium_sources(dirs: &PlatformDirs) -> Vec<ChromiumBrowserSource> 
     out
 }
 
-/// Resolves a `(browser_id, profile_id)` pair to its verified profile directory on disk
-/// (`sources.ts:301-306`). Rejects any unknown ID or path traversal.
 pub fn chromium_profile_directory(dirs: &PlatformDirs, browser_id: &str, profile_id: &str) -> Option<PathBuf> {
     let def = browser_definitions(dirs).into_iter().find(|d| d.id == browser_id)?;
     locate_profiles(&def)
@@ -83,8 +72,6 @@ pub fn chromium_profile_directory(dirs: &PlatformDirs, browser_id: &str, profile
         .map(|(_, _, path)| path)
 }
 
-/// Scans `<profile_dir>/Extensions/<id>/<newest_version>` (`sources.ts:639-655`), returning up to
-/// `MAX_BROWSER_EXTENSIONS` valid non-theme extension directories with their newest version folder.
 pub fn profile_extension_dirs(profile_dir: &Path) -> Vec<(String, PathBuf)> {
     let ext_root = profile_dir.join("Extensions");
     if !is_real_dir(&ext_root) {
@@ -121,7 +108,6 @@ pub fn profile_extension_dirs(profile_dir: &Path) -> Vec<(String, PathBuf)> {
             })
             .collect();
         versions.sort_by(|(a, _), (b, _)| {
-            // Strip Chromium's `_0` suffix when comparing version folder names.
             let va = a.split('_').next().unwrap_or(a);
             let vb = b.split('_').next().unwrap_or(b);
             match compare_versions(va, vb) {
@@ -136,8 +122,6 @@ pub fn profile_extension_dirs(profile_dir: &Path) -> Vec<(String, PathBuf)> {
     out
 }
 
-/// Lists importable extensions in `(browser_id, profile_id)` sorted by display name
-/// (`profile/index.ts:525-550`), omitting themes and marking already-imported items.
 pub fn list_browser_extensions(
     dirs: &PlatformDirs,
     browser_id: &str,

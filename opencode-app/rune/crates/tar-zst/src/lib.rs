@@ -1,10 +1,3 @@
-//! Safe streaming `.tar.zst` archive unpacker for desktop updates and the Windows setup.
-//!
-//! Unpacks POSIX ustar / restricted PAX (`paxr`) plus GNU `L`/`K` long-name/link tar streams
-//! wrapped in Zstandard (bounded to an 8 MiB window, matching `zstd -19`). Refuses path traversal,
-//! absolute paths, duplicate entries, special device/FIFO/hardlink nodes, truncated streams,
-//! oversized payloads, symlinks on non-Unix (or when disabled by policy), and symlink chains or
-//! cycles that escape the destination root.
 #![forbid(unsafe_code)]
 
 use std::collections::HashSet;
@@ -14,9 +7,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 
-/// Zstandard frame magic number (little-endian `0xFD2FB528`).
 const ZSTD_MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
-/// Largest zstd window permitted (2^23 = 8 MiB, matching `zstd -19`).
 const MAX_WINDOW_LOG: u32 = 23;
 const MAX_ENTRY_BYTES: u64 = 1024 * 1024 * 1024;
 const MAX_TOTAL_BYTES: u64 = 2 * 1024 * 1024 * 1024;
@@ -25,37 +16,30 @@ const MAX_EXTENDED_HEADER_BYTES: u64 = 64 * 1024;
 const MAX_TRAILER_BYTES: usize = 64 * 1024;
 const IO_BUF_BYTES: usize = 256 * 1024;
 
-/// Extraction policy for `.tar.zst` archives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Policy {
-    /// Allow relative intra-root symlinks on Unix (always rejected on non-Unix).
     pub symlinks: bool,
 }
 
-/// Returns `true` when `bytes` starts with the Zstandard frame magic bytes.
 pub fn is_zstd(bytes: &[u8]) -> bool {
     bytes.starts_with(&ZSTD_MAGIC)
 }
 
-/// Unpacks a verified `.tar.zst` file at `archive` into a fresh real directory `dest`.
 pub fn unpack_file(archive: &Path, dest: &Path, policy: Policy) -> Result<(), String> {
     let file = File::open(archive).map_err(|e| format!("could not open archive: {e}"))?;
     let reader = BufReader::with_capacity(IO_BUF_BYTES, file);
     unpack(reader, dest, policy)
 }
 
-/// Unpacks an in-memory `.tar.zst` byte slice directly into a fresh real directory `dest`.
 pub fn unpack_slice(bytes: &[u8], dest: &Path, policy: Policy) -> Result<(), String> {
     unpack(bytes, dest, policy)
 }
 
-/// Unpacks a `.tar.zst` stream from a buffered reader into a fresh real directory `dest`.
 pub fn unpack<R: BufRead>(reader: R, dest: &Path, policy: Policy) -> Result<(), String> {
     let dest_meta = std::fs::symlink_metadata(dest).map_err(|e| format!("could not inspect unpack dir: {e}"))?;
     if dest_meta.file_type().is_symlink() || !dest_meta.is_dir() {
         return Err("unpack destination is not a real directory".into());
     }
-    // Use `with_buffer` directly on `R: BufRead` to avoid double-buffering.
     let mut decoder = zstd::stream::read::Decoder::with_buffer(reader).map_err(|e| format!("could not initialize zstd decoder: {e}"))?;
     decoder.window_log_max(MAX_WINDOW_LOG).map_err(|e| format!("could not configure zstd window: {e}"))?;
 
@@ -219,9 +203,6 @@ mod symlink_support {
             Ok(())
         }
 
-        /// Resolves every extracted symlink through the case-folded symlink table (and checks
-        /// OS-canonicalized targets on disk), rejecting cycles and multi-hop escapes on both
-        /// case-sensitive and case-insensitive (APFS) filesystems.
         pub(super) fn validate_chains(&self, dest: &Path) -> Result<(), String> {
             if self.links.is_empty() {
                 return Ok(());
@@ -366,8 +347,6 @@ fn parse_raw_header(h: &[u8; 512]) -> Result<RawHeader, String> {
     let mode = u32::try_from(mode_u64).map_err(|_| "archive mode out of range".to_owned())?;
     let size = parse_size_field(&h[124..136]).ok_or_else(|| "archive has malformed file size".to_owned())?;
     let name = parse_str_field(&h[0..100])?;
-    // Only POSIX ustar ("ustar\0") uses bytes 345..500 as the path prefix; GNU tar ("ustar ")
-    // stores atime/ctime/offset/sparse fields there.
     let path = if h[262] == 0 {
         let prefix = parse_str_field(&h[345..500])?;
         if prefix.is_empty() { name } else { format!("{prefix}/{name}") }
@@ -389,7 +368,6 @@ fn parse_octal(bytes: &[u8]) -> Option<u64> {
     if s.is_empty() { Some(0) } else { u64::from_str_radix(s, 8).ok() }
 }
 
-/// Supports both standard ASCII octal sizes and GNU/POSIX base-256 positive sizes (high bit set).
 fn parse_size_field(bytes: &[u8]) -> Option<u64> {
     if bytes.first().is_some_and(|&b| b & 0x80 != 0) {
         if bytes[0] & 0x40 != 0 {
@@ -435,8 +413,6 @@ fn decode_nul_trimmed(bytes: &[u8], label: &str) -> Result<String, String> {
     std::str::from_utf8(&bytes[..end]).map(str::to_owned).map_err(|_| format!("archive contains non-UTF-8 {label}"))
 }
 
-/// Validates and normalizes an archive-relative path. Returns `Ok(None)` only for a bare root
-/// directory entry (`.` or `./`).
 fn normalize_rel_path(raw: &str, is_dir: bool) -> Result<Option<PathBuf>, String> {
     if raw.starts_with('/') || raw.contains(['\0', '\\']) {
         return Err(format!("archive contains unsafe path: {raw:?}"));
@@ -545,8 +521,6 @@ fn skip_padding(r: &mut dyn Read, size: u64) -> Result<(), String> {
     read_exact_zstd(r, &mut discard[..pad as usize])
 }
 
-/// Drains trailing tar zero-blocks and verifies the zstd frame finishes cleanly (including its
-/// content checksum when present).
 fn drain_trailing_zero_blocks(r: &mut dyn Read) -> Result<(), String> {
     let mut buf = [0u8; 4096];
     let mut drained = 0usize;

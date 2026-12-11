@@ -1,6 +1,3 @@
-//! `Layout:OpenProject(serverKey, title)` (Desktop's `layout.project`, `ProjectRequestState` in
-//! `runtime/plugin/host-layout-machine.ts`): desktop wiring over
-//! `opencode_plugin_runtime::machines::ProjectRequest`.
 
 pub use opencode_plugin_runtime::machines::{
     ProjectRequest as State, ProjectRequestEffect as Effect, ProjectRequestEvent as Event,
@@ -10,7 +7,6 @@ use rune::Tx;
 
 use crate::App;
 
-/// The server key a plugin names: `local` is the app's own.
 fn server_key(key: &str) -> opencode_kit::servers::ServerKey {
     if key == opencode_kit::servers::ServerScope::LOCAL { opencode_kit::servers::ServerKey::sidecar() } else { opencode_kit::servers::ServerKey::new(key) }
 }
@@ -20,7 +16,6 @@ fn listed(key: &str) -> bool {
     crate::servers::runtime::listed().iter().any(|l| l.key == key)
 }
 
-/// `layout.project(server, title)`.
 pub fn request(app: &mut App, server: String, title: String, tx: &mut Tx) {
     let listed = listed(&server);
     let now = *app.clock;
@@ -29,9 +24,7 @@ pub fn request(app: &mut App, server: String, title: String, tx: &mut Tx) {
     run(app, effects, tx);
 }
 
-/// `poll`: a waiting request's server was listed, or its time ran out.
 pub fn poll(app: &mut App, tx: &mut Tx) {
-    // Every poll comes here: the host is written only for a request waiting on its server.
     if !matches!(app.plugins.project, State::Waiting { .. }) {
         return;
     }
@@ -59,9 +52,6 @@ fn run(app: &mut App, effects: Vec<Effect>, tx: &mut Tx) {
     }
 }
 
-/// `useDirectoryPicker` (`projects::remote_picker`): this machine's folder dialog for a server
-/// that shares its files, the server's own folder browser for another; the folder picked opens
-/// as a project there, with a draft in it (`projects.add`, `tabs.newDraft`).
 fn open_picker(app: &mut App, key: &opencode_kit::servers::ServerKey, title: String, tx: &mut Tx) {
     let title = if title.is_empty() { opencode_i18n::t!("command.project.open").to_owned() } else { title };
     let server = key.clone();

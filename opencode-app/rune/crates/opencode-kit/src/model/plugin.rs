@@ -1,12 +1,6 @@
-//! Server plugin inventory and skill descriptors (`packages/schema/src/plugin.ts`,
-//! `packages/schema/src/skill.ts`, `packages/app/src/providers/catalog/plugin.ts`).
-//!
-//! Intentionally never reads the temporary `ready` field removed in `anomalyco/opencode#64524`
-//! / `#64527`, and tolerates legacy flat plugin objects from older servers without dropping rows.
 
 use serde_json::Value;
 
-/// Where a server plugin comes from (`Plugin.Source`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PluginSource {
     Builtin,
@@ -23,7 +17,6 @@ pub enum PluginSource {
     Unknown(String),
 }
 
-/// Capabilities declared by a server plugin (`Plugin.Features`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PluginFeatures {
     pub server: bool,
@@ -32,7 +25,6 @@ pub struct PluginFeatures {
     pub gui: bool,
 }
 
-/// Runtime status of a server plugin (`Plugin.State`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum PluginState {
     #[default]
@@ -44,7 +36,6 @@ pub enum PluginState {
     Unknown(String),
 }
 
-/// One server plugin entry returned by `GET /api/plugin` or `POST /api/plugin/check`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PluginInfo {
     pub id: Option<String>,
@@ -54,7 +45,6 @@ pub struct PluginInfo {
 }
 
 impl PluginInfo {
-    /// Display label matching `packages/app/src/providers/catalog/plugin.ts` (`pluginLabel`).
     pub fn label(&self) -> String {
         if let Some(id) = self.id.as_deref().filter(|s| !s.is_empty()) {
             return id.to_owned();
@@ -72,7 +62,6 @@ impl PluginInfo {
         matches!(self.source, PluginSource::Builtin)
     }
 
-    /// Package target, outdated flag, and updating flag when this plugin comes from a package.
     pub fn package_source(&self) -> Option<(&str, bool, bool)> {
         match &self.source {
             PluginSource::Package { target, outdated, updating, .. } => Some((target.as_str(), *outdated, *updating)),
@@ -81,12 +70,10 @@ impl PluginInfo {
     }
 }
 
-/// Labels for non-builtin plugins (`packages/app/src/providers/catalog/plugin.ts` `pluginLabels`).
 pub fn plugin_labels(plugins: &[PluginInfo]) -> Vec<String> {
     plugins.iter().filter(|p| !p.is_builtin()).map(PluginInfo::label).collect()
 }
 
-/// One skill returned by `GET /api/skill` (`packages/schema/src/skill.ts` `Skill.Info`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SkillInfo {
     pub id: String,
@@ -102,8 +89,6 @@ fn list(v: &Value) -> &[Value] {
     v["data"].as_array().or_else(|| v.as_array()).map_or(&[], Vec::as_slice)
 }
 
-/// Parses one `Plugin.Info` entry leniently, preserving unknown source/state kinds and legacy
-/// older-server objects (`{ name, version }`) that omit `source`.
 pub fn parse_plugin(v: &Value) -> Option<PluginInfo> {
     if !v.is_object() {
         return None;
@@ -128,7 +113,6 @@ pub fn parse_plugin(v: &Value) -> Option<PluginInfo> {
             None => PluginSource::Unknown("unknown".to_owned()),
         }
     } else if id.is_some() {
-        // Legacy older-server entry without structured `source`.
         PluginSource::Unknown("legacy".to_owned())
     } else {
         return None;
@@ -151,12 +135,10 @@ pub fn parse_plugin(v: &Value) -> Option<PluginInfo> {
     Some(PluginInfo { id, source, features, state })
 }
 
-/// Parses a `GET /api/plugin` or `POST /api/plugin/check` response (`{ data: [...] }` or `[...]`).
 pub fn parse_plugins(v: &Value) -> Vec<PluginInfo> {
     list(v).iter().filter_map(parse_plugin).collect()
 }
 
-/// Parses one `Skill.Info` entry (`id`, `name`, `path` or legacy `location`).
 pub fn parse_skill(v: &Value) -> Option<SkillInfo> {
     let name = str_field(v, "name").filter(|s| !s.is_empty())?;
     let id = str_field(v, "id").unwrap_or_default();
@@ -164,7 +146,6 @@ pub fn parse_skill(v: &Value) -> Option<SkillInfo> {
     Some(SkillInfo { id, name, path })
 }
 
-/// Parses a `GET /api/skill` response (`{ data: [...] }` or `[...]`).
 pub fn parse_skills(v: &Value) -> Vec<SkillInfo> {
     list(v).iter().filter_map(parse_skill).collect()
 }

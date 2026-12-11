@@ -1,16 +1,9 @@
-//! One contributed server's stage and sign-in (`runtime/server/plugin-machine.ts`, ported
-//! transition for transition). `Authenticating` starts when the user asks to sign in and lasts
-//! until the plugin reports the server ready, the plugin's `connect` gives up, or the 120 s
-//! timeout runs out; meanwhile the server shows as starting.
 
 use opencode_kit::servers::HttpBase;
 use rune::machine::{Attempt, Effects};
 
-/// How long a sign-in may run before the server shows what its plugin reports again
-/// (`PLUGIN_CONNECT_TIMEOUT_MS`, `plugin-machine.ts:4-5`).
 pub const PLUGIN_CONNECT_TIMEOUT_MS: u64 = 120_000;
 
-/// A stage a contributed server reports while it isn't ready (`ServerState` without `ready`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PluginStage {
     Stopped,
@@ -43,8 +36,6 @@ impl PluginStage {
     }
 }
 
-/// Where a contributed server stands; only a ready one has an endpoint (`PluginServerStatus`,
-/// `plugin-machine.ts:7-10`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum PluginStatus {
     Stage(PluginStage),
@@ -60,8 +51,6 @@ impl PluginStatus {
     }
 }
 
-/// What the app reads from a plugin's `ServerEntry` (`PluginEntrySnapshot`, `:12-13`): its state
-/// (`"ready"` or a stage) and endpoint, if any.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct PluginEntry {
     pub ready: bool,
@@ -78,8 +67,6 @@ impl PluginEntry {
         PluginEntry { ready: false, stage, http: None }
     }
 
-    /// `target` (`:153-162`): a plugin that reports ready without an endpoint can't be reached,
-    /// so it reads as failed.
     fn target(&self) -> PluginStatus {
         match (&self.http, self.ready) {
             (Some(http), true) => PluginStatus::Ready { http: http.clone() },
@@ -89,7 +76,6 @@ impl PluginEntry {
     }
 }
 
-/// What a sign-in in progress shows meanwhile; it returns to it when sign-in ends unready.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Reported {
     Auth,
@@ -105,10 +91,8 @@ impl Reported {
     }
 }
 
-/// A caller's continuation to run once the server is ready (`onConnected`), named by the caller.
 pub type CallbackId = u64;
 
-/// `PluginServerState` (`plugin-machine.ts:17-31`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum State {
     Stage { stage: PluginStage, attempt: Attempt },
@@ -127,19 +111,16 @@ pub enum Event {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Effect {
-    /// Run the plugin's `connect`, and arm the timeout that answers `ConnectTimedOut`.
     Connect { attempt: Attempt, timeout_ms: u64 },
     TimeoutCancel,
     NotifyConnected(Vec<CallbackId>),
 }
 
 impl State {
-    /// `createPluginServerState` (`:50-52`).
     pub fn new(entry: &PluginEntry) -> State {
         with_attempt(entry.target(), Attempt(0))
     }
 
-    /// `selectPluginStatus` (`:100-107`): a sign-in in progress shows as starting.
     pub fn status(&self) -> PluginStatus {
         match self {
             State::Ready { http, .. } => PluginStatus::Ready { http: http.clone() },
@@ -148,7 +129,6 @@ impl State {
         }
     }
 
-    /// `canAuthenticatePluginServer` (`:109-112`).
     pub fn can_authenticate(&self) -> bool {
         matches!(self, State::Stage { stage: PluginStage::Auth, .. } | State::Authenticating { .. })
     }
@@ -160,7 +140,6 @@ impl State {
     }
 }
 
-/// `transitionPluginServer` (`plugin-machine.ts:54-98`).
 pub fn step(state: &mut State, event: Event) -> Effects<Effect> {
     match event {
         Event::EntryUpdated(entry) => updated(state, &entry),
@@ -170,13 +149,11 @@ pub fn step(state: &mut State, event: Event) -> Effects<Effect> {
                 *state = State::Authenticating { attempt, reported: Reported::Auth, callbacks: on_connected.into_iter().collect() };
                 return Effects::one(Effect::Connect { attempt, timeout_ms: PLUGIN_CONNECT_TIMEOUT_MS });
             }
-            // A second click joins the sign-in in progress instead of starting another (`:72-74`).
             if let (State::Authenticating { callbacks, .. }, Some(cb)) = (&mut *state, on_connected) {
                 callbacks.push(cb);
             }
             Effects::none()
         }
-        // An unlisted server drops its sign-in's callbacks; a late answer finds nothing (`:79-87`).
         Event::Disposed => {
             if matches!(state, State::Stage { stage: PluginStage::Stopped, .. }) {
                 return Effects::none();
@@ -196,7 +173,6 @@ pub fn step(state: &mut State, event: Event) -> Effects<Effect> {
                     *state = back;
                     Effects::none()
                 }
-                // The plugin reports ready on its own channel; until it does, the timeout bounds the wait.
                 Event::ConnectSettled { ready: true, .. } => Effects::none(),
                 _ => {
                     *state = back;
@@ -207,7 +183,6 @@ pub fn step(state: &mut State, event: Event) -> Effects<Effect> {
     }
 }
 
-/// `updated` (`:122-151`).
 fn updated(state: &mut State, entry: &PluginEntry) -> Effects<Effect> {
     let next = entry.target();
     if let State::Authenticating { attempt, reported, callbacks } = state {
@@ -222,7 +197,6 @@ fn updated(state: &mut State, entry: &PluginEntry) -> Effects<Effect> {
                 }
                 fx
             }
-            // A sign-in can report a prompt or progress before it settles (`:135-139`).
             PluginStatus::Stage(PluginStage::Auth) => {
                 *reported = Reported::Auth;
                 Effects::none()

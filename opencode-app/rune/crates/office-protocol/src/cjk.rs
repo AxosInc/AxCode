@@ -1,14 +1,8 @@
-//! Shared pinned metadata for the optional Chinese, Japanese, and Korean Noto font pack
-//! (27 MB), downloaded on first need rather than bundled.
 
-/// The pack's version, the folder it installs into under the fonts directory.
 pub const VERSION: &str = "0.4.2";
 
-/// Upstream BetterOffice raw assets base URL at the pinned commit.
 pub const BASE_URL: &str = "https://raw.githubusercontent.com/openooxml/betteroffice/ed0a3cea5bd24119c4f2e144a978849177e06fcd/packages/fonts-cjk/assets";
 
-/// Every file of the pack, its exact byte size, and its SHA-256 hex digest (manifest last so a
-/// complete folder is the only one that reads as installed).
 pub const FILES: &[(&str, u64, &str)] = &[
     ("NotoSansSC-Regular.otf.zst", 6_444_964, "77d3e2ce92f605b1f2bce135f069ab841a2e534718ddf02f0831f3f2c685be73"),
     ("NotoSansTC-Regular.otf.zst", 4_456_580, "ca029b7401b9f2c377d1f085f79ec5f3364cfc56e26691cc874f10bb5eb17bb6"),

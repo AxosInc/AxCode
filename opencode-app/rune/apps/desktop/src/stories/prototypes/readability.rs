@@ -1,6 +1,3 @@
-//! `Prototypes/Readability`: A/B comparison of the default `oc-2` theme/typography vs the
-//! experimental High-readability timeline mode across prose, lists, inline code, headings, and
-//! fenced code blocks.
 
 use rune::Play;
 use serde_json::json;

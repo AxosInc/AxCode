@@ -1,4 +1,3 @@
-//! PsychoScript (JS) `Process` service (`Process.Spawn`, `Process.RunAsync`) built over [`super`] supervision.
 
 #![forbid(unsafe_code)]
 
@@ -18,10 +17,8 @@ use crate::js::{
     arg_opt_bool, arg_str, arg_u64, arg_val, bind_async_method, call_fn_val, map, method,
 };
 
-/// Output and exits waiting for the next poll, by process id.
 pub type Inbox = Arc<Mutex<Vec<(u64, Event)>>>;
 
-/// One running process: its control, the VM that started it, its signals and its waiters.
 pub struct Proc {
     pub vm: u64,
     pub detached: bool,
@@ -31,7 +28,6 @@ pub struct Proc {
     pub waiters: Vec<Completer>,
 }
 
-/// All supervised processes (`Spawn` and `RunAsync`) belonging to one plugin half.
 #[derive(Default)]
 pub struct Procs {
     procs: RefCell<HashMap<u64, Proc>>,
@@ -40,7 +36,6 @@ pub struct Procs {
 }
 
 impl Procs {
-    /// Whether this half has any live non-detached spawned or `RunAsync` processes.
     pub fn is_busy(&self) -> bool {
         self.procs.borrow().values().any(|p| !p.detached)
             || self
@@ -50,8 +45,6 @@ impl Procs {
                 .any(|(_, detached, c)| !*detached && c.running())
     }
 
-    /// What the host fires for this half's processes since the last poll: `(signal, args)`, and
-    /// the waiters to resume. Exited processes are forgotten.
     pub fn drain(&self, vm: u64) -> Vec<(JsVal, Data)> {
         let events = match self.inbox.lock() {
             Ok(mut q) if !q.is_empty() => std::mem::take(&mut *q),
@@ -98,8 +91,6 @@ impl Procs {
         out
     }
 
-    /// Kills every non-detached process of this half whose VM is not `keep_vm` (`RunAsync`'s too).
-    /// Detached processes (`ProcessSpec.detached = true`) are dropped from tracking without killing.
     pub fn reap(&self, keep_vm: Option<u64>) {
         self.procs.borrow_mut().retain(|_, p| {
             let keep = Some(p.vm) == keep_vm;
@@ -120,7 +111,6 @@ impl Procs {
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
-/// Populates the `Process` service object (`Spawn` and `RunAsync`).
 pub fn build(
     ctx: &mut HostCtx<'_>,
     obj: Val,
@@ -151,7 +141,6 @@ pub fn build(
     Ok(())
 }
 
-/// Registers `Process.RunAsync` and `Process.WaitAsync` on `obj` with the VM's [`Host`].
 pub fn asyncs(
     host: &mut Host<'_>,
     obj: Val,
@@ -165,7 +154,6 @@ pub fn asyncs(
     let owner = Rc::downgrade(procs);
     let wait_fn = host.async_function("ProcessHandle.WaitAsync", move |_ctx, args, done| {
         let id = arg_u64(&args, 0)?;
-        // A process that already exited drops done, which resolves the Promise with null.
         if let Some(h) = owner.upgrade()
             && let Some(p) = h.procs.borrow_mut().get_mut(&id)
         {
@@ -204,7 +192,6 @@ fn decode(ctx: &HostCtx<'_>, spec_val: Val, for_run: bool) -> JsResult<Spec> {
     })
 }
 
-/// `ProcessExit.timedOut` and `.killed`, from how the supervisor saw it stop.
 fn stopped(control: Option<&Control>) -> (bool, bool) {
     match control.and_then(Control::end) {
         Some(End::TimedOut) => (true, false),
@@ -278,7 +265,6 @@ fn spawn(
     Ok(h)
 }
 
-/// `Process.RunAsync(spec)`: runs to the end, then resolves with a `ProcessOutput`.
 fn run(
     ctx: &mut HostCtx<'_>,
     args: &[Val],

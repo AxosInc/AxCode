@@ -1,8 +1,3 @@
-//! Changed files (Settings › Preferences › Timeline, `session-timeline-row.tsx`'s `TurnDiff`):
-//! once a run ends, the files it changed, under "N Changed files" and the sum of their lines
-//! added and removed, as the patch renderer's card of files, each opening to its diff. The host
-//! loads the run's diff (`TimelineHost::turn_diff`); until then the header shows alone, and a
-//! failure says Diff unavailable beside Retry. Past five files, Show all and Show less.
 
 use rune::{El, TextStyle, Tx, col, row, text};
 use serde_json::Value;
@@ -11,27 +6,18 @@ use crate::TimelineHost;
 use crate::focus::FocusExt;
 use crate::palette::Pal;
 
-/// What the host has of a run's diff.
 pub enum State<'a> {
     Loading,
-    /// The server's `FileDiff.Info` list.
     Ready(&'a [Value]),
     Failed,
 }
 
-/// How many files show until Show all (`turnDiffFileLimit`).
 const LIMIT: usize = 5;
-/// "N Changed files": 14 at 530, tabular (`text-14-medium`).
 const TITLE: TextStyle = TextStyle::new(14.0, 530.0).lh(21.0);
-/// Retry and Show all: 14 at 440 in the accent.
 const ACTION: TextStyle = TextStyle::new(14.0, 440.0).lh(21.0);
-/// `diff-changes` compact: 11 at 440, 0.05 tracking, on one line.
 const COUNT: TextStyle = TextStyle::new(11.0, 440.0).lh(11.0).tracking(0.05);
-/// Diff unavailable: 13 at 440 on the compact line.
 const NOTE: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0);
 
-/// The run that ended at message `id`, from prompt `from`, which changed `files`, `pt` under
-/// the row above.
 pub fn view<S: TimelineHost>(s: &S, p: &Pal, session: &str, id: &str, from: &str, files: &[String], pt: f32) -> El {
     let state = s.turn_diff(session, from);
     let diffs = match state {
@@ -43,10 +29,7 @@ pub fn view<S: TimelineHost>(s: &S, p: &Pal, session: &str, id: &str, from: &str
         return col();
     }
     let show_all = format!("turn-diff:{id}");
-    // Owned for the Show all press below: the handler outlives this frame.
     let fold_key = format!("td-{id}");
-    // Shutting, the button says "Show all" at once while the files past the first five stay
-    // listed under the row's clip, their height dropped so the row springs to five from the press.
     let shutting = crate::disclosure::is_shutting(s, &show_all);
     let all = s.expanded().contains(&show_all);
     let failed = matches!(state, State::Failed);
@@ -77,9 +60,6 @@ pub fn view<S: TimelineHost>(s: &S, p: &Pal, session: &str, id: &str, from: &str
     }
     let mut c = col().key("session-turn-diffs").w_full().gap(8.0).pt(pt).child(head);
     if let Some(d) = diffs {
-        // The first five files always stand. Shutting, only the ones past them fold away, in a
-        // wrapper of no height under the row's clip: the row springs from N files to five rather
-        // than collapsing to none and springing back.
         let files: Vec<Value> = if all || shutting { d.to_vec() } else { d.iter().take(LIMIT).cloned().collect() };
         let metadata = serde_json::json!({ "files": files });
         let call_id = format!("turn-diff-{id}");

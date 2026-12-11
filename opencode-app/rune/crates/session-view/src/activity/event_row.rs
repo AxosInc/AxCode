@@ -1,8 +1,3 @@
-//! Work that runs on (`timeline-next/event-row.tsx`, as of anomalyco/opencode 0cfe2c2610,
-//! #64017): a run of background shells read like a group's label, "◯ 2 shells · ✓ 1 shell",
-//! opening to each command; and a subagent's event, a row of its own: a mark for what happened,
-//! its agent, and its task, which opens its session. Marks only (t1582): each status is a bare
-//! glyph whose word is its tooltip and accessible name, with no chip around it.
 
 use rune::{Color, El, Icon, Tx, col, el, icon, row, text};
 
@@ -12,9 +7,6 @@ use crate::focus::FocusExt;
 use crate::palette::Pal;
 use crate::style::{INSTANT, ROW_GAP, TOOL_CODE, UI, UI_MED, arrow, readable};
 
-/// The row of `events` in session `session` under disclosure `key`; `open` lists them, a press on
-/// the label runs `press`, and clicking the nested rail runs `collapse` (which only collapses and
-/// never re-opens mid-fold). Nothing when nothing in it has happened yet.
 #[allow(clippy::too_many_arguments)]
 pub fn view<S: TimelineHost>(
     s: &S,
@@ -40,15 +32,12 @@ pub fn view<S: TimelineHost>(
         let detail = opencode_i18n::plural!("ui.timeline.event.shells", b.count);
         let verb = events::verb_word(b.verb);
         label.push(format!("{verb} {detail}"));
-        // A bucket whose every shell failed takes the cross, so "Ran 2 shells" never ticks.
         let all_failed = events.iter().filter(|e| e.kind == events::Kind::Shell && e.verb == b.verb).all(|e| e.failed);
         let m = if all_failed { Mark::Failed } else { Mark::of_verb(b.verb) };
         words = words.child(row().key(format!("bucket-{k}")).gap(5.0).center_y().shrink().min_w(0.0)
             .child(mark(p, m, verb))
             .child(text(detail).key("detail").font(UI).color(p.text).shrink().min_w(0.0).truncate_fade()));
     }
-    // Failures keep their count in words, in the danger colour; where every one failed it says
-    // so without counting them again.
     if failed > 0 {
         let words_failed = if failed == events.len() { opencode_i18n::t!("ui.timeline.event.allFailed").to_owned() } else { opencode_i18n::t!("ui.timeline.event.failed", count = failed) };
         label.push(words_failed.clone());
@@ -56,7 +45,6 @@ pub fn view<S: TimelineHost>(
             .child(mark(p, Mark::Failed, opencode_i18n::t!("ui.toolErrorCard.failed")))
             .child(text(words_failed).key("count").font(UI).color(p.danger)));
     }
-    // `self_start`: its hover fill hugs its words rather than the timeline's width.
     let mut trigger = row().key("trigger").h(28.0).gap(4.0).center_y().self_start().shrink().min_w(0.0).child(words);
     if items.is_empty() {
         trigger = trigger.role("group").label(label.join(" · "));
@@ -69,15 +57,11 @@ pub fn view<S: TimelineHost>(
             .on_press_tx(press)
             .child(if open || crate::style::hover_none() { a } else { a.group_opacity(0.0, 1.0) });
     }
-    // The trigger is the row's own `trigger`, which a fold holds in place (`disclosure::toggle_group`).
     let c = col().w_full().child(trigger);
-    // Shutting, the list stays mounted under the row's clip while its height falls; its wrapper
-    // is there open and shut alike, so the list never remounts on the way out.
     let shutting = crate::disclosure::is_shutting(s, key);
     if items.is_empty() || (!open && !shutting) {
         return c;
     }
-    // Rows 28 tall around a 16 pt line, 4 apart: 16 from text to text (`--timeline-gap-s`).
     let mut list = col().key("items").w_full().gap(ROW_GAP);
     for (k, e) in items.into_iter().enumerate() {
         list = list.child(item(s, p, session, k, e));
@@ -86,9 +70,6 @@ pub fn view<S: TimelineHost>(
     c.child(crate::disclosure::body_slot(body, shutting))
 }
 
-/// One shell an events row lists (`TimelineEventItem`): "Shell", its command on one line as a
-/// Shell call's row shows it, and a cross when it failed. A command over several lines keeps
-/// all of them in its tooltip and accessible name.
 fn item<S: TimelineHost>(_s: &S, p: &Pal, _session: &str, k: usize, e: &Event) -> El {
     let shell = opencode_i18n::t!("ui.tool.shell");
     let command = e.title.clone().unwrap_or_default();
@@ -103,8 +84,6 @@ fn item<S: TimelineHost>(_s: &S, p: &Pal, _session: &str, k: usize, e: &Event) -
         .children(e.failed.then(|| mark(p, Mark::Failed, failed)))
 }
 
-/// What an event's mark shows. The timeline is a set of events, so a Started ring never spins
-/// while its agent runs, unlike official's (#64102).
 #[derive(Clone, Copy, PartialEq)]
 pub enum Mark {
     Started,
@@ -112,7 +91,6 @@ pub enum Mark {
     Completed,
     Failed,
     Stopped,
-    /// A session notice that only tells: a server restart, a job's report.
     Info,
 }
 
@@ -131,9 +109,6 @@ impl Mark {
     }
 }
 
-/// A bare status mark: a 14 pt glyph with no box, its `word` the tooltip and the name a screen
-/// reader hears. Started a faint ring, Updated a quiet blue ↻, Completed a green ✓, Failed a red
-/// ✕, Stopped a muted ■, Info a faint ⓘ.
 pub fn mark(p: &Pal, m: Mark, word: &str) -> El {
     let (glyph, ink): (&'static Icon, Color) = match m {
         Mark::Started => (&RING, p.faint),
@@ -147,15 +122,12 @@ pub fn mark(p: &Pal, m: Mark, word: &str) -> El {
         .child(icon(glyph, GLYPH).key("glyph").color(ink))
 }
 
-/// An interactive event row's hover: a quiet fill that comes and goes at once, 6 past its words
-/// each side with a 4 radius, and the shared ring 2 outside it while the keyboard has it. No underline.
 fn hoverable(p: &Pal, row: El) -> El {
     row.ml(-6.0).px(6.0).radius(4.0).hover(p.hover).hover_group_focus()
         .hover_motion(INSTANT, INSTANT)
         .focus_default(p)
 }
 
-/// `color-mix(in srgb, a n%, b)` for opaque `a` and `b`.
 fn mix_srgb(a: Color, b: Color, n: f32) -> Color {
     use rune::color::{srgb_decode, srgb_encode};
     let m = |a: f32, b: f32| srgb_decode(srgb_encode(a) * n + srgb_encode(b) * (1.0 - n));
@@ -200,7 +172,6 @@ static ARROW: Icon = Icon {
     body: r#"<path d="M3.5 8h8M8.25 4.5L11.75 8l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
 
-/// State colour for a subagent status pill or mark (`timeline-next.css:309-328`).
 fn state_ink(p: &Pal, m: Mark) -> Color {
     match m {
         Mark::Started => p.faint,
@@ -212,10 +183,6 @@ fn state_ink(p: &Pal, m: Mark) -> Color {
     }
 }
 
-/// A subagent's event, a row of its own (`TimelineEventItem`, anomalyco/opencode #65164):
-/// a 3x10 rounded coloured bar and its status word in the state's colour, its agent's name in
-/// muted ("Explore Agent"), and its task when it names one. 28 tall around its 16 pt line like
-/// the timeline's other rows; no hover fill or title underline, keeping focus ring and click-to-open.
 pub fn subagent<S: TimelineHost>(s: &S, p: &Pal, session: &str, e: &Event) -> El {
     let name = match e.agent.as_deref().filter(|a| !a.is_empty()) {
         Some(agent) => opencode_i18n::t!("ui.timeline.subagent.name", name = opencode_kit::model::capitalize(agent)),
@@ -241,23 +208,17 @@ pub fn subagent<S: TimelineHost>(s: &S, p: &Pal, session: &str, e: &Event) -> El
     let (parent, agent) = (session.to_owned(), e.agent.clone().unwrap_or_default());
     let line = line.role("link").radius(4.0).focus_default(p)
         .on_press_tx(move |s: &mut S, tx: &mut Tx| {
-            // A click with a modifier opens nothing (`event-row.tsx`).
             if crate::plain_click(tx) {
                 tx.instant();
                 s.open_subagent(&parent, &child, &title, &agent, tx);
             }
         });
-    // A call left running after its child went idle, or one that failed, is picked up again from
-    // the child's own history: one more prompt in it (`task-tool-continue`,
-    // `packages/session-ui/src/tools/tool-renderer.tsx:2043-2060`).
     let resume = (s.can_continue_subagent() && matches!(mark, Mark::Stopped | Mark::Failed))
         .then(|| continue_button::<S>(p, resume_child));
     let outer = row().key("subagent-row").w_full().gap(2.0).center_y().hover_group().child(line.grow(1.0));
     outer.children(resume)
 }
 
-/// The Continue button beside a stopped subagent's row: a 24 pt ghost button whose arrow rests
-/// hidden and appears while the pointer is over the row, as Desktop's `task-tool-action` does.
 fn continue_button<S: TimelineHost>(p: &Pal, child: String) -> El {
     let word = opencode_i18n::t!("rune.subagent.continue").to_owned();
     el().key("continue").size(24.0, 24.0).center().radius(6.0)

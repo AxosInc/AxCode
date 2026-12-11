@@ -1,9 +1,3 @@
-//! Running a queue change against the server (`queue.ts` `run`). A steer, move, removal or undo
-//! is one tracked write, answered as `Incoming::Settled`. An edit or reorder is a chain of
-//! requests (`client::rewrite`) that reports how far it got as it goes: the ids it re-admits
-//! under, the admission of the edit, the step it can't take back, and what it withdrew. Once it
-//! ends, the server's queue is read again, and only then does the machine hear the result, so
-//! the rows keep their places until the server has caught up.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -18,8 +12,6 @@ use rune::machine::Attempt;
 use super::QueueHost;
 use super::machine::{EditOp, Event, Operation, ReorderKind, Stage};
 
-/// What a chain in flight has done so far (`MutationProgress`): how far it got, the ids it
-/// withdrew or cancelled, and its stop.
 #[derive(Default)]
 pub struct Run {
     stage: Stage,
@@ -27,12 +19,10 @@ pub struct Run {
     abort: Arc<AtomicBool>,
 }
 
-/// Each chain in flight, by session and attempt.
 #[derive(Default)]
 pub struct Runs(HashMap<(String, u32), Arc<Mutex<Run>>>);
 
 impl Runs {
-    /// How far the chain at `attempt` got, for its bound.
     pub fn progress(&self, session: &str, attempt: Attempt) -> (Stage, Vec<String>) {
         self.0.get(&(session.to_owned(), attempt.0)).map_or((Stage::Running, Vec::new()), |r| {
             let r = r.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -40,7 +30,6 @@ impl Runs {
         })
     }
 
-    /// Stops the chain at `attempt` at its next step.
     pub fn abort(&self, session: &str, attempt: Attempt) {
         if let Some(r) = self.0.get(&(session.to_owned(), attempt.0)) {
             r.lock().unwrap_or_else(std::sync::PoisonError::into_inner).abort.store(true, Ordering::SeqCst);
@@ -56,7 +45,6 @@ impl Runs {
     }
 }
 
-/// Off-thread queue edit or reorder rewrite chain executed via [`execute_rewrite`].
 pub struct RewriteTask {
     session: String,
     attempt: Attempt,
@@ -65,20 +53,12 @@ pub struct RewriteTask {
     abort: Arc<AtomicBool>,
 }
 
-/// Background work or deferred reply scheduled by [`QueueHost::spawn_queue_job`].
 pub enum QueueJob {
-    /// Run a queue edit/reorder chain off the UI thread with [`execute_rewrite`], delivering
-    /// intermediate [`QueueReply::Progress`] updates and the final [`QueueReply::Finished`] back
-    /// on the UI thread via [`apply_reply`].
     Rewrite(RewriteTask),
-    /// Put a removed prompt back in the queue off the UI thread with
-    /// [`super::execute_restore`], answering [`QueueReply::Restored`].
     Restore(super::RestoreTask),
-    /// Deliver a read-only/disconnected failure on the next UI poll via [`apply_reply`].
     DeferFailed { session: String, attempt: Attempt, now: f64 },
 }
 
-/// Progress update or completion from a [`QueueJob`], applied on the UI thread by [`apply_reply`].
 pub enum QueueReply {
     Progress { session: String, attempt: Attempt, progress: Progress },
     Finished { session: String, attempt: Attempt, ok: bool, hidden: Vec<String>, why: Option<WireError>, listed: Option<Vec<serde_json::Value>> },
@@ -86,8 +66,6 @@ pub enum QueueReply {
     Restored { session: String, id: String, result: Result<(), Option<WireError>>, listed: Option<Vec<serde_json::Value>>, removed: super::Removed },
 }
 
-/// Executes a [`RewriteTask`] off the UI thread against `srv`, emitting intermediate progress
-/// updates through `on_progress` and returning the terminal [`QueueReply::Finished`].
 pub fn execute_rewrite(srv: &Server, task: RewriteTask, on_progress: impl Fn(QueueReply)) -> QueueReply {
     let RewriteTask { session, attempt, operation, run, abort } = task;
     let mut progress = |p: Progress| {
@@ -122,12 +100,10 @@ pub fn execute_rewrite(srv: &Server, task: RewriteTask, on_progress: impl Fn(Que
         run.lock().unwrap_or_else(std::sync::PoisonError::into_inner).stage = Stage::Settled;
     }
     let hidden = run.lock().unwrap_or_else(std::sync::PoisonError::into_inner).hidden.clone();
-    // The rows keep their places until the server's queue has caught up.
     let listed = srv.inbox_items(&session).ok();
     QueueReply::Finished { session, attempt, ok, hidden, why, listed }
 }
 
-/// Applies a [`QueueReply`] back onto `host` on the UI thread.
 pub fn apply_reply(host: &mut dyn QueueHost, reply: QueueReply) {
     match reply {
         QueueReply::Progress { session, attempt, progress } => queue_progress(host, &session, attempt, progress),
@@ -155,18 +131,15 @@ pub(super) fn run_queue_op(host: &mut dyn QueueHost, session: &str, attempt: Att
         Operation::Remove { .. } | Operation::Undo { .. } | Operation::Delete { .. } => Write::Cancel { session: s, item: id },
         Operation::Edit(_) | Operation::First { .. } | Operation::Reorder { .. } => return run_rewrite(host, session, attempt, operation),
     };
-    // Fixture runs act locally, as if the server agreed at once.
     if host.is_fixture() {
         return super::queue_settled(host, session, attempt.0, Ok(()));
     }
     let ticket = Ticket { kind: TicketKind::Inbox, session: session.to_owned(), attempt: attempt.0 };
-    // The write says nothing itself when it can't go: `step_queue`'s one toast does.
     if host.write_quiet(Write::Tracked { ticket, write: Box::new(write) }) != super::Offered::Sent {
         super::queue_settled(host, session, attempt.0, Err(None));
     }
 }
 
-/// An edit or reorder: its chain runs off the app's thread and reports back here.
 fn run_rewrite(host: &mut dyn QueueHost, session: &str, attempt: Attempt, operation: Operation) {
     if host.is_fixture() {
         fixture_rewrite(host, session, &operation);
@@ -184,12 +157,10 @@ fn run_rewrite(host: &mut dyn QueueHost, session: &str, attempt: Attempt, operat
     host.spawn_queue_job(QueueJob::Rewrite(RewriteTask { session: session.to_owned(), attempt, operation, run, abort }));
 }
 
-/// A chain's progress: the ids it re-admits under, or the edit's admission.
 fn queue_progress(host: &mut dyn QueueHost, session: &str, attempt: Attempt, progress: Progress) {
     match progress {
         Progress::Moved(moved) => super::step_queue(host, session, Event::Moved { attempt, moved }),
         Progress::Admitted => {
-            // A steered edit moves the blocking work, as a steer does.
             let steered_id = host
                 .queue_ops()
                 .get(session)
@@ -207,8 +178,6 @@ fn queue_progress(host: &mut dyn QueueHost, session: &str, attempt: Attempt, pro
     }
 }
 
-/// A fixture's server takes the change at once: the rows move, or the edit replaces its
-/// prompt in place.
 fn fixture_rewrite(host: &mut dyn QueueHost, session: &str, operation: &Operation) {
     let mut steered_id = None;
     {
@@ -255,7 +224,6 @@ fn fixture_rewrite(host: &mut dyn QueueHost, session: &str, operation: &Operatio
     }
 }
 
-/// The id a steered edit's replacement goes under.
 fn moved_id(e: &EditOp) -> String {
     e.moved.iter().find(|(o, _)| *o == e.original).map_or_else(opencode_kit::client::message_id, |(_, n)| n.clone())
 }

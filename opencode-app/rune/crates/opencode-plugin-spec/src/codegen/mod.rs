@@ -1,4 +1,3 @@
-//! Turns contract.json into every artifact a plugin author, an editor or the host reads.
 
 mod check;
 mod docs;
@@ -10,7 +9,6 @@ mod ts;
 
 pub const GENERATED: &str = "Generated from crates/opencode-plugin-spec/contract.json by `cargo run -p opencode-plugin-spec -- --write`. Do not edit.";
 
-/// Every generated file: its path from the repository root, and its content.
 pub fn render(c: &model::Contract) -> Result<Vec<(String, String)>, Vec<String>> {
     check::validate(c)?;
     let one = |r: Result<String, String>| r.map_err(|e| vec![e]);
@@ -28,7 +26,6 @@ pub fn render(c: &model::Contract) -> Result<Vec<(String, String)>, Vec<String>>
     Ok(files)
 }
 
-/// A text buffer with `\n` line endings.
 #[derive(Default)]
 pub struct Out(String);
 
@@ -42,7 +39,6 @@ impl Out {
         self.0.push('\n');
     }
 
-    /// A banner comment between groups of TypeScript declarations.
     pub fn section(&mut self, title: &str) {
         self.line(&format!("// {title} {}", "-".repeat(96 - title.len().min(90))));
         self.blank();

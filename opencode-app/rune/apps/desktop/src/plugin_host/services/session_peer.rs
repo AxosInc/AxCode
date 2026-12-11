@@ -1,6 +1,3 @@
-//! Multi-server helpers for `Sessions`, `Server`, `Servers`, `Theme`, and `Tabs` (contract 1.14):
-//! resolving server keys, live clients, read-only peer session snapshots, root resolution, reactive
-//! peer-session dependency stamps, plus the `Servers` and `Theme` service builders.
 
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
@@ -16,7 +13,6 @@ use crate::App;
 use crate::plugin_host::cx::{self, Dep};
 use crate::plugin_host::vm::Vmx;
 
-/// Resolves a plugin server key (`ServerInfo.key`, `"local"` for sidecar) into a `ServerKey`.
 pub fn resolve_server_key(key: &str) -> ServerKey {
     if key == opencode_kit::servers::ServerScope::LOCAL {
         ServerKey::sidecar()
@@ -25,7 +21,6 @@ pub fn resolve_server_key(key: &str) -> ServerKey {
     }
 }
 
-/// Returns a live `opencode_kit::client::Server` handle for `key` across all connected servers.
 pub(crate) fn live_server(app: &App, key: &ServerKey) -> Option<opencode_kit::client::Server> {
     if crate::servers::runtime::signed_out(key) {
         return None;
@@ -44,8 +39,6 @@ pub(crate) fn live_server(app: &App, key: &ServerKey) -> Option<opencode_kit::cl
         .map(|l| l.server)
 }
 
-/// Resolves `sid` to its root session id on non-active server `key` by walking `parent` links
-/// in `key`'s shared `ServerPeer` (up to 32 levels), falling back to `sid` when unknown.
 pub(crate) fn peer_root_of(key: &ServerKey, sid: &str) -> String {
     let Some(peer) = crate::servers::runtime::peer(key) else {
         return sid.to_owned();
@@ -63,8 +56,6 @@ pub(crate) fn peer_root_of(key: &ServerKey, sid: &str) -> String {
     .unwrap_or_else(|| sid.to_owned())
 }
 
-/// Session `id` on a non-active connected server `key`, read from its shared `ServerPeer`
-/// (falling back to a matching open tab's saved title/folder when its peer hasn't loaded it yet).
 pub(crate) fn peer_session_value(
     ctx: &mut HostCtx<'_>,
     app: &App,
@@ -87,7 +78,6 @@ pub(crate) fn peer_session_value(
     Ok(Val::NULL)
 }
 
-/// Appends known sessions of non-active server `key` (optionally filtered by `dir_filter`) to `list`.
 pub(crate) fn push_peer_sessions(
     ctx: &mut HostCtx<'_>,
     list: Val,
@@ -120,8 +110,6 @@ pub(crate) fn push_peer_sessions(
     Ok(())
 }
 
-/// Strips any embedded userinfo (username/password) from a server URL so credentials never leak.
-/// Returns `None` if the URL fails strict parsing or uses an unexpected scheme.
 fn sanitize_endpoint_url(raw: &str) -> Option<String> {
     let trimmed = raw.trim().trim_end_matches('/');
     let mut parsed = url::Url::parse(trimmed).ok()?;
@@ -135,7 +123,6 @@ fn sanitize_endpoint_url(raw: &str) -> Option<String> {
     Some(parsed.as_str().trim_end_matches('/').to_owned())
 }
 
-/// `Servers.Endpoint(key?)`: returns `{ key, url, sameMachine }` without credentials, or null.
 pub(super) fn server_endpoint_value(
     ctx: &mut HostCtx<'_>,
     app: &App,
@@ -159,7 +146,6 @@ pub(super) fn server_endpoint_value(
     let Some(raw_url) = raw_url else {
         return Ok(Val::NULL);
     };
-    // Fixtures have no live server; do not hand back a synthetic URL when sidecar isn't live.
     if target.is_sidecar() && live.is_none() && own.is_none() {
         return Ok(Val::NULL);
     }
@@ -177,7 +163,6 @@ pub(super) fn server_endpoint_value(
     }))
 }
 
-/// Detailed session status for `Session.status`, distinguishing waiting-for-input from active work.
 pub(super) fn session_status_for(
     app: &App,
     info: &opencode_kit::model::SessionInfo,
@@ -286,7 +271,6 @@ fn peer_session_record(
     })
 }
 
-/// Version stamp of server `key`'s known sessions (`Dep::PeerSessions`).
 pub(crate) fn peer_sessions_version(app: &App, key: &ServerKey) -> u64 {
     let mut h = std::hash::DefaultHasher::new();
     let signed_out = crate::servers::runtime::signed_out(key);
@@ -306,7 +290,6 @@ pub(crate) fn peer_sessions_version(app: &App, key: &ServerKey) -> u64 {
     h.finish()
 }
 
-/// Version stamp of all connected servers' sessions (`Dep::AllSessions`).
 pub(crate) fn all_sessions_version(app: &App) -> u64 {
     let mut h = std::hash::DefaultHasher::new();
     let active = crate::servers::runtime::active(app);
@@ -328,7 +311,6 @@ pub(crate) fn all_sessions_version(app: &App) -> u64 {
     h.finish()
 }
 
-/// Builds the `Servers` service object (`List`, `Current`, `Health`, `Connect`, `Endpoint`, `Changed`).
 pub(super) fn build_servers(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     let window = vmx.half.kind == crate::plugin_host::plugin::Kind::Window;
     method(ctx, obj, "List", move |ctx, _| {
@@ -426,7 +408,6 @@ pub(super) fn build_servers(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> J
     lazy_signals(ctx, vmx, obj, "Servers", &["Changed"])
 }
 
-/// Builds the `Theme` service object (`Current`, `IsDark`, `Resolve`, `Font`, `Changed`).
 pub(super) fn build_theme(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     method(ctx, obj, "Current", |ctx, _| {
         let dark = with_app("Theme.Current", |app| Ok(app.plugins.dark.get()))?;
@@ -466,7 +447,6 @@ pub(super) fn build_theme(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsR
     lazy_signals(ctx, vmx, obj, "Theme", &["Changed"])
 }
 
-/// What the full model and provider catalog reads now, as a number (`Models.Changed`, `Dep::Models`).
 pub fn models_version(app: &App) -> u64 {
     let p = &app.composer_ext.pickers;
     let mut h = std::hash::DefaultHasher::new();
@@ -483,7 +463,6 @@ pub fn models_version(app: &App) -> u64 {
     h.finish()
 }
 
-/// What a model's record reads now, as a number.
 pub fn model_version(app: &App, provider: &str, model: &str) -> u64 {
     let p = &app.composer_ext.pickers;
     let key = format!("{provider}:{model}");
@@ -510,7 +489,6 @@ pub(super) fn build_models(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> Js
                 app.composer_ext.pickers.models.iter().any(|m| m.provider == provider),
             )
                 .hash(&mut h);
-            // Each server has its own catalog.
             snapshot(
                 ctx,
                 &format!("model:{}:{key}", server_id(crate::servers::runtime::active(app))),

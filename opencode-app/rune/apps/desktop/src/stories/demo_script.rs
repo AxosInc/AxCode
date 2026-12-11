@@ -1,13 +1,6 @@
-//! The demo's story (`demo.rs`): one agent turn on a made-up project, as the `/api/event`
-//! payloads a server would stream, each at its time from the start. Times come from a seeded
-//! generator, so every run plays the same.
-//!
-//! Besides server events it has a few of the demo's own (`demo.*`): typing into the composer,
-//! sending, a subagent's session appearing, and picking a question's answer.
 
 use serde_json::{Value, json};
 
-/// The demo session's ids for replay `run`, so a replay never meets an earlier run's state.
 pub struct Ids {
     pub session: String,
     pub run: u32,
@@ -31,7 +24,6 @@ pub const TITLE: &str = "Add dark mode to the settings page";
 pub const PROMPT: &str = "Add dark mode to the settings page. Follow the system theme unless I pick one";
 pub const STEER: &str = "Also check the docs viewer, its code blocks look wrong in dark";
 
-/// One scheduled event: when (seconds from the start), its type and payload.
 pub type Event = (f64, String, Value);
 
 struct Script<'a> {
@@ -43,7 +35,6 @@ struct Script<'a> {
 }
 
 impl Script<'_> {
-    /// A uniform number in [0, 1) from the script's own generator.
     fn rand(&mut self) -> f64 {
         self.seed ^= self.seed << 13;
         self.seed ^= self.seed >> 7;
@@ -66,7 +57,6 @@ impl Script<'_> {
         self.out.push(((self.t * 1000.0).round() / 1000.0, ty.to_owned(), data));
     }
 
-    /// Typed into the composer at a person's pace: uneven keystrokes, a beat after a comma.
     fn type_text(&mut self, text: &str) {
         for c in text.chars() {
             let gap = 0.045 + self.rand() * 0.06 + if matches!(c, ',' | '.') { 0.22 } else if c == ' ' { self.rand() * 0.05 } else { 0.0 };
@@ -87,7 +77,6 @@ impl Script<'_> {
         self.ev("session.step.ended", json!({ "assistantMessageID": mid, "finish": "tool-calls", "cost": cost, "tokens": tokens }));
     }
 
-    /// Words as a model streams them: one to three per delta, uneven gaps, faster in code.
     fn stream(&mut self, kind: &str, mid: &str, ordinal: usize, text: &str) {
         let base = json!({ "assistantMessageID": mid, "ordinal": ordinal });
         let with = |extra: Value| {
@@ -122,7 +111,6 @@ impl Script<'_> {
         self.ev(&format!("session.{kind}.ended"), with(json!({ "text": text })));
     }
 
-    /// A tool call: written, run for `secs`, then its result.
     fn tool(&mut self, mid: &str, name: &str, input: Value, secs: f64, metadata: Value) {
         let id = format!("call_demo{:02}_{}_{}", self.ids.run, name, self.out.len());
         self.ev("session.tool.input.started", json!({ "assistantMessageID": mid, "id": id, "name": name }));
@@ -143,12 +131,10 @@ fn edit(file: &str, before: &str, after: &str) -> Value {
 
 const DIR: &str = "/Users/demo/code/lumen";
 
-/// The whole turn for `ids`, ordered by time.
 pub fn events(ids: &Ids) -> Vec<Event> {
     let mut s = Script { ids, t: 0.0, seed: 0x5eed_da4c, steps: 0, out: Vec::new() };
     let p = |f: &str| format!("{DIR}/{f}");
 
-    // Kit types the prompt and sends it; the run starts.
     s.at(1.0);
     s.type_text(PROMPT);
     s.wait(0.6);
@@ -167,7 +153,6 @@ pub fn events(ids: &Ids) -> Vec<Event> {
     s.tool(&m1, "read", json!({ "filePath": p("src/settings/store.ts") }), 0.4, json!({}));
     s.end_step(&m1, 0.06, 18_400);
 
-    // The plan, with Markdown and a code block, then the edits and a test run.
     s.wait(0.25);
     let m2 = s.step();
     s.wait(0.3);
@@ -181,7 +166,6 @@ pub fn events(ids: &Ids) -> Vec<Event> {
     let m2_end = s.t;
     s.end_step(&m2, 0.11, 24_900);
 
-    // Meanwhile Kit types a second message; it waits as a steer, then the run takes it up.
     let mut typing = Script { ids, t: steer_from, seed: 0x7e3a_11ce, steps: 0, out: Vec::new() };
     typing.type_text(STEER);
     typing.wait(0.5);
@@ -196,7 +180,6 @@ pub fn events(ids: &Ids) -> Vec<Event> {
     s.stream("text", &m3, 0, "Good catch: the docs viewer hard-codes its syntax colors. I'll run two agents at once, one moving the docs viewer onto the theme tokens and one sweeping the rest of the app for hard-coded colors.");
     s.wait(0.3);
 
-    // Two subagents in parallel, each with its own steps and running time.
     let agents = [
         ("Move the docs viewer onto theme tokens", "Docs viewer now reads its syntax colors from the theme; 3 files changed.", &["Read CodeBlock.tsx", "Grep #[0-9a-f]{6}", "Edit CodeBlock.tsx", "Edit highlight.css", "Shell bun test src/docs"][..], 13.0),
         ("Find hard-coded colors", "Replaced 11 hard-coded colors in 6 files with theme tokens.", &["Grep #[0-9a-f]{6}|rgb\\(", "Read Sidebar.tsx", "Edit Sidebar.tsx", "Read Toast.tsx", "Edit Toast.tsx", "Edit Badge.tsx", "Shell bun run lint"][..], 18.0),
@@ -246,7 +229,6 @@ pub fn events(ids: &Ids) -> Vec<Event> {
     s.at(ends.iter().cloned().fold(0.0, f64::max) + 0.3);
     s.end_step(&m3, 0.09, 31_200);
 
-    // A question, answered from the dock.
     s.wait(0.3);
     let m4 = s.step();
     s.wait(0.3);
@@ -266,7 +248,6 @@ pub fn events(ids: &Ids) -> Vec<Event> {
     s.wait(0.2);
     s.end_step(&m4, 0.05, 33_800);
 
-    // The last edit, the full test run, and the summary; the run ends.
     s.wait(0.3);
     let m5 = s.step();
     s.wait(0.3);

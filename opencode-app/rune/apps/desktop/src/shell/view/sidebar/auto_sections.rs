@@ -1,31 +1,19 @@
-//! Consolidated's side tabs under Settings › Group tabs (official
-//! `packages/app/src/shell/titlebar/auto-tab-sections.tsx` and the sections of `tab-strip.tsx`,
-//! anomalyco/opencode#66350): each project's or server's tabs under a header that collapses
-//! them, then the tabs with no project after a divider.
 
 use super::*;
 use crate::tabs::auto_groups::{self, Group, Kind, Mark};
 use crate::view::tab_strip::Sections;
 use rune_kit::shell::TabBreak;
 
-/// `text-[13px] leading-[var(--line-height-compact)] [font-weight:440]`
-/// (`auto-tab-sections.tsx:143`).
 const HEADER: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0);
 
-/// The groups down the sidebar, as official's one list has them (`tab-strip.tsx:1052-1073`): one
-/// strip of every group's shown tabs, its rows 3 apart (`tab-nav.css:179-181`), each group's
-/// header before its first tab and 8 further from what is above it, and a divider before the
-/// tabs with no project when anything stands above them.
 pub(super) fn sections(s: &App, p: &Pal, groups: &[Group]) -> El {
     let mut indices: Vec<usize> = vec![];
     let mut sections = Sections::default();
-    // The breaks' lengths, for the strip's height before it has been laid out.
     let mut room = 0.0;
     for g in groups {
         let (at, first) = (indices.len(), sections.breaks.is_empty() && indices.is_empty());
         match g.kind {
             Kind::Other if g.tabs.is_empty() => continue,
-            // `mx-2 my-2 h-px` (`tab-strip.tsx:1060-1068`).
             Kind::Other if !first => {
                 let line = col().key("auto-group-divider").w_full().child(el().mx(8.0).my(8.0).h(1.0).fill(p.border_muted)).a11y_hidden();
                 sections.breaks.push(TabBreak::new("divider", at, line, 17.0));
@@ -33,14 +21,11 @@ pub(super) fn sections(s: &App, p: &Pal, groups: &[Group]) -> El {
             }
             Kind::Other => {}
             Kind::Project | Kind::Server => {
-                // `h-7`, and `[&:not(:first-child)]:mt-2` (`auto-tab-sections.tsx:143`).
                 let length = if first { 28.0 } else { 36.0 };
                 sections.breaks.push(TabBreak::new(format!("head-{}", g.key), at, header(s, p, g, first), length));
                 room += length + 3.0;
             }
         }
-        // A project's header names it, so its tabs leave out their avatar (`hideAvatars`,
-        // `auto-tab-sections.tsx:202`).
         sections.bare.extend(g.tabs.iter().map(|_| g.kind == Kind::Project));
         indices.extend(&g.tabs);
     }
@@ -55,10 +40,6 @@ pub(super) fn sections(s: &App, p: &Pal, groups: &[Group]) -> El {
         })
         .child(crate::view::tab_strip::grouped_strip(s, p, "tabs", &indices, sections))
 }
-/// `GroupHeader` (`auto-tab-sections.tsx:83-181`): one 28 pt button that collapses its group.
-/// The project's icon or the server glyph, the name, the server's tag where the same project has
-/// a group on another server, a collapsed group's mark, and the chevron, which shows with the
-/// pointer over the header or the keyboard's focus on it and turns while the group is collapsed.
 fn header(s: &App, p: &Pal, g: &Group, first: bool) -> El {
     let project = (g.kind == Kind::Project).then(|| g.all.first().and_then(|&i| s.tabs.get(i)).and_then(|t| auto_groups::project_of(s, t))).flatten();
     let label = match (project, &g.server) {
@@ -85,7 +66,6 @@ fn header(s: &App, p: &Pal, g: &Group, first: bool) -> El {
         .expanded(!g.collapsed)
         .w_full()
         .h(28.0)
-        // `[&:not(:first-child)]:mt-2`.
         .mt(if first { 0.0 } else { 8.0 })
         .px(8.0)
         .gap(8.0)
@@ -93,7 +73,6 @@ fn header(s: &App, p: &Pal, g: &Group, first: bool) -> El {
         .radius(6.0)
         .focus_inset(p)
         .hover(p.hover)
-        // The header is the chevron's hover group, which the keyboard's focus on it lights too.
         .hover_group()
         .on_press_tx(move |s: &mut App, tx: &mut Tx| {
             tx.instant();
@@ -108,8 +87,6 @@ fn header(s: &App, p: &Pal, g: &Group, first: bool) -> El {
         ))
 }
 
-/// Consolidated tabs grouped by project over the fixture's tabs: one session pinned, which no
-/// group holds, and one tab with no project, which comes last.
 fn grouped_scene(s: &mut App, layout: crate::layout_state::TabLayout) {
     crate::scenes::open_scene(s);
     s.finish_stream();
@@ -125,10 +102,7 @@ fn grouped_scene(s: &mut App, layout: crate::layout_state::TabLayout) {
 }
 
 rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
-    // Settings › Group tabs › By project, side tabs: a header over each project's tabs.
     ("sidebar-grouped", |s| grouped_scene(s, crate::layout_state::TabLayout::Vertical)),
-    // The same with its first three groups collapsed: the open tab's group keeps showing it, and
-    // the others say what their hidden tabs need.
     ("sidebar-grouped-collapsed", |s| {
         grouped_scene(s, crate::layout_state::TabLayout::Vertical);
         let keys: Vec<String> = auto_groups::groups(s).into_iter().flatten().filter(|g| g.kind != Kind::Other).take(3).map(|g| g.key).collect();
@@ -136,6 +110,5 @@ rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
             auto_groups::toggle(s, &key);
         }
     }),
-    // By project in top tabs: each project's tabs together, nothing to collapse.
     ("top-grouped", |s| grouped_scene(s, crate::layout_state::TabLayout::Horizontal)),
 ]);

@@ -1,4 +1,3 @@
-//! Desktop Studio console adapter over `opencode_plugin_runtime::console`.
 
 pub use opencode_plugin_runtime::console::{clear, eval_here, push, reloaded, version};
 
@@ -6,15 +5,12 @@ use rune_psychoscript::Data;
 
 use crate::App;
 
-/// Every line as `ConsoleLine` records, oldest first.
 pub fn lines(app: &App) -> Data {
     opencode_plugin_runtime::console::lines_with(|plugin| {
         app.plugins.list.iter().find(|p| p.manifest.id == plugin)?.origin.dir()
     })
 }
 
-/// Runs `source` in plugin `plugin`'s window VM, under its watchdog: as an expression first
-/// (`return (<source>)`), else as a statement block.
 pub fn eval(app: &App, plugin: &str, source: &str) -> Result<String, String> {
     let script = app
         .plugins

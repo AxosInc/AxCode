@@ -1,8 +1,3 @@
-//! `Diff` and `ui.diffView`: a session's changes as the review engine (`crate::review`) reads
-//! them, drawn by the code view's diff (`code_view::DiffViewer`). One `DiffDocument` per session:
-//! its source (`git`, `branch`, `turn`), its read, its files in the server's order and the file
-//! the preview shows. `ui.diffView` previews that one file, under its header, as Desktop's
-//! `SessionReviewFilePreviewV2`, or with `list` lists every file as the narrow Changes view.
 
 use std::rc::Rc;
 
@@ -31,7 +26,6 @@ fn saved_review_mode(app: &App, sid: &str) -> ChangeMode {
     stored_mode(app, sid).unwrap_or_default()
 }
 
-/// The source the bundled Review keeps for session `sid` in its store, when it kept one.
 fn stored_mode(app: &App, sid: &str) -> Option<ChangeMode> {
     use crate::plugin_host::{services::store, stores};
     let ns = opencode_storage::plugin_namespace("review");
@@ -41,19 +35,13 @@ fn stored_mode(app: &App, sid: &str) -> Option<ChangeMode> {
         .and_then(|v| ChangeMode::parse(v.get("mode")?.as_str()?))
 }
 
-/// [`stored_mode`] for the review engine (`ReviewHost::saved_mode`): only the bundled Review's
-/// store is read, as in [`prepare_route`].
 pub(crate) fn stored_review_mode(app: &App, sid: &str) -> Option<ChangeMode> {
     app.plugins.running().any(|(_, p)| p.tier == super::super::Tier::Bundled && p.manifest.id == "review").then(|| stored_mode(app, sid)).flatten()
 }
 
-/// A routed session with the built-in Review already on screen needs its saved source in
-/// the navigation update, before its label asks for the count. Don't start an inactive VM
-/// or apply the bundled plugin's store schema to a third-party panel.
 pub(crate) fn prepare_route(app: &mut App, sid: &str) {
     if !app.review_shown() { return; }
     if !app.plugins.running().any(|(_, p)| p.tier == super::super::Tier::Bundled && p.manifest.id == "review") {
-        // Other providers keep their own choice of source and their existing refresh timing.
         if app.side_open() { app.kernel.slots.get_mut(&crate::review::REVIEW).refresh.step(crate::review::RefreshEvent::Immediate); }
         return;
     }
@@ -61,9 +49,6 @@ pub(crate) fn prepare_route(app: &mut App, sid: &str) {
     app.set_session_change_mode(sid, mode);
 }
 
-/// Hydrates or refreshes `sid`'s built-in Review synchronously when the Review panel opens or
-/// reopens (`Request::OpenPanel`/`TogglePanel`), eliminating the one-frame delay before firing
-/// `/api/vcs/diff` and refreshing cached diffs in the background as Desktop's `side.opened` does.
 pub(crate) fn open_review(app: &mut App, sid: &str) {
     if !app.plugins.running().any(|(_, p)| p.tier == super::super::Tier::Bundled && p.manifest.id == "review") {
         app.refresh_review_on_open(sid);
@@ -84,7 +69,6 @@ pub(crate) fn open_review(app: &mut App, sid: &str) {
     }
 }
 
-/// `Diff.Open(spec)`: session `sessionId`'s changes, read from `source`.
 pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     let v = vmx.clone();
     method(ctx, obj, "Open", move |ctx, args| {
@@ -94,10 +78,6 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
         with_app("Diff.Open", |app| {
             if !app.kernel.slots.get(&crate::review::REVIEW).has_read(&sid, mode) {
                 let id = sid.clone();
-                // The plugin read its saved source before the server listed the session, so under
-                // a key without the session's folder: `mode` is its default, not its choice. The
-                // engine waits for the listing and then reads the saved one itself, whether the
-                // listing is seconds away or already in when this runs.
                 let unlisted = app.live() && app.session(&sid).is_none_or(|s| s.directory.is_empty());
                 app.later(Box::new(move |s: &mut App, _: &mut Tx| {
                     if unlisted {
@@ -354,20 +334,14 @@ fn document(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, sid: &str) -> JsResult<Val> {
     Ok(obj)
 }
 
-/// The sources session `id` offers (`DiffDocument:Sources`). None while the engine waits for the
-/// server to list the session: its saved source can't be read yet, and naming the default would
-/// name a source it may not be in (Desktop's `canReview`: "the mode picker waits for the stored
-/// mode", `packages/gui-plugins/src/review/model.ts`).
 fn sources(app: &App, id: &str) -> Vec<ChangeMode> {
     let review = app.kernel.slots.get(&crate::review::REVIEW);
-    // Not listed yet: also before the engine was first asked about it (the frame the panel opens in).
     if review.waits(id) || (app.live() && app.session(id).is_none_or(|s| s.directory.is_empty())) {
         return Vec::new();
     }
     review.sessions.get(id).map_or_else(|| vec![ChangeMode::Git, ChangeMode::Turn], SessionReview::available_modes)
 }
 
-/// How session `sr`'s read went (`DiffStatus`).
 pub fn status(sr: Option<&SessionReview>) -> &'static str {
     match sr {
         Some(sr) if sr.load.no_git() => "no-vcs",
@@ -378,7 +352,6 @@ pub fn status(sr: Option<&SessionReview>) -> &'static str {
     }
 }
 
-/// Its files, as the server listed them (`DiffFile`).
 fn files(sr: &SessionReview) -> Vec<Data> {
     sr.listed
         .iter()
@@ -395,7 +368,6 @@ fn files(sr: &SessionReview) -> Vec<Data> {
         .collect()
 }
 
-/// The version of what `Dep::DiffTotals(session)` reads (`DiffDocument:Totals`).
 pub fn totals_version(app: &App, session: &str) -> (usize, u32, u32) {
     app.kernel.slots.get(&crate::review::REVIEW).sessions.get(session).map_or((0, 0, 0), |sr| {
         let (a, d) = sr.totals();
@@ -403,8 +375,6 @@ pub fn totals_version(app: &App, session: &str) -> (usize, u32, u32) {
     })
 }
 
-/// The version of what `Dep::DiffMeta(session)` reads: source, status, error, active path and
-/// available sources, without hunk line counts or sticky headers.
 pub fn meta_version(app: &App, session: &str) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::hash::DefaultHasher::new();
@@ -420,8 +390,6 @@ pub fn meta_version(app: &App, session: &str) -> u64 {
     h.finish()
 }
 
-/// The version of what `Dep::DiffTree(session)` reads: the visible change-tree rows, their
-/// folder expansion and counts, and each changed file's status kind (`add`, `del`, `mix`).
 pub fn tree_version(app: &App, session: &str) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::hash::DefaultHasher::new();
@@ -446,24 +414,17 @@ pub fn tree_version(app: &App, session: &str) -> u64 {
 pub type FindVersion = (usize, usize, String, bool);
 pub type DiffVersion = (u64, bool, bool, Option<usize>, Option<FindVersion>);
 
-/// The version of what `Dep::Diff(session)` reads, the file heading stuck over the scrolled
-/// diff included: scrolling past a file's heading sticks it without changing the diff.
 pub fn version(app: &App, session: &str) -> DiffVersion {
     let sr = app.kernel.slots.get(&crate::review::REVIEW).sessions.get(session);
-    // The find bar the diff draws over itself: open, its matches, its field.
     let find = sr.map(|sr| &sr.diffs).filter(|d| d.find_open()).map(|d| (d.find_count(), d.find_index(), d.find.input.text.clone(), d.find.input.focused));
     (sr.map_or(0, |sr| sr.stamp), app.kernel.slots.get(&crate::review::REVIEW).diff_mode == DiffMode::Split, app.kernel.slots.get(&crate::review::REVIEW).expand_mode == ExpandMode::Expand, sr.and_then(|sr| sr.diffs.sticky()), find)
 }
 
-/// The version of what `Dep::NarrowReview(session)` reads: the files open in the narrow list
-/// and the session's line comments.
 pub fn narrow_version(app: &App, session: &str) -> (Vec<String>, u64) {
     let open = app.kernel.slots.get(&crate::review::REVIEW).sessions.get(session).map(|sr| sr.narrow.open_paths()).unwrap_or_default();
     (open, app.kernel.slots.get(&crate::line_comments::LINE_COMMENTS).version(session))
 }
 
-/// `ui.diffView`: the preview of `file`, else every file one under another; with `list`, the
-/// narrow Changes view, its children at its header's start.
 pub fn view(a: &mut NodeArgs) -> Result<El, String> {
     cx::with_app(|app| {
         if let Some(diff_val) = a.data("diff") {
@@ -484,7 +445,6 @@ pub fn view(a: &mut NodeArgs) -> Result<El, String> {
         let expand = if a.flag("expand") { ExpandMode::Expand } else { ExpandMode::Collapse };
         let file = a.string("file").map(str::to_owned);
         if a.flag("list") {
-            // Its rows are built here, not as they lay out: what they show is read here.
             cx::read(Dep::NarrowReview(sid.clone()));
             let title = if a.children.is_empty() { rune::el() } else { a.children.remove(0) };
             let notes = crate::line_comments::host::Notes::new(&sid, crate::line_comments::Surface::Narrow)
@@ -528,7 +488,6 @@ pub fn view(a: &mut NodeArgs) -> Result<El, String> {
             let d = &sr.diffs;
             let bar = FindBar {
                 key: "review-find-bar",
-                // Under the sticky file header (--session-title-height), 4 up.
                 top: crate::code_view::HEADER_H - 4.0,
                 edit: diff_find_input,
                 changed: |s, sid, tx| {
@@ -558,7 +517,6 @@ pub fn view(a: &mut NodeArgs) -> Result<El, String> {
     .ok_or_else(|| "ui.diffView draws only in a render".to_owned())?
 }
 
-/// Session `sid`'s diff find field.
 fn diff_find_input<'a>(s: &'a mut App, sid: &str) -> &'a mut rune::TextEdit {
     let review = s.kernel.slots.get_mut(&crate::review::REVIEW);
     match review.sessions.get_mut(sid) {
@@ -567,8 +525,6 @@ fn diff_find_input<'a>(s: &'a mut App, sid: &str) -> &'a mut rune::TextEdit {
     }
 }
 
-/// Depth-first changed-file order with subfolders before sibling files, matching
-/// `plugins/review/kinds.js` and Desktop's `packages/gui-plugins/src/review/kinds.ts`.
 fn sorted_review_paths(paths: &[String]) -> Vec<String> {
     use std::collections::{BTreeMap, HashMap};
     let mut children: HashMap<String, BTreeMap<(bool, String), String>> = HashMap::new();
@@ -601,8 +557,6 @@ fn sorted_review_paths(paths: &[String]) -> Vec<String> {
     out
 }
 
-/// Cycles to the next (`forward == true`) or previous changed file in Review's single-file preview,
-/// matching `SessionReviewV2` (`packages/session-ui/src/v2/components/session-review-v2.tsx:215-262`).
 fn step_review_file(app: &mut App, sid: &str, forward: bool, tx: &mut Tx) -> bool {
     let target = {
         let Some(sr) = app.kernel.slots.get(&crate::review::REVIEW).sessions.get(sid) else {
@@ -632,10 +586,6 @@ fn step_review_file(app: &mut App, sid: &str, forward: bool, tx: &mut Tx) -> boo
     true
 }
 
-/// Keys for the routed session's review while its tab shows:
-/// - Bare Left/Right cycles previous/next changed file anywhere outside editable inputs and tree
-///   rows (`packages/session-ui/src/v2/components/session-review-v2.tsx:228-262`).
-/// - With the side pane focused, the diff viewer's own keys (hunks, `[`/`]`, copy, find).
 pub fn key(app: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !app.is_review_active() {
         return false;

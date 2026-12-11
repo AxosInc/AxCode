@@ -1,5 +1,3 @@
-//! The open file: its toolbar, find bar, and either the shared [`CodeViewer`] or, for Markdown,
-//! HTML, CSV/TSV tables, Mermaid diagrams, images, and videos, its rendered preview.
 
 mod toolbar;
 
@@ -29,7 +27,6 @@ static WRAP_ICON: Icon = Icon {
     body: r#"<path d="M2.5 4.5H13.5M2.5 8.5H11C12.38 8.5 13.5 9.62 13.5 11C13.5 12.38 12.38 13.5 11 13.5H8.5M10 11.75L8.25 13.5L10 15.25M2.5 12.5H6" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
 };
 
-/// Desktop's `file-tree` icon: a folder with a pane inside.
 static PLACEHOLDER_ICON: Icon = Icon {
     name: "files-placeholder-tree",
     view: 20.0,
@@ -68,8 +65,6 @@ pub fn files_main<H: FilesHost + PopupHost + 'static>(
     notes: Option<Rc<dyn LineNotes<H>>>,
 ) -> El {
     let Some(path) = active_path.filter(|_| !placeholder) else {
-        // `SessionFilePanelV2Empty` at the panel's top: the 20 px `file-tree` icon 8 px above a
-        // 13/500 title and the 13/440 hint, 8 px apart, in `text-weak`.
         return col()
             .key("files-placeholder")
             .grow(1.0)
@@ -91,7 +86,6 @@ pub fn files_main<H: FilesHost + PopupHost + 'static>(
     let rendered = markdown::shows_rendered(ws, path);
     let previewable = ws.previewable(path);
     let picture = image::showing(ws, path);
-    // A picture or a video shows on its stage, with no lines to find or wrap.
     let lines = picture.is_none() && !ws.videos.contains_key(path);
     let wrap_on = doc.is_some_and(|d| d.wrap());
     let find_on = doc.is_some_and(|d| d.find_open());
@@ -138,7 +132,6 @@ pub fn files_main<H: FilesHost + PopupHost + 'static>(
         .key("files-toolbar")
         .w_full()
         .h(BAR_H)
-        // The tree toggle floats over the panel's corner; a closed tree's toolbar starts past it.
         .pl(if sidebar_open { 12.0 } else { TOGGLE_INSET })
         .pr(12.0)
         .gap(6.0)
@@ -214,7 +207,6 @@ pub fn files_main<H: FilesHost + PopupHost + 'static>(
     out.child(code_area(s, p, session_id, ws, path, false, notes))
 }
 
-/// Alias for [`code_area`]: renders the open file view with optional line comments `notes`.
 pub fn view<H: FilesHost + PopupHost + 'static>(
     s: &H,
     p: &Pal,
@@ -227,9 +219,6 @@ pub fn view<H: FilesHost + PopupHost + 'static>(
     code_area(s, p, session_id, ws, path, artifact, notes)
 }
 
-/// The open file under the panel's own header (`ui.codeView`): its find bar while open, then a
-/// plugin's viewer, the rendered Markdown or the code. `artifact` puts a Markdown file's
-/// source / preview toggle above it, as Desktop's artifact toolbar does.
 pub fn code_area<H: FilesHost + PopupHost + 'static>(
     s: &H,
     p: &Pal,
@@ -245,14 +234,10 @@ pub fn code_area<H: FilesHost + PopupHost + 'static>(
     }
     let rendered = markdown::shows_rendered(ws, path);
     let previewable = ws.previewable(path);
-    // A picture shows on its stage, which has no lines to find or wrap.
     let picture = image::showing(ws, path);
     let clip = ws.videos.get(path);
     let mut out = col().key("files-code-area").grow(1.0).min_w(0.0).min_h(0.0).w_full();
-    // A plugin's file viewer (`FileViewer`) shows the kinds of file it takes.
     let plugin_view = s.plugin_file_viewer(p, session_id, &links::link_directory(s, session_id), path);
-    // `artifact-view-machine.ts` at 9ca3daec38: ordinary text has fixed source mode.
-    // It shares the artifact toolbar's content actions with switchable previews.
     let loaded = doc.is_some_and(|d| d.content().has_content());
     let toolbar = artifact && (loaded || picture.is_some() || clip.is_some() || plugin_view.is_some());
     if toolbar {
@@ -288,7 +273,6 @@ pub fn code_area<H: FilesHost + PopupHost + 'static>(
             artifact_toolbar::<H>(p, session_id, root, path, rendered, previewable, source, menu_open, meta)
         }));
     }
-    // Pierre's bar floats over the view it searches, rendered or source.
     let bar = doc.filter(|d| d.find_open()).map(|d| {
         let (active, total) = ws.file_matches(path, d);
         let bar = FindBar {
@@ -340,8 +324,6 @@ pub fn code_area<H: FilesHost + PopupHost + 'static>(
     if let Some(img) = picture {
         return out.child(image::stage(s, p, img));
     }
-    // A failed decode renders a dedicated unsupported-format stage inside `video::stage` with
-    // open-in-browser / reveal actions rather than downloading the full file as binary.
     if let Some(v) = clip {
         return out.child(video::stage(s, p, session_id, path, v));
     }
@@ -363,13 +345,8 @@ pub fn code_area<H: FilesHost + PopupHost + 'static>(
     if let Some(notes) = notes {
         viewer = viewer.notes(notes);
     }
-    // An artifact view draws its code on `bg-layer-01`, under the rows and past the last
-    // (`--opencode-diffs-bg`, `gui-plugins/src/file/artifact-view.css:3-7`). Plain text and code,
-    // which have no preview to switch to, stay on the code view's own ground with their toolbar
-    // (`[data-source-only]`, opencode#65976).
     let code_pal = match (artifact, previewable) {
         (true, true) => Pal { code_bg: p.layer1, bg_base: p.layer1, ..*p },
-        // Under the rows and past the last too, not the panel's base.
         (true, false) => Pal { bg_base: p.code_bg, ..*p },
         (false, _) => *p,
     };
@@ -391,7 +368,6 @@ fn doc_mut<'a>(host: &'a mut dyn FilesHost, sid: &str, path: &str) -> &'a mut Co
     sessions.get_mut(sid).and_then(|w| w.docs.get_mut(path)).unwrap_or(empty_doc)
 }
 
-/// The find field of file `at` (`<session>\n<path>`).
 fn file_find_input_dyn<'a>(host: &'a mut dyn FilesHost, at: &str) -> &'a mut TextEdit {
     let (sid, path) = at.split_once('\n').unwrap_or_default();
     let FilesPane { sessions, empty_doc, .. } = host.files_mut();

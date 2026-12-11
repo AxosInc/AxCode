@@ -1,16 +1,9 @@
-//! Squint-true 5-band proportional theme swatches (`packages/ui/src/theme/swatch.ts`,
-//! `packages/app/src/settings/appearance/theme-picker.css`, `opencode#67752`).
-//!
-//! Every bundled theme carries precomputed light and dark swatch bands matching official's
-//! `BUNDLED_THEME_SWATCHES`; plugin-registered themes resolve their swatch dynamically from
-//! their registered tokens.
 
 use rune::{Color, El, el, row};
 
 use crate::palette::Pal;
 use crate::themes;
 
-/// Five proportional bands of a theme swatch (`ThemeSwatchColors`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ThemeSwatch {
     pub sidebar: Color,
@@ -43,7 +36,6 @@ fn swatch_from_hex(b: [u32; 5]) -> ThemeSwatch {
     }
 }
 
-/// Bundled theme swatches `(id, dark, light)` matching `packages/ui/src/theme/swatch.ts`.
 const BUNDLED: &[(&str, [u32; 5], [u32; 5])] = &[
     ("alabaster", band(0x0e1415, 0x1b2122, 0x262d2e, 0x71ade7, 0xcc8bc9), band(0xe7e7e7, 0xf7f7f7, 0xdfdfdf, 0x325cc0, 0x7a3e9d)),
     ("amoled", band(0x000000, 0x0e0e0e, 0x191919, 0xb388ff, 0xff4081), band(0xe0e0e0, 0xf0f0f0, 0xd8d8d8, 0x6200ff, 0xff0080)),
@@ -94,8 +86,6 @@ const BUNDLED: &[(&str, [u32; 5], [u32; 5])] = &[
     ("zenburn", band(0x3d3d3a, 0x444441, 0x4a4a47, 0xcc9393, 0x7f9f7f), band(0xefefdc, 0xffffef, 0xe7e7d3, 0x9c4f4f, 0x476b47)),
 ];
 
-/// Resolves the 5-band swatch for theme `id` in `dark` mode: precomputed for bundled themes,
-/// token-derived for plugin-registered themes, else palette fallback.
 pub fn resolve(id: &str, dark: bool, fallback: &Pal) -> ThemeSwatch {
     if let Some((_, d, l)) = BUNDLED.iter().find(|(k, _, _)| *k == id) {
         return swatch_from_hex(if dark { *d } else { *l });
@@ -119,7 +109,6 @@ pub fn resolve(id: &str, dark: bool, fallback: &Pal) -> ThemeSwatch {
     }
 }
 
-/// Renders the 60 x 12 proportional 5-band swatch (`[data-component="theme-swatch"]`).
 pub fn view(p: &Pal, s: ThemeSwatch) -> El {
     row()
         .size(60.0, 12.0)

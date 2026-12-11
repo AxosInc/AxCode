@@ -1,4 +1,3 @@
-//! Pane tab strip (`tab_bar`), tab triggers, New tab triggers, close button, and strip width layout.
 
 use std::rc::Rc;
 
@@ -22,23 +21,14 @@ use crate::{CloseButtonMode, SessionPane, TERMINAL_PLUGIN};
 use super::pane::pane_slug;
 
 const INSTANT: Anim = Anim::INSTANT;
-/// A strip's narrowest tab (`tabs.css:503`).
 const TAB_MIN_W: f32 = 72.0;
 
-/// A tab's words: Desktop's trigger sets `font-variant-numeric: tabular-nums` (`tabs.css:554`),
-/// whose `tnum` in Inter changes letters' advances too (`New tab` 50.797 against 50.891).
 pub const TAB_UI: TextStyle = UI.features("\"tnum\"");
-/// File tab filename (`packages/gui-plugins/src/file/label.tsx:14`, `packages/ui/src/styles/theme.css:9,13,19`,
-/// `packages/ui/src/navigation/tabs/tabs.css:556,561`): `13px`, `font-medium` (`--font-weight-medium: 530`),
-/// `leading-[calc(var(--font-size-base)*1.5)]` (`14px * 1.5 = 21px`), `tracking-normal` (`0`), inheriting `tnum`.
 const FILE_TAB_UI: TextStyle = TextStyle::new(13.0, 530.0).lh(21.0).features("\"tnum\"");
 const TAB_SMALL: TextStyle = UI_SMALL.features("\"tnum\"");
 
-/// What a closable tab takes after its label: the wrapper's 8 pt gap, the 20 pt close button and
-/// the 4 pt end padding (`tabs-trigger-wrapper`, `tabs.css`).
 const CLOSE_END: f32 = 8.0 + 20.0 + 4.0;
 
-/// A tab key as an element key.
 pub(crate) fn safe_id(key: &str) -> String {
     key.replace(':', "-").replace('/', "_")
 }
@@ -49,22 +39,12 @@ pub(super) fn is_pane_focused(
     entries: &[&ResolvedEntry],
     pane_active: Option<&str>,
 ) -> bool {
-    // While the keyboard is the chat's, or a menu's (Desktop's side focus is the last focus, click
-    // or key inside `#review-panel`; a menu's items sit in a portal outside it), the selected tab
-    // rests at the strip's muted ink.
-    // A plugin's field in the selected tab (the browser's address) holds the keyboard there too:
-    // a press on it is a press inside the region, though it doesn't reach the pane's own press.
     let field_in_tab = entries
         .iter()
         .find(|e| pane_active == Some(e.key.as_str()))
         .is_some_and(|e| host.plugin_field_focused(e.plugin));
-    // The composer's focus is the side region's input: reading the composer would rebuild the
-    // region on every keystroke in it.
     let composing = host.composer_focused_untracked();
     let side = host.side();
-    // A focused input inside `#review-panel` fires `focusin` there, lighting the tab even if the
-    // region itself was unfocused (`closed-tabs.ts:146-153,186-193`, `side-region.tsx:108`,
-    // `tabs.css:561-582`).
     match side.focus.mode() {
         FocusMode::Quiet => false,
         FocusMode::Active => (side.active_pane_focus == pane || field_in_tab) && !composing && !host.popup_holds_focus(),
@@ -85,18 +65,12 @@ pub(super) fn tab_bar<H: PanelsHost + 'static>(
     live_new: &[&NewTabEntry],
     reserve_toggle: bool,
 ) -> El {
-    // Desktop's panel strip (`tabs.css`, `#review-panel` / `#bottom-panel`): 28 tall tabs 8 apart
-    // from a 12 inset, the "+" after the last. The tabs share the room evenly, none wider than
-    // its content nor narrower than 72 (`tabs.css:501`); past that the strip scrolls, the "+"
-    // staying at its end, and each edge feathers by as much as is scrolled past it, up to 24
-    // (`tab-strip-scroll.ts`).
     let slug = pane_slug(pane);
     let controls = pane == SessionPane::Bottom || reserve_toggle;
     let room = pane_w - 24.0 - if controls { 36.0 } else { 0.0 } - 36.0;
     let new_natural = 10.0 + rune::text::measure(opencode_i18n::t!("session.tab.new"), &[], TAB_UI, None).0 + CLOSE_END;
     let focused = is_pane_focused(host, pane, entries, pane_active);
     let active_of = |e: &ResolvedEntry| shown_new_id.is_none() && pane_active == Some(e.key.as_str());
-    // A panel's own label (`PanelTab.label`) takes the icon's and the title's place, dimmed when the pane is unfocused (`tabs.css:561-582`).
     let leads: Vec<Option<El>> = entries.iter().map(|e| e.provider.lead(host, p, &e.tab, active_of(e) && focused)).collect();
     let naturals: Vec<f32> = entries
         .iter()
@@ -122,9 +96,6 @@ pub(super) fn tab_bar<H: PanelsHost + 'static>(
         .key(format!("side-tab-list-{slug}"))
         .gap(8.0)
         .center_y()
-        // A strip that grows glides to its end, to show the new tab, or to its start when the
-        // tab opened at its lead (`nextTabStripScrollLeft`); the first layout of a session's
-        // strip only notes where it stands.
         .on_layout_tx(move |_: &mut H, [_, _, w, _]: [f32; 4], tx: &mut Tx| {
             on_strip_layout(&laid_at, slot, &sid, lead, &laid_key, w, tx);
         });
@@ -170,20 +141,15 @@ pub(super) fn tab_bar<H: PanelsHost + 'static>(
         .scroll_x()
         .scroll_fade(ScrollFade::feather(24.0))
         .on_scroll_offset(move |pos| at[slot].x.set(pos.offset[0]))
-        // A notch of an upright wheel moves the strip 50 sideways, down to the right
-        // (`tab-strip-scroll.ts`); a sideways one scrolls it as any horizontal viewport.
         .on_wheel(move |_: &mut H, e: WheelEvent, tx: &mut Tx| on_strip_wheel(&wheel_at, slot, &wheel_key, e, tx))
         .child(list);
 
-    // The `+` right after the tabs, and at the strip's end once they scroll (`side-region.tsx`,
-    // the list's sticky last child).
     let strip = row()
         .key(format!("side-tabs-{slug}"))
         .gap(8.0)
         .center_y()
         .grow(1.0)
         .min_w(0.0)
-        // Leaving the strip releases any mouse-close tab width hold (`tab-strip-widths.ts:74`).
         .on_hover_change(move |s: &mut H, inside: bool, tx: &mut Tx| {
             if !inside && release_pane_width_hold(s, pane) {
                 tx.instant();
@@ -207,7 +173,6 @@ pub(super) fn tab_bar<H: PanelsHost + 'static>(
                 .child(icon(&ic::PLUS, 16.0).color(p.icon_muted)),
         );
 
-    // Every pane's strip is `--tabs-bar-height` tall; its controls end at the header's inset.
     let mut bar = row()
         .w_full()
         .h(48.0)
@@ -233,8 +198,6 @@ pub(super) fn tab_bar<H: PanelsHost + 'static>(
                 .child(icon(&ic::CHEVRON_DOWN, 16.0).color(p.icon_muted)),
         );
     } else if reserve_toggle {
-        // Reserves space at the end of the top tab bar for the floating `side-toggle` button (`size-7`).
-        // While the region is open the toggle sits in it, in the strip's Tab order.
         let toggle = super::toggle_in_strip(host).then(|| super::strip_toggle(host, p)).flatten();
         bar = bar.child(el().key("side-toggle-slot").size(28.0, 28.0).children(toggle));
     }
@@ -273,8 +236,6 @@ fn new_tab_trigger<H: PanelsHost + 'static>(
         .fill(if active { p.layer2 } else { Color::TRANSPARENT })
         .hover(if active { p.layer2 } else { p.hover })
         .hover_motion(INSTANT, INSTANT)
-        // Selected as the mouse button goes down, as the pane's other tabs are (Kobalte's
-        // `Tabs.Trigger`); a key or a tap selects it on the press.
         .on_drag(move |s: &mut H, d: &mut Drag, tx: &mut Tx| side_new_tab_gesture(s, pane, &drag_nid, shown, d, tx))
         .on_press_tx(move |s: &mut H, tx: &mut Tx| on_new_tab_press(s, pane, &press_nid, tx))
         .child(
@@ -290,15 +251,9 @@ fn new_tab_trigger<H: PanelsHost + 'static>(
             active,
             move |s: &mut H, tx: &mut Tx| on_mouse_dismiss_new_tab(s, pane, &close_nid, &close_meta, !tx.focus_visible(), tx),
         ))
-        // A middle click closes it, as its × does (`side-region.tsx`'s `onMiddleClick`).
         .closable_tab(move |s: &mut H, tx: &mut Tx| on_mouse_dismiss_new_tab(s, pane, &middle_nid, &middle_meta, true, tx))
 }
 
-/// How wide a strip's tabs are, given each one's content width and the room they share (the
-/// strip's, less its gaps): Desktop's `flex: 1 1 0; min-width: 72px; max-width: max-content`
-/// (`tabs.css:501`). The room is shared evenly; a tab whose content needs less than its share
-/// keeps to its content and leaves the rest to the others; none is narrower than 72, so past 72
-/// each the strip is wider than its room and scrolls.
 fn strip_widths(naturals: &[f32], room: f32) -> Vec<f32> {
     let mut order: Vec<usize> = (0..naturals.len()).collect();
     order.sort_by(|&a, &b| naturals[a].total_cmp(&naturals[b]));
@@ -313,16 +268,11 @@ fn strip_widths(naturals: &[f32], room: f32) -> Vec<f32> {
     out
 }
 
-/// The width tab `entry`'s content takes unshrunk (CSS `max-content`), as `tab_trigger` lays
-/// it out: 10 in, the icon and 6, the title, the badge, then 8 to the close button and 4 from the
-/// end, or 10 without one. A panel's own label (`lead`) is taken as the icon and the title it shows; a
-/// terminal's or browser's title stops at 160 (`TerminalTabLabel`, `browser/renderer.tsx` `max-w-40`).
 fn tab_natural(entry: &ResolvedEntry, lead: bool) -> f32 {
     let style = if !lead && entry.tab.file.is_some() { FILE_TAB_UI } else { TAB_UI };
     let title = rune::text::measure(&entry.tab.title, &[], style, None).0.ceil();
     let body = match (lead, entry.tab.icon) {
         (true, _) if matches!(entry.plugin, TERMINAL_PLUGIN | "browser") => 22.0 + title.min(160.0),
-        // `packages/gui-plugins/src/context/renderer.tsx:23`: `gap-2` (8 pt) between 16 pt ring and title.
         (true, _) if entry.plugin == "context" => 24.0 + title,
         (true, _) => 22.0 + title,
         (false, Some(glyph)) if entry.tab.file.is_some() => tab_icon_size(entry, glyph) + 8.0 + title,
@@ -339,16 +289,10 @@ fn tab_natural(entry: &ResolvedEntry, lead: bool) -> f32 {
     start + body + badge + end
 }
 
-/// A tab icon's size: Review (`review/renderer.tsx:188`), Files (`file/renderer.tsx:457`),
-/// file badges, and browser page icons all render at 16 pt (`Icon` default `size="small"` = 16 px).
 fn tab_icon_size(_entry: &ResolvedEntry, _glyph: &Icon) -> f32 {
     16.0
 }
 
-/// One tab of a pane's strip (`PanelTrigger`): 28 tall, 10 in, 72 at the narrowest, the
-/// selected one on `layer-02`; 13/440 labels in the muted ink, the selected one's in the base
-/// ink while its pane has the keyboard; the 20 pt close button 4 from its end. A press selects
-/// it as the button goes down, a drag moves it between panes, a right click opens its menu.
 #[allow(clippy::too_many_arguments)]
 fn tab_trigger<H: PanelsHost + 'static>(
     p: &Pal,
@@ -400,8 +344,6 @@ fn tab_trigger<H: PanelsHost + 'static>(
         .on_press_tx(move |s: &mut H, tx: &mut Tx| on_tab_press(s, &select_key, tx))
         .on_double_press(move |s: &mut H| promote_preview_tab(s, &promote_key))
         .on_secondary_press(move |s: &mut H, ev: PointerPress, tx: &mut Tx| on_open_tab_menu(s, &menu_key, ev, tx));
-    // A middle click closes a tab that can close, on its release over the tab
-    // (`panel-trigger.tsx`'s `onMiddleClick`, Desktop's `auxclick`).
     if entry.tab.can_close() {
         pill = pill.closable_tab(move |s: &mut H, tx: &mut Tx| on_mouse_close_tab(s, pane, &middle_key, &middle_meta, true, tx));
     }
@@ -411,9 +353,6 @@ fn tab_trigger<H: PanelsHost + 'static>(
     });
 
     if let Some(label) = lead {
-        // Match `[data-slot="tabs-trigger"]` (`packages/ui/src/navigation/tabs/tabs.css:62,202,522-527`):
-        // shrink the label with the tab and clip any excess to the trigger's full height so a
-        // custom tab label never paints over the close button.
         pill = pill.child(
             row()
                 .key("lead")
@@ -425,8 +364,6 @@ fn tab_trigger<H: PanelsHost + 'static>(
                 .child(label.shrink().min_w(0.0)),
         );
     } else if entry.tab.file.is_some() {
-        // `packages/gui-plugins/src/file/label.tsx:8-20`: `<div class="flex items-center gap-x-2 min-w-0">`
-        // with 16 pt file icon (`tab-fileicon-color` / `-mono`) and `font-medium` `tracking-normal` label.
         let mut visual = row().gap(8.0).center_y().shrink().min_w(0.0);
         if let Some(glyph) = entry.tab.icon {
             let badge = icon(glyph, 16.0).key("icon").color(label_color);
@@ -484,9 +421,6 @@ fn tab_trigger<H: PanelsHost + 'static>(
     pill
 }
 
-/// A tab's close button (`tabs-trigger-close-button`): 20 pt, the 16 pt small cross, shown on
-/// the selected tab and on hover, 8 after the label (the tab's 6 pt gap and 2 more), as the
-/// trigger wrapper's gap puts it.
 fn close_button<H: PanelsHost + 'static>(
     p: &Pal,
     key: String,
@@ -528,7 +462,6 @@ fn on_strip_layout(
 }
 
 fn on_strip_wheel(wheel_at: &Rc<[StripScroll; 3]>, slot: usize, wheel_key: &str, e: WheelEvent, tx: &mut Tx) -> bool {
-    // Off macOS Shift turns a wheel sideways, but Chromium hands the page its upright delta.
     let shifted = !cfg!(target_os = "macos") && e.mods.shift && e.dy == 0.0;
     let (dx, dy) = if shifted { (0.0, e.dx) } else { (e.dx, e.dy) };
     if dy.abs() <= dx.abs() {
@@ -579,8 +512,6 @@ fn on_open_new_tab(host: &mut dyn PanelsHost, pane: SessionPane, tx: &mut Tx) {
     tx.instant();
     release_pane_width_hold(host, pane);
     open_side_new_tab(host, pane);
-    // A press on `+` is a press inside the region: in Desktop the button takes the focus, so the
-    // region is `data-focused` and its new tab shows in the selected ink (`tabs.css:578-584`).
     host.side_mut().focus.press();
     host.set_composer_focused(false);
 }
@@ -592,8 +523,6 @@ fn on_open_add_menu(host: &mut dyn PanelsHost, pane: SessionPane, ev: PointerPre
 }
 
 fn on_tab_press(host: &mut dyn PanelsHost, key: &str, tx: &mut Tx) {
-    // The press already selected it, and the release that ends a drag isn't a click on
-    // the tab under it: either draws nothing. A key or a tap selects it here.
     if host.side_mut().pane_drag.take_suppressed() {
         return tx.live_only();
     }

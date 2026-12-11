@@ -1,5 +1,3 @@
-//! Desktop host adapter for `opencode-feature-timeline-extras::auto_accept`
-//! (`features/timeline-extras`).
 
 pub use opencode_feature_timeline_extras::auto_accept::*;
 

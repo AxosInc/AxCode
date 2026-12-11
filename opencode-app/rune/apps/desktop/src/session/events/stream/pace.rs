@@ -1,7 +1,3 @@
-//! A reply streaming at any speed, for the storybook (Stream › Text speed) and the motion gate's
-//! `stream-pace-*` cells: its words arrive one at a time, on a steady pace or in bursts with
-//! pauses between, as models stream. The timeline under it should climb calmly at every pace,
-//! and no `**`, `` ` `` or half-written link should show while it does.
 
 use rune::Play;
 use rune_knobs::{Group, Knob};
@@ -20,15 +16,11 @@ rune_register::register!(crate::knobs::GROUP_LIST: Group = [GROUP]);
 
 #[derive(Clone, Copy, Debug)]
 pub enum Pace {
-    /// This many words a second.
     Steady(f64),
-    /// Six words a frame at 60 Hz.
     Burst,
-    /// Runs of 4 to 12 words a few ms apart, with pauses of 0.1 to 0.9 s between.
     Bursty,
 }
 
-/// When each of `n` words arrives, in seconds from the first.
 pub fn times(pace: Pace, n: usize) -> Vec<f64> {
     match pace {
         Pace::Steady(rate) => (0..n).map(|i| i as f64 / rate).collect(),
@@ -52,8 +44,6 @@ pub fn times(pace: Pace, n: usize) -> Vec<f64> {
     }
 }
 
-/// Reply `reply` in session `id` streaming the first `words` words of [`REPLY`] at `pace`: each
-/// event and its time in seconds from now.
 pub fn script(id: &str, reply: &str, pace: Pace, words: usize) -> Vec<(f64, &'static str, Value)> {
     let pieces: Vec<&str> = REPLY.split_inclusive([' ', '\n']).take(words).collect();
     let text: String = pieces.concat();
@@ -80,7 +70,6 @@ pub fn script(id: &str, reply: &str, pace: Pace, words: usize) -> Vec<(f64, &'st
     out
 }
 
-/// Queues [`script`] into the app's playback from now.
 pub fn queue(s: &mut App, id: &str, reply: &str, pace: Pace, words: usize) {
     s.running.insert(id.to_owned());
     let now = *s.clock;

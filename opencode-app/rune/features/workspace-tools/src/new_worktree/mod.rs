@@ -1,8 +1,3 @@
-//! A new session in a new worktree, as Desktop's new-session page makes one: New worktree in
-//! the location dialog's worktree step (`new-session/location/dialog.tsx`), the branch it
-//! starts from beside it (`new-session/workspace/selector.tsx`), and on Send the worktree
-//! (`POST /api/worktree` from the project's checkout, `workspaces/create.ts`) and then the
-//! session in it (`new-session/composer-adapter.ts`).
 
 mod typeahead;
 
@@ -19,8 +14,6 @@ use rune_theme_opencode::icons as ic;
 use opencode_ui::palette::{Elevate as _, Pal};
 use opencode_ui::style::UI;
 
-/// Which checkout Settings › Worktree says a new draft of the current project uses
-/// (`workspaces.worktree`); a draft in the server's default directory uses its folder.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DraftWorktree {
     #[default]
@@ -29,18 +22,13 @@ pub enum DraftWorktree {
     LastUsed,
 }
 
-/// Object-safe host boundary for new-worktree draft selection, worktree inventory, and the branch picker.
 pub trait NewWorktreeHost {
     fn new_worktree(&self) -> &NewWorktree;
     fn new_worktree_mut(&mut self) -> &mut NewWorktree;
 
-    /// Active draft tab ID when the window is on a draft route; `None` otherwise.
     fn draft_id(&self) -> Option<&str>;
-    /// Current draft directory (or last picked default directory off a draft).
     fn draft_dir(&self) -> &str;
-    /// Updates the draft directory (`App::set_draft_dir`).
     fn set_draft_dir(&mut self, directory: String);
-    /// Project owning the active draft, if any.
     fn draft_project(&self) -> Option<&Project>;
 
     fn projects(&self) -> &[Project];
@@ -62,23 +50,15 @@ pub trait NewWorktreeHost {
     fn last_used_destination(&self, _project_id: &str) -> Option<&str> { None }
     fn set_last_used_destination(&mut self, _project_id: String, _place: &str) {}
 
-    /// Dispatches a server read request (`Worktrees`, `Projects`, `Branches`) when live.
     fn send_request(&self, req: Request);
 }
 
 #[derive(Default)]
 pub struct NewWorktree {
-    /// Drafts that start in a new worktree, by tab id, with the branch picked to start it from
-    /// (`None`: the checkout's current branch).
     drafts: HashMap<String, Option<String>>,
-    /// Each project's worktree inventory (`/api/worktree`), its own checkout left out.
     listed: HashMap<String, Vec<String>>,
-    /// Those of them OpenCode made, with a `strategy` (`managedWorkspaceDirectories`).
     managed: HashMap<String, Vec<String>>,
-    /// The existing worktree a draft of each project last ran in, where Cycle session location
-    /// goes after New worktree (`state.existing` in `workspace/controller.ts`).
     existing: HashMap<String, String>,
-    /// `(server, project)` keys for which `POST /api/worktree/refresh` has already been requested.
     refreshed: HashSet<String>,
     pub picker: BranchPicker,
 }
@@ -97,36 +77,23 @@ impl NewWorktree {
     }
 }
 
-/// Where the open draft's session starts, as `cycleNewSessionWorktree` steps through it.
 #[derive(Clone, Debug, PartialEq)]
 enum Place {
-    /// The project's own checkout (`main`).
     Checkout,
-    /// A new worktree (`create`).
     New,
     Existing(String),
 }
 
-/// The branch a new worktree starts from: Desktop's `Typeahead` in a popover under the
-/// `from <branch>` trigger (`new-session/workspace/branch-machine.ts`, `selector.tsx`). Every
-/// open revalidates the checkout's list while the last one stays on screen; each typed query
-/// asks the server (`GET /api/vcs/branch`, 50 at most), so a branch past the first 50 is found
-/// by typing ([`typeahead`]). Escape or a pick hands focus back to the composer; a press
-/// outside leaves it where it landed.
 #[derive(Default)]
 pub struct BranchPicker {
     popover: Popover,
     pub search: TextEdit,
-    /// The checkout whose branches it lists.
     directory: String,
-    /// The checkout's whole list as last listed (`initial`), for the next open.
     listed: Option<Vec<String>>,
     typeahead: typeahead::Typeahead,
-    /// The lit row: the first until one's chosen, held while it's listed (`controller.ts`).
     active: Highlight,
 }
 
-/// `BranchPickerState`'s `popover`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Popover {
     #[default]
@@ -134,8 +101,6 @@ enum Popover {
     Open,
 }
 
-/// Why the picker closed: Escape and a pick give the composer focus (`focus.composer`), a press
-/// outside doesn't (`popover: "outside"`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Close {
     Keys,
@@ -147,22 +112,18 @@ impl BranchPicker {
         self.popover == Popover::Open
     }
 
-    /// The rows, and whether they are stale (dimmed while a query the rows don't match waits).
     fn rows(&self) -> (Vec<String>, bool) {
         (self.typeahead.shown.clone(), self.typeahead.stale)
     }
 }
 
 const TRIGGER: &str = "location-branch";
-// NUL is not valid in a git ref, so the checkout row has its own stable typeahead key.
 const CHECKOUT: &str = "\0checkout";
 
-/// The open draft starts its session in a new worktree.
 pub fn draft_creates(host: &dyn NewWorktreeHost) -> bool {
     host.draft_id().is_some_and(|id| host.new_worktree().drafts.contains_key(id))
 }
 
-/// The branch the open draft's new worktree starts from, once one is picked.
 pub fn draft_base(host: &dyn NewWorktreeHost) -> Option<&str> {
     let id = host.draft_id()?;
     host.new_worktree().drafts.get(id)?.as_deref()
@@ -175,8 +136,6 @@ pub fn set_draft_base(host: &mut dyn NewWorktreeHost, base: Option<String>) {
     }
 }
 
-/// New worktree in the location dialog: the session will start in a new worktree of
-/// `project`, from its checkout's current branch.
 pub fn choose_new_worktree(host: &mut dyn NewWorktreeHost, project: &str, directory: String) {
     host.set_draft_dir(directory);
     host.mark_worktree_onboarding_used();
@@ -188,10 +147,6 @@ pub fn choose_new_worktree(host: &mut dyn NewWorktreeHost, project: &str, direct
     host.touch_project(project);
 }
 
-/// The new-session page's location keys, while a draft is open and no dialog is:
-/// Choose base branch (`selector.tsx`, a new worktree's), Choose worktree (`view.tsx`)
-/// and Cycle session location (`new-session/commands.tsx`), each only where Desktop
-/// enables it.
 pub fn draft_location_key(host: &mut dyn NewWorktreeHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if host.draft_id().is_none() || host.settings_open() || host.project_switcher_open() {
         return false;
@@ -212,8 +167,6 @@ pub fn draft_location_key(host: &mut dyn NewWorktreeHost, ev: &KeyEvent, tx: &mu
     false
 }
 
-/// The project's checkout, then New worktree, then the worktree last used if the inventory
-/// still has it, then the checkout again (`cycleNewSessionWorktree`).
 fn cycle_location(host: &mut dyn NewWorktreeHost, project: &str, root: String) {
     let place = draft_place(host, project, &root);
     if let Place::Existing(dir) = &place {
@@ -225,7 +178,6 @@ fn cycle_location(host: &mut dyn NewWorktreeHost, project: &str, root: String) {
         .get(project)
         .filter(|d| project_worktrees(host, project, &root).iter().any(|w| path::trim(w) == path::trim(d)))
         .cloned();
-    // A new target closes the picker (`retarget`).
     if host.new_worktree().picker.is_open() {
         let picker = &mut host.new_worktree_mut().picker;
         picker.popover = Popover::Closed;
@@ -249,13 +201,10 @@ fn draft_place(host: &dyn NewWorktreeHost, project: &str, root: &str) -> Place {
     Place::Checkout
 }
 
-/// A draft of `project` runs in its existing worktree `dir`: Cycle session location comes
-/// back to it after New worktree.
 pub fn note_existing_worktree(host: &mut dyn NewWorktreeHost, project: &str, dir: String) {
     host.new_worktree_mut().existing.insert(project.to_owned(), dir);
 }
 
-/// Remembers where a session of the project at `dir` last started (`workspaces.lastUsed`).
 pub fn note_destination(host: &mut dyn NewWorktreeHost, dir: &str, place: &str) {
     let Some(id) = host.project_at(dir).map(|p| p.id.clone()) else { return };
     if host.last_used_destination(&id) != Some(place) {
@@ -263,8 +212,6 @@ pub fn note_destination(host: &mut dyn NewWorktreeHost, dir: &str, place: &str) 
     }
 }
 
-/// A new draft starts where Settings › Worktree says: its folder, a new worktree, or wherever
-/// its project's last session started.
 pub fn apply_default_destination(host: &mut dyn NewWorktreeHost) {
     let Some(id) = host.draft_id().map(str::to_owned) else { return };
     let dir = host.draft_dir().to_owned();
@@ -279,15 +226,12 @@ pub fn apply_default_destination(host: &mut dyn NewWorktreeHost) {
     }
 }
 
-/// The open draft goes back to starting where its folder is.
 pub fn forget_new_worktree(host: &mut dyn NewWorktreeHost) {
     if let Some(id) = host.draft_id().map(str::to_owned) {
         host.new_worktree_mut().drafts.remove(&id);
     }
 }
 
-/// The write that starts session `session` from the open draft: in a new worktree of its
-/// project when the draft says so, else in its folder.
 pub fn start_write(host: &dyn NewWorktreeHost, session: String, prompt: Prompt) -> Write {
     match host.draft_project().filter(|_| draft_creates(host)) {
         Some(project) => Write::StartInNewWorktree {
@@ -301,8 +245,6 @@ pub fn start_write(host: &dyn NewWorktreeHost, session: String, prompt: Prompt) 
     }
 }
 
-/// Every folder other than its checkout that a session of `project` can run in: the
-/// server's inventory, then the project's sandboxes (`workspaceSelectionDirectories`).
 pub fn project_worktrees(host: &dyn NewWorktreeHost, project: &str, root: &str) -> Vec<String> {
     let listed = host.new_worktree().listed.get(project).cloned().unwrap_or_default();
     let mut out: Vec<String> = Vec::new();
@@ -314,12 +256,10 @@ pub fn project_worktrees(host: &dyn NewWorktreeHost, project: &str, root: &str) 
     out
 }
 
-/// The worktrees OpenCode made for `project`, as last listed.
 pub fn managed_worktrees(host: &dyn NewWorktreeHost, project: &str) -> Vec<String> {
     host.new_worktree().managed.get(project).cloned().unwrap_or_default()
 }
 
-/// Membership doesn't need the picker's owned, deduplicated list.
 pub fn has_worktree_at(host: &dyn NewWorktreeHost, project: &Project, dir: &str) -> bool {
     let root = path::trim(&project.directory);
     let dir = path::trim(dir.trim());
@@ -328,14 +268,11 @@ pub fn has_worktree_at(host: &dyn NewWorktreeHost, project: &Project, dir: &str)
         || project_sandboxes(&project.id).iter().any(matches)
 }
 
-/// Asks the server for `project`'s worktrees (the worktree step opening, or one changing).
 pub fn list_worktrees(host: &dyn NewWorktreeHost, project: &str) {
     let Some(root) = host.project(project).map(|p| p.directory.clone()) else { return };
     host.send_request(Request::Worktrees { project: project.to_owned(), root });
 }
 
-/// Asks for the worktrees of each Git project not listed yet, so a folder in one resolves
-/// to its project (`project_at`), as Desktop's location lookup does.
 pub fn list_unlisted_worktrees(host: &dyn NewWorktreeHost) {
     for p in host.projects().iter().filter(|p| project_git(&p.id) && !host.new_worktree().listed.contains_key(&p.id)) {
         list_worktrees(host, &p.id);
@@ -343,9 +280,6 @@ pub fn list_unlisted_worktrees(host: &dyn NewWorktreeHost) {
 }
 
 pub fn worktrees_listed(host: &mut dyn NewWorktreeHost, project: String, directories: Vec<String>, managed: Vec<String>) {
-    // Match official `withWorktreeInventory` (`packages/app/src/workspaces/inventory.ts:17-27`):
-    // project metadata arrives without worktrees, so the loaded `/api/worktree` inventory supplies
-    // `project_sandboxes` for the session header, location card, and saved boot list.
     set_project_sandboxes(&project, directories.clone());
     host.new_worktree_mut().managed.insert(project.clone(), managed);
     host.new_worktree_mut().listed.insert(project, directories);
@@ -372,13 +306,11 @@ pub fn branches_listed(host: &mut dyn NewWorktreeHost, directory: &str, search: 
     picker.is_open()
 }
 
-/// Opens the branch picker on the open draft's checkout.
 pub fn open_branch_picker(host: &mut dyn NewWorktreeHost, tx: &mut Tx) {
     tx.instant();
     let directory = host.draft_dir().to_owned();
     let (initial, effects) = {
         let picker = &mut host.new_worktree_mut().picker;
-        // A new checkout drops the last one's list (`retarget`).
         if picker.directory != directory {
             picker.listed = None;
             picker.directory = directory;
@@ -393,7 +325,6 @@ pub fn open_branch_picker(host: &mut dyn NewWorktreeHost, tx: &mut Tx) {
     };
     host.set_composer_focused(false);
     branch_effects(host, effects, tx);
-    // Every open revalidates the list, keeping the last on screen meanwhile (`branch-machine.ts:159-172`).
     if initial.is_some() {
         ask_branches(host, String::new());
     }
@@ -415,7 +346,6 @@ fn close_branch_picker_for(host: &mut dyn NewWorktreeHost, why: Close, tx: &mut 
     }
 }
 
-/// The typeahead's timers.
 pub fn poll_branch_picker(host: &mut dyn NewWorktreeHost, now: f64, tx: &mut Tx) -> bool {
     if !host.new_worktree().picker.typeahead.pending() {
         return false;
@@ -439,7 +369,6 @@ fn branch_effects(host: &dyn NewWorktreeHost, effects: rune::machine::Effects<ty
     }
 }
 
-/// Asks the server for the checkout's branches matching `search`.
 fn ask_branches(host: &dyn NewWorktreeHost, search: String) {
     host.send_request(Request::Branches { directory: host.new_worktree().picker.directory.clone(), search });
 }
@@ -481,7 +410,6 @@ fn branch_picker_key(host: &mut dyn NewWorktreeHost, ev: &KeyEvent, tx: &mut Tx)
             host.new_worktree_mut().picker.active.set(rows[i].clone());
         }
         Key::Enter => {
-            // The user's choice never rests on a row the pending query hasn't confirmed.
             if let Some(i) = at.filter(|&i| rows[i] == CHECKOUT || !host.new_worktree().picker.typeahead.stale) {
                 choose_branch(host, rows[i].clone(), tx);
             }
@@ -545,15 +473,10 @@ fn trigger_shell(host: &dyn NewWorktreeHost, p: &Pal, current: &str) -> El {
     if open {
         return el;
     }
-    // Two commands, each with its shortcut: Choose worktree, then Choose branch (official
-    // `new-session/workspace/selector.tsx` `BaseBranchPicker`, opencode#66097).
     el.help(opencode_i18n::t!("session.location.worktree")).help_keys(Bind::LocationSelect.keycaps())
         .help_row(opencode_i18n::t!("command.session.branch.choose")).help_keys(Bind::BranchChoose.keycaps())
 }
 
-/// The branch beside a new worktree (`selector.tsx:159-176`): `from <branch>` after the
-/// branch-out glyph and before a small chevron, muted until the pointer is over it or its
-/// picker is open, its 4 pt corners lit with the hover overlay (the pressed one while open).
 pub fn trigger<H: NewWorktreeHost + 'static>(s: &H, p: &Pal, current: &str) -> El {
     trigger_shell(s, p, current).on_press_tx(|s: &mut H, tx: &mut Tx| toggle_branch_picker(s, tx))
 }
@@ -578,7 +501,6 @@ fn picker_row_shell(p: &Pal, b: &str, active: Option<&str>, stale: bool, selecte
         .key(format!("branch-{b}")).role("option").label(title.to_owned())
         .w_full().h(28.0).px(8.0).gap(8.0).center_y().radius(4.0)
         .fill(if active == Some(b) { p.hover } else { Color::TRANSPARENT })
-        // Rows the pending query hasn't confirmed (`opacity-50`).
         .opacity(if stale { 0.5 } else { 1.0 })
         .child(if checkout { text(title.to_owned()).font(UI).color(p.text).truncate() }
             else { text(title.to_owned()).font(UI).color(p.text).shrink().min_w(0.0).truncate() })
@@ -587,7 +509,6 @@ fn picker_row_shell(p: &Pal, b: &str, active: Option<&str>, stale: bool, selecte
         .children((selected == Some(b)).then(|| icon(&ic::CHECK, 14.0).color(p.icon_muted)))
 }
 
-/// The open picker under its trigger, and the layer that closes it.
 pub fn picker<H: NewWorktreeHost + 'static>(s: &H, p: &Pal) -> Option<[El; 2]> {
     let host: &dyn NewWorktreeHost = s;
     if !host.new_worktree().picker.is_open() || host.draft_id().is_none() {
@@ -599,7 +520,6 @@ pub fn picker<H: NewWorktreeHost + 'static>(s: &H, p: &Pal) -> Option<[El; 2]> {
     let active = active_branch(host, &rows);
     let checkout_branch = host.checkout_branch(host.draft_dir()).unwrap_or("");
     let selected = draft_base(host).map(str::to_owned).or_else(|| host.checkout_branch(host.draft_dir()).map(str::to_owned));
-    // The search row: 32 tall, 12 in and 8 from the end, the glyph 8 before the field.
     let search = row()
         .key("branch-picker-search").h(32.0).pl(12.0).pr(8.0).gap(8.0).center_y()
         .child(icon(&ic::MAGNIFYING_GLASS, 14.0).color(p.icon_muted))
@@ -624,7 +544,6 @@ pub fn picker<H: NewWorktreeHost + 'static>(s: &H, p: &Pal) -> Option<[El; 2]> {
                 .on_press_tx(move |s: &mut H, tx: &mut Tx| choose_branch(s, pick.clone(), tx)),
         );
     }
-    // `w-[243px] rounded-lg bg-layer-01`, `--v2-elevation-floating`, 4 pt under the trigger.
     let surface = col()
         .key("branch-picker").role("dialog").label_static(opencode_i18n::t!("rune.branch.choose"))
         .w(243.0).radius(8.0).fill(p.layer1).elevate(p.floating).clip_soft(0.0)
@@ -632,7 +551,6 @@ pub fn picker<H: NewWorktreeHost + 'static>(s: &H, p: &Pal) -> Option<[El; 2]> {
         .on_press(|_: &mut H| {})
         .child(search)
         .child(el().key("branch-picker-divider").h(0.5).w_full().fill(p.border))
-        // The location dialog's `MenuScroll` (`new-session/location/dialog.tsx:335`).
         .child(opencode_ui::scroller::scroller("branch-picker-scroll").bar(opencode_ui::scroller::Bar::MenuScroll).build::<H>(p, col().w_full().h(list_h.min(224.0)), list));
     let scrim = el()
         .key("branch-picker-scrim").absolute(0.0, 0.0).w_full().h_full().transition(Transition::none())

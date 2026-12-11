@@ -1,18 +1,11 @@
-//! The pin board as filled parallelograms (`pin-board.tsx` `draw`, `drawBoard`, `drawCube`,
-//! `readColors`; `pin-quads.ts`): one list for the pins behind the composer, whose first
-//! `shadows` quads blend by MAX so overlapping shadows merge instead of darkening, and one for
-//! the pins popped toward the viewer.
 
 use super::machine::{PinPhase, close_age};
 use super::{Entrance, Pins, chain_of, close_of};
 
 const SHADES: usize = 16;
-/// The counter pins' shade out of the board, so they read as cubes.
 const LOOSE: usize = 4;
-/// The light's direction, (0.55, -0.83) normalised.
 const LIGHT: [f64; 2] = [0.552380364401192, -0.8335921862781622];
 
-/// A quad: corner (x, y), edges u and v, premultiplied colour (`pin-quads.ts` `FLOATS`).
 pub type Quad = [f32; 10];
 
 #[derive(Default)]
@@ -42,10 +35,8 @@ impl Quads {
     }
 }
 
-/// Straight sRGB 0-255 and alpha 0-1, as `pin-quads.ts` takes them.
 pub type Rgba = [f64; 4];
 
-/// Theme colours (`readColors`).
 #[derive(Clone, Debug)]
 pub struct Colors {
     side: [[Rgba; SHADES + 1]; 5],
@@ -58,13 +49,11 @@ pub struct Colors {
 }
 
 impl Colors {
-    /// From the panel's `bg`, and `icon-icon-faint`, `-muted`, `-base` and `orange-500`.
     pub fn new(bg: [f64; 3], faint: [f64; 3], muted: [f64; 3], base: [f64; 3], brand: [f64; 3]) -> Colors {
         let levels = [bg, mix(bg, faint, 0.5), muted, base, faint];
         let dark = bg[0] * 0.2126 + bg[1] * 0.7152 + bg[2] * 0.0722 < 128.0;
         let black = [0.0; 3];
         let shades = |f: &dyn Fn(f64) -> [f64; 3]| std::array::from_fn(|i| color(f(i as f64 / SHADES as f64), 1.0));
-        // Sides are the pin's own colour in shadow, so they stay darker than its face in either theme.
         Colors {
             side: std::array::from_fn(|lv| shades(&|t| mix(black, levels[lv], 0.3 + 0.5 * t))),
             face: std::array::from_fn(|lv| shades(&|t| mix(levels[lv], brand, t * if lv == 1 { 0.4 } else { 0.85 }))),
@@ -85,7 +74,6 @@ fn color(c: [f64; 3], alpha: f64) -> Rgba {
     [js_round(c[0]), js_round(c[1]), js_round(c[2]), alpha]
 }
 
-/// `Math.round`: halves go up, also below zero.
 pub fn js_round(v: f64) -> f64 {
     (v + 0.5).floor()
 }
@@ -94,19 +82,15 @@ fn shade_of(v: f64) -> usize {
     js_round(v.clamp(0.0, 1.0) * SHADES as f64) as usize
 }
 
-/// Scratch kept between frames so drawing allocates nothing once warm.
 #[derive(Default)]
 pub struct Scratch {
     band: Vec<usize>,
-    /// The painter's order for each tilt quadrant, sorted once.
     orders: [Vec<usize>; 4],
     loose: Vec<(usize, f64)>,
     flat: Vec<usize>,
 }
 
 impl Pins {
-    /// Both layers' quads for `now` (`draw`). The back list is in the region's points; true when
-    /// the front layer has anything.
     pub fn draw(&mut self, now: f64, colors: &Colors, back: &mut Quads, front: &mut Quads, s: &mut Scratch) -> bool {
         back.begin();
         self.draw_board(now, colors, back, s);
@@ -125,7 +109,6 @@ impl Pins {
                 [0.0, 0.0, 0.0, colors.shadow[3] * (1.0 - pop * 0.65)],
             );
         }
-        // Cubes further along the extrusion direction sit in front, so stacked pins overlap correctly.
         let (tx, ty) = (self.tilt[0], self.tilt[1]);
         let mut flat = std::mem::take(&mut s.flat);
         flat.clear();
@@ -148,9 +131,6 @@ impl Pins {
         !s.loose.is_empty()
     }
 
-    /// Pins are prisms from their front face back to the board. Drawing them in order of their
-    /// grid position along the extrusion direction is a correct painter's order for any heights,
-    /// since pins on the same diagonal never overlap.
     fn draw_board(&mut self, now: f64, colors: &Colors, quads: &mut Quads, s: &mut Scratch) {
         let v = self.view;
         let (sx, sy) = (if self.tilt[0] >= 0.0 { 1.0 } else { -1.0 }, if self.tilt[1] >= 0.0 { 1.0 } else { -1.0 });
@@ -173,7 +153,6 @@ impl Pins {
             let sh = colors.shadow;
             quads.shadow(p.hx + ox * k - LIGHT[0] * 2.5 * k - half - 1.0, p.hy + oy * k - LIGHT[1] * 2.5 * k - half - 1.0, size + 2.0, size + 2.0, [sh[0], sh[1], sh[2], sh[3] * k]);
         }
-        // An empty socket: a dark rim with its floor visible through the opening, shifted by the tilt.
         for p in &self.pins {
             if p.phase != PinPhase::Home {
                 quads.rect(p.hx + ox - half, p.hy + oy - half, size, size, colors.socket_rim);
@@ -241,7 +220,6 @@ impl Pins {
         s.orders[key] = order;
     }
 
-    /// Each diagonal goes out grouped by colour, as Desktop's 2D fallback fills each run as one path.
     fn flush(&self, quads: &mut Quads, band: &[usize], colors: &Colors, sgn: [f64; 2], o: [f64; 2], side: [usize; 2]) {
         let v = self.view;
         let (half, size) = (v.size / 2.0, v.size);
@@ -263,7 +241,6 @@ impl Pins {
         if size < 4.0 {
             return;
         }
-        // The lit and shaded edges are split at the corners so no pixel is tinted twice by one of them.
         for p in band.iter().map(|&i| &self.pins[i]).filter(|p| p.lv != 1) {
             let (x, y) = (p.hx + ox * p.fd - half, p.hy + oy * p.fd - half);
             quads.rect(x, y, size, 1.0, colors.highlight);
@@ -276,9 +253,6 @@ impl Pins {
         }
     }
 
-    /// Loose pins are extruded squares. Each visible side is lit by its own normal, so tumbling
-    /// pins flicker. Counter pins are recessed and nearly black on the board; out of it they use
-    /// the loose shade so they read as cubes.
     fn draw_cube(&self, layer: &mut Quads, i: usize, scale: f64, colors: &Colors) {
         let p = &self.pins[i];
         let v = self.view;

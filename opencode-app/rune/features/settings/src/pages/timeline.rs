@@ -1,7 +1,3 @@
-//! Settings › Preferences › Timeline (`settings/general/general.tsx`'s Timeline section,
-//! `settings/timeline-detail.tsx` and `.css`): Timeline detail, a five-stop scale over the
-//! presets with what the chosen one does, and Advanced, each activity's visibility, Group and
-//! Collapse; Timeline width; Background activity; and Changed files.
 
 use opencode_i18n::t;
 use opencode_ui::focus::FocusExt;
@@ -20,12 +16,9 @@ const LINE: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0).tracking(-0.04);
 const LINE_MED: TextStyle = TextStyle::new(13.0, 530.0).lh(16.0).tracking(-0.04);
 const STOPS: usize = PRESETS.len();
 
-/// What the section keeps while Settings is open.
 #[derive(Default)]
 pub struct State {
-    /// Advanced, once opened or shut; until then open only for a custom mix.
     advanced: Advanced,
-    /// Where each hidden category went back to when shown again (`visiblePlacements`).
     pub shown: [Option<Placement>; 7],
 }
 
@@ -131,7 +124,6 @@ fn toggle_category_collapsed(s: &mut dyn SettingsHost, c: Category) {
     change_settings(s, |x| x.timeline_detail.set(c, Activity { expanded: !v.expanded, ..v }));
 }
 
-/// The section: its title over the preference rows.
 pub fn section<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
     let st = s.settings();
     let mut rows = vec![
@@ -189,7 +181,6 @@ pub fn section<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
             ),
         ),
     ];
-    // A reveal needs this machine's file manager: the browser build has none.
     if cfg!(not(target_arch = "wasm32")) {
         rows.push((
             "settings-file-links",

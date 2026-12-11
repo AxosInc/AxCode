@@ -1,8 +1,3 @@
-//! A question call in the timeline, as Desktop's `session-ui/src/tools/tool-renderer.tsx`
-//! ("question") shows it. Answered, a "Questions  N answered" disclosure that starts open and
-//! lists each question over its answer, multiple picks joined with commas and typed answers as
-//! typed, everything wrapping. Dismissed, a quiet "Questions dismissed" at the right. Failed
-//! another way, the error. While the dock asks, nothing: the dock is the question.
 
 use opencode_kit::model::{ToolStatus, tool_error};
 use rune::{El, col, row, text};
@@ -14,7 +9,6 @@ use crate::focus::FocusExt;
 use crate::palette::Pal;
 use crate::style::{UI, UI_MED, arrow, readable};
 
-/// Each question's text, and its answer once the call has them (`None` before).
 pub fn answers(input: &Value, metadata: &Value) -> (Vec<String>, Option<Vec<String>>) {
     let questions: Vec<String> = input["questions"].as_array().into_iter().flatten().filter_map(|q| q["question"].as_str().map(str::to_owned)).collect();
     let got: Vec<Vec<String>> = metadata["answers"]
@@ -30,7 +24,6 @@ pub fn answers(input: &Value, metadata: &Value) -> (Vec<String>, Option<Vec<Stri
     (questions, Some(answers))
 }
 
-/// The error a failed call shows, without its "Error: " prefix.
 fn error(status: &ToolStatus, metadata: &Value) -> Option<String> {
     let e = tool_error(metadata).filter(|_| *status == ToolStatus::Error)?;
     Some(e.replace("Error: ", "").trim().to_owned()).filter(|e| !e.is_empty())
@@ -46,7 +39,6 @@ pub fn view<S: TimelineHost>(s: &S, p: &Pal, session: &str, id: &str, status: &T
             .center_y()
             .justify_end()
             .child(text(opencode_i18n::t!("ui.messagePart.questions.dismissed")).key("dismissed").font(UI).color(p.faint)),
-        // Failed another way: the tool error card every other tool's failure shows.
         Some(_) => col().key(key).w_full().child(crate::tools::error::card(s, p, session, &crate::tools::Call { id, name: "question", status, input, metadata })),
         None => answered(s, p, &key, input, metadata),
     }
@@ -60,9 +52,7 @@ fn answered<S: TimelineHost>(s: &S, p: &Pal, key: &str, input: &Value, metadata:
         (Some(_), n) => opencode_i18n::t!("ui.question.subtitle.answered", count = n),
         (None, n) => format!("{n} {}", opencode_i18n::plural_text(opencode_i18n::plural_key!("ui.common.question"), n as u64)),
     };
-    // Answered, it starts open: `expanded` holds it while the reader shuts it.
     let open = answers.is_some() && crate::disclosure::is_open(s, key, true);
-    // Shutting, the answers stay mounted under the row's clip while it folds.
     let shutting = answers.is_some() && crate::disclosure::is_shutting(s, key);
     let mut trigger = row()
         .key("trigger")
@@ -78,8 +68,6 @@ fn answered<S: TimelineHost>(s: &S, p: &Pal, key: &str, input: &Value, metadata:
     }
     if answers.is_some() {
         let a = arrow(p, open);
-        // The arrow fades in and out over 0.15 s ease (`collapsible.css:27-44`); pointer cursor
-        // matches `basic-tool.css:11`.
         trigger = trigger
             .self_start()
             .radius(4.0)
@@ -99,13 +87,8 @@ fn answered<S: TimelineHost>(s: &S, p: &Pal, key: &str, input: &Value, metadata:
                 .child(readable(p, text(q).key("q").font(UI.lh(20.0)).color(p.muted).wrap().w_full()))
                 .child(readable(p, text(a).key("a").font(UI.lh(20.0)).color(p.text).wrap_anywhere().w_full()))
         });
-        // 8 under the header; 4 under the last answer, whose 20 pt line ends 2 under its words,
-        // so the words end 6 over the row's foot as a closed header's do (`rhythm::block_edges`).
         let answers = crate::disclosure::reveal(s.knobs(), col().key("answers").w_full().pl(12.0).pt(8.0).pb(4.0).gap(12.0).children(items));
-        // Shutting, the answers' height drops now so the row springs at once, while they stay
-        // painted under its clip until the fold lands.
         c = c.child(if shutting { crate::disclosure::closing_holder(answers) } else { answers });
     }
     c
 }
-

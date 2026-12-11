@@ -1,4 +1,3 @@
-//! Lenient JSON parsing for projects, sessions, message parts, and transcript pages.
 
 use serde_json::Value;
 
@@ -105,8 +104,6 @@ pub fn parse_message(m: &Value) -> Option<Message> {
                 set_user_files(&id, files);
             }
             let text = s(&m["text"]);
-            // The mentions' offsets count from the user's own words (`request.ts`), which quotes
-            // lead since opencode#66247.
             let (text, aligned) = quoted_text(&id, text, &m["metadata"]);
             crate::mention::record(&id, &text, m);
             if !aligned {
@@ -159,12 +156,6 @@ pub fn parse_message(m: &Value) -> Option<Message> {
     })
 }
 
-/// A user message's text as its bubble shows it (Desktop's `readPromptPresentation`): without
-/// the `Attached file:` lines and quotes it carries for the model, which show as cards over it
-/// (see `mention::user_path_attachments` and [`super::user_comments`]); the typed text when they
-/// aren't where Desktop puts them (`composer/request.ts`: the quotes before the user's words,
-/// the rest after them; everything after them before opencode#66247). False when it is the
-/// typed text, which the message's mention offsets don't index.
 fn quoted_text(id: &str, text: String, metadata: &Value) -> (String, bool) {
     let Some((display, comments)) = crate::quote::parse_metadata(metadata) else { return (text, true) };
     let refs = crate::mention::path_attachments(metadata).unwrap_or_default();
@@ -180,17 +171,12 @@ fn quoted_text(id: &str, text: String, metadata: &Value) -> (String, bool) {
     }
 }
 
-/// Messages in chronological order from one `desc` page.
 pub fn parse_messages(v: &Value) -> Vec<Message> {
     let mut list: Vec<&Value> = v["data"].as_array().into_iter().flatten().collect();
-    // By `time.created`, then id. A steered prompt keeps the id it was sent with but takes its
-    // delivery time, so it sorts after the work it waited behind, as the server orders it.
     list.sort_by(|a, b| (i(&a["time"]["created"]), a["id"].as_str()).cmp(&(i(&b["time"]["created"]), b["id"].as_str())));
     list.into_iter().filter_map(parse_message).collect()
 }
 
-/// Owned variant of [`parse_messages`]: drops each message's JSON value immediately after its
-/// parts and base64 attachments are decoded so large inline screenshots aren't held twice in RAM.
 pub fn parse_messages_owned(mut v: Value) -> Vec<Message> {
     let mut list = v.get_mut("data").and_then(Value::as_array_mut).map(std::mem::take).unwrap_or_default();
     drop(v);

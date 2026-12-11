@@ -1,7 +1,4 @@
-//! Windows' Authenticode check of a downloaded file (`WinVerifyTrust`, the same policy Explorer
-//! and SmartScreen apply), and the signer's name from its certificate.
 #![cfg(windows)]
-// Windows' trust API is unsafe by nature; each block says what it relies on.
 #![allow(unsafe_code)]
 
 use std::os::windows::ffi::OsStrExt;
@@ -19,17 +16,14 @@ use windows_sys::Win32::Security::WinTrust::{
     WTD_STATEACTION_VERIFY, WTD_UI_NONE, WTHelperGetProvSignerFromChain, WTHelperProvDataFromStateData, WinVerifyTrust,
 };
 
-/// `TRUST_E_NOSIGNATURE`: the file carries no signature.
 const TRUST_E_NOSIGNATURE: i32 = 0x800B_0100_u32 as i32;
 
-/// The name of the file's trusted signer, or why Windows doesn't trust it.
 pub fn signer(path: &Path) -> Result<String, String> {
     let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
     let mut file = WINTRUST_FILE_INFO { cbStruct: size_of::<WINTRUST_FILE_INFO>() as u32, pcwszFilePath: wide.as_ptr(), ..Default::default() };
     let mut data = WINTRUST_DATA {
         cbStruct: size_of::<WINTRUST_DATA>() as u32,
         dwUIChoice: WTD_UI_NONE,
-        // Revocation needs the network and the release's certificate is checked by name below.
         fdwRevocationChecks: WTD_REVOKE_NONE,
         dwUnionChoice: WTD_CHOICE_FILE,
         dwStateAction: WTD_STATEACTION_VERIFY,
@@ -38,11 +32,9 @@ pub fn signer(path: &Path) -> Result<String, String> {
     };
     data.Anonymous.pFile = &mut file;
     let mut action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
-    // SAFETY: `data` and `file` (and the path they point at) outlive the call; no window.
     let status = unsafe { WinVerifyTrust(core::ptr::null_mut(), &mut action, (&raw mut data).cast()) };
     let name = (status == 0).then(|| signer_name(data.hWVTStateData)).flatten();
     data.dwStateAction = WTD_STATEACTION_CLOSE;
-    // SAFETY: closes the state the verify call opened, with the same structures.
     unsafe { WinVerifyTrust(core::ptr::null_mut(), &mut action, (&raw mut data).cast()) };
     match status {
         0 => name.ok_or_else(|| "its signer couldn't be read".to_owned()),
@@ -51,15 +43,9 @@ pub fn signer(path: &Path) -> Result<String, String> {
     }
 }
 
-/// The name on the signature embedded in `path`, when its certificate chains to a root Windows
-/// trusts. Unlike [`signer`] it doesn't hash the file, so it's quick enough for startup: it says
-/// who signed a build, not that the file is intact. The certificate's validity period isn't
-/// checked, since Artifact Signing certificates last days and only the signature's timestamp
-/// keeps them valid.
 pub fn embedded_signer(path: &Path) -> Option<String> {
     let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
     let (mut encoding, mut store, mut msg): (u32, HCERTSTORE, *mut core::ffi::c_void) = (0, core::ptr::null_mut(), core::ptr::null_mut());
-    // SAFETY: `wide` is a NUL-terminated path that outlives the call; the out-pointers are ours.
     let found = unsafe {
         CryptQueryObject(
             CERT_QUERY_OBJECT_FILE,
@@ -78,9 +64,7 @@ pub fn embedded_signer(path: &Path) -> Option<String> {
     if found == 0 {
         return None;
     }
-    // SAFETY: `store` and `msg` are the open signature's, closed right after.
     let name = unsafe { trusted_signer(store, msg, encoding) };
-    // SAFETY: closes what CryptQueryObject opened.
     unsafe {
         CryptMsgClose(msg);
         CertCloseStore(store, 0);
@@ -88,17 +72,12 @@ pub fn embedded_signer(path: &Path) -> Option<String> {
     name
 }
 
-/// The signer's certificate of the signed message `msg`, from its certificates `store`, named
-/// when it chains to a trusted root.
 unsafe fn trusted_signer(store: HCERTSTORE, msg: *mut core::ffi::c_void, encoding: u32) -> Option<String> {
-    // SAFETY: every pointer comes from the open message and store; each context is freed before
-    // returning.
     unsafe {
         let mut size = 0u32;
         if CryptMsgGetParam(msg, CMSG_SIGNER_CERT_INFO_PARAM, 0, core::ptr::null_mut(), &mut size) == 0 {
             return None;
         }
-        // u64 words keep CERT_INFO aligned.
         let mut info = vec![0u64; (size as usize).div_ceil(8)];
         if CryptMsgGetParam(msg, CMSG_SIGNER_CERT_INFO_PARAM, 0, info.as_mut_ptr().cast(), &mut size) == 0 {
             return None;
@@ -121,17 +100,13 @@ unsafe fn trusted_signer(store: HCERTSTORE, msg: *mut core::ffi::c_void, encodin
     }
 }
 
-/// The certificate's subject name as [`signer`] and [`embedded_signer`] report it.
 unsafe fn cert_name(cert: *const CERT_CONTEXT) -> Option<String> {
     let mut buf = [0u16; 512];
-    // SAFETY: `cert` is a live certificate context; `buf` is ours.
     let n = unsafe { CertGetNameStringW(cert, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, core::ptr::null(), buf.as_mut_ptr(), buf.len() as u32) } as usize;
     (n > 1).then(|| String::from_utf16_lossy(&buf[..n - 1]))
 }
 
 fn signer_name(state: HANDLE) -> Option<String> {
-    // SAFETY: `state` is the open verify state; the helpers return pointers into it, read before
-    // it closes.
     unsafe {
         let prov = WTHelperProvDataFromStateData(state);
         if prov.is_null() {

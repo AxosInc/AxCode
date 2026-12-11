@@ -1,11 +1,3 @@
-//! Bounded wake queue and version-keyed persisted listener set for waking Chromium-suspended
-//! MV3 extension service workers on user-initiated clicks (`action.onClicked`,
-//! `contextMenus.onClicked`, `notifications.onClicked`, `notifications.onClosed`).
-//!
-//! Matches official Electron's `worker-events.ts` (`startWorkerForScope`) semantics while
-//! enforcing strict per-extension count + byte bounds, 10 s TTL, zero duplicate delivery,
-//! listener-set gating (never wakes an extension that never registered a listener), and
-//! immediate fail-closed cleanup on disable, uninstall, or failed integrity verification.
 
 #![forbid(unsafe_code)]
 
@@ -50,7 +42,6 @@ struct PendingQueue {
 #[derive(Default)]
 pub(super) struct SwWakeState {
     storage_dir: Option<PathBuf>,
-    /// `ext_id -> (manifest_version, set of wakeable event names the SW subscribed to)`.
     known_listeners: HashMap<String, (String, HashSet<String>)>,
     pending: HashMap<String, PendingQueue>,
 }
@@ -60,8 +51,6 @@ impl SwWakeState {
         Self { storage_dir, known_listeners: HashMap::new(), pending: HashMap::new() }
     }
 
-    /// Loads persisted wakeable listener names for `(ext_id, version)` on extension registration
-    /// (dropping stale data if the extension version changed).
     pub fn configure_extension(&mut self, ext_id: &str, version: &str) {
         if !is_valid_ext_id(ext_id) {
             return;
@@ -84,8 +73,6 @@ impl SwWakeState {
         self.known_listeners.insert(ext_id.to_owned(), (version.to_owned(), loaded));
     }
 
-    /// Updates `known_listeners` when a `SessionKind::ServiceWorker` adds or removes a wakeable
-    /// listener, persisting the exact version-keyed set to disk.
     pub fn record_sw_listener(&mut self, ext_id: &str, version: &str, event: &str, listen: bool) {
         if !is_valid_ext_id(ext_id) || !is_wakeable_event(event) {
             return;
@@ -108,9 +95,6 @@ impl SwWakeState {
         }
     }
 
-    /// Queues `(event, args)` if `ext_id`'s service worker is known to listen for `event` and the
-    /// payload fits within `MAX_PENDING_BYTES_PER_EXT`. Returns `true` when queued and the caller
-    /// should trigger `ServiceWorker.startWorker`.
     pub fn enqueue_if_listening(&mut self, ext_id: &str, event: &str, args: Vec<Value>) -> bool {
         if !is_valid_ext_id(ext_id) || !is_wakeable_event(event) {
             return false;
@@ -158,8 +142,6 @@ impl SwWakeState {
         true
     }
 
-    /// Atomically pops and returns all non-expired queued events for `(ext_id, event)` so each
-    /// event is delivered at most once (zero duplicate delivery).
     pub fn take_matching(&mut self, ext_id: &str, event: &str) -> Vec<(String, Vec<Value>)> {
         let Some(queue) = self.pending.get_mut(ext_id) else {
             return Vec::new();
@@ -188,8 +170,6 @@ impl SwWakeState {
         matched
     }
 
-    /// Immediately drops queued events and listener records for `ext_id` (on disable, uninstall,
-    /// or failed integrity verification). Removes the persisted file when `remove_persisted`.
     pub fn remove_extension(&mut self, ext_id: &str, remove_persisted: bool) {
         self.pending.remove(ext_id);
         self.known_listeners.remove(ext_id);

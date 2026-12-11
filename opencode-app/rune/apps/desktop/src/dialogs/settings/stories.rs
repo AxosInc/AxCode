@@ -1,6 +1,3 @@
-//! The storybook's Settings > Page story: the whole screen with its Back to app button. B presses
-//! the button (it closes the page in the real app), R replays. And a scene per page
-//! (`--scene settings-<page>`), plus settings search and a shortcut being recorded.
 
 use rune::{El, col};
 
@@ -19,8 +16,6 @@ fn view(s: &App, p: &Pal) -> El {
     col().key("settings-story").w(1056.0).h(640.0).fill(p.bg_base).child(crate::settings::page(s, p, (1056.0, 640.0)))
 }
 
-/// Settings › Interface layout over the whole window, at rest in top tabs: S and T switch to
-/// side tabs and back, and each tab flies between the titlebar and the sidebar under the page.
 pub const LAYOUT_KEYS: &[Trigger] = &[
     replay(|s, _| {
         crate::open_scene(s);
@@ -58,14 +53,12 @@ fn providers_with_accounts(s: &mut App) {
     );
 }
 
-/// The open session behind Settings, on `page`.
 fn on(s: &mut App, page: Page) {
     crate::open_scene(s);
     s.finish_stream();
     s.open_settings_at(page);
 }
 
-// Settings with the sidebar hidden, and each page.
 rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
     ("settings-sidebar-closed", |s| {
         crate::open_scene(s);
@@ -75,15 +68,12 @@ rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
         s.open_settings();
     }),
     ("settings-providers", |s| on(s, Page::Providers)),
-    // Providers with the Console signed in (Zen, Go and a workspace share its account) and
-    // Anthropic on two accounts: each row has its own account menu.
     ("settings-providers-accounts", |s| {
         on(s, Page::Providers);
         providers_with_accounts(s);
     }),
     ("settings-models", |s| on(s, Page::Models)),
     ("settings-extensions", |s| on(s, Page::Extensions)),
-    // Extensions > Plugins matching official `app-dialog-settings--plugins` story (#64511).
     ("settings-extensions-plugins", |s| {
         use opencode_kit::model::{PluginFeatures, PluginInfo, PluginSource, PluginState};
         on(s, Page::Extensions);
@@ -104,12 +94,10 @@ rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
     ("settings-projects", |s| on(s, Page::Projects)),
     ("settings-worktrees", |s| on(s, Page::Worktrees)),
     ("settings-preferences", |s| on(s, Page::General)),
-    // Preferences with new sessions in a new worktree of the current project.
     ("settings-new-session-worktree", |s| {
         on(s, Page::General);
         s.settings.worktree = crate::settings::Worktree::New;
     }),
-    // Preferences with new sessions in the server's default directory, as it reported it.
     ("settings-new-session-directory", |s| {
         on(s, Page::General);
         s.settings.start_in = crate::settings::StartIn::Directory;
@@ -122,14 +110,12 @@ rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
     ("settings-server", |s| on(s, Page::Servers)),
     ("settings-experimental", |s| on(s, Page::Experimental)),
     ("settings-about", |s| on(s, Page::About)),
-    // Settings search for "notif": its results in the rail, Preferences beside them.
     ("settings-search", |s| {
         on(s, Page::General);
         let sp = s.kernel.slots.get_mut(&super::SETTINGS_PAGES);
         sp.find.query = rune::TextEdit::new("notif");
         sp.find.query.focused = true;
     }),
-    // A result opened: Appearance with its Theme row lit, the results still in the rail.
     ("settings-search-opened", |s| {
         on(s, Page::General);
         s.kernel.slots.get_mut(&super::SETTINGS_PAGES).find.query = rune::TextEdit::new("theme");
@@ -138,12 +124,10 @@ rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
             crate::settings::search::open(s, &e, &mut rune::Tx::default());
         }
     }),
-    // Shortcuts recording Auto-accept permissions' chord.
     ("settings-shortcut-recording", |s| {
         on(s, Page::Shortcuts);
         s.kernel.slots.get_mut(&super::SETTINGS_PAGES).shortcuts.capture = crate::settings::pages::shortcuts::Capture::Recording { id: "permissions.autoaccept".into(), prefix: Vec::new() };
     }),
-    // Providers disconnect confirmation dialog.
     ("provider-disconnect", |s| {
         s.open_settings_at(Page::Providers);
         super::pages::providers::step_accounts(

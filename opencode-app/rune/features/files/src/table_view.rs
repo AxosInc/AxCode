@@ -1,6 +1,3 @@
-//! The file panel's decoded table, `ArtifactTable` in `gui-plugins/src/file/artifact-view.tsx`.
-//! Cell content is plain text. The copy button copies that same value, including embedded
-//! quotes and newlines; neither drawing nor copying interprets formulas or markup.
 
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -19,9 +16,6 @@ fn column_width(chars: u8) -> f32 {
     48.0 + 7.5 * f32::from(chars)
 }
 
-/// Search supplies marks in decoded cell bytes for this immutable table. Only mounted cells
-/// ask for paint. `marks` receives the document identity so results from a previous read can
-/// be discarded, even when a new document has the same number of rows and columns.
 pub(crate) fn view<H: 'static>(
     sid: &str,
     path: &str,
@@ -115,8 +109,6 @@ pub(crate) fn view<H: 'static>(
                     })
             },
         )
-        // A row's key is its index's alone (`row_key`), so no list of this count ever keys
-        // differently.
         .virtual_rows_version(());
     col()
         .key(key)

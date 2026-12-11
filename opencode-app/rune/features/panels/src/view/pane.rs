@@ -1,4 +1,3 @@
-//! Single pane frame (`pane_box`): memoized tab bar, active panel/launcher content, and empty state.
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -77,8 +76,6 @@ pub(crate) fn pane_box<H: PanelsHost + 'static>(
     } else if let Some(selected) = held.or_else(|| pane_active.as_deref().and_then(|k| reg.entry(k))) {
         render_selected_panel(host, p, reg, pane, pane_size, env_scale, selected)
     } else if !stored.all.is_empty() && routed_unlisted(host) {
-        // Desktop lists a restored tab hidden while its plugin loads the session's store (`btw/renderer.tsx`):
-        // no tab is drawn and the pane stays blank; the placeholder is for a strip that stores no tab.
         col().key("side-pending").w_full().grow(1.0).min_h(0.0)
     } else {
         empty_pane_view(p)
@@ -91,7 +88,6 @@ pub(crate) fn pane_box<H: PanelsHost + 'static>(
         .min_h(0.0)
         .on_background_press(move |s: &mut H| focus_pane_background(s, pane))
         .child(bar)
-        // `tabs.css:589`: `border-bottom: 0.5px solid border-base`, a device pixel of room.
         .child(rune::rule(0.5, p.border))
         .child(content)
 }
@@ -207,10 +203,7 @@ fn render_selected_panel(
         .child(panel_el)
 }
 
-/// A pane that shows nothing (`side-region.tsx`'s empty state): OpenCode's mark, 56 wide at 10%,
-/// over "Select a file to open" in `text-weak`, raised a little off centre.
 fn empty_pane_view(p: &Pal) -> El {
-    // `Mark` on its 16 by 20 grid at 3.5x: the O in `icon-strong-base`, its shadow in `icon-weak-base`.
     let u = 3.5;
     let bar = |x: f32, y: f32, w: f32, h: f32, c: Color| el().absolute(x * u, y * u).size(w * u, h * u).fill(c);
     let mark = el()
@@ -229,11 +222,9 @@ fn empty_pane_view(p: &Pal) -> El {
         .min_h(0.0)
         .center()
         .px(24.0)
-        // `pt-2`, `-mt-4` and `pb-42` centre the group at (height - 192) / 2.
         .pb(8.0 + 16.0 + 168.0)
         .gap(24.0)
         .child(mark)
-        // Desktop's line box measures 25.2 (14 at 1.8).
         .child(
             text(opencode_i18n::t!("session.files.selectToOpen"))
                 .font(rune::TextStyle::new(14.0, 400.0).lh(25.2))

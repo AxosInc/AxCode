@@ -1,7 +1,3 @@
-//! The storybook's Sidebar › Rename and menus story: each right-click menu beside the title it's
-//! on, a title being renamed in each place, and Delete's confirmation. Native menus never draw
-//! headless, so the menus are drawn copies; M opens the real one, N lights its next item, E
-//! starts the rename, D asks to delete, R replays.
 
 use rune::{El, Play, PopupAnchor, Tx, col, el, row};
 
@@ -30,7 +26,6 @@ fn spot(v: usize) -> Spot {
     }
 }
 
-/// The session the story is on: the open one, which is the first tab's.
 fn first(s: &App) -> String {
     match &*s.route {
         Route::Session { id, .. } => s.root_of(id).to_owned(),
@@ -58,7 +53,6 @@ fn open(s: &mut App, _: &mut Play<App>) {
     }
 }
 
-/// Starts the rename; `retitle` types a new title first, as a person would.
 fn start(s: &mut App, retitle: bool) {
     let t = Target::active(s, &first(s), spot(*s.fixture_run.variant));
     s.begin_rename(&t);
@@ -101,7 +95,6 @@ pub fn view(s: &App, p: &Pal) -> El {
     col().key("story-menus").w_full().max_w(820.0).child(stage)
 }
 
-/// The sidebar's tabs, as the app draws them.
 fn tabs(s: &App, p: &Pal, menu: Option<El>) -> El {
     let list = view::tab_strip(s, p, "story-tabs", rune_kit::shell::TabOrientation::Vertical, None, None);
     let side = col().key("story-sidebar").w(*s.sidebar_w).h(280.0).pt(8.0).pl(11.0).pr(3.0).fill(p.bg_deep).radius(10.0).child(list);
@@ -131,7 +124,6 @@ fn header(s: &App, p: &Pal, menu: Option<El>) -> El {
     place(stage, menu, 44.0, 150.0)
 }
 
-/// `menu` hanging from (`x`, `y`) of the stage.
 fn place(stage: El, menu: Option<El>, y: f32, x: f32) -> El {
     match menu {
         Some(m) => stage.child(m.absolute(x, y)),

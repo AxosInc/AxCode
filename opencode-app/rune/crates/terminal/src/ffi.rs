@@ -1,5 +1,3 @@
-//! Raw C ABI types and constants for `libghostty-vt` (`v1.4.0`, commit `83fb95624b`).
-//! Function declarations live in [`crate::ffi_fns`].
 
 #![allow(non_camel_case_types, dead_code)]
 
@@ -125,8 +123,6 @@ pub struct GhosttyStyle {
 
 impl Default for GhosttyStyle {
     fn default() -> Self {
-        // SAFETY: `GhosttyStyle` is a `#[repr(C)]` POD struct of integers, bools, and C unions
-        // for which all-zeros is a valid bit pattern.
         let mut s: Self = unsafe { std::mem::zeroed() };
         s.size = std::mem::size_of::<Self>();
         s
@@ -161,8 +157,6 @@ pub struct GhosttyPoint {
 
 impl GhosttyPoint {
     pub fn new(tag: c_int, x: u16, y: u32) -> Self {
-        // SAFETY: `GhosttyPoint` is a `#[repr(C)]` POD struct of integers and a C union for
-        // which all-zeros is a valid bit pattern.
         let mut p: Self = unsafe { std::mem::zeroed() };
         p.tag = tag;
         p.value.coordinate = GhosttyPointCoordinate { x, y };
@@ -507,8 +501,6 @@ pub struct GhosttyRenderStateCursor {
 
 impl Default for GhosttyRenderStateCursor {
     fn default() -> Self {
-        // SAFETY: `GhosttyRenderStateCursor` is a `#[repr(C)]` POD struct of integers and bools
-        // for which all-zeros is a valid bit pattern.
         let mut c: Self = unsafe { std::mem::zeroed() };
         c.size = std::mem::size_of::<Self>();
         c
@@ -528,8 +520,6 @@ pub struct GhosttyRenderStateColors {
 
 impl Default for GhosttyRenderStateColors {
     fn default() -> Self {
-        // SAFETY: `GhosttyRenderStateColors` is a `#[repr(C)]` POD struct of integers and bools
-        // for which all-zeros is a valid bit pattern.
         let mut c: Self = unsafe { std::mem::zeroed() };
         c.size = std::mem::size_of::<Self>();
         c
@@ -674,7 +664,6 @@ pub struct GhosttyMouseEncoderSize {
     pub padding_left: u32,
 }
 
-/// A search over a terminal's screens and scrollback (`vt/search.h`).
 pub type GhosttySearch = *mut c_void;
 
 pub const GHOSTTY_SEARCH_DATA_TOTAL_MATCHES: c_int = 2;

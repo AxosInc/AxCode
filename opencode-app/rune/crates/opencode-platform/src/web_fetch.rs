@@ -1,14 +1,3 @@
-//! A plain web GET for pictures a reply shows from the web (a markdown image's URL, a link's
-//! favicon), as Desktop's renderer loads an `<img>`: no credentials, a short timeout, at most
-//! 8 MB, strictly globally routable public destinations (blocking loopback, RFC 1918 LAN,
-//! CGNAT, link-local/cloud IMDS `169.254.169.254`, ULA, private DNS suffixes, redirects to
-//! private addresses, and DNS rebinding), and only a successful reply counts.
-//!
-//! As the browser's cache does for Desktop, a picture read once is kept for the process (up to
-//! 256 of them and 32 MB), so the timeline's sources chip and the Sources panel, each with its own
-//! image store, read a favicon off the network once; a second reader of a URL still being read
-//! waits for that read rather than starting its own. One agent serves every read, so its TLS
-//! setup and connections are shared.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
@@ -24,10 +13,8 @@ const MAX_REDIRECTS: usize = 5;
 #[derive(Default)]
 struct Cache {
     done: HashMap<String, Arc<[u8]>>,
-    /// Oldest first, for eviction.
     order: VecDeque<String>,
     bytes: usize,
-    /// URLs being read now.
     reading: Vec<String>,
 }
 
@@ -106,8 +93,6 @@ fn resolve_redirect(current: &str, location: &str) -> Option<String> {
     {
         return Some(loc.to_owned());
     }
-    // Reject non-HTTP(S) schemes (e.g. `file:`, `ftp:`, `javascript:`, `gopher:`) rather than
-    // concatenating them onto `current` as a relative path.
     if let Some(colon) = loc.find(':')
         && loc[..colon].bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
         && loc.as_bytes()[0].is_ascii_alphabetic()

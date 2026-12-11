@@ -1,5 +1,3 @@
-//! `Audio` service: bidirectional audio — OS text-to-speech synthesis, voice enumeration,
-//! clip & in-memory buffer playback with pause/resume, and supervised microphone capture.
 
 use std::rc::Rc;
 
@@ -99,8 +97,6 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
         list_input_devices(done)
     })?;
 
-    // Register ONE per-VM StartCapture and ONE per-VM StopCapture async bridge slot so repeated
-    // StartCaptureAsync calls allocate zero AsyncBridge slots, zero Rust closures, and zero evals.
     let holder = ctx.new_object(2);
     let v_cap = vmx.clone();
     async_method(ctx, holder, "rawStart", move |ctx, args, done| {
@@ -175,7 +171,6 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     Ok(())
 }
 
-/// Active VM id from `Vmx` directly (never `half.adopted_vm`, which lags during setup/reload).
 fn current_vm(vmx: &Vmx) -> Option<u64> {
     let vm = vmx.vm.get();
     (vm != 0).then_some(vm)

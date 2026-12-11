@@ -1,5 +1,3 @@
-//! The storybook's Composer › History story: the composer is empty over three sent prompts, then
-//! ↑ ↑ ↑ walks back to the oldest and ↓ ↓ ↓ returns to the empty draft. R replays.
 
 use rune::{Key, KeyEvent, Mods, Play, Step, TextEdit, Tx};
 

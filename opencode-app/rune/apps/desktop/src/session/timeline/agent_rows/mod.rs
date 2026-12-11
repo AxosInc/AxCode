@@ -1,5 +1,3 @@
-//! Desktop host adapter for `opencode-feature-timeline-extras::agent_rows`
-//! (`features/timeline-extras`).
 
 pub use opencode_feature_timeline_extras::agent_rows::*;
 

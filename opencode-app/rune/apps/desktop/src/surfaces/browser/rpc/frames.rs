@@ -1,5 +1,3 @@
-//! Per-tab frame tree, out-of-process iframe (OOPIF), extension exclusion, and main-world
-//! `contextId` tracking for `experimental.browser` v4 (`chromium.ts:524, 990-1060, 2031-2085`).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -10,11 +8,8 @@ pub const MAX_TRACKED_FRAMES: usize = 256;
 
 #[derive(Default)]
 pub(super) struct FrameEventEffects {
-    /// Newly attached non-extension OOPIF `sessionId`s to bootstrap (`Page`/`Runtime`/`Target`).
     pub enable_sessions: Vec<String>,
-    /// Newly detected extension OOPIF `sessionId`s to immediately detach via `Target.detachFromTarget`.
     pub detach_sessions: Vec<String>,
-    /// True when the top-level main frame navigated or reloaded (signals a generation bump).
     pub main_navigated: bool,
 }
 
@@ -26,41 +21,24 @@ pub(super) enum EvalTargetError {
 #[derive(Default)]
 pub(super) struct TabFrameState {
     pub main_frame_id: Option<String>,
-    /// Last observed `loaderId` of the top-level main frame so same-URL reloads bump `generation`
-    /// even when `#274` drops `Page.*` events while extensions are active.
     pub main_loader_id: Option<String>,
     pub frame_urls: BTreeMap<String, String>,
     pub frame_parents: HashMap<String, String>,
     pub frame_names: HashMap<String, String>,
-    /// Flattened CDP `sessionId` for each out-of-process iframe (`frame_id -> session_id`).
     pub frame_sessions: HashMap<String, String>,
-    /// Extension iframe targets (`session_id -> frame_id`), excluded from agent access.
     pub extension_sessions: HashMap<String, String>,
-    /// Frame IDs showing extension documents (or descending from an extension frame).
     pub extension_frames: HashSet<String>,
-    /// Default main-world execution context per frame (`frame_id -> (context_id, session_id)`).
     pub main_contexts: HashMap<String, (i64, Option<String>)>,
-    /// Targets (`None` = top-level, `Some(sid)` = OOPIF) whose current live frame set exceeded
-    /// [`MAX_TRACKED_FRAMES`]; recomputed on every `ingest_frame_tree` rebuild so navigating away
-    /// from a 257-frame page recovers cleanly instead of permanently bricking the tab.
     overflow_targets: HashSet<Option<String>>,
-    /// Fail-closed flag (`!overflow_targets.is_empty()` or live overflow during event ingestion).
     pub frame_cap_exceeded: bool,
-    /// Top-level `Runtime.executionContextsCleared` and main-frame `Page.frameNavigated` events seen:
-    /// a back/forward waits for the commit's own events (`exec::nav`), each of which bumps the
-    /// tab's generation when it lands.
     pub main_contexts_cleared: u64,
     pub main_frame_navigations: u64,
-    /// Main-frame `Page.navigatedWithinDocument` events seen: a same-document back/forward's own
-    /// commit, which bumps nothing but the address.
     pub main_same_document_navigations: u64,
 }
 
 impl TabFrameState {
     fn record_frame_url(&mut self, fid: &str, url: &str, target: Option<&str>) -> bool {
         if let Some(existing) = self.frame_urls.get_mut(fid) {
-            // Never overwrite a committed URL with Chromium's empty `""` cross-process stub
-            // from an ancestor target's `Page.getFrameTree` (real blank frames report `"about:blank"`).
             if !url.is_empty() || existing.is_empty() {
                 *existing = url.to_owned();
             }
@@ -75,7 +53,6 @@ impl TabFrameState {
         true
     }
 
-    /// Ingests one CDP event for this tab and returns required driver effects.
     pub fn ingest_cdp_event(
         &mut self,
         method: &str,
@@ -84,8 +61,6 @@ impl TabFrameState {
     ) -> FrameEventEffects {
         let mut eff = FrameEventEffects::default();
         match method {
-            // The engine took this frame out of the agent's reach (no URL is sent): drop it, its
-            // descendants, its session and its contexts from this routing cache.
             "Rune.frameExcluded" => {
                 if let Some(fid) = params.get("frameId").and_then(Value::as_str) {
                     let mut drop_ids = vec![fid.to_owned()];
@@ -177,8 +152,6 @@ impl TabFrameState {
                     if extension_origin(url) {
                         self.extension_frames.insert(fid.to_owned());
                         self.main_contexts.remove(fid);
-                        // Move sessionId into `extension_sessions` AND detach so child frames
-                        // spawned inside this extension OOPIF cannot fall back to `main_frame_id`.
                         if let Some(sid) = self.frame_sessions.remove(fid) {
                             self.extension_sessions.insert(sid.clone(), fid.to_owned());
                             eff.detach_sessions.push(sid);
@@ -265,8 +238,6 @@ impl TabFrameState {
                 }
             }
             "Page.frameDetached" => {
-                // Ignore `"swap"` detachments: Chromium emits `reason: "swap"` on the parent
-                // session when an iframe transitions into an out-of-process target (OOPIF).
                 if params.get("reason").and_then(Value::as_str) == Some("swap") {
                     return eff;
                 }
@@ -329,11 +300,6 @@ impl TabFrameState {
         eff
     }
 
-    /// Rebuilds the tracked frame set for `session_id` (`None` = top-level in-process frames,
-    /// `Some(sid)` = OOPIF `sid`'s frames) from a live `Page.getFrameTree` reply: prunes removed
-    /// frames, recomputes `frame_cap_exceeded` from the current live tree (preventing permanent
-    /// bricking or stale denied-URL poisoning when `#274` drops `Page.*` events), and returns
-    /// `true` when the top-level main frame's `loaderId` changed (same-URL reload).
     pub fn ingest_frame_tree(&mut self, tree: &Value, session_id: Option<&str>) -> bool {
         let Some(root) = tree.get("frameTree") else { return false };
         let mut walked: Vec<(String, String, Option<String>, String, Option<String>, bool)> = Vec::new();
@@ -353,9 +319,6 @@ impl TabFrameState {
             self.main_frame_id = Some(root_fid.clone());
         }
 
-        // Prune frames owned by `session_id` that disappeared from the live tree while preserving
-        // frames belonging to other CDP sessions (OOPIFs when `session_id == None`, or top-level
-        // and sibling OOPIFs when `session_id == Some(sid)`).
         let live_ids: HashSet<&str> = walked.iter().map(|(fid, ..)| fid.as_str()).collect();
         let stale: Vec<String> = self
             .frame_urls
@@ -382,8 +345,6 @@ impl TabFrameState {
         self.overflow_targets.remove(&target_key);
         let mut target_overflowed = false;
         for (fid, url, pid, name, _, walked_ext) in walked {
-            // Skip OOPIF stubs inside the top-level tree whose session is already owned by a child
-            // OOPIF target, except preserve parent/name links and never clobber committed URLs.
             let owned_by_other_oopif = session_id.is_none() && self.frame_sessions.contains_key(&fid);
             let is_ext = walked_ext || self.extension_frames.contains(&fid);
             if !self.record_frame_url(&fid, &url, session_id) {
@@ -415,8 +376,6 @@ impl TabFrameState {
         main_reloaded
     }
 
-    /// Nearest ancestor CDP `sessionId` owning `frame_id` (`None` = top-level target), matching
-    /// official `sessionFor` (`packages/gui-plugins/src/browser/chromium.ts`).
     pub fn session_for(&self, frame_id: &str) -> Option<String> {
         let mut cur = Some(frame_id);
         for _ in 0..=self.frame_parents.len() {
@@ -429,8 +388,6 @@ impl TabFrameState {
         None
     }
 
-    /// Returns `(child_frame_id, parent_frame_id, parent_cdp_session)` from `start_frame` up to
-    /// the top-level document for mapping iframe-local rects to page coordinates (`chromium.ts`).
     pub fn ancestor_owners(&self, start_frame: Option<&str>) -> Vec<(String, String, Option<String>)> {
         let Some(mut cur) = start_frame.map(str::to_owned) else {
             return Vec::new();
@@ -447,7 +404,6 @@ impl TabFrameState {
         out
     }
 
-    /// Returns unique active non-extension OOPIF CDP `sessionId`s tracked on this tab.
     pub fn oopif_sessions(&self) -> Vec<String> {
         let mut seen = HashSet::new();
         let mut out = Vec::new();
@@ -459,9 +415,6 @@ impl TabFrameState {
         out
     }
 
-    /// Returns all known document URLs in this tab (main document + all in-process & OOPIF
-    /// subframes, including `about:blank`), sorted and deduplicated. Fails closed when the tab
-    /// overflowed [`MAX_TRACKED_FRAMES`] so a 257th iframe cannot evade server authorization.
     pub fn source_urls(&self, main_url: &str) -> Result<Vec<String>, String> {
         if self.frame_cap_exceeded {
             return Err(format!(
@@ -482,10 +435,6 @@ impl TabFrameState {
         Ok(urls)
     }
 
-    /// Resolves an optional `frameID` into `(pinned_context_id, cdp_session_id)`.
-    /// When `require_pinned` is `true` (`engine_agent_tools`), fails closed with
-    /// [`EvalTargetError::DocumentChanged`] whenever the main-world `contextId` is not known
-    /// (never silently falling back to an unpinned `Runtime.evaluate`).
     pub fn resolve_eval_target(
         &self,
         frame_id: Option<&str>,
@@ -538,8 +487,6 @@ impl TabFrameState {
         Ok((None, None))
     }
 
-    /// Returns the agent-visible frame list (main frame + in-process children + cross-site OOPIFs),
-    /// excluding extension frames and their descendants.
     pub fn agent_frames(&self, main_url: &str) -> Vec<Value> {
         let mut out = Vec::new();
         let main_id = self.main_frame_id.as_deref();

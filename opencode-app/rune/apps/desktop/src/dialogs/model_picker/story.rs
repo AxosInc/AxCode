@@ -1,10 +1,3 @@
-//! The storybook's `Pickers/Model picker`: Desktop's model dialog with several providers, one
-//! model under three of them, and three recent models under Recent. Its group headers say the
-//! providers' names ("Anomaly / RITB"), as the live list's do. Its Efforts variant opens the lit
-//! model's flyout beside it; its Favorite variant stars one model, so Favorites leads the list.
-//! Its Starred variants add Nimbus 3 under three providers with the free one starred: under
-//! Favorites with no search, by provider with a search, and with ⌘F starring a second as it
-//! searches. R replays; O opens or closes the flyout; F presses ⌘F on the lit model.
 
 use crate::pickers::{EffortFlyout as _, PickerHost as _};
 use rune::Play;
@@ -28,10 +21,8 @@ const VARIANTS: &[(&str, usize)] = &[
     ("Starred", 5), ("Starred, searched", 6), ("Starred, ⌘F searching", 7),
 ];
 
-/// The Starred variants' favorite: the free Nimbus 3, so its star sits beside Free.
 const STARRED: &str = "opencode:nimbus-3";
 
-/// ⌘F on the lit row, through the dialog's own keys.
 fn favorite_key(s: &mut App) {
     let ev = rune::KeyEvent { key: rune::Key::Command('f'), mods: rune::Mods { cmd: true, ..Default::default() } };
     s.picker_key(&ev, &mut rune::Tx::default());
@@ -64,7 +55,6 @@ fn open(s: &mut App, _: &mut Play<App>) {
         ]);
     }
     s.composer_ext.pickers.load_live(&models, &serde_json::json!([{"id": "build"}]));
-    // What the group headers say: `/api/provider`'s names, not the ids `/api/model` gives.
     s.composer_ext.pickers.load_providers(&serde_json::json!([
         { "id": "opencode", "name": "Anomaly / OpenCode" },
         { "id": "github-copilot", "name": "GitHub Copilot" },

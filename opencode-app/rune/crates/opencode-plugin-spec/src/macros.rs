@@ -1,23 +1,15 @@
-//! The two shapes the generated code repeats: string enums and records.
 
-/// A record the host decodes from, or encodes to, a plugin object through serde.
 pub trait Record {
-    /// The contract's name for it.
     const NAME: &'static str;
-    /// Its data keys, as JavaScript spells them.
     const FIELDS: &'static [&'static str];
-    /// Keys that hold JavaScript functions. Serde skips them; the host keeps them as references.
     const CALLBACKS: &'static [&'static str];
-    /// Keys that hold host objects. Serde skips them; the host attaches them itself.
     const HANDLES: &'static [&'static str];
 
-    /// Whether `key` belongs to the record. The host warns once per unknown key and ignores it.
     fn knows(key: &str) -> bool {
         Self::FIELDS.contains(&key) || Self::CALLBACKS.contains(&key) || Self::HANDLES.contains(&key)
     }
 }
 
-/// Implements [`Record`]: `impl_record!(Name, [fields], [callbacks], [handles])`.
 #[macro_export]
 #[doc(hidden)]
 macro_rules! impl_record {
@@ -31,8 +23,6 @@ macro_rules! impl_record {
     };
 }
 
-/// An enum of fixed strings: `parse`, `as_str`, `ALL`, serde as the string, and the first
-/// variant as the default.
 #[macro_export]
 #[doc(hidden)]
 macro_rules! string_enum {
@@ -60,10 +50,8 @@ macro_rules! string_enum {
         }
 
         impl $name {
-            /// Every value, in contract order.
             pub const ALL: &'static [$name] = &[$name::$first, $($name::$variant),*];
 
-            /// The contract's string.
             pub fn as_str(self) -> &'static str {
                 match self {
                     $name::$first => $first_value,
@@ -71,7 +59,6 @@ macro_rules! string_enum {
                 }
             }
 
-            /// The value for a contract string.
             #[allow(clippy::should_implement_trait)]
             pub fn parse(s: &str) -> Option<Self> {
                 match s {

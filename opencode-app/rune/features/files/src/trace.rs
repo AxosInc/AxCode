@@ -1,9 +1,3 @@
-//! `--files-trace <file>`: one JSON line for each file read that lands while it's given: when
-//! the change reached the app, when the read started and ended on its worker, how long the UI
-//! thread took to swap the text in, and the first frame drawn after it with its update and
-//! encode times, plus every frame drawn from the change on, so a late one shows. Times are µs
-//! from the first line's process anchor. It records; it never passes or fails anything, and
-//! without the flag every call is one check.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -27,7 +21,6 @@ fn out() -> Option<&'static (Sender<String>, Instant)> {
     OUT.get_or_init(|| {
         let path = arg("--files-trace")?;
         let (sender, lines) = std::sync::mpsc::channel::<String>();
-        // Written by a thread of its own: never a file write on the UI thread.
         rune::task::serve("files-trace", lines, move |line: String| {
             if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
                 drop(writeln!(f, "{line}"));
@@ -43,7 +36,6 @@ fn out() -> Option<&'static (Sender<String>, Instant)> {
 struct Pending {
     line: Value,
     from: Instant,
-    /// The code view's scroll key, to read where it shows after the swap.
     key: String,
 }
 
@@ -51,25 +43,20 @@ fn key(sid: &str, path: &str) -> String {
     format!("file-code-{sid}-{path}-scroll")
 }
 
-/// Where the code view under `key` is scrolled: the first and last line its virtual list built
-/// in its latest build (the lines on screen and the list's margin around them).
 fn scroll(key: &str) -> Option<[u32; 2]> {
     VIEWS.with(|v| v.borrow().get(key).map(|&(_, first, last)| [first, last]))
 }
 
-/// Whether `--files-trace` records, so a view adds its calls only then.
 pub fn on() -> bool {
     out().is_some()
 }
 
-/// A code view under `key` builds; the lines it builds next are this build's (`row`).
 pub fn view() {
     if on() {
         BUILD.with(|b| b.set(b.get() + 1));
     }
 }
 
-/// The code view under `key` built line `n`.
 pub fn row(key: &str, n: u32) {
     let build = BUILD.with(std::cell::Cell::get);
     VIEWS.with(|v| {
@@ -83,26 +70,19 @@ pub fn row(key: &str, n: u32) {
     });
 }
 
-/// Frame-trace hooks wired into [`opencode_code_view::CodeViewer::trace`].
 pub fn hooks() -> TraceHooks {
     TraceHooks { on, view, row }
 }
 
 thread_local! {
-    /// When each file's change reached the app, until its read lands.
     static CHANGED: RefCell<HashMap<(String, String), Instant>> = RefCell::new(HashMap::new());
-    /// Landed reads waiting for the frame that shows them.
     static PENDING: RefCell<Vec<Pending>> = const { RefCell::new(Vec::new()) };
-    /// Frames drawn since the oldest change still followed: (start, end, update ms, encode ms).
     static FRAMES: RefCell<Vec<(Instant, Instant, f64, f64)>> = const { RefCell::new(Vec::new()) };
-    /// Each code view's lines built in its latest build: (build, first, last).
     static VIEWS: RefCell<HashMap<String, (u64, u32, u32)>> = RefCell::new(HashMap::new());
     static BUILD: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-    /// Plugin VM calls run since the previous drawn frame (`--files-trace`).
     static PLUGIN: RefCell<Vec<Value>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Records one plugin VM call made during the current frame (`--files-trace`).
 pub fn plugin(plugin: &str, kind: &str, name: &str, args: &str, us: u64) {
     if !on() {
         return;
@@ -119,7 +99,6 @@ fn us(origin: Instant, at: Instant) -> u64 {
     at.saturating_duration_since(origin).as_micros() as u64
 }
 
-/// A change to `path` reached the app (`filesystem.changed`).
 pub fn changed(sid: &str, path: &str) {
     if out().is_none() {
         return;
@@ -129,7 +108,6 @@ pub fn changed(sid: &str, path: &str) {
     });
 }
 
-/// A read landed and its text was swapped in, from `swap` until now.
 pub fn landed(sid: &str, path: &str, attempt: u64, times: [Instant; 3], swap: Instant, doc: Option<&CodeDocState>) {
     let Some((_, origin)) = out() else { return };
     let end = Instant::now();
@@ -160,21 +138,17 @@ pub fn landed(sid: &str, path: &str, attempt: u64, times: [Instant; 3], swap: In
     PENDING.with(|p| p.borrow_mut().push(Pending { line, from: changed.unwrap_or(times[0]), key: key(sid, path) }));
 }
 
-/// A read landed and wasn't shown: `why` (a failed refresh kept the text, or a newer read
-/// follows).
 pub fn kept(sid: &str, path: &str, attempt: u64, why: &str) {
     let Some((sender, origin)) = out() else { return };
     CHANGED.with(|c| c.borrow_mut().remove(&(sid.to_owned(), path.to_owned())));
     drop(sender.send(json!({ "path": path, "attempt": attempt, "kept": why, "at_us": us(*origin, Instant::now()) }).to_string()));
 }
 
-/// Review dispatched a diff read for `sid` at `revision`.
 pub fn review_asked(sid: &str, revision: u64) {
     let Some((sender, origin)) = out() else { return };
     drop(sender.send(json!({ "review": "asked", "sid": sid, "revision": revision, "at_us": us(*origin, Instant::now()) }).to_string()));
 }
 
-/// Review landed a diff read for `sid` at `revision`, swapping on the UI thread since `swap`.
 pub fn review_landed(sid: &str, revision: u64, swap: Instant, files: usize) {
     let Some((_, origin)) = out() else { return };
     let end = Instant::now();
@@ -190,8 +164,6 @@ pub fn review_landed(sid: &str, revision: u64, swap: Instant, files: usize) {
     PENDING.with(|p| p.borrow_mut().push(Pending { line, from: swap, key: String::new() }));
 }
 
-/// Each frame a window ran (`on_frame_encoded`): the first drawn one after a swap completes its
-/// line.
 pub fn frame(f: &rune::FrameEncoded) {
     let Some((sender, origin)) = out() else { return };
     if f.outcome() != rune::FrameOutcome::Drawn {

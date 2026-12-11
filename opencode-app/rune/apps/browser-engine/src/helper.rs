@@ -1,10 +1,3 @@
-//! CEF subprocess handler (`HelperCefApp` + `HelperRenderProcessHandler`), shared by:
-//! - Windows: `RunWinMain` in `opencode-browser-engine.dll` (launched via CEF's sandboxed `bootstrap.exe`).
-//! - macOS / Linux: `opencode-browser-engine-helper` binary (macOS initializes `libcef_sandbox.dylib`
-//!   before loading `Chromium Embedded Framework.framework`).
-//!
-//! Runs inside sandboxed renderer, GPU, and utility subprocesses: never touches the filesystem,
-//! registry, sockets, or pipes directly.
 
 use cef::rc::Rc as _;
 use cef::{
@@ -16,12 +9,6 @@ use cef::{
 
 use crate::preview::scheme as preview_scheme;
 
-/// DENY-BY-DEFAULT V8 lockdown for ANY non-main extension subframe (any depth, including
-/// `chrome-extension://`, `about:blank`, `about:srcdoc`, `blob:`, `data:`).
-/// Walks `chrome` / `browser`'s own property keys and locks every key NOT in
-/// `{runtime, i18n, storage, dom}` (plus `alwaysLock` lazy API names and
-/// `runtime.{connectNative,sendNativeMessage}`) to non-configurable `undefined` BEFORE line 1 of
-/// any script runs.
 const CHILD_FRAME_V8_LOCKDOWN_JS: &str = r#"(function(){
   var allowed = { runtime: 1, i18n: 1, storage: 1, dom: 1 };
   var alwaysLock = [
@@ -89,10 +76,6 @@ fn is_extension_tree(browser: Option<&Browser>, frame: &Frame) -> bool {
         .is_some_and(|mf| is_extension_url(&CefString::from(&mf.url()).to_string()))
 }
 
-/// Neutralizes every non-allow-listed `chrome.*` / `browser.*` API in ANY non-main extension
-/// subframe directly inside V8's `on_context_created` BEFORE line 1 of any script (or synchronous
-/// `document.write` / Custom Element `connectedCallback` / `Range.insertNode` / `setHTMLUnsafe`)
-/// can observe `window[0]`.
 fn lockdown_extension_child_frame(
     browser: Option<&Browser>,
     frame: Option<&Frame>,
@@ -128,9 +111,6 @@ fn lockdown_extension_child_frame(
     let _ = ctx.exit();
 }
 
-/// Browsers the engine created print-gated (agent-driven or preview at birth: `extra_info`'s
-/// `opencode.print_gated`). Every frame's context in them gets `PRINT_LOCK_JS` before any page
-/// script, so `window.print()` can never open the native dialog that stops the whole engine (#662).
 static PRINT_GATED: std::sync::Mutex<Vec<i32>> = std::sync::Mutex::new(Vec::new());
 
 const PRINT_LOCK_JS: &str = r#"(function(){

@@ -1,7 +1,3 @@
-//! Session header Find bar (`TimelineSearchBar`) and native Edit menu items.
-//!
-//! Layout and chrome live in non-generic `&dyn FindHost` builders; thin `H: FindHost + 'static`
-//! entrypoints attach only the `rune::El` / `MenuItem` callbacks delegating to non-generic logic.
 
 use opencode_ui::focus::FocusExt;
 use opencode_ui::keymap::Bind;
@@ -33,7 +29,6 @@ fn close_button_shell(p: &Pal) -> El {
     row()
         .key("find-close")
         .role("button")
-        // Desktop names it after the field and gives it no tooltip (`search-bar.tsx`).
         .label_static(opencode_i18n::t!("session.search.placeholder"))
         .size(20.0, 20.0)
         .center()
@@ -45,9 +40,6 @@ fn close_button_shell(p: &Pal) -> El {
         .child(icon(&ic::XMARK_SMALL, 16.0).color(p.icon_muted))
 }
 
-/// Previous (`up`) or next match (`search-bar.tsx`, anomalyco/opencode#64865): a 20 square like
-/// Close, its chevron rotated 180 deg for Previous, at 40% and disabled while nothing matches,
-/// keeping focus in the search field when clicked (`onMouseDown -> preventDefault`).
 fn step_button_shell(p: &Pal, up: bool, enabled: bool) -> El {
     let (key, label) = if up {
         ("find-prev", opencode_i18n::t!("ui.fileSearch.previousMatch"))
@@ -74,19 +66,14 @@ fn step_button_shell(p: &Pal, up: bool, enabled: bool) -> El {
 
 fn build_bar(s: &dyn FindHost, p: &Pal, input: El, steps: [El; 2], close_btn: El) -> El {
     let find = s.find();
-    // `{activeDisplay}/{count}` while the field holds anything, a space included (`showCount`).
     let total = find.count();
     let count = (!find.input.text.is_empty()).then(|| {
         let shown = if total > 0 { find.active_index() + 1 } else { 0 };
-        // Until the worker has matched the rows off screen, the total isn't known.
         let total = if find.counting() { "…".to_owned() } else { total.to_string() };
         text(format!("{shown}/{total}")).key("find-count").font(COUNT).color(p.muted)
     });
-    // `text-input-v2`: its input elevation at rest, the focus outline (and no shadow) while focused.
     let bar = row().key("find-bar");
     let bar = match opencode_ui::palette::kit(p).forced {
-        // A contrast theme draws the edge in its text colour and focus as the field's own ring
-        // (`search-bar.css`, opencode#65100).
         Some(highlight) => {
             let bar = bar.border(1.0, p.text);
             if find.input.focused { bar.outline(2.0, 2.0, highlight) } else { bar }
@@ -99,7 +86,6 @@ fn build_bar(s: &dyn FindHost, p: &Pal, input: El, steps: [El; 2], close_btn: El
         .w(240.0)
         .pl(8.0)
         .pr(4.0)
-        // The value (icon and field, 6 apart), the count, Previous, Next and Close, 8 apart.
         .gap(8.0)
         .center_y()
         .radius(6.0)
@@ -120,7 +106,6 @@ fn build_bar(s: &dyn FindHost, p: &Pal, input: El, steps: [El; 2], close_btn: El
         .child(close_btn)
 }
 
-/// The session header's Find bar (`TimelineSearchBar`).
 pub fn bar<H: FindHost + 'static>(s: &H, p: &Pal) -> Option<El> {
     if !s.find().is_open() {
         return None;
@@ -135,7 +120,6 @@ pub fn bar<H: FindHost + 'static>(s: &H, p: &Pal) -> Option<El> {
         let b = step_button_shell(p, up, enabled);
         if enabled {
             b.on_press_tx(move |s: &mut H, tx: &mut Tx| {
-                // Keep focus in the Find field when stepping by pointer (`onMouseDown -> preventDefault`).
                 s.find_mut().input.focused = true;
                 tx.focus("find-input", false);
                 crate::step(s, if up { -1 } else { 1 }, tx);
@@ -154,9 +138,6 @@ fn keyed<H: 'static>(item: MenuItem<H>, bind: Bind) -> MenuItem<H> {
     }
 }
 
-/// Native macOS Edit menu items (`keys_first` so focused fields and `on_key` see them first),
-/// with the keys their commands have now: a group after Select All, ahead of the items AppKit
-/// adds to the menu's end (AutoFill, Dictation, Emoji & Symbols).
 pub fn menu_items<H: FindHost + 'static>() -> Vec<MenuItem<H>> {
     let item = |title, id, key: Bind, f: fn(&mut H, &mut Tx)| {
         keyed(MenuItem::new(title, f).id(id).menu("Edit").after("selectAll:"), key).keys_first()

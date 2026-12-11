@@ -1,8 +1,3 @@
-//! Dragging side, split and bottom tabs between panes (`runtime/plugin/pane-drag-machine.ts`,
-//! `pane-drag.tsx`). A plain state machine: a press on a tab arms it, 4 pt of travel drags it,
-//! and the release drops it on the zone under the pointer: between two tabs of a strip, on a
-//! pane, on the lower half of a lone side pane (which splits it), or on the bottom quarter of the
-//! chat (which opens the bottom pane). Escape, a lost window and a session switch cancel it.
 
 use std::cell::RefCell;
 
@@ -13,14 +8,10 @@ use crate::host::PanelsHost;
 use crate::state::{bottom_open, move_side_tab, resolve_side_region, select_side_tab, side_open};
 use crate::{SESSION_PANES, SessionPane};
 
-/// How far the pointer moves from the press before the tab drags; a shorter press is a click.
 pub const DRAG_THRESHOLD: f32 = 4.0;
 
-/// `[left, top, width, height]` in window points.
 pub type Rect = [f32; 4];
 
-/// Where a dragged tab lands: before a tab of a pane's strip (its end without `before`), or in
-/// a pane. `rect` is what the layer draws: the strip's insertion bar or the pane's zone.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DropTarget {
     pub pane: SessionPane,
@@ -33,7 +24,6 @@ pub struct DropTarget {
 pub enum PaneDragState {
     #[default]
     Idle,
-    /// The button is down on a tab, but hasn't moved far enough to drag it.
     Pressed { session: String, key: String, title: String, origin: [f32; 2] },
     Dragging { session: String, key: String, title: String, at: [f32; 2], target: Option<DropTarget> },
 }
@@ -43,15 +33,12 @@ pub enum PaneDragEvent {
     Down { session: String, key: String, title: String, at: [f32; 2] },
     Move { at: [f32; 2], target: Option<DropTarget> },
     Up,
-    /// Escape, the window losing focus, or the pointer taken away.
     Cancel,
-    /// The screen shows another session, whose tabs the release must not move.
     SessionChanged,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum PaneDragEffect {
-    /// Swallows the click the release over a strip would land on the tab under it.
     SuppressClick,
     Drop { key: String, target: DropTarget },
 }
@@ -86,7 +73,6 @@ impl PaneDragState {
         }
     }
 
-    /// The dragged tab's key while a drag shows.
     pub fn dragging(&self) -> Option<&str> {
         match self {
             Self::Dragging { key, .. } => Some(key),
@@ -94,7 +80,6 @@ impl PaneDragState {
         }
     }
 
-    /// The tab a move hit-tests drop zones for: the pressed or dragged one.
     fn key(&self) -> Option<&str> {
         match self {
             Self::Pressed { key, .. } | Self::Dragging { key, .. } => Some(key),
@@ -110,23 +95,17 @@ impl PaneDragState {
     }
 }
 
-/// One pane's tab strip bounds and its tab bounds in order.
 pub type StripZone = (SessionPane, Rect, Vec<(String, Rect)>);
 
-/// The drop zones the view laid out last, for the drag's hit tests (its `data-pane-strip`,
-/// `data-pane-tab`, `data-pane-content` and `data-pane-row` marks).
 #[derive(Clone, Debug, Default)]
 pub struct Zones {
-    /// Each pane's strip on screen, and its tabs in order.
     pub strips: Vec<StripZone>,
     pub contents: Vec<(SessionPane, Rect)>,
     pub chat: Option<Rect>,
     pub row: Option<Rect>,
-    /// The panes that hold tabs; a pane without them is made by dropping on its zone.
     pub shown: Vec<SessionPane>,
 }
 
-/// The machine and the zones it hit-tests.
 #[derive(Default)]
 pub struct PaneDrag {
     pub state: PaneDragState,
@@ -143,7 +122,6 @@ impl PaneDrag {
         !matches!(self.state, PaneDragState::Idle)
     }
 
-    /// Whether the press that just landed ends a drag rather than clicking; clears it.
     pub fn take_suppressed(&mut self) -> bool {
         std::mem::take(&mut self.suppress_click)
     }
@@ -153,7 +131,6 @@ fn inside(r: Rect, [x, y]: [f32; 2]) -> bool {
     r[2] > 0.0 && r[3] > 0.0 && x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3]
 }
 
-/// The zone under `at` for tab `key` (`hit` in `pane-drag.tsx`).
 fn hit(z: &Zones, at: [f32; 2], key: &str) -> Option<DropTarget> {
     if let Some((pane, bounds, tabs)) = z.strips.iter().find(|(_, r, _)| inside(*r, at)) {
         let tabs: Vec<&(String, Rect)> = tabs.iter().filter(|(k, _)| k != key).collect();
@@ -187,7 +164,6 @@ fn hit(z: &Zones, at: [f32; 2], key: &str) -> Option<DropTarget> {
     Some(DropTarget { pane: SessionPane::Bottom, before: None, strip: false, rect: [row[0], row[1] + row[3] - h, row[2], h] })
 }
 
-/// Steps the machine; true when what it draws changed (a drag shows, moves, drops or ends).
 fn dispatch_pane_drag(host: &mut dyn PanelsHost, event: PaneDragEvent, tx: &mut Tx) -> bool {
     let (drawn, effects) = {
         let drag = &mut host.side_mut().pane_drag;
@@ -212,7 +188,6 @@ fn dispatch_pane_drag(host: &mut dyn PanelsHost, event: PaneDragEvent, tx: &mut 
     drawn
 }
 
-/// A pane's New tab shows in it, and the pane takes the keyboard.
 pub fn choose_side_new_tab(host: &mut dyn PanelsHost, pane: SessionPane, id: &str, tx: &mut Tx) {
     tx.instant();
     let side = host.side_mut();
@@ -221,8 +196,6 @@ pub fn choose_side_new_tab(host: &mut dyn PanelsHost, pane: SessionPane, id: &st
     side.active_pane_focus = pane;
 }
 
-/// A press on a pane's New tab, from its `on_drag`: as [`side_tab_gesture`] for a tab
-/// that doesn't drag. `shown`: it's the tab shown in the pane that has the keyboard.
 pub fn side_new_tab_gesture(host: &mut dyn PanelsHost, pane: SessionPane, id: &str, shown: bool, d: &Drag, tx: &mut Tx) {
     match d.phase {
         Phase::Down => {
@@ -240,11 +213,6 @@ pub fn side_new_tab_gesture(host: &mut dyn PanelsHost, pane: SessionPane, id: &s
     tx.live_only();
 }
 
-/// A press on a side, split or bottom tab, from its `on_drag`. A mouse selects the tab as
-/// its button goes down (`Tabs.Trigger`'s Kobalte `onPointerDown`,
-/// `create-selectable-item.ts`), so the release's click is the press's and draws nothing; a
-/// finger selects on the tap. `shown`: the tab is already selected in the pane that has the
-/// keyboard, where a press changes nothing. A draggable tab's press also arms its drag.
 pub fn side_tab_gesture(
     host: &mut dyn PanelsHost,
     key: &str,
@@ -283,7 +251,6 @@ pub fn side_tab_gesture(
             dispatch_pane_drag(host, PaneDragEvent::Move { at, target }, tx)
         }
         Phase::Up => {
-            // Released off the tab or cancelled: no click follows to swallow.
             if d.cancelled() || !((0.0..=d.w).contains(&d.x) && (0.0..=d.h).contains(&d.y)) {
                 host.side_mut().pane_drag.suppress_click = false;
             }
@@ -296,14 +263,12 @@ pub fn side_tab_gesture(
     }
 }
 
-/// Notes where the drop zones lie while a tab drags, from the last layout.
 pub fn note_zones(host: &dyn PanelsHost) {
     if !host.side().pane_drag.active() {
         return;
     }
     let rect = |key: &str| rune::memo::layout(key);
     let reg = resolve_side_region(host);
-    // The session row: the chat panel to the side region's end, 8 in from the window's.
     let chat = rect("panel");
     let row = chat.zip(rect("window")).map(|(c, w)| [c[0], c[1], w[0] + w[2] - 8.0 - c[0], c[3]]);
     let mut z = Zones { chat, row, ..Zones::default() };
@@ -334,8 +299,6 @@ pub fn note_zones(host: &dyn PanelsHost) {
     *host.side().pane_drag.zones.borrow_mut() = z;
 }
 
-/// The floating layer a drag draws (`pane-drag-layer`): the drop target's bar or zone, and the
-/// dragged tab's title by the pointer.
 pub fn layer(host: &dyn PanelsHost, p: &Pal) -> Option<El> {
     let PaneDragState::Dragging { title, at, target, .. } = &host.side().pane_drag.state else { return None };
     let accent = p.v2.icon_accent;

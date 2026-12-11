@@ -1,4 +1,3 @@
-//! OS-specific fatal exception hooks and allocation-free raw file I/O for `last_exit`.
 #![allow(unsafe_code)]
 
 use std::path::{Path, PathBuf};
@@ -49,20 +48,17 @@ impl EncodedPaths {
 
 #[cfg(windows)]
 pub(super) fn raw_pid() -> u32 {
-    // SAFETY: `GetCurrentProcessId` takes no parameters and has no preconditions.
     unsafe { windows_sys::Win32::System::Threading::GetCurrentProcessId() }
 }
 
 #[cfg(unix)]
 pub(super) fn raw_pid() -> u32 {
-    // SAFETY: `getpid` takes no parameters and is always safe to call.
     unsafe { libc::getpid() as u32 }
 }
 
 #[cfg(windows)]
 pub(super) fn reserve_main_stack_guarantee() {
     let mut bytes = 16 * 1024u32;
-    // SAFETY: `&raw mut bytes` points to a valid, aligned `u32` owned by this stack frame.
     unsafe {
         let _ = windows_sys::Win32::System::Threading::SetThreadStackGuarantee(&raw mut bytes);
     }
@@ -79,10 +75,6 @@ static MAIN_STACK_BOUNDS: [std::sync::atomic::AtomicUsize; 2] = [
 
 #[cfg(unix)]
 pub(super) fn reserve_main_stack_guarantee() {
-    // SAFETY: called once on the main thread from `init_hooks`; `cur` and `attr` are
-    // zero-initialisable C POD structs, `ALT_STACK` is `'static` storage never touched by Rust
-    // code (used only by the kernel as this thread's alternate signal stack), and `attr` is
-    // destroyed whenever `pthread_getattr_np` succeeds.
     unsafe {
         let mut cur: libc::stack_t = core::mem::zeroed();
         if libc::sigaltstack(core::ptr::null(), &raw mut cur) != 0
@@ -149,7 +141,6 @@ static PREV_FILTER: std::sync::atomic::AtomicPtr<core::ffi::c_void> =
 #[cfg(windows)]
 pub(super) fn install_os_hooks() {
     const SIGABRT: i32 = 22;
-    // SAFETY: `unhandled_filter` and `on_sigabrt` are static functions with matching Win32/C ABIs installed once at startup.
     unsafe {
         let prev = SetUnhandledExceptionFilter(Some(unhandled_filter));
         if let Some(f) = prev {
@@ -171,9 +162,6 @@ const FATAL_SIGS: [libc::c_int; 6] = [
 
 #[cfg(unix)]
 pub(super) fn install_os_hooks() {
-    // SAFETY: `act` is a zero-initialisable `sigaction` struct initialized with `on_fatal_signal`
-    // (whose `extern "C"` signature matches `SA_SIGINFO` and which uses only lock-free atomics,
-    // raw POSIX syscalls, and `_exit`); `sigemptyset` and `sigaction` receive valid stack pointers.
     unsafe {
         for &sig in &FATAL_SIGS {
             let mut act: libc::sigaction = core::mem::zeroed();
@@ -190,9 +178,6 @@ fn is_stack_overflow_addr(addr: usize) -> bool {
     if addr < 4096 {
         return false;
     }
-    // SAFETY: `pthread_self` returns the calling thread's live `pthread_t`; on Darwin
-    // `pthread_get_stackaddr_np` and `pthread_get_stacksize_np` read fields of that thread's
-    // descriptor with no locks or allocation.
     unsafe {
         let th = libc::pthread_self();
         let high = libc::pthread_get_stackaddr_np(th) as usize;
@@ -221,14 +206,10 @@ fn siginfo_fault_addr(info: *mut libc::siginfo_t) -> usize {
         return 0;
     }
     #[cfg(target_os = "linux")]
-    // SAFETY: private helper called only from `on_fatal_signal` (`SA_SIGINFO`) with the kernel's
-    // `siginfo_t` pointer, checked non-null above; `si_addr` reads a POD pointer field.
     unsafe {
         (*info).si_addr() as usize
     }
     #[cfg(not(target_os = "linux"))]
-    // SAFETY: private helper called only from `on_fatal_signal` (`SA_SIGINFO`) with the kernel's
-    // `siginfo_t` pointer, checked non-null above.
     unsafe {
         (*info).si_addr as usize
     }
@@ -254,8 +235,6 @@ extern "C" fn on_fatal_signal(
         };
         record_fault(tag, FLAG_OS_EXCEPTION, sig as u32, 0, avail, true);
     }
-    // End at once via `_exit` rather than re-raising into CrashReporter or unwinding on an exhausted stack.
-    // SAFETY: `_exit` is async-signal-safe and immediately terminates the process with no memory preconditions.
     unsafe {
         libc::_exit(128 + sig);
     }
@@ -277,10 +256,8 @@ unsafe extern "system" fn unhandled_filter(info: *const ExceptionPointers) -> i3
     const EXCEPTION_CONTINUE_SEARCH: i32 = 0;
     const EXCEPTION_EXECUTE_HANDLER: i32 = 1;
     if !info.is_null() {
-        // SAFETY: Windows SEH passes a valid `EXCEPTION_POINTERS` (checked non-null above) whose first field is `ExceptionRecord`.
         let rec = unsafe { (*info).record };
         if !rec.is_null() {
-            // SAFETY: `rec` is a non-null `EXCEPTION_RECORD` whose first field is `DWORD ExceptionCode`.
             let code = unsafe { (*rec).code };
             let (short, avail) = commit_short_and_avail();
             let tag = match code {
@@ -290,13 +267,9 @@ unsafe extern "system" fn unhandled_filter(info: *const ExceptionPointers) -> i3
                 _ => TAG_FATAL,
             };
             record_fault(tag, FLAG_OS_EXCEPTION, code, 0, avail, true);
-            // Where it happened, as `library+offset` (`place`): the record above holds the code only.
-            // SAFETY: `rec` is the non-null `EXCEPTION_RECORD` Windows passed this filter.
             unsafe { super::place::write(rec.cast()) };
             let prev = PREV_FILTER.load(Ordering::Acquire);
             if prev.is_null() {
-                // End at once with `code` rather than unwinding/detaching DLLs or spawning WerFault on an exhausted stack.
-                // SAFETY: `GetCurrentProcess()` returns the valid current-process pseudo-handle; terminating with `code` has no memory preconditions.
                 unsafe {
                     let _ = windows_sys::Win32::System::Threading::TerminateProcess(
                         windows_sys::Win32::System::Threading::GetCurrentProcess(),
@@ -309,9 +282,7 @@ unsafe extern "system" fn unhandled_filter(info: *const ExceptionPointers) -> i3
     }
     let prev = PREV_FILTER.load(Ordering::Acquire);
     if !prev.is_null() {
-        // SAFETY: `PREV_FILTER` only stores a non-null `TopLevelFilter` previously returned by `SetUnhandledExceptionFilter`.
         let f: TopLevelFilter = unsafe { core::mem::transmute(prev) };
-        // SAFETY: `f` is the prior top-level exception filter and `info` is the SEH pointer passed to this handler.
         return unsafe { f(info) };
     }
     EXCEPTION_CONTINUE_SEARCH
@@ -326,7 +297,6 @@ pub(super) fn commit_short_and_avail() -> (bool, u64) {
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     let mut avail = u64::MAX;
     let mut short = false;
-    // SAFETY: `MEMORYSTATUSEX` and `JOBOBJECT_EXTENDED_LIMIT_INFORMATION` are zero-initialisable Win32 POD structs passed with their exact sizes; a null job handle queries the current process's job.
     unsafe {
         let mut status: MEMORYSTATUSEX = core::mem::zeroed();
         status.dwLength = core::mem::size_of::<MEMORYSTATUSEX>() as u32;
@@ -401,7 +371,6 @@ pub(super) fn open_raw_emergency() -> isize {
         OPEN_ALWAYS,
     };
     let Some(paths) = PATHS.get() else { return -1 };
-    // SAFETY: `paths.record_wide` is a NUL-terminated UTF-16 path stored in the `'static` `PATHS` lock.
     let h = unsafe {
         CreateFileW(
             paths.record_wide.as_ptr(),
@@ -419,8 +388,6 @@ pub(super) fn open_raw_emergency() -> isize {
 #[cfg(unix)]
 pub(super) fn open_raw_emergency() -> isize {
     let Some(paths) = PATHS.get() else { return -1 };
-    // SAFETY: `paths.record_c` is a `'static` NUL-terminated `CString` in `PATHS`; `O_RDWR | O_CREAT`
-    // passes a valid `c_int` mode (`0o600`), and `open` is async-signal-safe.
     let fd = unsafe { libc::open(paths.record_c.as_ptr(), libc::O_RDWR | libc::O_CREAT, 0o600) };
     fd as isize
 }
@@ -430,7 +397,6 @@ pub(super) fn read_raw(fd: isize, buf: &mut [u8; RECORD_BYTES]) -> bool {
     use windows_sys::Win32::Storage::FileSystem::{FILE_BEGIN, ReadFile, SetFilePointerEx};
     let handle = fd as windows_sys::Win32::Foundation::HANDLE;
     let mut got = 0u32;
-    // SAFETY: `handle` is an open file handle from `open_raw_emergency`, `buf` is writable for `RECORD_BYTES`, and `got` is a valid aligned `u32`.
     unsafe {
         SetFilePointerEx(handle, 0, core::ptr::null_mut(), FILE_BEGIN) != 0
             && ReadFile(handle, buf.as_mut_ptr(), RECORD_BYTES as u32, &raw mut got, core::ptr::null_mut()) != 0
@@ -440,15 +406,12 @@ pub(super) fn read_raw(fd: isize, buf: &mut [u8; RECORD_BYTES]) -> bool {
 
 #[cfg(unix)]
 pub(super) fn read_raw(fd: isize, buf: &mut [u8; RECORD_BYTES]) -> bool {
-    // SAFETY: `fd` is an open file descriptor from `open_raw_emergency`, `buf` is valid writable
-    // storage for `RECORD_BYTES` bytes, and `pread` is async-signal-safe.
     let got = unsafe { libc::pread(fd as libc::c_int, buf.as_mut_ptr().cast(), RECORD_BYTES, 0) };
     got == RECORD_BYTES as isize
 }
 
 #[cfg(windows)]
 pub(super) fn close_raw(fd: isize) {
-    // SAFETY: called only on a temporary handle returned by `open_raw_emergency`, closing it once.
     unsafe {
         let _ = windows_sys::Win32::Foundation::CloseHandle(fd as windows_sys::Win32::Foundation::HANDLE);
     }
@@ -456,8 +419,6 @@ pub(super) fn close_raw(fd: isize) {
 
 #[cfg(unix)]
 pub(super) fn close_raw(fd: isize) {
-    // SAFETY: called once on a temporary file descriptor returned by `open_raw_emergency`; `close`
-    // is async-signal-safe.
     unsafe {
         let _ = libc::close(fd as libc::c_int);
     }
@@ -476,7 +437,6 @@ pub(super) fn write_skip_sentinel(tag: u8, session_hash: u64) {
     buf[4] = tag;
     buf[8..16].copy_from_slice(&session_hash.to_le_bytes());
     let mut written = 0u32;
-    // SAFETY: `paths.skip_wide` is a `'static` NUL-terminated UTF-16 path; `buf` holds `SKIP_BYTES` initialized bytes; `h` is validated before writing and closed once.
     unsafe {
         let h = CreateFileW(
             paths.skip_wide.as_ptr(),
@@ -501,9 +461,6 @@ pub(super) fn write_skip_sentinel(tag: u8, session_hash: u64) {
     buf[0..4].copy_from_slice(&SKIP_MAGIC.to_le_bytes());
     buf[4] = tag;
     buf[8..16].copy_from_slice(&session_hash.to_le_bytes());
-    // SAFETY: `paths.skip_c` is a `'static` NUL-terminated `CString` in `PATHS`, `buf` holds
-    // `SKIP_BYTES` initialized bytes, `fd` is checked `>= 0` before writing and closed once, and
-    // `open`/`write`/`close` are async-signal-safe.
     unsafe {
         let fd = libc::open(paths.skip_c.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC, 0o600);
         if fd >= 0 {
@@ -521,7 +478,6 @@ pub(super) fn write_raw(fd: isize, buf: &[u8; RECORD_BYTES]) {
     }
     let handle = fd as windows_sys::Win32::Foundation::HANDLE;
     let mut written = 0u32;
-    // SAFETY: `handle` is an open file handle owned by `RECORD_FD` or the current emergency call; `buf` holds `RECORD_BYTES` initialized bytes and `written` is valid.
     unsafe {
         if SetFilePointerEx(handle, 0, core::ptr::null_mut(), FILE_BEGIN) != 0 {
             let _ = WriteFile(
@@ -540,9 +496,6 @@ pub(super) fn write_raw(fd: isize, buf: &[u8; RECORD_BYTES]) {
     if fd < 0 {
         return;
     }
-    // SAFETY: `fd` is checked `>= 0` above and is an open descriptor owned by `RECORD_FD` or the
-    // current emergency call; `buf` holds `RECORD_BYTES` initialized bytes and `pwrite` is
-    // async-signal-safe.
     unsafe {
         let _ = libc::pwrite(fd as libc::c_int, buf.as_ptr().cast(), RECORD_BYTES, 0);
     }
@@ -556,7 +509,6 @@ pub(super) fn wait_drill_go(go: &Path) {
         go.as_os_str().encode_wide().chain([0]).collect::<Vec<u16>>()
     };
     loop {
-        // SAFETY: `probe` is a valid NUL-terminated UTF-16 path alive for this entire loop.
         #[cfg(windows)]
         let ready = unsafe {
             windows_sys::Win32::Storage::FileSystem::GetFileAttributesW(probe.as_ptr()) != u32::MAX
@@ -572,7 +524,6 @@ pub(super) fn wait_drill_go(go: &Path) {
 
 #[cfg(debug_assertions)]
 pub(super) fn raise_access_violation() {
-    // SAFETY: debug-only crash drill invokes Win32 `RaiseException` with 0 arguments, null array, and `EXCEPTION_NONCONTINUABLE` to exercise `unhandled_filter` and terminate the process.
     #[cfg(windows)]
     unsafe {
         windows_sys::Win32::System::Diagnostics::Debug::RaiseException(
@@ -582,9 +533,6 @@ pub(super) fn raise_access_violation() {
             core::ptr::null(),
         );
     }
-    // SAFETY: this debug-only drill faults on purpose. It maps a fresh `PROT_NONE` region that
-    // nothing else refers to and reads from the middle of it, so the kernel delivers `SIGSEGV`
-    // with a real fault address for `on_fatal_signal` to record. A raised signal would carry none.
     #[cfg(unix)]
     unsafe {
         #[cfg(target_os = "macos")]

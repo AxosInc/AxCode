@@ -1,35 +1,21 @@
-//! Where each session's timeline was being read, so switching back lands on it again, as
-//! Desktop keeps a session's detached timeline alive (`session/timeline/cache.ts`).
-//!
-//! The timeline writes where it last drew its viewport and each row, and which rows showed, at
-//! no cost to a scroll (`El::drawn_rect_into`, `El::on_visible_rows`). The place is the first
-//! row showing under the viewport's top and how far above that top it starts, so what lands
-//! below it while you're away doesn't move what you were reading.
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use rune::{El, Live};
 
-/// Each session's last drawn timeline.
 #[derive(Default)]
 pub struct Recall {
     marks: RefCell<HashMap<String, Rc<Marks>>>,
 }
 
-/// How many row handles a timeline keeps once it grows past [`ROWS_MAX`]: the newest it drew.
 const ROWS_KEPT: usize = 256;
-/// The row handles a timeline holds before it lets the oldest go.
 const ROWS_MAX: usize = 2 * ROWS_KEPT;
 
-/// Each row's drawn rect, and when it was last built or shown (`touched`).
 type RowMarks = HashMap<String, (Live<[f32; 4]>, u64)>;
 
-/// One timeline's last drawn frame.
 pub struct Marks {
     view: Live<[f32; 4]>,
-    /// Each row's drawn rect, and when it was last built or shown (`touched`), so the rows a
-    /// virtual list still mounts above and below the viewport keep theirs.
     rows: RefCell<RowMarks>,
     touched: Cell<u64>,
     visible: RefCell<Vec<String>>,
@@ -45,14 +31,10 @@ impl Recall {
         })).clone()
     }
 
-    /// Row `key` and where its top stood below the viewport's top (negative when above it):
-    /// the first row showing on `session`'s last drawn frame.
     pub fn place(&self, session: &str) -> Option<(String, f32)> {
         self.drawn_place(session).map(|(key, row_y, view_y)| (key, row_y - view_y))
     }
 
-    /// The same reading place in window coordinates. When the viewport itself moves, a new
-    /// viewport can put the row back at that y, not merely the same distance below its new top.
     pub fn screen_place(&self, session: &str) -> Option<(String, f32)> {
         self.drawn_place(session).map(|(key, row_y, _)| (key, row_y))
     }
@@ -72,7 +54,6 @@ impl Recall {
         self.marks.borrow_mut().remove(session);
     }
 
-    /// The sessions with a drawn timeline.
     pub fn sessions(&self) -> Vec<String> {
         self.marks.borrow().keys().cloned().collect()
     }
@@ -87,8 +68,6 @@ impl Marks {
         el.drawn_rect_into(&self.view)
     }
 
-    /// The height row `key` drew last frame, once it has drawn: live in an event handler,
-    /// where a build's layout is out of reach.
     pub fn height(&self, key: &str) -> Option<f32> {
         let rows = self.rows.borrow();
         let [_, _, _, h] = rows.get(key)?.0.get();
@@ -98,7 +77,6 @@ impl Marks {
     pub fn row(&self, key: &str, el: El) -> El {
         let at = self.touch();
         let mut rows = self.rows.borrow_mut();
-        // A row drawn before keeps its handle; only a new one copies its key.
         if let Some((live, when)) = rows.get_mut(key) {
             *when = at;
             return el.drawn_rect_into(live);
@@ -112,12 +90,10 @@ impl Marks {
         at
     }
 
-    /// The keys of the rows the last drawn frame showed.
     pub fn visible(&self) -> Vec<String> {
         self.visible.borrow().clone()
     }
 
-    /// The rows the frame shows, `keys`, in order. The same rows as last time copy nothing.
     pub fn shown<'a>(&self, keys: impl Iterator<Item = &'a str> + Clone) {
         let mut visible = self.visible.borrow_mut();
         if visible.iter().map(String::as_str).eq(keys.clone()) {
@@ -130,8 +106,6 @@ impl Marks {
         for key in visible.iter() {
             if let Some((_, when)) = rows.get_mut(key) { *when = at; }
         }
-        // A long session lets go of the rows it drew longest ago, never one showing or one
-        // mounted since: the newest `ROWS_KEPT` stay, so scrolling into overscan still reads them.
         if rows.len() > ROWS_MAX {
             let mut whens: Vec<u64> = rows.values().map(|(_, when)| *when).collect();
             let cut = whens.len() - ROWS_KEPT;

@@ -1,4 +1,3 @@
-//! Desktop host adapter for `opencode-feature-infinite` (`rune/features/infinite`).
 
 pub use opencode_feature_infinite::*;
 
@@ -189,7 +188,6 @@ impl InfiniteHost for App {
     }
 }
 
-/// Forward session failure events for auto-rotate handling when `provider.free-limit` or rate-limits hit.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn on_step_failed(s: &mut App, _sid: &str, data: &Value) {
     if crate::headless() || !s.infinite().auto_rotate {
@@ -254,7 +252,6 @@ pub(crate) fn scale_color_alpha(c: rune::Color, pct: u8) -> rune::Color {
 pub(crate) fn background_layer(s: &App) -> Option<rune::El> {
     let look = &s.infinite().look;
     let fit = if look.bg_fit == "fit" { rune::SurfaceFit::Fit } else { rune::SurfaceFit::Fill };
-    // 100 on the slider is a 20 pt blur: soft enough to read over, still shows the picture's colors.
     let blur = look.bg_blur as f32 * 0.2;
     if let Some(player) = s.infinite().bg_video.as_ref() {
         return Some(
@@ -285,9 +282,6 @@ pub(crate) fn background_layer(_s: &App) -> Option<rune::El> {
     None
 }
 
-/// The palette the whole window paints with. With a background picture or video, every surface
-/// (panels, sidebar, titlebar, bars, cards, fields) follows the interface opacity, not only the
-/// window's own ground, so nothing stands out solid over the background.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn window_pal(s: &App, p: &'static crate::palette::Pal) -> &'static crate::palette::Pal {
     let st = s.infinite();
@@ -310,7 +304,6 @@ pub(crate) fn composer_fill_override(s: &App, default_fill: rune::Color) -> Opti
     Some(scale_color_alpha(base, look.composer_opacity))
 }
 
-/// The outline the user picked for the composer box, at the box's own opacity.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn composer_border(s: &App) -> Option<rune::Color> {
     let look = &s.infinite().look;

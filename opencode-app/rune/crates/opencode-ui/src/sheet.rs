@@ -1,22 +1,13 @@
-//! Desktop's narrow-window drawer (`mobile-drawer.tsx`, `mobile-drawer.css`): a sheet from the
-//! window's bottom over a scrim, 16 pt top corners on the deep background with the overlay
-//! elevation, a 28 pt handle row with its 32 × 4 pill, 12 pt sides and foot. It slides up over
-//! 240 ms and back down over 200 on `cubic-bezier(0.2, 0.8, 0.2, 1)`; the scrim fades in over
-//! 240 ms ease-out and out over 200 ease-in. The host says whether it is `leaving` (sliding out
-//! by `travel`, its height at the last layout) and what a press on the scrim does.
 
 use rune::{Curve, Easing, El, Spring, SpringPair, Transition, Tx, col, el};
 
 use crate::palette::{Elevate as _, Pal};
 
-/// The slide in (`transform 240ms`).
 pub const SLIDE_IN: f32 = 0.24;
-/// The slide out (`[data-closing] { transition-duration: 200ms }`).
 pub const SLIDE_OUT: f32 = 0.2;
 
 const SLIDE: Easing = Easing::cubic(0.2, 0.8, 0.2, 1.0);
 
-/// The scrim and the sheet keyed `key` holding `content`, in a window `win_h` tall.
 pub fn sheet<S: 'static>(p: &Pal, key: &str, leaving: bool, travel: f32, win_h: f32, content: El, dismiss: fn(&mut S, &mut Tx)) -> Vec<El> {
     draggable_sheet(p, key, leaving, travel, win_h, content, dismiss, None, handle(p))
 }
@@ -25,12 +16,8 @@ pub fn handle(p: &Pal) -> El {
     el().key("handle").w_full().h(28.0).min_h(28.0).center().child(el().size(32.0, 4.0).radius(2.0).fill(p.q.border_strong))
 }
 
-/// A hand moving the handle owns the offset until release; the opening/closing transaction
-/// otherwise owns it. The panel's children (especially lists) retain their own touch gestures.
 #[allow(clippy::too_many_arguments)]
 pub fn draggable_sheet<S: 'static>(p: &Pal, key: &str, leaving: bool, travel: f32, win_h: f32, content: El, dismiss: fn(&mut S, &mut Tx), drag: Option<f32>, handle: El) -> Vec<El> {
-    // On a phone the scrim covers the whole screen and the sheet runs under the side and bottom
-    // insets to the screen's edge, its content clear of them (the layer sits inside the safe area).
     let [top, right, bottom, left] = crate::style::safe_area();
     let fade = if leaving { Curve::tween(SLIDE_OUT, Easing::cubic(0.42, 0.0, 1.0, 1.0)) } else { Curve::tween(SLIDE_IN, Easing::cubic(0.0, 0.0, 0.58, 1.0)) };
     let mut scrim = el()
@@ -59,7 +46,6 @@ pub fn draggable_sheet<S: 'static>(p: &Pal, key: &str, leaving: bool, travel: f3
             Transition::move_edge(rune::Edge::Bottom).springs(SpringPair::new(Spring::new(SLIDE_IN, 0.0), Spring::NONE)),
             Transition::none(),
         ))
-        // Presses inside stay inside.
         .on_press(|_: &mut S| {})
         .child(handle)
         .child(content);

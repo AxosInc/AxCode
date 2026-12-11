@@ -1,5 +1,3 @@
-//! Keyboard ownership and modal focus-trap rules for in-pane browser JS dialogs and HTTP auth
-//! challenges (`packages/gui-plugins/src/browser/prompt-keys.ts` & `prompts.tsx`).
 
 use std::sync::LazyLock;
 
@@ -18,12 +16,9 @@ static ESCAPE_HATCH_KEYS: LazyLock<Keybind> =
     LazyLock::new(|| Keybind::new("f6, shift+f6, mod+l"));
 
 fn is_escape_hatch(ev: &KeyEvent) -> bool {
-    // F6, Shift+F6, and Mod+L leave the prompt for the address bar without cancelling (`prompt-keys.ts:63-65`).
     ESCAPE_HATCH_KEYS.matches(ev)
 }
 
-/// System/window chords that always pass through a tab-modal prompt (`prompt-keys.ts:104-120`)
-/// so a page can never trap the user from quitting or closing the window.
 fn is_window_chord(ev: &KeyEvent) -> bool {
     let m = ev.mods;
     if cfg!(target_os = "macos") {
@@ -60,13 +55,11 @@ fn is_text_field_focused(tx: &Tx) -> bool {
     matches!(tx.focused(), Some(PROMPT_INPUT_KEY | AUTH_USER_KEY | AUTH_PASS_KEY))
 }
 
-/// Keys that belong to a focused Rune `TextInput` inside the modal (`prompt-keys.ts:72-91`).
 fn field_owns_key(ev: &KeyEvent) -> bool {
     let m = ev.mods;
     if matches!(ev.key, Key::Modifier { .. }) {
         return true;
     }
-    // AltGr on Windows/Linux (`Ctrl+Alt` + text) types layout characters (`@`, `{`, `€`).
     if !cfg!(target_os = "macos") && m.ctrl && m.alt && !m.cmd && matches!(ev.key, Key::Text(_)) {
         return true;
     }
@@ -119,9 +112,6 @@ fn cycle_focus(order: &[&'static str], tx: &mut Tx, reverse: bool) {
     tx.focus(order[next], true);
 }
 
-/// Handles a key event while focus is inside the JS dialog or HTTP auth card (runs on the card's
-/// `.on_key(...)` before Rune's `focus_key`, `TextEdit`, and window `on_key`, and also as the
-/// `MODAL`-band fallback while the browser pane holds focus).
 pub(super) fn handle_modal_key(s: &mut App, tab_id: u64, ev: &KeyEvent, tx: &mut Tx, from_card: bool) -> bool {
     if is_window_chord(ev) || is_escape_hatch(ev) {
         return false;
@@ -255,7 +245,6 @@ pub(super) fn handle_modal_key(s: &mut App, tab_id: u64, ev: &KeyEvent, tx: &mut
     false
 }
 
-/// `MODAL`-band key isolation fallback when the browser pane holds focus behind an open modal.
 pub(super) fn modal_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !s.side_open() || s.narrow() {
         return false;

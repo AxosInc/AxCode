@@ -1,13 +1,3 @@
-//! What survives a relaunch beyond the tabs: the open page, every composer draft, the closed
-//! tabs ⇧⌘T reopens and the inbox's disclosures. The auto-rebuild restarts the app on each
-//! merge, so live mode keeps this current on every change, in the app's database
-//! (`opencode_storage`), one row per thing, written behind: the window's own (its page, panes and
-//! closed tabs as `lastActiveUrl`, `tabs.recent`, `side`, `tabs.closed` of
-//! `opencode.window.<id>.dat`, each draft its own document), and what every window shares in
-//! Desktop's global keys (`layout`'s sidebar, `sidebar.inbox`, `sidebar.organize`, `sidebar.view`,
-//! `sidebar.recent`). A keystroke writes only its draft's document; a sidebar drag only `layout`.
-//!
-//! All entrypoints operate on non-generic `&dyn RestoreHost` / `&mut dyn RestoreHost`.
 
 #![forbid(unsafe_code)]
 
@@ -55,29 +45,19 @@ pub use undo::{Kept as KeptUndo, poll_undo, undo_document};
 use persist::{closed_json, note_written, restore_stamp};
 use state::Written;
 
-/// The app-wide keys Desktop keeps the sidebar's and the inbox's state in.
 pub const GLOBAL: &str = "opencode.global.dat";
 
-/// The shown session while its transcript is only the boot record's preview: the first frame
-/// draws it, and the server's first page of it ends it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ColdTranscript {
     pub id: String,
-    /// The session has messages before the preview's first: the timeline lays the preview out as
-    /// it will stand once they land above it (at its end, with the gap a prompt has under a turn),
-    /// so nothing moves when they do.
     pub older: bool,
 }
-/// Minimum sidebar width restored from global layout (`sidebar.rs`).
 pub const SIDEBAR_MIN: f32 = 136.0;
-/// Maximum sidebar width restored from global layout (`sidebar.rs`).
 pub const SIDEBAR_MAX: f32 = 640.0;
 
-/// A saved page.
 #[derive(Debug, PartialEq)]
 enum Saved {
     Route(RestoreRoute),
-    /// Settings on this tab, which closes to Home (Desktop's `source` without a saved one).
     Settings(String),
 }
 
@@ -90,8 +70,6 @@ fn route_from(href: &str) -> Option<Saved> {
     })
 }
 
-/// Puts back the window's saved page, drafts, closed tabs and panes, and what every window
-/// shares (live mode, before the first frame). `server` is the app's own server.
 pub fn restore_ui(host: &mut dyn RestoreHost, doc: &WindowDoc, server: &str) {
     let tabs = host.tabs();
     let home_return = doc.recent.as_ref().and_then(|key| tabs.iter().find(|t| t.key() == *key)).map(|t| t.uid.clone());
@@ -99,7 +77,6 @@ pub fn restore_ui(host: &mut dyn RestoreHost, doc: &WindowDoc, server: &str) {
 
     let namespace = opencode_storage::window_namespace(host.window_id());
     let recent = host.storage_json(&namespace, "tabs.recent");
-    // The session that was routed in that tab, said only beside the key it was saved with.
     let routed = recent.as_ref().filter(|r| doc.recent.is_some() && r["key"].as_str().and_then(TabKey::parse) == doc.recent);
     host.set_saved_routed_child(routed.and_then(|r| r["routeSessionId"].as_str()).map(str::to_owned));
     let last_project = recent.and_then(|r| {
@@ -134,12 +111,9 @@ pub fn restore_ui(host: &mut dyn RestoreHost, doc: &WindowDoc, server: &str) {
 
     let mut skipped_session = false;
     if let Some(route) = saved {
-        // The window starts on the app's own server (`App::load_live`).
         let own = ServerKey::sidecar();
         let waiting = host.sidecar_launch_waiting();
         let lost = match &route {
-            // A session of another server keeps its page while its tab does: that server
-            // answers after the window opens.
             RestoreRoute::Session { server, id } => {
                 !(waiting && *server == own) && !tabs.iter().any(|t| t.id == *id) && !(*server == own && host.has_session(id))
             }
@@ -188,11 +162,8 @@ pub fn restore_ui(host: &mut dyn RestoreHost, doc: &WindowDoc, server: &str) {
     host.load_persisted_terminals(server);
     let _ = show_draft(host);
 
-    // What was read is what's stored: nothing is written until something changes.
     host.restore_mut().written = Written::default();
     note_written(host);
-    // `side` is stored as it was read (a profile from before `side.rest` has every session's
-    // panels in it): once hydrated, the split is written (`hydrate_restore`).
     if let Some(side) = &doc.side {
         host.restore_mut().written.keys.insert("side", side.clone());
     }
@@ -208,8 +179,6 @@ pub fn restore_ui(host: &mut dyn RestoreHost, doc: &WindowDoc, server: &str) {
     }
 }
 
-/// Says where the window's state is when it isn't simply the saved state ([`StorageNotice`]),
-/// from the first poll on: a held file's stand-in shows with its notice. True when it did.
 pub fn tell_storage_notice(host: &mut dyn RestoreHost) -> bool {
     match host.take_storage_notice() {
         Some(StorageNotice::Memory(why)) => {
@@ -245,9 +214,6 @@ pub fn tell_storage_notice(host: &mut dyn RestoreHost) -> bool {
     true
 }
 
-/// Takes saved drafts into the window: a draft is its text, or `{ text, mode }` for one in
-/// shell mode, as Desktop keeps the mode in the draft it persists (`ComposerPersistedState.mode`).
-/// A draft the window already holds keeps its own.
 fn take_drafts(host: &mut dyn RestoreHost, drafts: &[(TabKey, Value)]) {
     for (key, d) in drafts {
         let k = match key {
@@ -279,9 +245,6 @@ fn take_drafts(host: &mut dyn RestoreHost, drafts: &[(TabKey, Value)]) {
     }
 }
 
-/// The storage is ready (or the drafts it was reading came in): the window takes its closed
-/// tabs and the drafts the boot packet didn't hold. Steps [`Hydration`]; true when it did
-/// (the window has more to draw).
 pub fn hydrate_restore(host: &mut dyn RestoreHost) -> bool {
     match &host.restore().hydration {
         Hydration::Done => return false,
@@ -294,7 +257,6 @@ pub fn hydrate_restore(host: &mut dyn RestoreHost) -> bool {
         let raw = doc::load_window_raw(host);
         let parsed = WindowDoc::from_json(&raw);
         let now_ms = host.now_ms();
-        // Tabs closed since launch stay newest.
         expired = host.hydrate_closed_tabs(&parsed.closed, &raw["rune.closedDrafts"], now_ms);
         let closed = closed_json(&host.closed_tabs_doc(), &parsed.unread_closed);
         let closed_drafts = host.closed_drafts_json();
@@ -304,12 +266,10 @@ pub fn hydrate_restore(host: &mut dyn RestoreHost) -> bool {
         r.written.keys.insert("tabs.closed", closed);
         r.written.keys.insert("rune.closedDrafts", closed_drafts);
         r.written.keys.insert("side.rest", raw["side.rest"].clone());
-        // The next poll compares every row with what's stored (writes only what differs).
         r.stamp = None;
     }
     let (ready, pending) = doc::window_drafts(host);
     take_drafts(host, &ready);
-    // A draft closed more than a week ago goes with its words.
     if !expired.is_empty() {
         let r = host.restore_mut();
         for id in expired {
@@ -317,7 +277,6 @@ pub fn hydrate_restore(host: &mut dyn RestoreHost) -> bool {
             r.parked.remove(&id);
         }
     }
-    // A draft that still can't be read after its load stays where it is, unshown.
     if pending.is_empty() || matches!(host.restore().hydration, Hydration::Loading { .. }) {
         host.restore_mut().hydration = Hydration::Done;
         return true;
@@ -338,23 +297,18 @@ pub fn hydrate_restore(host: &mut dyn RestoreHost) -> bool {
     true
 }
 
-/// Whether the window has everything it saved (`Hydration::Done`).
 pub fn hydrated(host: &dyn RestoreHost) -> bool {
     host.restore().hydrated()
 }
 
-/// Settings reopened on its page loads what the page reads, once the server is the source.
 pub fn resume_settings_page(host: &mut dyn RestoreHost) {
     if host.settings_open() {
         host.reopen_settings_page(&mut rune::Tx::default());
     }
 }
 
-/// When the window closes: the newest draft goes out to the storage, which lands it at once.
 pub fn save_on_close(host: &mut dyn RestoreHost) {
-    // A tab on its way out takes its window back, and a gap it opened in another closes.
     host.before_close();
-    // A delete waiting on this window's toast goes now: the toast goes with the window.
     host.commit_pending_undos();
     if host.persists() {
         poll_restore(host);
@@ -365,11 +319,7 @@ pub fn save_on_close(host: &mut dyn RestoreHost) {
     host.storage_flush(FlushReason::Close, false);
 }
 
-/// When the app starts to quit (`App::on_quit`, every window): what the window keeps is
-/// queued, the window list and its frame with it; the last window to quit lands every
-/// window's rows in one transaction before the process may end (`windows::quit_saved`).
 pub fn save_on_quit(host: &mut dyn RestoreHost) {
-    // A delete waiting on this window's toast goes now.
     host.commit_pending_undos();
     if host.persists() {
         poll_restore(host);
@@ -380,14 +330,11 @@ pub fn save_on_quit(host: &mut dyn RestoreHost) {
     host.after_quit();
 }
 
-/// Swaps the composer's draft when the route moves to another: its words, pills, attachments,
-/// context and quotes go with the draft they were made in. A story's composer is its own.
 pub fn show_draft(host: &mut dyn RestoreHost) -> bool {
     let key = draft_key(&host.route());
     if key == host.restore().shown || host.stage_active() {
         return false;
     }
-    // Before any draft showed, what a scene put in the composer is the page's draft.
     if host.restore().shown.is_none()
         && (!host.composer().text.is_empty()
             || !host.attach_files().is_empty()
@@ -400,7 +347,6 @@ pub fn show_draft(host: &mut dyn RestoreHost) -> bool {
     host.leave_queue_edits();
     let old_shown = host.restore().shown.clone();
     host.swap_composer_mode_draft(old_shown.as_deref(), key.as_deref());
-    // The field itself (its undo history) waits for the draft to show again.
     let edit = host.composer().clone();
     let (text, parked) = parked::take_composer_draft(host);
     let old = host.restore_mut().shown.take();
@@ -408,7 +354,6 @@ pub fn show_draft(host: &mut dyn RestoreHost) -> bool {
         host.restore_mut().edits.insert(old.clone(), edit);
         parked::park_draft(host, old, text, parked);
     }
-    // Another draft replaces this one: no list or recalled prompt applies to it (`history.reset`).
     host.suggest_drop();
     parked::put_composer_draft(host, key.as_deref());
     host.restore_mut().shown = key;

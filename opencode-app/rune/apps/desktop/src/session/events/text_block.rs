@@ -1,14 +1,9 @@
-//! Which streamed text deltas open a block, so Smooth timeline animates them
-//! (`App::react_live`).
 
 use serde_json::Value;
 
 use crate::App;
 
 impl App {
-    /// Whether the text delta `data` in session `sid`, already applied, starts a block of its
-    /// part or completes a line inside an open `mermaid` fence (so `rune-mermaid` draws each
-    /// new node and edge on instead of snapping on `Commit::Unprompted`).
     pub(super) fn opens_text_block(&self, sid: &str, data: &Value) -> bool {
         use opencode_kit::model::{Message, Part};
         let (Some(id), Some(delta)) = (data["assistantMessageID"].as_str(), data["delta"].as_str()) else { return false };
@@ -29,11 +24,7 @@ impl App {
     }
 }
 
-/// Whether `src` ends inside an open `mermaid` fence, backticks or tildes. A fence closes only on
-/// a run of its own mark at least as long with nothing after it (`parts::ends_with_code`), so a
-/// node label quoting backticks doesn't end it.
 fn in_mermaid_fence(src: &str) -> bool {
-    // The open fence: its mark, its run's length, and whether it is a diagram.
     let mut fence: Option<(u8, usize, bool)> = None;
     for line in src.lines() {
         let t = line.trim();

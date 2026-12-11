@@ -1,7 +1,3 @@
-//! Safe inline-style and tag-attribute helpers for the static HTML preview.
-//!
-//! Never executes CSS selectors or rules; extracts only bounded visibility, vertical margin,
-//! and basic text-emphasis hints from inline `style` attributes, ignoring all other properties.
 
 use rune::TextStyle;
 

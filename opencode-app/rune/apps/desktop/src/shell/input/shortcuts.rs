@@ -1,11 +1,3 @@
-//! OpenCode Desktop's window-wide shortcuts: one declarative dispatch table (`packages/app`
-//! `tab-strip.tsx`, `use-session-commands.tsx`, `titlebar.tsx`, the View menu), tab stepping, and
-//! canonical zoom helpers re-exported from `opencode-runtime`.
-//!
-//! Every static built-in shortcut lives once in [`TABLE`] tagged with its [`Phase`], browser-claim
-//! policy, and dispatch [`Target`]. Duplicate `Bind` entries fail to compile; `Target::Command`
-//! entries whose `Bind::id()` has no registered kernel command fail loudly at start-up in
-//! [`validate`].
 
 #[allow(unused_imports)]
 pub use opencode_runtime::ZOOM_LEVELS;
@@ -16,31 +8,17 @@ use rune::{KeyEvent, Tx};
 use crate::App;
 use crate::keymap::Bind;
 
-/// Dispatch phase determining where in the key chain a shortcut entry is checked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
-    /// Native menu accelerators (`Ctrl+Shift+N` / `Ctrl+Shift+W` off macOS): dispatched in
-    /// `keys::on_key` right before `App::shortcut`.
     WindowAccelerator,
-    /// Built-in commands dispatched inside `App::shortcut` ahead of plugin shortcuts and default
-    /// `.keybind(...)` commands (formerly `commands::KEY_BINDS`). First matching bind decides
-    /// whether this phase consumes the key.
     BeforePlugins,
-    /// Built-in window-wide shortcuts dispatched inside `App::shortcut` after plugin shortcuts,
-    /// plain-text paste, and bracket history navigation (formerly `shortcuts::TABLE`). First
-    /// matching bind decides whether this phase consumes the key.
     AfterPlugins,
-    /// Window commands that focused inputs (`composer`, Home `search-input`) check ahead of field
-    /// editing, and that `keys::on_key` checks after `picker_key` (formerly `keys::global`).
     Global,
 }
 
 #[derive(Clone, Copy)]
 enum Target {
-    /// Dispatches through the registered kernel command carrying the same `Bind`.
     Command,
-    /// Direct handler returning `true` when it handled the key (used for key-only shortcuts or
-    /// shortcuts whose global behaviour differs from palette command visibility/semantics).
     Direct(fn(&mut App, &mut Tx) -> bool),
 }
 
@@ -48,7 +26,6 @@ enum Target {
 struct Entry {
     bind: Bind,
     phase: Phase,
-    /// Whether a focused embedded browser page yields this shortcut to the app shell.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     claims_from_browser: bool,
     target: Target,
@@ -67,9 +44,7 @@ const fn direct(
     Entry { bind, phase, claims_from_browser, target: Target::Direct(f) }
 }
 
-/// Every static built-in shortcut in one table, ordered by match priority within each [`Phase`].
 const TABLE: &[Entry] = &[
-    // ── Window accelerators (non-macOS menu accelerators without a palette command) ──────────────
     direct(Bind::WindowNew, Phase::WindowAccelerator, false, |s, _| {
         crate::windows::new_window(s);
         true
@@ -82,14 +57,12 @@ const TABLE: &[Entry] = &[
         tx.toggle_full_screen();
         true
     }),
-    // ── BeforePlugins (dispatched inside `App::shortcut` before plugin shortcuts) ────────────────
     cmd(Bind::FocusInput, Phase::BeforePlugins, false),
     cmd(Bind::AddSelection, Phase::BeforePlugins, false),
     cmd(Bind::PromptModeToggle, Phase::BeforePlugins, false),
     cmd(Bind::JumpToMessage, Phase::BeforePlugins, false),
     cmd(Bind::MessagePrev, Phase::BeforePlugins, false),
     cmd(Bind::MessageNext, Phase::BeforePlugins, false),
-    // ── AfterPlugins (window-wide shortcuts at the tail of `App::shortcut`) ──────────────────────
     cmd(Bind::SessionPrev, Phase::AfterPlugins, true),
     cmd(Bind::SessionNext, Phase::AfterPlugins, true),
     cmd(Bind::UnseenPrev, Phase::AfterPlugins, true),
@@ -102,8 +75,6 @@ const TABLE: &[Entry] = &[
         s.select_adjacent(1, tx);
         true
     }),
-    // Zoom stays in-page inside a focused browser pane (`claims_from_browser: false`) and lands at
-    // once; the scale and every re-laid-out row would otherwise spring.
     cmd(Bind::ZoomIn, Phase::AfterPlugins, false),
     cmd(Bind::ZoomOut, Phase::AfterPlugins, false),
     cmd(Bind::ZoomReset, Phase::AfterPlugins, false),
@@ -127,9 +98,7 @@ const TABLE: &[Entry] = &[
         s.close_tab_key(tx);
         true
     }),
-    // Archive session, which toggles (`use-session-commands.tsx:609-614`, `keybind: "mod+shift+s"`).
     cmd(Bind::ArchiveSession, Phase::AfterPlugins, true),
-    // Desktop numbers the first nine it shows (`titlebar-tab-numbers`).
     direct(Bind::Tab1, Phase::AfterPlugins, true, |s, tx| {
         s.select_nth(0, tx);
         true
@@ -166,13 +135,7 @@ const TABLE: &[Entry] = &[
         s.select_nth(8, tx);
         true
     }),
-    // ── Global (checked ahead of field editing in composer/Home search, and after picker_key) ───
-    // Top tabs have no sidebar: the keys pass through, as Desktop registers no command there.
     direct(Bind::Sidebar, Phase::Global, false, |s, tx| s.shows_sidebar() && s.toggle_sidebar(tx)),
-    // Matches Desktop's `home.toggle` (`packages/app/src/shell/titlebar/titlebar.tsx`): opens the
-    // project browser when project navigation is active, toggles back to the previous tab when
-    // already on Home, and focuses Home search when entering Home. Kept direct rather than routed
-    // through the hidden `"home"` command (which currently calls `go_home`) to avoid changing behaviour.
     direct(Bind::Home, Phase::Global, false, |s, tx| {
         if s.toggle_home(tx) {
             s.focus_home_search(tx);
@@ -181,7 +144,6 @@ const TABLE: &[Entry] = &[
     }),
 ];
 
-// Compile-time check: a `Bind` can appear at most once in `TABLE`.
 const _: () = {
     let mut i = 0;
     while i < TABLE.len() {
@@ -201,8 +163,6 @@ fn dispatch(s: &mut App, entry: Entry, tx: &mut Tx) -> bool {
     }
 }
 
-/// Validates at start-up that every `Target::Command` row in [`TABLE`] matches a registered kernel
-/// command carrying the same `Bind::id()`.
 pub(crate) fn validate(commands: &opencode_kernel::CommandRegistry<App>) {
     for &entry in TABLE {
         if matches!(entry.target, Target::Command) {
@@ -216,7 +176,6 @@ pub(crate) fn validate(commands: &opencode_kernel::CommandRegistry<App>) {
     }
 }
 
-/// Dispatches non-macOS window menu accelerators (`Phase::WindowAccelerator`).
 pub(crate) fn run_window_accelerators(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(&entry) = TABLE.iter().find(|e| e.phase == Phase::WindowAccelerator && e.bind.matches_tx(ev, tx)) else {
         return false;
@@ -224,15 +183,11 @@ pub(crate) fn run_window_accelerators(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -
     dispatch(s, entry, tx)
 }
 
-/// Checks `Phase::BeforePlugins` entries. Returns `Some(handled)` when a `BeforePlugins` bind
-/// matched (so `commands::key` skips fallback default `.keybind(...)` commands even if the matched
-/// command is disabled), or `None` when no `BeforePlugins` bind matched.
 pub(crate) fn match_before_plugins(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> Option<bool> {
     let &entry = TABLE.iter().find(|e| e.phase == Phase::BeforePlugins && e.bind.matches_tx(ev, tx))?;
     Some(dispatch(s, entry, tx))
 }
 
-/// Runs the first matching window-wide shortcut in `Phase::AfterPlugins`, following the keyboard layout.
 pub fn run(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(&entry) = TABLE.iter().find(|e| e.phase == Phase::AfterPlugins && e.bind.matches_tx(ev, tx)) else {
         return false;
@@ -240,8 +195,6 @@ pub fn run(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     dispatch(s, entry, tx)
 }
 
-/// Runs `Phase::Global` window commands (`Bind::Sidebar`, `Bind::Home`), trying each matching entry
-/// in order so a disabled `Bind::Sidebar` on top tabs still lets `Bind::Home` match if overridden.
 pub(crate) fn run_global(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     for &entry in TABLE {
         if entry.phase == Phase::Global && entry.bind.matches_tx(ev, tx) && dispatch(s, entry, tx) {
@@ -251,8 +204,6 @@ pub(crate) fn run_global(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     false
 }
 
-/// Whether `ev` is a window-wide shortcut that a focused browser page yields to the shell
-/// (every `Phase::AfterPlugins` entry in [`TABLE`] except in-page zoom).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn claims_from_browser(ev: &KeyEvent) -> bool {
     TABLE
@@ -261,8 +212,6 @@ pub fn claims_from_browser(ev: &KeyEvent) -> bool {
         .is_some_and(|e| e.claims_from_browser)
 }
 
-/// The nearest other tab in `offset`'s direction, wrapping, that `include` accepts
-/// (`adjacentTabKey`). Without a current tab, the first (forward) or last (backward) one.
 pub fn adjacent(order: &[&str], current: Option<&str>, offset: i32, include: impl Fn(&str) -> bool) -> Option<String> {
     let n = order.len() as i32;
     let Some(index) = current.and_then(|c| order.iter().position(|k| *k == c)) else {

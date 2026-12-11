@@ -1,13 +1,9 @@
-//! The health probe: `GET /api/info` with the server's password (`checkServerHealth`,
-//! `runtime/server/health.ts:97-143`), plus its plain [`HttpBase`] endpoint and [`ProbeResult`]
-//! value types. Blocking, so off the app's thread only.
 
 use std::time::Duration;
 
 use rune::time::Instant;
 use serde_json::Value;
 
-/// An endpoint and its optional password (`ServerConnection.HttpBase`, `persistence.ts:6-9`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct HttpBase {
     pub url: String,
@@ -24,14 +20,11 @@ impl HttpBase {
         self
     }
 
-    /// `endpointCredentials` (`runtime/server/machine.ts:92-94`): `<url>\n<password>`, what a
-    /// probe answered for and what a controller is bound to.
     pub fn credentials(&self) -> String {
         format!("{}\n{}", self.url, self.password.as_deref().unwrap_or(""))
     }
 }
 
-/// `loopbackOrigin` (`registry.tsx:41-48`): `<scheme>//127.0.0.1:<port>` for a loopback address.
 pub fn loopback_origin(url: &str) -> Option<String> {
     let (scheme, rest) = url.trim().split_once("://")?;
     let scheme = scheme.to_ascii_lowercase();
@@ -59,7 +52,6 @@ pub fn loopback_origin(url: &str) -> Option<String> {
     Some(format!("{scheme}://127.0.0.1:{port}"))
 }
 
-/// The answer of one `/api/info` probe (`ServerProbeResult`, `health-machine.ts:7-11`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ProbeResult {
     Healthy { version: Option<String>, hostname: Option<String> },
@@ -67,15 +59,11 @@ pub enum ProbeResult {
     Unreachable,
 }
 
-/// `defaultTimeoutMs` (`health.ts:26`): the whole probe, retries included.
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// `defaultRetryCount` and `defaultRetryDelayMs` (`health.ts:28-30`): a transport failure tries
-/// again after 100 ms, then 200 ms.
 pub const PROBE_RETRIES: u32 = 2;
 pub const PROBE_RETRY_DELAY: Duration = Duration::from_millis(100);
 
-/// `ServerInfo` (`/api/info`'s answer).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ServerInfo {
     pub version: String,
@@ -100,21 +88,14 @@ impl ServerInfo {
     }
 }
 
-/// Why a request didn't answer with JSON.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RequestError {
-    /// The connection failed: retryable (`ClientError` reason `Transport`).
     Transport(String),
-    /// The time ran out.
     Timeout,
-    /// The server answered with this status.
     Status(u16),
-    /// The server answered something that isn't the JSON asked for.
     Body(String),
 }
 
-/// `checkServerHealth`: healthy with the version and hostname it reports, unauthorized on 401,
-/// unreachable otherwise. Only a transport failure tries again, within [`PROBE_TIMEOUT`].
 pub fn probe(http: &HttpBase) -> ProbeResult {
     probe_with(http, PROBE_TIMEOUT, PROBE_RETRIES, PROBE_RETRY_DELAY)
 }
@@ -144,15 +125,11 @@ pub fn probe_with(http: &HttpBase, timeout: Duration, retries: u32, delay: Durat
     }
 }
 
-/// `/api/info` itself, for a caller that wants more than health.
 pub fn info(http: &HttpBase, timeout: Duration) -> Result<ServerInfo, RequestError> {
     let v = get_json(http, "/api/info", timeout)?;
     ServerInfo::from_json(&v).ok_or_else(|| RequestError::Body("no version".into()))
 }
 
-/// `GET <url><path>` with Basic auth when the endpoint has a password, parsed as JSON.
-/// A redirect or an answer that isn't OpenCode's (a captive portal's page) is `Body`: whatever
-/// answered, it wasn't this server.
 pub(super) fn get_json(http: &HttpBase, path: &str, timeout: Duration) -> Result<Value, RequestError> {
     use crate::wire_error::WireKind;
     let base = http.url.trim_end_matches('/');

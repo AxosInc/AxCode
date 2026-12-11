@@ -1,6 +1,3 @@
-//! `Notifications` service: actionable deduplicated OS notifications that follow the user's
-//! Agent / Errors notification and sound settings, with `onClick` callbacks cleaned up on
-//! plugin reload or stop.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
@@ -19,16 +16,12 @@ use crate::plugin_host::cx::{self, Request};
 use crate::plugin_host::plugin;
 use crate::plugin_host::vm::Vmx;
 
-/// Maximum pending `onClick` callbacks kept per window (or app half) before oldest eviction.
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_CALLBACKS: usize = 64;
 
-/// Process-wide monotonic callback ID so notifications posted from different windows never
-/// share an ID even if one window closes before a click arrives.
 #[cfg(not(target_arch = "wasm32"))]
 static NEXT_CALLBACK_ID: AtomicU64 = AtomicU64::new(1);
 
-/// Queued `Notifications.Notify` request from either a window or app plugin half.
 pub struct NotifyRequest {
     pub id: Option<String>,
     pub title: String,
@@ -51,7 +44,6 @@ struct ClickCallback {
     func: JsFn,
 }
 
-/// Per-window kernel slot holding window-half notification `onClick` callbacks.
 #[derive(Default)]
 pub struct PluginNotifications {
     callbacks: HashMap<u64, ClickCallback>,
@@ -86,19 +78,15 @@ impl PluginNotifications {
     }
 }
 
-/// Per-window kernel state slot for plugin notification `onClick` callbacks.
 pub static PLUGIN_NOTIFICATIONS: opencode_kernel::Slot<PluginNotifications> =
     opencode_kernel::Slot::new();
 
 thread_local! {
-    /// Process-wide app-half notification `onClick` callbacks (pruned on `app_half::stop`).
     static APP_CALLBACKS: RefCell<PluginNotifications> = RefCell::new(PluginNotifications::default());
-    /// Fallback dedup ring on `wasm32` where `features/notifications` is omitted.
     #[cfg(target_arch = "wasm32")]
     static WASM_CLAIMED: RefCell<VecDeque<String>> = const { RefCell::new(VecDeque::new()) };
 }
 
-/// Builds the `Notifications` JS service object.
 pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     let plugin = vmx.half.id.clone();
     let half_kind = vmx.half.kind;
@@ -150,7 +138,6 @@ fn resolve_server_key(app: &App, requested: Option<&str>) -> ServerKey {
     crate::servers::runtime::active(app).clone()
 }
 
-/// Carries out a queued `Notifications.Notify` request against `app`.
 pub fn deliver(app: &mut App, plugin: &Rc<str>, req: NotifyRequest) {
     let server_key = resolve_server_key(app, req.server.as_deref());
     if let Some(sid) = req.session.as_deref()
@@ -158,7 +145,6 @@ pub fn deliver(app: &mut App, plugin: &Rc<str>, req: NotifyRequest) {
     {
         return;
     }
-    // Check user notification preference BEFORE claiming dedup, playing sound, or posting.
     let is_error = matches!(req.variant, spec::NotificationVariant::Error);
     let allowed =
         if is_error { app.settings.notify.errors } else { app.settings.notify.agent };
@@ -227,7 +213,6 @@ pub fn deliver(app: &mut App, plugin: &Rc<str>, req: NotifyRequest) {
                     }
                 }
             }
-            // Fall back to an in-app toast when the window is focused or OS notifications are unavailable.
             crate::status_toast::say(app, req.title, req.body);
         }
     }
@@ -259,7 +244,6 @@ fn claim_dedup(plugin: &str, dedup_id: &str) -> bool {
     }
 }
 
-/// Invokes a registered plugin `onClick` callback after the user clicked its OS notification.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn on_clicked(app: &mut App, plugin_id: &str, callback_id: &str, tx: &mut Tx) {
     if let Some(rest) = callback_id.strip_prefix("w:") {
@@ -288,7 +272,6 @@ pub fn on_clicked(app: &mut App, plugin_id: &str, callback_id: &str, tx: &mut Tx
         if &*cb.plugin_id != plugin_id {
             return;
         }
-        // Release the `HALVES` borrow BEFORE invoking JS so re-entrant calls cannot panic.
         if let Some(target) = crate::plugin_host::runtime::app_half::find(&cb.plugin_id)
             && target.script.vm_id() == cb.vm_id
         {
@@ -298,7 +281,6 @@ pub fn on_clicked(app: &mut App, plugin_id: &str, callback_id: &str, tx: &mut Tx
     }
 }
 
-/// Reaps window-half notification callbacks (and OS toasts on full stop) for `plugin_id`.
 pub fn reap_window(app: &mut App, plugin_id: &str, keep_vm: Option<u64>) {
     app.kernel.slots.get_mut(&PLUGIN_NOTIFICATIONS).reap(plugin_id, keep_vm);
     #[cfg(not(target_arch = "wasm32"))]
@@ -307,7 +289,6 @@ pub fn reap_window(app: &mut App, plugin_id: &str, keep_vm: Option<u64>) {
     }
 }
 
-/// Reaps app-half notification callbacks when a plugin's app half stops.
 pub fn reap_app(plugin_id: &str) {
     APP_CALLBACKS.with_borrow_mut(|s| s.reap(plugin_id, None));
 }

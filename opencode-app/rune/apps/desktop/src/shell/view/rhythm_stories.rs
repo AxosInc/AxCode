@@ -1,6 +1,3 @@
-//! The storybook's Rhythm story (`Timeline/Rhythm`): one reply with every neighbour the
-//! timeline's vertical rhythm spaces (`session_view::timeline::rhythm`): paragraphs around a code
-//! block, background work coming back, a thought, subagent capsules, and the next prompt.
 
 use opencode_kit::model::parse_messages;
 use rune::Play;

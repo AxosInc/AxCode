@@ -1,5 +1,3 @@
-//! Desktop host adapter for `opencode-feature-composer-input::attachments`
-//! (`features/composer-input`) and kernel registration for `ComposerInputFeature`.
 
 pub use opencode_feature_composer_input::attachments::*;
 
@@ -14,7 +12,6 @@ use crate::keymap::Bind;
 use crate::pickers::{Kind, PickerHost as _};
 use crate::{App, Source};
 
-/// `App`-specialized upload toast wrapper.
 pub mod toast {
     use rune::El;
     use session_view::palette::Pal;
@@ -113,10 +110,8 @@ fn agent_shown(s: &App) -> bool {
     s.has_composer() && s.picker_show_agent()
 }
 
-/// Live Shift key state for `Shift+Click` on the composer's Send button.
 pub(crate) static SHIFT_HELD: opencode_kernel::Slot<bool> = opencode_kernel::Slot::new();
 
-/// Kernel feature registration for composer attachments, dropzone, slash commands, and suggestions.
 pub struct ComposerInputFeature;
 
 impl Feature<App> for ComposerInputFeature {
@@ -126,8 +121,6 @@ impl Feature<App> for ComposerInputFeature {
 
     fn register(&self, builder: &mut KernelBuilder<App>) {
         builder.register_slot(&SHIFT_HELD);
-        // The composer's commands, after the session's, as Desktop registers them (`composer/commands.tsx:111-161`,
-        // mounted after `use-session-commands.tsx`): a palette query lists them in that order.
         builder.add_command(
             CommandEntry::<App>::from_key(
                 "model",
@@ -151,8 +144,6 @@ impl Feature<App> for ComposerInputFeature {
             .bind_id(Bind::Variant.id())
             .when(|s| s.has_composer() && s.has_effort()),
         );
-        // Only for a model that has other speeds, so nothing about speeds shows for the rest
-        // (`composer/commands.tsx`, opencode#65749). It has no key until Settings gives it one.
         builder.add_command(
             CommandEntry::<App>::from_key(
                 session_view::pickers::speed::CYCLE_COMMAND,
@@ -165,7 +156,6 @@ impl Feature<App> for ComposerInputFeature {
             .section("models")
             .when(|s| s.has_composer() && s.has_speeds()),
         );
-        // Offered while the agent shows, as Desktop's `disabled: !local.agent.visible()` (`composer/commands.tsx:145-161`).
         builder.add_command(
             CommandEntry::<App>::from_key(
                 "agent",
@@ -201,8 +191,6 @@ impl Feature<App> for ComposerInputFeature {
             .bind_id(Bind::FocusInput.id())
             .when(App::has_composer),
         );
-        // The composer's `file.attach` and `prompt.stop` (`composer/model.ts`, opencode#64394); their
-        // keys stay with the composer's own handlers (`add_menu`, `stop::key`).
         builder.add_command(
             CommandEntry::<App>::from_key("file.attach", opencode_i18n::key!("prompt.action.attachFile"), crate::commands::order::FILE_ATTACH, |s, tx| s.pick_attachment(tx))
                 .bind_id(Bind::Attach.id())
@@ -213,7 +201,6 @@ impl Feature<App> for ComposerInputFeature {
                 .bind_id(Bind::Stop.id())
                 .when(|s| matches!(&*s.route, crate::Route::Session { id, .. } if s.busy(id))),
         );
-        // The composer's modes (`composer/model.ts:579-599`).
         builder.add_command(
             CommandEntry::<App>::from_key(
                 "prompt.mode.toggle",
@@ -293,7 +280,6 @@ impl Feature<App> for ComposerInputFeature {
                     viewer(s, p, cx)
                 }),
         );
-        // Pressing Escape during a file drag clears the dropzone (`attachments.ts:212`).
         builder.register_escape_layer(
             EscapeLayer::<App>::new(
                 "escape.dropzone",
@@ -314,7 +300,6 @@ impl Feature<App> for ComposerInputFeature {
             "composer_input.dropzone",
             |s, _, tx| crate::dropzone::poll(s, tx),
         );
-        // Known: shares `suggestions::SUGGEST` with `mentions.poll`.
         builder
             .schedule(
                 crate::tick::stage::DERIVE_COMPOSER,
@@ -322,8 +307,6 @@ impl Feature<App> for ComposerInputFeature {
                 |s, _, tx| s.poll_commands(tx),
             )
             .after("mentions.poll");
-        // Known: shares `suggestions::SUGGEST` with `composer_input.commands` (and reads
-        // `search.focused` finalized in `DERIVE_SEARCH`).
         builder
             .schedule(
                 crate::tick::stage::DERIVE_COMPOSER,
@@ -331,7 +314,6 @@ impl Feature<App> for ComposerInputFeature {
                 |s, _, tx| s.poll_suggestions(tx),
             )
             .after("composer_input.commands");
-        // Precaution: shares `App::toast` with `session_menu.poll_delete`.
         builder
             .schedule(
                 crate::tick::stage::DERIVE_COMPOSER,

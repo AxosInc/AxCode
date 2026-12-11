@@ -1,6 +1,3 @@
-//! A worksheet frame's display list as a Vello scene: fills, patterns, gridlines and borders,
-//! paths and cell text, each clipped as the list says. A command that can't be drawn is left out
-//! and counted. After BetterOffice's native viewer (`xlsx_scene.rs`, Apache-2.0).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -14,7 +11,6 @@ use xlsx_render::{Align, DisplayList, DrawCmd, GeometryPathCommand, PatternType,
 use super::text::{PreparedText, SheetFonts, measure_text};
 use crate::shared::{PageScene, Skipped, strict_color, with_clip_layers, with_dashes};
 
-/// `ratio`: device pixels per px, which bordered lines snap to as Desktop's canvas snaps them.
 pub fn translate_sheet(display_list: &DisplayList, ratio: f32, fonts: &SheetFonts) -> Result<PageScene> {
     let width = frame_dimension(display_list.width, "width")?;
     let height = frame_dimension(display_list.height, "height")?;
@@ -30,7 +26,6 @@ pub fn translate_sheet(display_list: &DisplayList, ratio: f32, fonts: &SheetFont
     Ok(PageScene { scene, width, height, skipped })
 }
 
-/// One 8x8 tile per pattern and color pair, shared by every cell that uses it.
 #[derive(Default)]
 struct PatternTiles(HashMap<(PatternType, Arc<str>, Arc<str>), ImageData>);
 
@@ -261,7 +256,6 @@ struct PreparedLine {
     x2: f32,
     y2: f32,
     width: f32,
-    /// The width it strokes at: `width`, or a bordered line's snapped to whole device pixels.
     stroke: f32,
     color: Color,
     style: Option<String>,
@@ -303,9 +297,6 @@ impl PreparedLine {
         })
     }
 
-    /// The line on the device pixel grid at `ratio`, as `canvas2d.ts` `paintLine` puts a bordered
-    /// one: an odd device width centred on a pixel, its ends on pixel edges, and a dashed or solid
-    /// border a whole number of device pixels wide. Gridlines and old-style doubles stay put.
     fn snapped(mut self, ratio: f32) -> Self {
         let Some(style) = self.style.as_deref() else { return self };
         let device = (self.width * ratio).round().max(1.0);
@@ -400,7 +391,6 @@ fn stroke_segment(
     stroke: Stroke,
     color: Color,
 ) {
-    // Canvas lines end square at their ends (`lineCap = "butt"`), not round past them.
     scene.stroke(
         &stroke.with_caps(Cap::Butt),
         Affine::IDENTITY,
@@ -531,4 +521,3 @@ fn command_kind(command: &DrawCmd) -> &'static str {
         DrawCmd::Text { .. } => "text",
     }
 }
-

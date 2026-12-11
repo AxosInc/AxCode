@@ -1,11 +1,8 @@
-//! Side tab groups saved state and computed sections
-//! (`packages/app/src/shell/titlebar/tab-groups.ts`, #64407).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde_json::{Map, Value, json};
 
-/// Automatic grouping mode (`TAB_GROUP_MODES`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
     None,
@@ -25,13 +22,11 @@ impl Mode {
         }
     }
 
-    /// Unknown saved mode reads as `None` (`Schema.catchDecoding(() => "none")`).
     pub fn parse(v: Option<&str>) -> Mode {
         Mode::ALL.into_iter().find(|m| Some(m.name()) == v).unwrap_or(Mode::None)
     }
 }
 
-/// Group color palette (`TAB_GROUP_COLORS`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Color {
     Blue,
@@ -64,7 +59,6 @@ impl Color {
     }
 }
 
-/// User-created manual group (`ManualTabGroupSchema`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ManualGroup {
     pub id: String,
@@ -72,14 +66,12 @@ pub struct ManualGroup {
     pub color: Color,
 }
 
-/// Name/color override on an automatic server or project group (`TabGroupOverrideSchema`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Override {
     pub name: Option<String>,
     pub color: Option<Color>,
 }
 
-/// Window `tabs.groups` document (`TabGroupsStateSchema`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Doc {
     pub mode: Mode,
@@ -88,12 +80,10 @@ pub struct Doc {
     pub overrides: BTreeMap<String, Override>,
     pub manual_groups: Vec<ManualGroup>,
     pub manual_assignments: BTreeMap<String, String>,
-    /// Default color remembered for each automatic group when it first appears (`colors`, #65165).
     pub colors: BTreeMap<String, Color>,
 }
 
 impl Default for Doc {
-    /// `DEFAULT_TAB_GROUPS_STATE`: grouped by server.
     fn default() -> Doc {
         Doc {
             mode: Mode::Server,
@@ -186,7 +176,6 @@ impl Doc {
     }
 }
 
-/// Tab metadata resolved for grouping & filtering (`ResolvedTabMeta`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Meta {
     pub key: String,
@@ -206,7 +195,6 @@ pub enum Kind {
     Project,
 }
 
-/// Computed section (`ComputedTabGroup`): `all` and `visible` hold indices into the window's tabs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Group {
     pub key: String,
@@ -229,12 +217,10 @@ impl Group {
     }
 }
 
-/// Server grouping separates tabs only when more than one server is known.
 pub fn effective_mode(mode: Mode, servers: usize) -> Mode {
     if mode == Mode::Server && servers <= 1 { Mode::None } else { mode }
 }
 
-/// `hashGroupColor`: Java string hash over UTF-16 code units, choosing among unused colors first.
 pub fn hash_color(seed: &str, used: &BTreeSet<&'static str>) -> Color {
     let hash = seed.encode_utf16().fold(0i32, |h, c| h.wrapping_mul(31).wrapping_add(i32::from(c)));
     let free: Vec<Color> = AUTO_COLORS.into_iter().filter(|c| !used.contains(c.name())).collect();
@@ -256,9 +242,6 @@ pub fn next_manual_number(existing: &[ManualGroup], format: &dyn Fn(usize) -> St
         .unwrap_or(existing.len() + 1)
 }
 
-/// Keeps the default color each group was first given (`remembered`), and picks one for a new
-/// group in sorted seed order, avoiding colors the other present groups already use. Recoloring,
-/// reordering, filtering or closing one group never changes another group's color (`#65165`).
 fn stable_colors(seeds: impl IntoIterator<Item = String>, prefix: &str, remembered: &BTreeMap<String, Color>) -> HashMap<String, Color> {
     let unique: BTreeSet<String> = seeds.into_iter().collect();
     let mut used: BTreeSet<&'static str> = unique
@@ -282,10 +265,6 @@ fn stable_colors(seeds: impl IntoIterator<Item = String>, prefix: &str, remember
     out
 }
 
-/// Records the position and default color of each automatic group the first time it appears
-/// (`rememberAutoGroups`, #65165). Without this, group order follows the first tab of each group
-/// in tab order and colors depend on which groups are open, so closing one tab could reorder or
-/// recolor the groups that remain.
 pub fn remember_auto_groups(groups: &[Group], doc: &Doc) -> Option<(Vec<String>, BTreeMap<String, Color>)> {
     let auto: Vec<&Group> = groups.iter().filter(|g| matches!(g.kind, Kind::Server | Kind::Project)).collect();
     let known: BTreeSet<&str> = doc.group_order.iter().map(String::as_str).collect();
@@ -336,7 +315,6 @@ pub fn prune_empty(groups: &[ManualGroup], assignments: &BTreeMap<String, String
     groups.iter().filter(|g| populated.contains(&g.id)).cloned().collect()
 }
 
-/// `canonicalizeManualTabOrder`: keeps every manual group's tabs contiguous at the first tab's slot.
 pub fn canonical_order(keys: &[String], assignments: &BTreeMap<String, String>) -> Vec<String> {
     let mut by_group: HashMap<&str, Vec<String>> = HashMap::new();
     for k in keys {
@@ -356,8 +334,6 @@ pub fn canonical_order(keys: &[String], assignments: &BTreeMap<String, String>) 
     out
 }
 
-/// `reconcileManualAssignments`: carries a promoted draft's group to its new session tab and drops
-/// assignments for closed tabs.
 pub fn reconcile(previous: &[String], next: &[String], assignments: &BTreeMap<String, String>) -> Option<BTreeMap<String, String>> {
     if assignments.is_empty() || next.is_empty() {
         return None;
@@ -383,7 +359,6 @@ pub fn reconcile(previous: &[String], next: &[String], assignments: &BTreeMap<St
     changed.then_some(updated)
 }
 
-/// `buildComputedTabGroups`: returns `None` when the strip renders as a plain ungrouped list.
 pub fn build(items: &[Meta], doc: &Doc, servers: usize, known_servers: &[String], query: &str, other: &str) -> Option<Vec<Group>> {
     let searching = !query.trim().is_empty();
     let filtered: Vec<usize> = (0..items.len()).filter(|&i| !searching || matches(&items[i], query)).collect();

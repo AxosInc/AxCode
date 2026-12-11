@@ -1,12 +1,3 @@
-//! The app's commands, one registry (`s.kernel.commands`) that ⌘K, ⇧⌘P, Settings › Shortcuts,
-//! and the composer's `/` all read, as Desktop's `command.register` feeds its palette and slash
-//! popover (`shell/commands/command.tsx`, `session/commands/use-session-commands.tsx`,
-//! `composer/commands.tsx`).
-//!
-//! Features register their commands in `Feature::register` via
-//! `builder.add_command(CommandEntry::from_key(id, key, order::..., run)...)`; core shell and
-//! window commands register in [`register_shell_commands`]. Titles and descriptions are catalog
-//! keys, read in the current language as the list is made.
 
 pub mod order;
 pub mod type_to_compose;
@@ -19,14 +10,12 @@ use crate::App;
 use crate::keymap::{Bind, Section};
 use crate::pickers::PickerHost as _;
 
-/// How a listed command runs: its own function, or a plugin's command.
 #[derive(Clone, Copy, Debug)]
 pub enum Run {
     Fn(fn(&mut App, &mut Tx)),
     Plugin(&'static str),
 }
 
-/// A command as the palette and the `/` popover list it.
 #[derive(Clone, Debug)]
 pub struct Command {
     pub id: &'static str,
@@ -34,23 +23,15 @@ pub struct Command {
     pub description: &'static str,
     pub slash: Option<&'static str>,
     pub keys: Option<Bind>,
-    /// A command's default chord when it has no static keymap entry (for example a plugin or
-    /// `.keybind(...)` feature command).
     pub chord: Option<rune::Chord>,
-    /// Its Settings › Shortcuts group, when it names one.
     pub section: Option<Section>,
-    /// Kept out of the palette; its keys and Settings › Shortcuts still have it.
     pub hidden: bool,
-    /// The command whose keybind it shares (a plugin's `follows`): Settings > Shortcuts lists that
-    /// one, not this one, unless the user bound this one itself.
     pub follows: Option<&'static str>,
-    /// A plugin's `featured` command: among the palette's opening rows.
     pub featured: bool,
     pub run: Run,
 }
 
 impl Command {
-    /// Effective first chord shown in palettes and slash menus, applying Settings › Shortcuts overrides.
     pub fn effective_chord(&self) -> Option<rune::Chord> {
         if let Some(bind) = self.keys {
             return bind.chord();
@@ -59,8 +40,6 @@ impl Command {
             .map_or(self.chord, |k| k.chords().first().copied())
     }
 
-    /// The strokes its rows show (`formatKeybind`'s first combo): a chord Settings › Shortcuts
-    /// bound it (opencode#64395), else its first chord alone. Empty when unbound.
     pub fn strokes(&self) -> Vec<rune::Chord> {
         match self.keys {
             Some(bind) => bind.strokes(),
@@ -69,7 +48,6 @@ impl Command {
     }
 }
 
-/// Search commands' own entry: the commands-only palette doesn't list itself.
 pub const SEARCH: &str = "commands";
 
 fn parse_section(name: &str) -> Option<Section> {
@@ -85,18 +63,14 @@ fn parse_section(name: &str) -> Option<Section> {
 }
 
 impl App {
-    /// Every enabled command: built-ins in canonical palette order, then plugins.
     pub fn commands(&self) -> Vec<Command> {
         self.listing(true)
     }
 
-    /// What the palette lists: the enabled commands less the hidden ones.
     pub fn palette_commands(&self) -> Vec<Command> {
         self.commands().into_iter().filter(|c| !c.hidden).collect()
     }
 
-    /// Every command, offered here or not, as Desktop's `command.catalog` remembers them:
-    /// Settings › Shortcuts lists a session's commands even when it opens from Home.
     pub fn catalog(&self) -> Vec<Command> {
         self.listing(false)
     }
@@ -140,7 +114,6 @@ impl App {
         crate::plugin_host::run_command(self, id, tx);
     }
 
-    /// `input.focus` (⌃L): the composer takes the keys from anywhere it shows.
     pub fn focus_composer(&mut self, tx: &mut Tx) -> bool {
         if !self.has_composer() {
             return false;
@@ -151,7 +124,6 @@ impl App {
         self.search.focused = false;
         self.kernel.slots.get_mut(&crate::find::FIND).input.focused = false;
         self.composer.focused = true;
-        // ^L from the keys shows the prompt's ring; from the palette's pointer it doesn't.
         tx.focus("prompt", tx.by_keys());
         true
     }
@@ -162,15 +134,11 @@ impl App {
         *self.diag.status = opencode_i18n::t!("common.copied").into();
     }
 
-    /// The open root session, which the session commands act on (a subagent's has no composer).
     pub(crate) fn open_root_session(&self) -> Option<String> {
         let id = self.active_session_id()?;
         self.session(id).is_none_or(|i| i.parent.is_none()).then(|| id.to_owned())
     }
 
-    /// The open root session and whether it's archived (`archivable` / `unarchivable`,
-    /// `use-session-commands.tsx`), when the window knows it: among the sessions, or on the
-    /// archived list, which the session list leaves out.
     pub(crate) fn open_root_archived(&self) -> Option<(String, bool)> {
         let id = self.open_root_session()?;
         let info = self.session(&id).or_else(|| self.inbox_archived().iter().find(|a| a.id == id))?;
@@ -183,7 +151,6 @@ impl App {
     }
 }
 
-/// Runs the enabled command bound to `bind` in `s.kernel.commands`, returning `true` if one ran.
 pub fn run_bind(s: &mut App, bind: Bind, tx: &mut Tx) -> bool {
     let Some(entry) = s.kernel.commands.find_bind(bind.id(), s) else {
         return false;
@@ -192,20 +159,6 @@ pub fn run_bind(s: &mut App, bind: Bind, tx: &mut Tx) -> bool {
     true
 }
 
-/// Dispatches `shortcuts::TABLE`'s `BeforePlugins` entries ahead of plugin shortcuts, plus any
-/// kernel command with a default `.keybind(...)` that has no Settings › Shortcuts override.
-///
-/// Key dispatch rule for duplicate chords (matching pre-`6a8c7eb` behaviour):
-/// - User overrides for non-table commands (`overrides::commands()`) are dispatched once, earlier
-///   in `App::shortcut`, by `settings::pages::shortcuts::run_bound`. The first matching override
-///   decides: if its command is disabled or unknown, `run_bound` declines the key and
-///   `commands::key` never re-dispatches `overrides::command(id)` or fires a fallback default
-///   `.keybind(...)` for that chord.
-/// - Among `BeforePlugins` entries in `shortcuts::TABLE`, the first matching `Bind` decides (as in
-///   `shortcuts::run`); if its command is disabled, no second `BeforePlugins` entry or fallback
-///   default `.keybind(...)` fires for the same key.
-/// - Among un-overridden default `.keybind(...)` commands, the first matching command decides; if
-///   it is disabled, no second default command fires for the same key.
 pub fn key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if let Some(handled) = crate::shortcuts::match_before_plugins(s, ev, tx) {
         return handled;
@@ -228,8 +181,6 @@ fn is_live(s: &App) -> bool {
     matches!(*s.source, crate::Source::Live { .. })
 }
 
-/// `/reload` (`composer/commands.tsx:45-84`): the server rebuilds every location, and the app
-/// says so while it does and once it has.
 fn reload(s: &mut App, _: &mut Tx) {
     *s.diag.status = opencode_i18n::t!("command.config.reload.pending").into();
     s.write(Write::Reload);
@@ -237,9 +188,6 @@ fn reload(s: &mut App, _: &mut Tx) {
 
 pub(crate) fn compact(s: &mut App, _: &mut Tx) {
     let Some(session) = s.open_root_session() else { return };
-    // `packages/app/src/session/commands/use-session-commands.tsx:256-261`,
-    // `packages/client/src/solid/data.ts:1948-1972`: switch to the composer's selected model
-    // before compacting, and mint a client message id for the request.
     let (_, model) = crate::pickers::PickerHost::picked_choice(s);
     if let Some(m) = model.clone() {
         s.composer_ext.pickers.note_switched(&session, m);
@@ -252,26 +200,21 @@ fn toggle_sidebar(s: &mut App, tx: &mut Tx) {
     s.toggle_sidebar(tx);
 }
 
-/// Top tabs have no sidebar to toggle (`shell.tsx` registers the command for side tabs only).
 fn has_sidebar(s: &App) -> bool {
     s.shows_sidebar()
 }
 
-/// Registers core shell, navigation, tab, zoom, and window commands into `b`.
 pub fn register_shell_commands(b: &mut KernelBuilder<App>) {
-    // `session.new` has no keybind of its own; it runs `tab.new` (`use-session-commands.tsx:446-451`).
     b.add_command(
         CommandEntry::<App>::from_key("session.new", opencode_i18n::key!("command.session.new"), order::NEW, |s, tx| s.new_session(tx))
             .slash("new")
             .section("session"),
     );
-    // `titlebar.tsx:428-434`: hidden from the palette; its key and Settings keep it.
     b.add_command(
         CommandEntry::<App>::from_key("home", opencode_i18n::key!("home.title"), order::HOME, |s, tx| s.go_home(tx))
             .bind_id(Bind::Home.id())
             .hidden(),
     );
-    // `titlebar.tsx:148-160`.
     b.add_command(
         CommandEntry::<App>::from_key("back", opencode_i18n::key!("common.goBack"), order::BACK, |s, tx| {
             s.navigate(false, tx);
@@ -339,12 +282,9 @@ pub fn register_shell_commands(b: &mut KernelBuilder<App>) {
             }
         })
         .bind_id(Bind::TabClose.id())
-        // The Inbox layout lists sessions in place of tabs, so tab close/reopen shortcuts do nothing there (`titlebar.tsx:597-642`, `opencode#66496`).
         .when(|s| s.tab_layout() != crate::layout_state::TabLayout::Inbox && s.current_tab().is_some())
-        // `titlebar.tsx:453-458`.
         .hidden(),
     );
-    // `titlebar.tsx:480-486`: the same close, listed.
     b.add_command(
         CommandEntry::<App>::from_key(
             "close-session-tab",
@@ -366,7 +306,6 @@ pub fn register_shell_commands(b: &mut KernelBuilder<App>) {
         .bind_id(Bind::TabReopen.id())
         .when(|s| s.tab_layout() != crate::layout_state::TabLayout::Inbox),
     );
-    // Beyond Desktop, which forgets a closed window: the newest one kept opens again.
     #[cfg(not(target_arch = "wasm32"))]
     b.add_command(CommandEntry::<App>::from_key(
         "reopen-window",
@@ -386,7 +325,6 @@ pub fn register_shell_commands(b: &mut KernelBuilder<App>) {
         CommandEntry::<App>::from_key("zoom-reset", opencode_i18n::key!("desktop.menu.actualSize"), order::ZOOM_RESET, |s, tx| s.zoom_by(0, tx))
             .bind_id(Bind::ZoomReset.id()),
     );
-    // Desktop's `logs.export` (`shell/commands/desktop.tsx`), beside the app menu's Export Logs….
     #[cfg(not(target_arch = "wasm32"))]
     b.add_command(CommandEntry::<App>::from_key(
         "logs.export",

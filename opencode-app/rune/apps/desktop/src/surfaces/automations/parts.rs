@@ -1,5 +1,3 @@
-//! Shared inspector pieces (`packages/app/src/automations/{view,code-block}.tsx`, `opencode#67373`):
-//! typography, metadata rows, session links, copyable path button, and code/prompt surface cards.
 
 use opencode_i18n::t;
 use opencode_kit::servers::ServerKey;
@@ -25,12 +23,10 @@ pub(super) const TOKEN_CODE: TextStyle = TextStyle::new(11.5, 440.0).lh(16.0).mo
 const LABEL_W: f32 = 88.0;
 const LABEL_GAP: f32 = 16.0;
 
-/// Single selectable text helper so `parts.rs` keeps its single allow-listed `.selectable(true)`.
 pub(super) fn selectable_text(body: String, style: TextStyle, color: rune::Color, dir: Direction) -> El {
     text(body).font(style).color(color).w_full().wrap_anywhere().selectable(true).dir(dir)
 }
 
-/// A labelled metadata row in the quiet footer (`grid-cols-[88px_minmax(0,1fr)]`).
 pub(super) fn field(p: &Pal, label: &str, font: TextStyle, values: El) -> El {
     row()
         .w_full()
@@ -40,7 +36,6 @@ pub(super) fn field(p: &Pal, label: &str, font: TextStyle, values: El) -> El {
         .child(values.grow(1.0).shrink().min_w(0.0))
 }
 
-/// Inline `send` token badge (`view.tsx:156`).
 pub(super) fn inline_token(p: &Pal, token: &str) -> El {
     row()
         .px(4.0)
@@ -51,7 +46,6 @@ pub(super) fn inline_token(p: &Pal, token: &str) -> El {
         .child(text(token.to_owned()).font(TOKEN_CODE).color(p.text))
 }
 
-/// A session link (`view.tsx:118-127`): medium text with subtle arrow on hover.
 pub(super) fn session_link(p: &Pal, key: &str, server: ServerKey, id: &str, title: String, font: TextStyle) -> El {
     const BLEED: f32 = 4.0;
     let name = text(title.clone()).font(font).color(p.text);
@@ -78,7 +72,6 @@ pub(super) fn session_link(p: &Pal, key: &str, server: ServerKey, id: &str, titl
         .child(icon(&ic::OUTLINE_ARROW_UP_RIGHT, 14.0).color(p.icon_muted).group_color(p.icon))
 }
 
-/// Clickable monospace directory path with hover copy glyph (`CopyPathButton`, `code-block.tsx:100-128`).
 pub(super) fn copy_path_button(s: &App, p: &Pal, id: &str, shown: String, full_path: String) -> El {
     let copy_key = format!("automation-copy-path:{id}");
     let done = s.copied(&copy_key);
@@ -116,9 +109,6 @@ pub(super) fn copy_path_button(s: &App, p: &Pal, id: &str, shown: String, full_p
         .child(row().size(16.0, 16.0).center().child(glyph))
 }
 
-/// Code/prompt surface card (`CodeSurface`, `code-block.tsx:37-46`): `layer-01` fill, 0.5 pt
-/// muted border, 6 pt corners, selectable content (folding past `fold::OVER` lines), and a top-right
-/// copy button with `automations.copy` / `automations.copied` feedback.
 pub(super) fn body_card(s: &App, p: &Pal, id: &str, slot: &'static str, body: &str, style: TextStyle, ltr: bool) -> El {
     const INSET: f32 = 8.0;
     const TEXT_X: f32 = 6.0;

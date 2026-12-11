@@ -1,20 +1,13 @@
-//! Ids the app makes before the server has seen them, as the server makes its own.
 
-/// A new `SessionMessage.ID` as the server makes them (`Identifier.ascending`): `msg_`, 12 hex
-/// digits of `ms * 0x1000 + counter` (its low 48 bits) and 14 random base62 characters. They
-/// sort by time, so a message sent now lands after the transcript's others.
 pub fn message_id() -> String {
     message_id_at(now_ms())
 }
 
-/// A new `Session.ID` as the server makes them (`Identifier.descending`): `ses_`, then the
-/// message id's digits with the time inverted, so newer sessions sort first.
 pub fn session_id() -> String {
     id_at("ses", now_ms(), true)
 }
 
 fn now_ms() -> u64 {
-    // opencode-kit sits below opencode-platform; rune::time::SystemTime is wasm32-safe for timestamped IDs.
     #[allow(clippy::disallowed_methods)]
     rune::time::SystemTime::now().duration_since(rune::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }

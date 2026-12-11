@@ -1,5 +1,3 @@
-//! Firefox-family (Firefox, Zen, LibreWolf, Floorp) `profiles.ini` and `cookies.sqlite` reader
-//! (`profile/firefox.ts`). Reads only the default container (`originAttributes = ''`).
 
 use std::path::{Path, PathBuf};
 
@@ -16,7 +14,6 @@ pub struct FirefoxProfileEntry {
     pub directory: PathBuf,
 }
 
-/// Parses a Firefox-family `profiles.ini` into resolved profile entries.
 pub fn firefox_profiles(root: &Path, ini: &str) -> Vec<FirefoxProfileEntry> {
     let mut out = Vec::new();
     let mut in_profile = false;
@@ -90,7 +87,6 @@ pub fn firefox_profiles(root: &Path, ini: &str) -> Vec<FirefoxProfileEntry> {
     out
 }
 
-/// Firefox 139+ stores milliseconds; earlier versions store seconds (`firefox.ts:66`).
 fn firefox_expiry(raw: i64) -> Option<f64> {
     if raw <= 0 {
         return None;
@@ -99,7 +95,6 @@ fn firefox_expiry(raw: i64) -> Option<f64> {
     Some(if val > 1e11 { val / 1000.0 } else { val })
 }
 
-/// Reads plain-text cookie hosts & timestamps from Firefox's `cookies.sqlite` (no values read).
 pub fn read_firefox_hosts(
     profile_dir: &Path,
     scratch: &SnapshotScratch,
@@ -124,7 +119,6 @@ pub fn read_firefox_hosts(
     })
 }
 
-/// Reads cookies from Firefox's `cookies.sqlite`, optionally restricted to hosts accepted by `keep`.
 pub fn read_firefox_cookies<F>(
     profile_dir: &Path,
     scratch: &SnapshotScratch,
@@ -170,7 +164,6 @@ where
             return rows.collect::<Result<Vec<_>, _>>();
         };
 
-        // Read values only for chosen hosts, chunked at 500 parameters per SQLite statement.
         let mut distinct = conn.prepare(
             "SELECT DISTINCT host FROM moz_cookies WHERE originAttributes = '' AND typeof(host) = 'text'",
         )?;

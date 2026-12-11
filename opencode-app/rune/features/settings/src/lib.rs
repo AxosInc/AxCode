@@ -1,12 +1,3 @@
-//! Settings (⌘, or the palette's Open settings): Desktop's routed two-pane screen
-//! (`settings/shell.tsx`, `navigation.tsx`, `settings.css`): a 328 pt rail of grouped pages
-//! beside a 720 pt column with the open page, the whole screen scrolling under each page's
-//! sticky header. Preferences persist through host-configured storage in Desktop's `settings.v3`
-//! shape where they share a name.
-//!
-//! All state transitions, search indexing, key handlers, job execution, and poll loops operate on
-//! non-generic `&dyn SettingsHost` / `&mut dyn SettingsHost`. Generic bounds appear strictly on
-//! thin `rune::El` view callbacks delegating in one line to non-generic functions.
 
 #![forbid(unsafe_code)]
 
@@ -58,125 +49,65 @@ pub use prefs::question_composer_available;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
-    /// The composer's agent picker (`general.showCustomAgents`); the agent still applies when it's hidden.
     pub show_agent: bool,
     pub scheme: Scheme,
-    /// Fold prompts past 12 lines behind Read more (`fold.rs`); Experimental, off unless turned on.
     pub fold_user: bool,
-    /// The pane a new terminal opens in: `"side"` (default) or `"bottom"`.
     pub terminal_placement: DockPlacement,
-    /// Which events post a system notification, with Desktop's defaults.
     pub notify: NotifyKinds,
-    /// Answer every permission request "once" as it arrives (Desktop's `permissions.autoApprove`).
     pub auto_accept: bool,
-    /// Projects whose own Auto-accept permissions overrides that default, by project id.
     pub project_auto_accept: BTreeMap<String, bool>,
-    /// Desktop's colour theme id (`opencode_ui::themes`); `oc-2` is OpenCode's own.
     pub theme: String,
     pub reduce_motion: ReduceMotion,
-    /// Appearance › Text rendering: how Rune rasterises text ([`TextRenderer`]).
     pub text_renderer: TextRenderer,
-    /// The terminal's font, an index into [`TERMINAL_FONTS`].
     pub terminal_font: usize,
-    /// Indexes into [`UI_FONTS`] and [`CODE_FONTS`], saved by name.
     pub ui_font: usize,
     pub code_font: usize,
-    /// An installed family typed into a font field that none of its choices is (Desktop's font
-    /// rows take any name), which then stands before the default; empty for a choice.
     pub ui_font_name: String,
     pub code_font_name: String,
     pub terminal_font_name: String,
-    /// Rune records the last minute of frames for ⌘⇧⌥R (`glitch`); on by default.
     pub record_glitches: bool,
-    /// Desktop's Interface layout (`appearance.tabLayout`): top tabs unless changed. The shell
-    /// renders [`Settings::effective_tab_layout`].
     pub tab_layout: TabLayout,
-    /// The navigation prototype's Tabs or List (`appearance.navigation`, #64668).
     pub navigation: Navigation,
-    /// The navigation prototype's Group tabs (`appearance.tabGrouping`, anomalyco/opencode#66350).
-    /// The shell reads [`Settings::tab_grouping`].
     pub tab_grouping: TabGrouping,
-    /// One side panel open state for every session tab instead of one per tab (`general.sharedSidePanel`, #64950).
     pub shared_side_panel: bool,
-    /// Questions answer from the composer instead of Classic (Desktop's `general.questionComposer`,
-    /// Settings › Experimental › New question UI, `opencode#66825`). Only local and dev builds offer
-    /// it, on by default there.
     pub question_composer: Option<bool>,
-    /// Experimental side tab groups (`general.tabGroups`, #64407): opt-in (`false` by default).
     pub tab_groups: Option<bool>,
-    /// Experimental › Sidebar sections (`rune.settings`): opt-in.
     pub sidebar_sections: Option<bool>,
-    /// Smooth timeline motion (`smoothTimelineV2`, default false). Read [`Settings::smooth_timeline`].
     pub smooth_timeline: Option<bool>,
-    /// High-readability timeline (`readability`, default false): calibrated contrast, prose measure, and tuned typography.
     pub readability: Option<bool>,
-    /// Flatten Code Mode scripts into native rows (`newCodeModeTimeline`, `opencode#67515`).
     pub new_code_mode_timeline: Option<bool>,
-    /// macOS: Option in the terminal is Meta (Esc and the key, for a shell's word motions) instead
-    /// of typing the layout's character. Off by default.
     pub terminal_option_meta: bool,
-    /// The shells the terminal starts with prompt marks ([`TerminalMarkShell::id`]),
-    /// each turned on by the user; none by default.
     pub terminal_marks: Vec<String>,
-    /// The display language Settings picked (Desktop's `language` store), an `opencode_i18n`
-    /// locale id; `None` follows the system's languages.
     pub language: Option<String>,
-    /// Where a new session starts (`workspaces.startIn`).
     pub start_in: StartIn,
-    /// Which checkout of the current project a new session uses (`workspaces.worktree`).
     pub worktree: Worktree,
-    /// Where each project's last session started (`workspaces.lastUsed`): `"default"` (its main
-    /// checkout or an existing worktree) or `"workspace"` (a new worktree).
     pub last_used: BTreeMap<String, String>,
-    /// What Enter does while the agent works (`general.followUpBehavior`).
     pub follow_up: FollowUp,
-    /// The key that moves a question dock on or submits it (`general.questionSubmitKey`).
     pub question_submit: QuestionSubmitKey,
-    /// Ctrl-scroll and trackpad pinches zoom the window (Desktop's `pinchZoom`); off by default.
     pub pinch_zoom: bool,
-    /// Underline misspelt words while typing (Desktop's `spellcheck`); on by default.
     pub spellcheck: bool,
-    /// Keep background service running after quit (`keep-running.ts`, opencode#66499); default true.
     pub keep_service_running: bool,
-    /// First-quit background-service notice answered/skipped (`background-notice-machine.ts`).
     pub background_notice_shown: bool,
-    /// The dictionaries a text field's Spellcheck Languages menu chose (Desktop's
-    /// `spellcheckLanguages`); none follows the system languages.
     pub spellcheck_languages: Vec<String>,
-    /// A narrow window's diffs wrap long lines rather than scroll (the review plugin's `mobileDiff.wrap`).
     pub mobile_diff_wrap: bool,
-    /// Where a narrow window keeps its titlebar (`general.mobileTitlebarPosition`).
     pub mobile_titlebar: TitlebarPosition,
-    /// The ChatGPT plan welcome has shown (Desktop's `chatgpt-plan-welcome.v1`).
     pub chatgpt_welcome_seen: bool,
-    /// Experimental › Organize vertical sidebar (`general.sidebarOrganize`).
     pub sidebar_organize: Organize,
-    /// Notifications › Sound effects (`sounds`).
     pub sounds: Sounds,
-    /// Shortcuts the user changed (`keybinds`): command id to keybind, "none" for unbound.
     pub keybinds: BTreeMap<String, String>,
-    /// Keep screen active as the app kept it before the Pairing plugin: read once to move it into
-    /// the plugin's store.
     pub keep_screen_active: bool,
-    /// Preferences › Timeline: what of a turn's work shows (`general.timelineDetail`), the
-    /// column (`timelineWidth`), where background work shows (`backgroundActivity`) and
-    /// whether a finished turn lists its changed files (`showTurnDiffs`).
     pub timeline_detail: opencode_runtime::detail::Detail,
     pub timeline_width: TimelineWidth,
     pub background_activity: BackgroundActivity,
     pub turn_diffs: bool,
     pub wrap_code_blocks: bool,
-    /// Preferences › Timeline › Open file links in (Rune's own `fileLinks`).
     pub file_links: FileLinks,
-    /// Experimental › New navigation (`settings.v3` -> `navigation`, `opencode#67793`).
     pub new_navigation: new_navigation::NavigationSettings,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            // Desktop shows the composer's agent picker by default (`settings/model.tsx:308`,
-            // `showCustomAgents: true`).
             show_agent: true,
             scheme: Scheme::default(),
             fold_user: false,
@@ -217,7 +148,6 @@ impl Default for Settings {
             keep_service_running: true,
             background_notice_shown: false,
             spellcheck_languages: Vec::new(),
-            // The Review plugin's store starts wrapping (`gui-plugins/src/review/index.ts:46-48`).
             mobile_diff_wrap: true,
             mobile_titlebar: TitlebarPosition::default(),
             chatgpt_welcome_seen: false,
@@ -252,18 +182,14 @@ impl Settings {
         v
     }
 
-    /// Experimental › Sidebar sections: off unless turned on.
     pub fn sidebar_sections(&self) -> bool {
         self.sidebar_sections.unwrap_or(false)
     }
 
-    /// Experimental › Tab groups (`general.tabGroups`, #64407): opt-in (`false` by default) in
-    /// every build while preserving any explicit `Some(true)` / `Some(false)` saved by the user.
     pub fn tab_groups(&self) -> bool {
         self.tab_groups.unwrap_or(false)
     }
 
-    /// Experimental › Smooth timeline (deliveries, text reveals, rolling counts): off unless turned on.
 
 
     fn to_json_base(&self) -> Value {
@@ -329,8 +255,6 @@ impl Settings {
             text_renderer: TextRenderer::parse(v["textRenderer"].as_str()),
             terminal_font: v["terminalFont"].as_u64().map_or(3, |i| (i as usize).min(TERMINAL_FONTS.len() - 1)),
             ui_font: font_index(&UI_FONTS, v["uiFont"].as_str()),
-            // Previous versions wrote the old default names into `settings.json` even when
-            // untouched; migrate them to the new default OpenMono (`opencode#64797`).
             code_font: font_index(&CODE_FONTS, v["codeFont"].as_str().filter(|&s| s != "IBM Plex Mono")),
             ui_font_name: custom_name(&UI_FONTS, v["uiFont"].as_str()),
             code_font_name: custom_name(&CODE_FONTS, v["codeFont"].as_str().filter(|&s| s != "IBM Plex Mono")),
@@ -341,8 +265,6 @@ impl Settings {
                 .unwrap_or("")
                 .to_owned(),
             record_glitches: v["developer"]["rewind"].as_bool().unwrap_or(true),
-            // Files from before the setting read as Desktop's default; Desktop nests it under
-            // `appearance`, which here is the colour scheme.
             tab_layout: TabLayout::parse(v["tabLayout"].as_str().or_else(|| v["appearance"]["tabLayout"].as_str())),
             navigation: Navigation::parse(v["navigation"].as_str().or_else(|| v["appearance"]["navigation"].as_str())),
             tab_grouping: TabGrouping::parse(v["tabGrouping"].as_str().or_else(|| v["appearance"]["tabGrouping"].as_str())),
@@ -367,7 +289,6 @@ impl Settings {
                 Some(name) => Worktree::parse(Some(name)),
                 None => Worktree::migrate(v["workspaces"]["defaultDestination"].as_str()),
             },
-            // Older files wrote the main checkout as `"local"`.
             last_used: v["workspaces"]["lastUsed"]
                 .as_object()
                 .map(|m| {
@@ -410,28 +331,22 @@ impl Settings {
         }
     }
 
-    /// Experimental › Organize vertical sidebar › Consolidated (`navigationPrototype`, `settings/model.tsx`).
     pub fn navigation_prototype(&self) -> bool {
         self.sidebar_organize.effective() == Organize::Consolidated
     }
 
-    /// The navigation prototype's List, else Tabs (`navigation`, `settings/model.tsx`).
     pub fn navigation(&self) -> Navigation {
         if self.navigation_prototype() { self.navigation } else { Navigation::Tabs }
     }
 
-    /// How open tabs are grouped: only under Consolidated, else not at all (`tabGrouping`,
-    /// `settings/model.tsx:538-540`).
     pub fn tab_grouping(&self) -> TabGrouping {
         if self.navigation_prototype() { self.tab_grouping } else { TabGrouping::None }
     }
 
-    /// Whether the New navigation experiment is switched on and offered by this build.
     pub fn new_navigation_enabled(&self) -> bool {
         new_navigation::available() && self.new_navigation.enabled
     }
 
-    /// The shell layout (`tabLayout`, `settings/model.tsx`).
     pub fn effective_tab_layout(&self) -> TabLayout {
         if self.new_navigation_enabled() {
             return match (self.new_navigation.mode, self.new_navigation.tab_position) {
@@ -443,17 +358,14 @@ impl Settings {
         if forced { TabLayout::Vertical } else { self.tab_layout }
     }
 
-    /// Where tabs sit under the prototype's Tabs mode (`tabPosition`), preserved while List forces side tabs.
     pub fn tab_position(&self) -> TabLayout {
         if self.tab_layout == TabLayout::Horizontal { TabLayout::Horizontal } else { TabLayout::Vertical }
     }
 
-    /// The zoom as a whole percentage, as Appearance › Zoom names it.
     pub fn zoom_percent(&self, zoom: f32) -> String {
         format!("{}", (zoom * 100.0).round() as i32)
     }
 
-    /// Whether the window resolves to dark mode given system contrast window colour and dark flag.
     pub fn is_dark(&self, system_contrast_window: Option<Color>, system_dark: bool) -> bool {
         if let Some(window) = system_contrast_window {
             return window.luminance() < 0.5;
@@ -466,8 +378,6 @@ impl Settings {
     }
 }
 
-/// The sans and mono font family lists `settings` picks, as `AppSpec::families` and
-/// `Tx::set_font_families` take them: a typed family before the default.
 pub fn families(settings: &Settings) -> (String, String) {
     let pick = |custom: &str, chosen: &Font, base: &Font| {
         if custom.is_empty() {
@@ -482,8 +392,6 @@ pub fn families(settings: &Settings) -> (String, String) {
     )
 }
 
-/// A saved theme id: one of Desktop's, or a plugin's (`<plugin>:<id>`), kept as written since
-/// plugins register their themes after the settings load.
 fn theme_id(id: &str) -> String {
     if id.contains(':') {
         return id.to_owned();
@@ -492,28 +400,22 @@ fn theme_id(id: &str) -> String {
     all.get(opencode_ui::themes::index(id)).map_or_else(|| opencode_ui::themes::DEFAULT.to_owned(), |t| t.id.clone())
 }
 
-/// The preferences, from memory (the boot packet before the first frame): Desktop's
-/// `settings.v3` and `language`, and Rune's own `rune.settings` ([`stored`]).
 pub fn load() -> Settings {
     stored::load()
 }
 
-/// Written behind; an unchanged set writes nothing.
 pub fn save(settings: &Settings) {
     stored::save(settings);
 }
 
-/// Opens Settings on its first page, Preferences.
 pub fn open_settings(host: &mut dyn SettingsHost) {
     open_settings_at(host, pages::Page::General);
 }
 
-/// Opens Settings on `page`, as Desktop's `layout.settings(tab)` does.
 pub fn open_settings_at(host: &mut dyn SettingsHost, page: pages::Page) {
     open_settings_inner(host, page, None);
 }
 
-/// Opens Settings on `page`, capturing the current focus in `tx` for `OverlayStack` return focus.
 pub fn open_settings_tx(host: &mut dyn SettingsHost, page: pages::Page, tx: &mut Tx) {
     let return_focus = tx.focused().map(str::to_owned);
     open_settings_inner(host, page, return_focus);
@@ -521,14 +423,11 @@ pub fn open_settings_tx(host: &mut dyn SettingsHost, page: pages::Page, tx: &mut
 
 fn open_settings_inner(host: &mut dyn SettingsHost, page: pages::Page, return_focus: Option<String>) {
     host.before_settings_open();
-    // Settings' per-server pages start on the server of the page it opens over
-    // (`SettingsSurface.server`'s `sourceServer`).
     let was_open = host.settings_open();
     if !was_open {
         let desired = host.desired_server_key();
         host.settings_pages_mut().server.key = desired;
     }
-    // What plugins show in Settings (their rows on Plugins, their own pages) draws from their VMs.
     host.wake_settings_plugins();
     host.set_settings_open(true);
     if !was_open {
@@ -537,7 +436,6 @@ fn open_settings_inner(host: &mut dyn SettingsHost, page: pages::Page, return_fo
     pages::show_page(host, page);
 }
 
-/// Closes Settings, clears search / capture / focus, and notifies `OverlayStack` (no-op in a Settings window).
 pub fn close_settings(host: &mut dyn SettingsHost) {
     if host.is_settings_window() { return; }
     let was_open = host.settings_open();
@@ -551,7 +449,6 @@ pub fn close_settings(host: &mut dyn SettingsHost) {
     if was_open { host.on_overlay_closed(OVERLAY_ID); }
 }
 
-/// Changes preferences, persists only touched keys, and notifies sibling windows.
 pub fn change_settings(host: &mut dyn SettingsHost, f: impl FnOnce(&mut Settings)) {
     let before = host.settings().to_json();
     f(host.settings_mut());
@@ -596,8 +493,6 @@ pub fn set_terminal_placement(host: &mut dyn SettingsHost, placement: DockPlacem
     change_settings(host, |s| s.terminal_placement = placement);
 }
 
-/// Settings' keys: the shortcut being recorded takes every key; Escape steps back through
-/// search and then leaves; mod+f focuses the search (`settings.search.focus`).
 pub fn settings_key(host: &mut dyn SettingsHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !host.settings_open() {
         return false;
@@ -617,14 +512,12 @@ pub fn settings_key(host: &mut dyn SettingsHost, ev: &KeyEvent, tx: &mut Tx) -> 
     false
 }
 
-/// Escape or Back to app leaves Settings (no-op on root pages in a dedicated Settings window).
 pub fn back_to_app(host: &mut dyn SettingsHost, tx: &mut Tx) {
     if host.is_settings_window() || host.try_navigate_back_from_settings(tx) { return; }
     close_settings(host);
     host.restore_focus_after_settings_close(tx);
 }
 
-/// Opens Settings on Preferences or closes it when already open.
 pub fn toggle_settings(host: &mut dyn SettingsHost, tx: &mut Tx) {
     tx.instant();
     if host.settings_open() {
@@ -635,8 +528,6 @@ pub fn toggle_settings(host: &mut dyn SettingsHost, tx: &mut Tx) {
     }
 }
 
-/// Runs every Settings per-frame poll in one call (search reveal, server retry, worktree delete,
-/// project blur-save, About wordmark scramble, and Projects inline rename blur).
 pub fn poll(host: &mut dyn SettingsHost, now: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
     changed |= search::poll(host, tx);
@@ -648,4 +539,3 @@ pub fn poll(host: &mut dyn SettingsHost, now: f64, tx: &mut Tx) -> bool {
     changed |= pages::projects::poll(host);
     changed
 }
-

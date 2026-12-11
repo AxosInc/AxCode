@@ -1,7 +1,3 @@
-//! Private owner-only temporary storage for authenticated remote media downloaded via
-//! `Authorization` HTTP headers (matching official `anomalyco/opencode`
-//! `packages/app/src/runtime/server/api.ts:45-56` & `packages/app/src/workspaces/files/model.tsx:228-241`:
-//! credentials never go in a URL query parameter like `auth_token`).
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::io::Write;
@@ -14,11 +10,6 @@ use super::{Server, WireError};
 use std::time::Duration;
 
 impl Server {
-    /// Matches official `anomalyco/opencode` (`packages/app/src/runtime/server/api.ts:45-56`,
-    /// `fileStreamUrl`): returns the ranged-read URL for media elements ONLY when the server has
-    /// no password (`self.auth.is_none()`). Credentials never go in a URL query parameter
-    /// (`auth_token`); password-protected servers download media through the authenticated API
-    /// (`Authorization` header) instead.
     pub fn stream_url(&self, path: &str) -> Option<String> {
         if self.auth.is_some() {
             return None;
@@ -26,13 +17,10 @@ impl Server {
         Some(format!("{}{path}", self.base))
     }
 
-    /// Whether this server sends an `Authorization` header on API requests.
     pub fn has_auth(&self) -> bool {
         self.auth.is_some()
     }
 
-    /// Authenticated media bytes from `path` (up to `64 MiB`), sending credentials strictly via
-    /// the `Authorization` HTTP header (never query parameters) with zero redirects.
     pub fn get_media_bytes(&self, path: &str) -> Result<Vec<u8>, WireError> {
         self.exchange_with_limit("GET", path, None, Some(Duration::from_secs(60)), &[], 64 << 20)?
             .bytes("GET", path)
@@ -49,10 +37,6 @@ const ALLOWED_AUDIO_EXTS: &[&str] = &[
     "mp3", "wav", "m4a", "aac", "flac", "opus", "aiff", "weba", "webm", "ogg",
 ];
 
-/// A downloaded remote media file stored in a private per-process directory with `0o600`
-/// permissions (on Unix). The OS file handle is closed before returning so native players
-/// (including Windows Media Foundation's `FILE_SHARE_READ`) can open it immediately; dropping the
-/// last clone removes the file from disk automatically.
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Clone, Debug)]
 pub struct TempMediaFile(Arc<tempfile::TempPath>);
@@ -67,9 +51,6 @@ impl TempMediaFile {
         self.0.as_ref().to_str()
     }
 
-    /// Writes in-memory audio bytes (up to 32 MiB) into a private owner-only temporary file
-    /// with an allow-listed audio extension (`wav`, `mp3`, `ogg`, `m4a`, `aac`, `flac`,
-    /// `opus`, `aiff`, `weba`). Dropping the returned handle deletes the file automatically.
     pub fn from_audio_bytes(bytes: &[u8], ext: &str) -> Result<Self, String> {
         const MAX_AUDIO_BYTES: usize = 32 * 1024 * 1024;
         if bytes.is_empty() || bytes.len() > MAX_AUDIO_BYTES {
@@ -94,8 +75,6 @@ impl TempMediaFile {
         file.write_all(bytes)
             .and_then(|()| file.flush())
             .map_err(|e| format!("media cache write: {e}"))?;
-        // Close the write handle immediately (`into_temp_path`) so Windows Media Foundation can
-        // open the file with `FILE_SHARE_READ` without `ERROR_SHARING_VIOLATION`.
         Ok(Self(Arc::new(file.into_temp_path())))
     }
 }
@@ -174,8 +153,6 @@ fn audio_ext_from_content_type(content_type: &str) -> Option<&'static str> {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Server {
-    /// Authenticated media bytes and response `Content-Type` from `path` (up to `64 MiB`),
-    /// sending credentials strictly via `Authorization` with zero redirects.
     fn get_media_with_type(&self, path: &str) -> Result<(Vec<u8>, String), WireError> {
         let answer = self.exchange_with_limit("GET", path, None, Some(Duration::from_secs(60)), &[], 64 << 20)?;
         let content_type = answer.content_type.clone();
@@ -183,10 +160,6 @@ impl Server {
         Ok((bytes, content_type))
     }
 
-    /// Downloads authenticated media from `path` via `Authorization` header (never `auth_token`
-    /// query parameters) into a private owner-only [`TempMediaFile`] with an allow-listed video
-    /// extension (`ext`, or derived from the HTTP `Content-Type` header for extensionless server
-    /// media endpoints such as `/api/experimental/blob/:id/content` and `/api/experimental/media/:hash`).
     pub fn download_media_temp(&self, path: &str, ext: &str) -> Result<TempMediaFile, String> {
         if !is_extensionless_media_path(path) && !ext.is_empty() {
             let safe_ext = find_allowed_ext(ext, ALLOWED_VIDEO_EXTS)
@@ -201,10 +174,6 @@ impl Server {
         TempMediaFile::write(&bytes, safe_ext)
     }
 
-    /// Downloads authenticated audio from `path` via `Authorization` header (never `auth_token`
-    /// query parameters) into a private owner-only [`TempMediaFile`] with an allow-listed audio
-    /// extension (`ext`, or derived from the HTTP `Content-Type` header for extensionless server
-    /// media endpoints such as `/api/experimental/blob/:id/content` and `/api/experimental/media/:hash`).
     pub fn download_audio_temp(&self, path: &str, ext: &str) -> Result<TempMediaFile, String> {
         if !is_extensionless_media_path(path) && !ext.is_empty() {
             let safe_ext = find_allowed_ext(ext, ALLOWED_AUDIO_EXTS)

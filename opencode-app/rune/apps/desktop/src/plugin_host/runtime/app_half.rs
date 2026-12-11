@@ -1,7 +1,3 @@
-//! `AppPluginHost`: each plugin's app half (`app.js`), once per process. Every window runs on
-//! the UI thread, so the halves live in a thread-local the windows share: the first window that
-//! loads a plugin starts its app half, and every window's poll offers to poll the halves, which
-//! run at most once per tick of the frame clock however many windows are open.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -22,7 +18,6 @@ pub struct AppHalf {
     updater_rev: Cell<u64>,
 }
 
-/// Explicit shutdown state machine for the process-wide app halves.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum AppQuitPhase {
     #[default]
@@ -64,17 +59,12 @@ impl AppQuitPhase {
 
 thread_local! {
     static HALVES: RefCell<Vec<Rc<AppHalf>>> = const { RefCell::new(Vec::new()) };
-    /// The frame clock of the last poll: a second window polling in the same tick skips.
     static POLLED: Cell<f64> = const { Cell::new(f64::NAN) };
-    /// Hash of all app halves' menubar items after the last refresh.
     static MENUBAR_SIG: Cell<u64> = const { Cell::new(0) };
-    /// Process-wide shutdown phase so `App.BeforeQuit` and `ctx.Disposing("quit")` fire once.
     static QUIT_PHASE: Cell<AppQuitPhase> = const { Cell::new(AppQuitPhase::Running) };
-    /// Snapshot of (halves_len, host_epoch, updater_rev) at the last menubar check.
     static MENUBAR_EPOCH: Cell<Option<(usize, u64, u64)>> = const { Cell::new(None) };
 }
 
-/// Starts plugin `manifest`'s app half from `sources`, unless it runs already.
 pub fn ensure(app: &App, tier: Tier, manifest: &Manifest, files: &[(String, String)], catalogs: Catalogs, sources: rune_psychoscript::Sources) {
     if QUIT_PHASE.get() != AppQuitPhase::Running {
         return;
@@ -97,12 +87,10 @@ pub fn ensure(app: &App, tier: Tier, manifest: &Manifest, files: &[(String, Stri
     HALVES.with_borrow_mut(|h| h.push(Rc::new(AppHalf { script, half, updater_rev: Cell::new(0) })));
 }
 
-/// Whether plugin `id`'s app half runs.
 pub fn runs(id: &str) -> bool {
     HALVES.with_borrow(|h| h.iter().any(|a| &*a.half.id == id))
 }
 
-/// Stops plugin `id`'s app half (it turned off, slept, or lost trust).
 pub fn stop(id: &str) {
     let gone = HALVES.with_borrow_mut(|h| h.iter().position(|a| &*a.half.id == id).map(|i| h.remove(i)));
     if let Some(a) = gone {
@@ -113,8 +101,6 @@ pub fn stop(id: &str) {
     }
 }
 
-/// Fires `App.BeforeQuit` once across all running app halves during shutdown, giving plugins a
-/// bounded synchronous cleanup window and flushing any detached child process spawns.
 pub fn before_quit(app: Option<&App>) {
     let (next, effect) = QUIT_PHASE.get().step(AppQuitEvent::BeforeQuit);
     QUIT_PHASE.set(next);
@@ -123,9 +109,6 @@ pub fn before_quit(app: Option<&App>) {
     }
 }
 
-/// Completes process-wide plugin shutdown: ensures `App.BeforeQuit` ran, fires
-/// `ctx.Disposing("quit")` on every app half, reaps non-detached resources, flushes detached
-/// spawns, and removes per-plugin temp directories.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn finish_quit(app: Option<&App>) {
     let (next, effect) = QUIT_PHASE.get().step(AppQuitEvent::FinishQuit);
@@ -208,7 +191,6 @@ fn fire_half_signal(a: &AppHalf, app: Option<&App>, name: &str, payload: Option<
     })
 }
 
-/// Polls every app half once per tick.
 pub fn poll(app: &App, now: f64, tx: &mut Tx) -> bool {
     if POLLED.get() == now {
         return false;
@@ -352,19 +334,16 @@ fn menubar_sig(app: &App) -> u64 {
     h.finish()
 }
 
-/// Finds a running app half by plugin id without holding the `HALVES` borrow across callbacks.
 pub fn find(id: &str) -> Option<Rc<AppHalf>> {
     HALVES.with_borrow(|h| h.iter().find(|a| &*a.half.id == id).cloned())
 }
 
-/// Invokes a pinned [`JsFn`] inside the running app half owning `vm_id`, if any.
 #[allow(dead_code)]
 pub fn invoke_in_vm(vm_id: u64, f: &JsFn, args: &[Data]) -> Option<Result<Data, String>> {
     let target = HALVES.with_borrow(|h| h.iter().find(|a| a.script.vm_id() == Some(vm_id)).cloned())?;
     Some(target.script.eval_fn(f, args).map_err(|e| e.message))
 }
 
-/// Runs `f` on every running app half.
 pub fn each<R>(mut f: impl FnMut(&AppHalf) -> Option<R>) -> Vec<R> {
     let halves: Vec<Rc<AppHalf>> = HALVES.with_borrow(|h| h.clone());
     halves.iter().filter_map(|a| f(a)).collect()

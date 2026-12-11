@@ -1,13 +1,6 @@
-//! Paths as the server reports them, ready to show: either separator (`/` or `\`), drive
-//! letters (`C:\`), UNC shares (`\\server\share`) and the home folder as `~`, whatever OS this
-//! client runs on (Desktop's `getFilename`, `getDirectory` and `containsDirectory` in
-//! `packages/util/src/path.ts`).
 
-/// Both separators, for `split` and `trim_end_matches`.
 pub const SEPARATORS: [char; 2] = ['/', '\\'];
 
-/// The last segment: `acme-web` for `C:\repos\acme-web\`, `format.ts` for `src/util/format.ts`.
-/// A root is its own name (`C:\`, `/`), a UNC share root its share (`share`).
 pub fn basename(path: &str) -> &str {
     let path = trim(path);
     let root = root_len(path);
@@ -17,7 +10,6 @@ pub fn basename(path: &str) -> &str {
     path[root..].rsplit(SEPARATORS).next().unwrap_or(path)
 }
 
-/// Movie types the desktop file viewer and chat recognize (util/src/artifact.ts).
 const VIDEO_EXTENSIONS: [&str; 6] = ["mp4", "m4v", "webm", "mov", "ogv", "mkv"];
 
 pub fn is_video(path: &str) -> bool {
@@ -26,7 +18,6 @@ pub fn is_video(path: &str) -> bool {
     })
 }
 
-/// Cheap reject before parsing a reply a second time for standalone movie links.
 pub fn mentions_video(source: &str) -> bool {
     source.match_indices('.').any(|(pos, _)| {
         let tail = &source.as_bytes()[pos + 1..];
@@ -34,8 +25,6 @@ pub fn mentions_video(source: &str) -> bool {
     })
 }
 
-/// The folder `path` is in, without a trailing separator except on a root: `src/util`,
-/// `C:\repos`, `C:\`, `/`. Empty for a single segment or a root.
 pub fn parent(path: &str) -> &str {
     let path = trim(path);
     let root = root_len(path);
@@ -48,15 +37,12 @@ pub fn parent(path: &str) -> &str {
     }
 }
 
-/// `path` split before its last segment, the folder part keeping its separator, for a muted
-/// folder beside a file name: `("src/util/", "format.ts")`, `("", "README.md")`.
 pub fn split(path: &str) -> (&str, &str) {
     let trimmed = trim(path);
     let name = basename(path);
     (&trimmed[..trimmed.len() - name.len()], name)
 }
 
-/// The last `n` segments, joined as written: `util/format.ts` for `C:\acme\src\util\format.ts` at 2.
 pub fn tail(path: &str, n: usize) -> &str {
     let path = trim(path);
     let mut start = path.len();
@@ -69,15 +55,12 @@ pub fn tail(path: &str, n: usize) -> &str {
     &path[start + 1..]
 }
 
-/// `path` without trailing separators, a root keeping its own (`C:\`, `/`).
 pub fn trim(path: &str) -> &str {
     let trimmed = path.trim_end_matches(SEPARATORS);
     let root = root_len(path);
     if trimmed.len() < root { &path[..root] } else { trimmed }
 }
 
-/// `path` with the home folder `home` shown as `~`: `~/code/acme`, `~\repos\acme-web`. Drive and
-/// UNC paths compare case-insensitively.
 pub fn tilde(path: &str, home: &str) -> String {
     let home = trim(home);
     let Some(head) = path.get(..home.len()).filter(|_| !home.is_empty() && home != "/") else {
@@ -87,9 +70,6 @@ pub fn tilde(path: &str, home: &str) -> String {
     if same(head, home) && (rest.is_empty() || rest.starts_with(SEPARATORS)) { format!("~{rest}") } else { path.to_owned() }
 }
 
-/// The home folder `dir` sits in, as Desktop infers a server's (`inferHomeDirectory`,
-/// `global-sync/bootstrap.ts:76-83`): `/Users/<you>`, `/home/<you>`, `/root` or
-/// `C:\Users\<you>`, in `dir`'s own separators; empty when it's in none.
 pub fn infer_home(dir: &str) -> String {
     let path = dir.replace('\\', "/");
     let parts: Vec<&str> = path.split('/').collect();
@@ -102,13 +82,10 @@ pub fn infer_home(dir: &str) -> String {
     if dir.contains('\\') { home.replace('/', "\\") } else { home }
 }
 
-/// Whether `path` starts at a root: `/`, `C:` or a UNC share.
 pub fn is_absolute(path: &str) -> bool {
     root_len(path) > 0
 }
 
-/// The part of `path` inside `dir`, without a leading separator: `src/a.ts` for
-/// `C:\acme\src/a.ts` in `C:\acme`. None outside it, and for `dir` itself.
 pub fn strip_dir<'a>(path: &'a str, dir: &str) -> Option<&'a str> {
     let dir = trim(dir);
     let rest = path.get(dir.len()..).filter(|_| !dir.is_empty() && same(&path[..dir.len()], dir))?;
@@ -116,21 +93,17 @@ pub fn strip_dir<'a>(path: &'a str, dir: &str) -> Option<&'a str> {
     Some(rest.trim_start_matches(SEPARATORS)).filter(|r| inside && !r.is_empty())
 }
 
-/// `a` and `b` name the same path: separators match each other, and Windows paths ignore case.
 pub fn same(a: &str, b: &str) -> bool {
     let fold = windows(a) || windows(b);
     let sep = |c: u8| c == b'/' || c == b'\\';
     a.len() == b.len() && a.bytes().zip(b.bytes()).all(|(x, y)| x == y || (fold && ((sep(x) && sep(y)) || x.eq_ignore_ascii_case(&y))))
 }
 
-/// `child` is `parent` or inside it, whichever separator either uses. Drive and UNC paths
-/// compare case-insensitively.
 pub fn contains(parent: &str, child: &str) -> bool {
     let (parent, child) = (trim(parent), trim(child));
     !parent.is_empty() && (same(child, parent) || strip_dir(child, parent).is_some())
 }
 
-/// `path` under `directory` unless it's already absolute (`request.ts`'s `absolute`).
 pub fn absolute(directory: &str, path: &str) -> String {
     if is_absolute(path) {
         return path.to_owned();
@@ -138,8 +111,6 @@ pub fn absolute(directory: &str, path: &str) -> String {
     format!("{}/{path}", directory.trim_end_matches(SEPARATORS))
 }
 
-/// `encodeFilePath`: each segment percent-encoded as `encodeURIComponent` does, `/` kept, and
-/// a Windows drive rooted (`/C:/…`), for a `file://` URI.
 pub fn encode_path(path: &str) -> String {
     let normalized = path.replace('\\', "/");
     let drive = |s: &str| s.len() == 2 && s.as_bytes()[0].is_ascii_alphabetic() && s.as_bytes()[1] == b':';
@@ -152,7 +123,6 @@ pub fn encode_path(path: &str) -> String {
         .join("/")
 }
 
-/// A Windows path: a drive (`C:`) or a UNC share (`\\server`).
 pub fn windows(path: &str) -> bool {
     drive(path) || unc(path)
 }
@@ -166,7 +136,6 @@ fn unc(path: &str) -> bool {
     path.len() > 2 && (path.starts_with("\\\\") || path.starts_with("//")) && !path[2..].starts_with(SEPARATORS)
 }
 
-/// How long the root is: `C:\` 3, `C:` 2, `/` 1, `\\server\share` its length, else 0.
 fn root_len(path: &str) -> usize {
     if drive(path) {
         return if path[2..].starts_with(SEPARATORS) { 3 } else { 2 };

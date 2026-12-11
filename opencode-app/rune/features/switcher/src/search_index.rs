@@ -1,12 +1,3 @@
-//! One index of the root sessions' titles and projects, for the palette and Home's search,
-//! kept with the server's shared data (`windows::peer`): every window of a server searches the
-//! same one. A key only scans it. At 512 roots or more it is built on a worker while a surface
-//! that searches is open (the palette, or Home's focused search) and the sessions changed since
-//! (at most once a second while they keep changing), so opening a surface costs what it costs
-//! at ten sessions; under 512 the first query builds it in place. A window at rest frees it
-//! when nothing there searches and no window has asked it anything for `IDLE`.
-//! Rows name their session by id, so an index a change behind still answers: a row whose
-//! session has gone is skipped, and what a row shows is read from the session as it is now.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -19,22 +10,14 @@ use rune::{Latest, Tx, Waker};
 
 use crate::{SwitcherHost, SwitcherMode};
 
-/// Roots at which the index is kept up on a worker rather than built by the query that needs it.
 const EAGER: usize = 512;
-/// The newest rows each list keeps ready for an empty query.
 const RECENT: usize = 64;
-/// Rows kept per first letter.
 const FIRST: usize = 64;
-/// While the sessions keep changing, a new build at most this often (s).
 const SETTLE: f64 = 1.0;
-/// An index no window has asked anything for this long goes when a window rests (s): a
-/// window's rest comes after 10 s with nothing to do.
 const IDLE: Duration = Duration::from_secs(10);
 
-/// The sessions' and projects' cells and versions, and SessionSearch::invalidate's count.
 type Version = (u32, u64, u32, u64, u64);
 
-/// Frees `x` off the UI thread on native builds so freeing a large index does not stall a key frame.
 fn retire<T: Send + 'static>(x: T) {
     #[cfg(not(target_arch = "wasm32"))]
     drop(std::thread::Builder::new().name("search-free".into()).spawn(move || drop(x)));
@@ -42,18 +25,11 @@ fn retire<T: Send + 'static>(x: T) {
     drop(x);
 }
 
-/// What a surface searches in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Scope {
-    /// The ordinary command palette's title source (`palette.ts:localSessions`); unlike
-    /// the dedicated fuzzy picker it offers only titles containing the search string.
     CommandTitles,
-    /// The palette's sessions, or its archived ones.
     Palette { archived: bool },
-    /// A typed session search: its sessions, the archived ones among them
-    /// (`session-search.tsx:30` `includeArchived`).
     Sessions,
-    /// Home: unarchived roots, in the project picked (none: all).
     Home { project: Option<String> },
 }
 
@@ -62,14 +38,9 @@ struct Row {
     active_ms: i64,
     archived: bool,
     automation: bool,
-    /// Index into `Built::projects`; `u32::MAX` for none.
     project: u32,
 }
 
-/// The sessions as the UI thread copied them: each root's `title\0project`, end to end, and its id.
-/// An id is never matched: official matches a palette query against titles (`shell/commands/palette.ts:439-440`,
-/// and the server's `title LIKE`, `core/src/session/store.ts:162`) and Home's against title and project
-/// (`home/sessions/search.ts:80`); only Home looks a whole typed id up (`lookup`).
 struct Snapshot {
     version: Version,
     text: String,
@@ -88,10 +59,7 @@ pub(crate) struct Built {
     rows: Vec<Row>,
     projects: Vec<String>,
     arena: SearchArena,
-    /// Newest first, automations left out: `[unarchived, archived]`.
     recent: [Vec<u32>; 2],
-    /// The palette's best rows for each first letter typed (unarchived), made on the worker so a
-    /// one-letter query doesn't rank every row on the key.
     first: Option<FirstLetterIndex>,
 }
 
@@ -119,10 +87,8 @@ impl Built {
         built
     }
 
-    /// Up to `limit` session ids for `q` in `scope`, best first (newest first for an empty query).
     fn query(&self, scope: &Scope, q: &str, limit: usize) -> Vec<(i32, i64, Box<str>)> {
         if q.trim().is_empty() {
-            // Recent rows never list an archived session (`palette.ts:435-441`).
             let archived = match scope {
                 Scope::CommandTitles | Scope::Sessions => false,
                 Scope::Palette { archived } => *archived,
@@ -130,8 +96,6 @@ impl Built {
             };
             return self.recent[usize::from(archived)].iter().take(limit).map(|&i| (0, self.rows[i as usize].active_ms, self.ids[i as usize].clone())).collect();
         }
-        // One letter of a session search: the prepared rows, and the archived ones ranked here
-        // (a row that isn't archived is passed over before it is scored), best first.
         if let (Scope::Sessions, Some(_), [b]) = (scope, &self.first, q.trim().as_bytes())
             && b.is_ascii_alphabetic()
             && limit <= FIRST
@@ -165,7 +129,6 @@ impl Built {
             Scope::Sessions => true,
             Scope::Home { .. } => !r.archived && project.is_none_or(|p| r.project == p),
         };
-        // The palette matches titles; Home titles and projects.
         let context = |i: usize| within(&self.rows[i]).then(|| (0, self.rows[i].active_ms));
         match scope {
             Scope::CommandTitles => self.arena.ranked_titles(q, limit, context),
@@ -175,10 +138,6 @@ impl Built {
     }
 }
 
-/// The index's life: none yet (or freed); a build out on the worker (answering from the last one
-/// meanwhile); built; or built and waiting out `SETTLE` before the next build. `used`: when a
-/// surface last asked it something, by the wall clock (a window rests 10 s after its last frame,
-/// while the app clock stands still).
 #[derive(Default)]
 enum State {
     #[default]
@@ -189,22 +148,16 @@ enum State {
 }
 
 enum Event {
-    /// A poll: the sessions' version now, and whether a surface of this window searches them
-    /// (so a large list keeps the index up).
     Poll { version: Version, now: f64, wall: Instant, wanted: bool },
     Landed { built: Built, now: f64 },
-    /// A small list's query built it in place.
     BuiltHere { built: Built, now: f64, wall: Instant },
-    /// A surface asked it something.
     Asked { wall: Instant },
-    /// The window rests; `wanted` as for [`Event::Poll`].
     Rest { wall: Instant, wanted: bool },
 }
 
 enum Effect {
     Build,
     WakeAt(f64),
-    /// The index went: the build out, if any, isn't wanted.
     Cancel,
 }
 
@@ -239,7 +192,6 @@ impl State {
             }
             (State::Building { shown, used }, Event::Landed { built, now }) => {
                 *self = State::Ready { built, at: now, used };
-                // The index it replaces is freed off the UI thread: 100,000 rows take ~10 ms.
                 retire(shown);
                 None
             }
@@ -277,9 +229,7 @@ impl State {
 pub struct SessionSearch {
     state: RefCell<State>,
     worker: Latest<Built>,
-    /// The last answer per surface, for the frames that ask again with the same query.
     last: RefCell<Vec<CachedAnswer>>,
-    /// Bumped by what changes a label without writing the sessions or projects (a worktree).
     generation: Cell<u64>,
 }
 
@@ -288,7 +238,6 @@ impl SessionSearch {
         self.worker.set_waker(waker);
     }
 
-    /// What the rows show changed: the next poll (or a small list's next query) builds again.
     pub fn invalidate(&self) {
         self.generation.set(self.generation.get() + 1);
     }
@@ -300,21 +249,16 @@ fn session_version(host: &dyn SwitcherHost) -> Version {
     (s_id, s_ver, p_id, p_ver, host.session_search().generation.get())
 }
 
-/// A surface of this window searches the sessions: the palette (but for commands alone), or
-/// Home's search while it has focus or text.
 fn is_wanted(host: &dyn SwitcherHost) -> bool {
     let sw = host.switcher();
     let palette = sw.is_open() && sw.mode != SwitcherMode::Commands;
     palette || host.home_search_active()
 }
 
-/// A large list's index isn't built yet: a query waits for it (and the surface says so).
 pub fn is_building(host: &dyn SwitcherHost) -> bool {
     host.sessions().len() >= EAGER && host.session_search().state.borrow().built().is_none()
 }
 
-/// `App::rest`: the index goes when nothing here searches and no window asked it anything
-/// for `IDLE`; the next surface that searches builds it again.
 pub fn rest(host: &mut dyn SwitcherHost) {
     let event = Event::Rest { wall: Instant::now(), wanted: is_wanted(host) };
     let ss = host.session_search_mut();
@@ -324,8 +268,6 @@ pub fn rest(host: &mut dyn SwitcherHost) {
     }
 }
 
-/// The newest `limit` roots, for an empty query while a large list's index builds: one pass
-/// over the sessions (about 1 ms at 100,000), kept for the frames after it.
 fn recent_sessions(host: &dyn SwitcherHost, archived: bool, limit: usize) -> Vec<(i32, i64, Box<str>)> {
     let mut rows: Vec<(i64, &str)> = host
         .sessions()
@@ -341,7 +283,6 @@ fn recent_sessions(host: &dyn SwitcherHost, archived: bool, limit: usize) -> Vec
     rows.into_iter().map(|(active, id)| (0, active, id.into())).collect()
 }
 
-/// The roots as the worker needs them. About 2-3 ms at 100,000 roots, once per build.
 fn session_snapshot(host: &dyn SwitcherHost) -> Snapshot {
     let mut labels: HashMap<(&str, &str), (String, u32)> = HashMap::new();
     let mut projects: Vec<String> = Vec::new();
@@ -369,7 +310,6 @@ fn session_snapshot(host: &dyn SwitcherHost) -> Snapshot {
     Snapshot { version: session_version(host), text, ids, ends, rows, projects }
 }
 
-/// Keeps a large list's index up: lands a build, and starts the next when the sessions changed.
 pub fn poll(host: &mut dyn SwitcherHost, now: f64, tx: &mut Tx) -> bool {
     let landed = host.session_search_mut().worker.take();
     let changed = landed.is_some();
@@ -378,14 +318,12 @@ pub fn poll(host: &mut dyn SwitcherHost, now: f64, tx: &mut Tx) -> bool {
         ss.state.get_mut().step(Event::Landed { built, now });
         ss.last.get_mut().clear();
     }
-    // After the first frame, only for lists large enough to need it, while a surface searches.
     let wanted = host.view_runs() > 1 && host.sessions().len() >= EAGER && is_wanted(host);
     let version = session_version(host);
     let effect = host.session_search_mut().state.get_mut().step(Event::Poll { version, now, wall: Instant::now(), wanted });
     match effect {
         Some(Effect::Build) => {
             let snapshot = session_snapshot(host);
-            // The index is the server's: whichever of its windows turns next lands it.
             let waker = host.peer_waker();
             let ss = host.session_search_mut();
             if let Some(w) = waker {
@@ -399,8 +337,6 @@ pub fn poll(host: &mut dyn SwitcherHost, now: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-/// Session ids for `q` in `scope`, with each one's score and recency: from the index as last
-/// built (a small list builds it here first).
 pub fn find_sessions(host: &dyn SwitcherHost, scope: Scope, q: &str, limit: usize) -> Vec<(i32, i64, Box<str>)> {
     let ss = host.session_search();
     let version = session_version(host);
@@ -426,7 +362,6 @@ pub fn find_sessions(host: &dyn SwitcherHost, scope: Scope, q: &str, limit: usiz
     hits
 }
 
-/// `id`'s session as it is now, if it is still a root.
 pub fn search_session<'a>(host: &'a dyn SwitcherHost, id: &str) -> Option<&'a SessionInfo> {
     host.session(id).filter(|s| s.parent.is_none())
 }

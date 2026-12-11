@@ -1,10 +1,3 @@
-//! Settings search (`settings/search.tsx`, `search-index.ts`, `search-results.ts`,
-//! `search-machine.ts`): the rail's field finds pages, every row of every page, the servers and
-//! their projects, and what plugins' manifests and pages declare. Its results take the page
-//! list's place in the rail, grouped under sticky headers; opening one shows its page, scrolls
-//! its row to the middle and lights it for 1.8 s, while the results stay beside it. ⌘F
-//! (`settings.search.focus`) focuses the field; Escape clears it, then leaves Settings. The same
-//! index answers the command palette's Settings results ([`palette`], [`reveal`]).
 
 use opencode_i18n::{key, t};
 use opencode_kit::servers::ServerKey;
@@ -18,64 +11,43 @@ mod view;
 
 pub use view::{field, results};
 
-/// How many results show before "Narrow your search" (`shown`'s 60).
 const SHOWN: usize = 60;
-/// How long a revealed row stays lit before starting its fade.
 const REVEAL_LIT_S: f64 = 0.05;
-/// How long a revealed row stays lit (`settings-search-reveal`).
 const REVEAL_S: f64 = 1.8;
 
-/// One thing settings search finds.
 #[derive(Clone, Debug)]
 pub struct Entry {
     pub id: String,
     pub title: String,
     pub description: String,
     pub keywords: String,
-    /// What it belongs to: a server's name, a plugin's, or nothing for the app's own.
     pub owner: String,
-    /// Where it is, as the result names it: "Preferences / General", "Appearance".
     pub where_: String,
     pub page: Page,
-    /// The row it reveals (`data-action`), none for a page.
     pub target: Option<String>,
     pub subtab: Option<ExtensionsTab>,
-    /// A page of its own ("Pages").
     pub top: bool,
-    /// A server or a project rather than a setting.
     pub entity: bool,
     pub project: Option<String>,
     pub icon: &'static Icon,
-    /// The server whose page it's on, when Settings lists more than one: opening it shows that
-    /// server's pages.
     pub server: Option<ServerKey>,
 }
 
-/// The rail's search: its field, the lit and opened results, and the row being revealed.
 #[derive(Default)]
 pub struct Find {
     pub query: TextEdit,
-    /// The result the arrows light, by id.
     pub highlighted: Option<String>,
-    /// The result opened last (`aria-current`), by id.
     pub selected: Option<String>,
-    /// The target id opened from search or palette, kept for the visit so collapsible sections
-    /// (such as Settings > Browser > Advanced) can auto-reveal the target row.
     pub revealed_target: Option<String>,
-    /// The row a result or the palette opened, lit then faded on the app's clock.
     reveal: Reveal,
-    /// In narrow layouts, selecting a result collapses the results overlay until the query is edited or refocused.
     pub collapsed_narrow: bool,
 }
 
-/// Three-phase highlight-then-fade timer for the row opened from search or the command palette.
 #[derive(Clone, Debug, Default, PartialEq)]
 enum Reveal {
     #[default]
     Idle,
-    /// First frame draws it lit until `fade_at`; `end_at` carries when the subsequent fade ends.
     Lit { target: String, fade_at: f64, end_at: f64 },
-    /// Fading out until `end_at`.
     Fading { target: String, end_at: f64 },
 }
 
@@ -122,17 +94,14 @@ impl Reveal {
     }
 }
 
-/// Whether the rail shows results instead of its pages.
 pub fn active(s: &dyn SettingsHost) -> bool {
     !s.settings_pages().find.query.text.trim().is_empty()
 }
 
-/// Target entry id opened from settings search or palette for the current visit.
 pub fn revealed_target(s: &dyn SettingsHost) -> Option<&str> {
     s.settings_pages().find.revealed_target.as_deref()
 }
 
-/// Whether row `target` is being revealed: `Some(true)` while lit, `Some(false)` while it fades.
 pub fn reveal_of(s: &dyn SettingsHost, target: &str) -> Option<bool> {
     match &s.settings_pages().find.reveal {
         Reveal::Lit { target: t, .. } if t == target => Some(true),
@@ -141,7 +110,6 @@ pub fn reveal_of(s: &dyn SettingsHost, target: &str) -> Option<bool> {
     }
 }
 
-/// Clears the search, as Escape or closing Settings does.
 pub fn clear(s: &mut dyn SettingsHost) {
     let find = &mut s.settings_pages_mut().find;
     let focused = find.query.focused;
@@ -149,13 +117,11 @@ pub fn clear(s: &mut dyn SettingsHost) {
     find.query.focused = focused;
 }
 
-/// A page opened from the rail ends the reveal, as another view does.
 pub fn leave(s: &mut dyn SettingsHost) {
     s.settings_pages_mut().find.revealed_target = None;
     s.settings_pages_mut().find.reveal.step(RevealEvent::Clear);
 }
 
-/// Starts the lit row's fade after its first frame, and drops it once faded.
 pub fn poll(s: &mut dyn SettingsHost, tx: &mut Tx) -> bool {
     let now = s.clock();
     let open = s.settings_open();
@@ -180,7 +146,6 @@ pub fn poll(s: &mut dyn SettingsHost, tx: &mut Tx) -> bool {
     }
 }
 
-/// Every entry: the pages, then each page's rows, the plugins', the server and its projects.
 pub fn index(s: &dyn SettingsHost) -> Vec<Entry> {
     let mut out = Vec::new();
     for page in crate::shell::groups(s).into_iter().flatten() {
@@ -208,8 +173,6 @@ pub fn index(s: &dyn SettingsHost) -> Vec<Entry> {
         e.id = format!("{}:{target}", page.id());
         out.push(e);
     };
-    // A server's own rows are indexed only for the server its pages show, while they can load
-    // (`canIndexServerSettings`).
     let servers = pages::servers::inventory::list(s);
     let selected = servers
         .iter()
@@ -317,7 +280,6 @@ pub fn index(s: &dyn SettingsHost) -> Vec<Entry> {
             ..entry(&Page::Servers, "", "", None, "", "", false)
         });
     }
-    // The projects of the server the pages show, once the window has read them.
     if selected.availability.can_index() && s.active_server_key() == selected.key {
         for project in s.projects() {
             let name = pages::projects::name(project);
@@ -356,8 +318,6 @@ fn entry(page: &Page, title: &str, where_: &str, target: Option<&str>, keywords:
     }
 }
 
-/// What plugins declare: their manifests' `[[settings_search]]` rows (known before they load),
-/// their settings rows (Extensions › Plugins) and their pages' entries.
 fn plugin_entries(s: &dyn SettingsHost, out: &mut Vec<Entry>) {
     for e in s.plugin_search_entries() {
         let (page, where_) = match e.page.as_str() {
@@ -376,7 +336,6 @@ fn plugin_entries(s: &dyn SettingsHost, out: &mut Vec<Entry>) {
     }
 }
 
-/// Desktop's rows, by page (`search-catalog.ts`).
 type Row = (Page, &'static str, opencode_i18n::Key, Option<opencode_i18n::Key>, Option<opencode_i18n::Key>, &'static str);
 
 const TIMELINE: Option<opencode_i18n::Key> = Some(key!("settings.timeline.title"));
@@ -439,8 +398,6 @@ const ROWS: &[Row] = &[
     (Page::AutoJb, "settings-auto-jb-models", key!("settings.autoJb.models.title"), None, Some(key!("settings.autoJb.models.description")), "auto jb models add remove change file entry"),
 ];
 
-/// `rankSettings`: entries any of whose words the query names, the pages first, then the
-/// best match (the whole title, every word in it, in its keywords, anywhere), then by title.
 pub fn rank(query: &str, items: Vec<Entry>) -> Vec<Entry> {
     let value = normalize(query);
     if value.is_empty() {
@@ -480,7 +437,6 @@ pub fn rank(query: &str, items: Vec<Entry>) -> Vec<Entry> {
     scored.into_iter().map(|(e, _)| e).collect()
 }
 
-/// A close fuzzy match on the title: its letters in order, mostly in runs (fuzzysort's 0.6).
 fn fuzzy(query: &str, title: &str) -> bool {
     let len = query.chars().filter(|c| !c.is_whitespace()).count() as i64;
     opencode_search::model_search::score(query, &[title]).is_some_and(|s| s >= 18 * len)
@@ -490,7 +446,6 @@ fn normalize(value: &str) -> String {
     value.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// A result's group (`category`): Pages, Settings, Projects or Servers.
 fn category(e: &Entry) -> &'static str {
     if e.top {
         "Pages"
@@ -503,7 +458,6 @@ fn category(e: &Entry) -> &'static str {
     }
 }
 
-/// A group's header (`settings.search.group.*`).
 fn category_label(group: &str) -> &'static str {
     match group {
         "Pages" => t!("settings.search.group.pages"),
@@ -513,7 +467,6 @@ fn category_label(group: &str) -> &'static str {
     }
 }
 
-/// The results as shown: the first 60, each group's together in the order they first rank.
 fn shown(s: &dyn SettingsHost) -> (Vec<Entry>, bool) {
     let all = rank(&s.settings_pages().find.query.text, index(s));
     let more = all.len() > SHOWN;
@@ -527,7 +480,6 @@ fn shown(s: &dyn SettingsHost) -> (Vec<Entry>, bool) {
     (order.into_iter().flat_map(|c| top.iter().filter(move |e| category(e) == c).cloned()).collect(), more)
 }
 
-/// Opens result `e`: its page, its row scrolled to the middle and lit.
 pub fn open(s: &mut dyn SettingsHost, e: &Entry, tx: &mut Tx) {
     let find = &mut s.settings_pages_mut().find;
     find.selected = Some(e.id.clone());
@@ -539,7 +491,6 @@ pub fn open(s: &mut dyn SettingsHost, e: &Entry, tx: &mut Tx) {
     reveal_entry(s, e, tx);
 }
 
-/// Opens `e` from the command palette: Settings on its page with its row lit, without a search.
 pub fn reveal(s: &mut dyn SettingsHost, e: &Entry, tx: &mut Tx) {
     if !s.settings_open() {
         crate::open_settings_tx(s, e.page.clone(), tx);
@@ -576,14 +527,10 @@ fn reveal_entry(s: &mut dyn SettingsHost, e: &Entry, tx: &mut Tx) {
     }
 }
 
-/// The command palette's Settings results for `query` (VP-09): the same index and ranking as
-/// the rail, at most `max`.
 pub fn palette(s: &dyn SettingsHost, query: &str, max: usize) -> Vec<Entry> {
     rank(query, index(s)).into_iter().take(max).collect()
 }
 
-/// The field's and results' keys: ↑↓ light a result, Enter opens it, Escape clears the query;
-/// ⌘F focuses the field from anywhere in Settings.
 pub fn key(s: &mut dyn SettingsHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if Bind::SettingsSearch.matches_tx(ev, tx) {
         tx.instant();
@@ -651,4 +598,3 @@ pub fn key(s: &mut dyn SettingsHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
 fn active_index(list: &[Entry], highlighted: Option<&str>) -> usize {
     highlighted.and_then(|id| list.iter().position(|e| e.id == id)).unwrap_or(0)
 }
-

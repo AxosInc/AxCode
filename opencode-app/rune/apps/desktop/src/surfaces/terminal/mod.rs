@@ -1,4 +1,3 @@
-//! Desktop host adapter for `opencode-feature-terminal-surface` (`features/terminal-surface`).
 
 pub use opencode_feature_terminal_surface::*;
 
@@ -42,7 +41,6 @@ fn write_terminal_storage_batch(
     rows: Vec<(String, Option<String>)>,
 ) {
     crate::storage::with_storage(move |s| {
-        // Evicted workspaces (past the 20 kept) leave with the save that dropped them.
         for (key, _) in s.state().items(namespace).unwrap_or_default() {
             if key.starts_with(&prefix) && !rows.iter().any(|(k, _)| *k == key) {
                 s.state().delete(namespace, &key);
@@ -59,7 +57,6 @@ fn write_terminal_storage_batch(
 
 pub(crate) static TERMINAL: Slot<TerminalPane> = Slot::new();
 
-/// Drops cached terminal shell detection for `base` (or all servers when `None`).
 pub(crate) fn invalidate_terminal_shell(s: &App, base: Option<&str>) {
     calls::invalidate_server_shell(s, base);
 }
@@ -222,12 +219,7 @@ impl TerminalSurfaceHost for App {
     }
 
     fn quote_terminal_selection(&mut self, selected: &str, comment: Option<opencode_feature_terminal_surface::grid::QuotePlace>, tx: &mut Tx) {
-        // The terminal names itself as the quote's source (`packages/gui-plugins/src/terminal/
-        // panel.tsx`): its card reads Terminal under the terminal's icon, and the model reads
-        // `From the terminal:` over the quoted lines.
         let source = opencode_kit::quote::source(opencode_i18n::t!("plugin.terminal.quote.label"), "terminal", "the terminal");
-        // Its comment editor opens beside the rows it came from, inside the terminal's pane
-        // (`panel.tsx:52-62`: `composer.focus(commentID, { anchor })`).
         let anchor = comment.as_ref().filter(|place| !place.boxes.is_empty()).map(|place| crate::quote::comment::Anchor {
             bounds: crate::quote::comment::Bounds::Element(place.bounds.to_owned()),
             path: place.origin.to_owned(),
@@ -448,7 +440,6 @@ impl App {
     }
 }
 
-/// Kernel feature registration for the Ghostty-VT terminal surface.
 pub struct TerminalSurfaceFeature;
 
 impl Feature<App> for TerminalSurfaceFeature {
@@ -476,8 +467,6 @@ impl Feature<App> for TerminalSurfaceFeature {
                 .above(paste::PASTE_OVERLAY_ID)
                 .with_dismiss(|s, tx| opencode_feature_terminal_surface::osc8::answer(s, false, tx)),
         );
-        // Known: `terminal.poll` reads `panels::SIDE` (`side_tab_visible`, `terminal_focus`)
-        // for mount and `?1004` focus reports after `files.poll` (`finish_file_link`) opens side tabs.
         builder
             .schedule(crate::tick::stage::REACT_PANELS, "terminal.poll", |s, _, tx| {
                 crate::plugin_host::native::terminal::poll(s, tx)

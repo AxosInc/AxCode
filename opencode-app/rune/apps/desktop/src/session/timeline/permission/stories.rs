@@ -1,7 +1,3 @@
-//! The storybook's Permission story (Requests › Permission): on the session stage, a request
-//! arrives in the composer's place. Variants: a bash command, a long list of files, an action Desktop has no words for,
-//! and a command long enough to wrap. A allows it once (the composer comes back), R asks again.
-//! Light and dark follow the app's theme.
 
 use rune::Play;
 use serde_json::json;
@@ -20,7 +16,6 @@ const KEYS: &[Trigger] = &[
     } },
 ];
 
-/// Variant `v`'s action and patterns.
 pub(crate) fn asked(v: usize) -> (&'static str, Vec<String>) {
     match v {
         1 => ("edit", [
@@ -39,7 +34,6 @@ pub(crate) fn asked(v: usize) -> (&'static str, Vec<String>) {
     }
 }
 
-/// The composer first; the request arrives a beat in, as `permission.asked` brings it.
 fn open(s: &mut App, _: &mut Play<App>) {
     s.finish_stream();
     s.settings.auto_accept = false;

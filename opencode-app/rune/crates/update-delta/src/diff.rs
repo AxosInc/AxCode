@@ -1,9 +1,3 @@
-//! Bundle-level binary delta generator (`ocpatch-v1`).
-//!
-//! Walks `old_dir` and `new_dir` deterministically, classifies every entry as `Copy` (unchanged
-//! or moved identical file), `Patch` (`bidiff` binary delta), `Replace` (new, tiny, or
-//! low-similarity modified file), or `Symlink`, compresses all patch/replace payloads in one Zstd
-//! frame, and writes the final self-verifying `.ocpatch` file.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File};
@@ -17,18 +11,10 @@ const IO_BUF_BYTES: usize = 64 * 1024;
 const DEFAULT_ZSTD_LEVEL: i32 = 19;
 const DEFAULT_MIN_PATCH_BYTES: u64 = 4096;
 const DEFAULT_SCAN_CHUNK_BYTES: usize = 4 * 1024 * 1024;
-/// Minimum length of an identical span skipped past `bidiff` suffix sorting.
-/// Large enough to avoid fragmenting code sections while skipping unchanged runtime bodies
-/// (e.g. the ~260–300 MiB `opencode-cli` binary), including shifted regions preceding trailing
-/// Authenticode or Mach-O code signatures.
 const MIN_SKIP_SPAN_BYTES: usize = 1024 * 1024;
 const EXPAND_BLOCK_BYTES: usize = 64 * 1024;
-/// 16-bit Gear mask triggers an average of one content-defined anchor per 64 KiB, invariant to
-/// arbitrary byte shifts.
 const GEAR_ANCHOR_MASK: u64 = (1u64 << 16) - 1;
 const ANCHOR_FINGERPRINT_LEN: usize = 64;
-/// Chunk size for emitting zero-diff identical `Match` records so skipped spans do not force
-/// `bidiff::Translator` to allocate a single buffer as large as the entire skipped region.
 const IDENTICAL_MATCH_CHUNK_BYTES: usize = 1024 * 1024;
 const MIN_BIDIFF_SEGMENT_BYTES: usize = 64;
 
@@ -91,9 +77,6 @@ pub struct ReheaderStats {
     pub patch_sha256: String,
 }
 
-/// Rewrites `from_sha256` and `to_sha256` in an existing `ocpatch-v1` patch header without
-/// decompressing or recompressing the Zstd payload stream. Used in CI when `.tar.zst` and
-/// `.zip` targets unpack to the exact same signed bundle tree.
 pub fn reheader_patch(
     in_path: &Path,
     out_path: &Path,
@@ -374,8 +357,6 @@ struct IdenticalSpan {
     len: usize,
 }
 
-/// Computes a standard `bidiff` stream while skipping large unchanged spans (>= 1 MiB, aligned
-/// or byte-shifted) so `divsufsort` and `BsdiffIterator` only index and scan changed regions.
 fn diff_file_bytes(
     old_bytes: &[u8],
     new_bytes: &[u8],
@@ -429,10 +410,6 @@ fn fnv1a_64(bytes: &[u8]) -> u64 {
     h
 }
 
-/// Locates a maximal-coverage monotone sequence of non-overlapping identical spans (>= 1 MiB)
-/// using content-defined 64-byte Gear anchors (~1 per 64 KiB). Shift-invariant so unchanged
-/// bodies remain skipped even when an earlier section grows/shrinks and a fresh Authenticode or
-/// Mach-O signature is written at EOF.
 fn find_identical_spans(old: &[u8], new: &[u8]) -> Vec<IdenticalSpan> {
     if old.len() < MIN_SKIP_SPAN_BYTES || new.len() < MIN_SKIP_SPAN_BYTES {
         return Vec::new();
@@ -529,8 +506,6 @@ fn expand_forward(old: &[u8], new: &[u8], mut old_pos: usize, mut new_pos: usize
     (old_pos, new_pos)
 }
 
-/// Selects the highest-total-length subsequence of candidate spans (already disjoint and sorted
-/// by `new_start`) that is also strictly non-overlapping and monotone in `old_start`.
 fn select_monotone_spans(candidates: Vec<IdenticalSpan>) -> Vec<IdenticalSpan> {
     let n = candidates.len();
     if n <= 1 {
@@ -576,8 +551,6 @@ where
     F: FnMut(&bidiff::Control<'_>) -> io::Result<()>,
 {
     if !*emitted_any && first_old_start > 0 {
-        // bidiff::Translator assumes the first Match begins at old offset 0; anchor at 0 so it
-        // emits a seek of +first_old_start before reading from old[first_old_start..].
         translator.translate(bidiff::Match {
             add_old_start: 0,
             add_new_start: 0,
@@ -675,10 +648,6 @@ where
     )
 }
 
-/// Uncompressed `bidiff` streams contain `add` byte deltas (`new - old`) whose length is roughly
-/// `new_size + control_overhead`, compressing dramatically only when matching spans yield dense
-/// `0x00` runs. Rejects patches that violate the format cap or lack meaningful zero-delta runs
-/// (falling back to `Entry::Replace`).
 fn patch_is_worthwhile(raw_patch: &[u8], new_size: u64) -> bool {
     let payload_size = raw_patch.len() as u64;
     if payload_size == 0 || payload_size > format::max_patch_payload_bytes(new_size) {

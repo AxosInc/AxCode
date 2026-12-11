@@ -1,10 +1,6 @@
-//! Desktop plugin source discovery, embedded built-ins table, and `--plugin-dir` scanning,
-//! delegating core origin/manifest/hashing primitives to `opencode_plugin_runtime::sources`.
 
 pub use opencode_plugin_runtime::sources::{Found, Origin, Tier, content_hash};
 
-/// Sanitizes and interns `plugin`'s `icons/<name>.svg` files, logging any rejected icons to the
-/// plugin console.
 pub fn intern_icons(plugin: &str, files: &[(String, String)]) {
     for (name, reason) in opencode_plugin_runtime::sources::intern_icons(plugin, files) {
         crate::plugin_host::console::push(
@@ -33,8 +29,6 @@ mod disk {
         Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins"))
     }
 
-    /// Built-in `(id, contributions, signals)` scanned lazily from `plugins/` on disk, matching
-    /// `apps/desktop/build.rs`'s `BUILTINS`, `CONTRIBUTIONS`, and `SIGNALS`.
     pub(super) fn index() -> &'static [(&'static str, &'static [&'static str], &'static [&'static str])] {
         type Index = Vec<(&'static str, &'static [&'static str], &'static [&'static str])>;
         static INDEX: OnceLock<Index> = OnceLock::new();
@@ -131,8 +125,6 @@ pub fn scripts(origin: &Origin, files: &[(String, String)], folder: &str, entry:
     origin.scripts(files, folder, entry)
 }
 
-/// The built-ins: the copies built into the binary, after (in a debug build) the repository's
-/// folders, so saving one reloads it. A release build reads no file here.
 pub fn builtins() -> Vec<Found> {
     #[cfg(disk_builtins)]
     {
@@ -149,9 +141,6 @@ pub fn builtins() -> Vec<Found> {
     }
 }
 
-/// The plugins in folders, highest tier first: `--plugin-dir`, then the overrides, then the
-/// installed ones; each that asks for trust with its files' SHA-256. Reads the disk, so it runs
-/// off the app's thread.
 pub fn folders() -> Vec<Found> {
     let mut tiers = Vec::new();
     if let Some(dir) = crate::arg("--plugin-dir") {
@@ -170,8 +159,6 @@ pub fn folders() -> Vec<Found> {
     found
 }
 
-/// What built-in `id` contributes (`Slot`, `Panel`, `ComposerPill`, ...: its `ctx.Add…` calls,
-/// read at build time); empty for a plugin that isn't built in.
 pub fn contributions(id: &str) -> &'static [&'static str] {
     #[cfg(disk_builtins)]
     {
@@ -183,9 +170,6 @@ pub fn contributions(id: &str) -> &'static [&'static str] {
     }
 }
 
-/// The languages of built-in `id`'s code blocks, lowercased (read at build time). None when this
-/// build doesn't know them: a debug build's built-ins on disk, or languages its source doesn't
-/// give as plain strings.
 pub fn code_languages(id: &str) -> Option<&'static [&'static str]> {
     #[cfg(disk_builtins)]
     {
@@ -198,8 +182,6 @@ pub fn code_languages(id: &str) -> Option<&'static [&'static str]> {
     }
 }
 
-/// Which watched host signals built-in `id` connects to (`Composer.PickerChanged`, ...: read at
-/// build time); empty for a plugin that isn't built in.
 pub fn signals(id: &str) -> &'static [&'static str] {
     #[cfg(disk_builtins)]
     {
@@ -211,9 +193,6 @@ pub fn signals(id: &str) -> &'static [&'static str] {
     }
 }
 
-/// What a built-in's record (`dormant`) is keyed by: the hash of the files this build carries for
-/// it, or (a debug build, which runs them from the repository) of the files as read. None for a
-/// plugin that isn't built in: those start as they always have.
 pub fn files_hash(id: &str, origin: &Origin, tier: Tier) -> Option<String> {
     let base = match origin {
         #[cfg(not(disk_builtins))]
@@ -223,8 +202,6 @@ pub fn files_hash(id: &str, origin: &Origin, tier: Tier) -> Option<String> {
         Origin::Dir { files, .. } if tier == Tier::Bundled => Some(content_hash(files)),
         Origin::Dir { .. } => None,
     }?;
-    // The browser plugin registers its MCP tools only on builds with an engine, so an update that
-    // adds or removes the engine source invalidates its dormant contribution record.
     #[cfg(not(target_arch = "wasm32"))]
     let engine_configured = browser_pane::BrowserHost::engine_configured();
     #[cfg(target_arch = "wasm32")]
@@ -235,7 +212,6 @@ pub fn files_hash(id: &str, origin: &Origin, tier: Tier) -> Option<String> {
     Some(base)
 }
 
-/// The ids of the built-ins this binary carries.
 pub fn builtin_ids() -> impl Iterator<Item = &'static str> {
     #[cfg(disk_builtins)]
     {
@@ -247,7 +223,6 @@ pub fn builtin_ids() -> impl Iterator<Item = &'static str> {
     }
 }
 
-/// Message `key` of built-in `plugin_id` in `lang`, falling back to English.
 pub fn builtin_message(plugin_id: &str, lang: &str, key: &str) -> Option<&'static str> {
     #[cfg(disk_builtins)]
     {

@@ -1,6 +1,3 @@
-//! Requests off the UI thread: `Server.RequestAsync`, `Server.PairAsync`, `Server.RpcAsync`,
-//! `Http.FetchAsync` (text & binary `Uint8Array`), and Workspace's files and downloads. Each
-//! returns a native JS `Promise` settled when the worker finishes.
 
 use std::rc::Rc;
 use std::time::Duration;
@@ -69,8 +66,6 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, name: &str, obj: Val) -> JsRe
         _ => {
             async_method(ctx, obj, "ReadFileAsync", read_file)?;
             async_method(ctx, obj, "SaveDownloadAsync", save_download)?;
-            // The apps that open a path, where the server the window works against shares this
-            // machine's files (`session.server.local`); none on another machine's.
             method(ctx, obj, "OpenInApps", |ctx, _| {
                 super::with_app("Workspace.OpenInApps", |app| {
                     let apps: Vec<Data> = crate::open_in::apps_for_plugin(app)
@@ -98,8 +93,6 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, name: &str, obj: Val) -> JsRe
                 let Some(rel) = crate::tool_open::relative(&path, &directory) else {
                     return Ok(Val::NULL);
                 };
-                // On local live servers, require OS-level `verify_within_root` as final authority
-                // (blocking symlink/junction escapes, non-fixed drives, and path differentials).
                 let verified = super::with_app("Workspace.Relative", |app| {
                     #[cfg(not(target_arch = "wasm32"))]
                     if app.can_reveal_outside() && app.live() {
@@ -117,7 +110,6 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, name: &str, obj: Val) -> JsRe
     }
 }
 
-/// Attaches `RequestAsync`, `PairAsync`, and `RpcAsync` onto the `Server` service object.
 pub(super) fn attach_server_asyncs(
     ctx: &mut HostCtx<'_>,
     vmx: &Rc<Vmx>,
@@ -213,7 +205,6 @@ fn dispatch_server(
     Ok(())
 }
 
-/// `Server.RequestAsync(method, path, body?, options?)`.
 fn request(ctx: &mut HostCtx<'_>, args: &[Val], done: Completer, app_half: bool) -> JsResult<()> {
     let method = arg_str(ctx, args, 0)?;
     let path = arg_str(ctx, args, 1)?;
@@ -358,7 +349,6 @@ fn finish_server_request(
     }
 }
 
-/// `Server.PairAsync(options?)`: calls `POST /api/pair` on the target server.
 fn pair(ctx: &mut HostCtx<'_>, args: &[Val], done: Completer, app_half: bool) -> JsResult<()> {
     let (explicit_server, params) = decode_server_opts(ctx, arg_val(args, 0))?;
     let done = std::sync::Arc::new(std::sync::Mutex::new(Some(done)));
@@ -410,7 +400,6 @@ fn valid_rpc_segment(seg: &str) -> bool {
         && !seg.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | '?' | '#' | '%'))
 }
 
-/// `Server.RpcAsync(rpcId, method, input?, options?)`: `POST /api/rpc/<rpcId>/<method>`.
 fn rpc(ctx: &mut HostCtx<'_>, args: &[Val], done: Completer, app_half: bool) -> JsResult<()> {
     let rpc_id = arg_str(ctx, args, 0)?;
     let method = arg_str(ctx, args, 1)?;
@@ -422,8 +411,6 @@ fn rpc(ctx: &mut HostCtx<'_>, args: &[Val], done: Completer, app_half: bool) -> 
         return Ok(());
     }
     let (explicit_server, params) = decode_server_opts(ctx, options)?;
-    // `packages/protocol/src/groups/rpc.ts:7-18`, `packages/server/src/handlers/rpc.ts:8-12`:
-    // RPC POST bodies wrap the argument under `{ "input": ... }` (or `{}` when omitted).
     let body = if input.is_nullish() {
         Some(serde_json::json!({}))
     } else {
@@ -437,7 +424,6 @@ fn rpc(ctx: &mut HostCtx<'_>, args: &[Val], done: Completer, app_half: bool) -> 
     dispatch_server_response(app_half, explicit_server, "POST".to_owned(), path, body, params, done)
 }
 
-/// `Http.FetchAsync(request)`: any URL, off the UI thread; supports text and binary `Uint8Array` bodies.
 fn fetch(
     ctx: &mut HostCtx<'_>,
     args: &[Val],
@@ -484,9 +470,6 @@ fn send(
     vm: u64,
 ) -> Data {
     let timeout = Duration::from_secs_f64(r.timeout.unwrap_or(30.0).max(0.1));
-    // Bypass HTTP_PROXY for loopback targets (127.0.0.1, localhost, [::1]) so SSH/WSL
-    // /api/info probes never leak Basic auth credentials to an outbound proxy; keep OS TLS
-    // roots configured on non-loopback requests so `http://` -> `https://` redirects verify.
     let config = if is_loopback(&r.url) {
         net_trust::agent_config_for(&r.url).proxy(None)
     } else {

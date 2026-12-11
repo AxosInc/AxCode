@@ -1,23 +1,14 @@
-//! A step's failure and retry, and the session's notices (agent, model or variant switched,
-//! moved, instructions updated, continuing after a restart), as OpenCode's message updater
-//! records them: parsed from messages and kept current by their `session.*` events.
 
 use serde_json::Value;
 
 use super::{Message, ModelRef, Transcript, s};
 
-/// A step's structured error (`Session.StructuredError`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StepError {
-    /// Its `type`, such as `provider.free-limit`.
     pub kind: String,
     pub message: String,
-    /// The HTTP status the provider answered with (100–599), as `status` carries it: Console's
-    /// 402 means the workspace is out of credits.
     pub status: Option<u16>,
-    /// How long the provider asked to wait, from when the failure was recorded.
     pub retry_after_ms: Option<i64>,
-    /// The provider's response body.
     pub body: Option<String>,
 }
 
@@ -34,21 +25,16 @@ impl StepError {
     }
 }
 
-/// The server is about to try a failed step again.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Retry {
     pub attempt: u32,
-    /// When, in epoch milliseconds.
     pub at: i64,
-    /// What failed.
     pub message: String,
 }
 
 impl Retry {
     pub fn parse(v: &Value) -> Option<Retry> {
         let attempt = v["attempt"].as_u64()? as u32;
-        // JSON numbers from a JavaScript clock can carry a fraction (`Date.now() + delay` in
-        // floating point): read either, or the countdown never ticks.
         let at = v["at"].as_i64().or_else(|| v["at"].as_f64().filter(|f| f.is_finite()).map(|f| f.round() as i64)).unwrap_or(0);
         Some(Retry { attempt, at, message: s(&v["error"]["message"]) })
     }
@@ -64,41 +50,26 @@ pub struct Notice {
 pub enum NoticeKind {
     Agent { agent: String, previous: Option<String> },
     Model { model: ModelRef, previous: Option<ModelRef> },
-    /// The session's working directory changed.
     Moved { directory: String, previous: Option<String> },
-    /// Instruction files changed, by their sources.
     Instructions { sources: Vec<String> },
     Restart,
-    /// A background shell or subagent came back (`Shell finished`, `Explore failed`).
     Finished(Finished),
-    /// A background tool report, linked to the initiating call by its job ID. `script`: a
-    /// finished background Code Mode script's outcome (`source == "codemode"`,
-    /// anomalyco/opencode#64741). `required`: true when the job errored (`timelineNoticeRequired`).
     Job { id: String, description: String, script: Option<Outcome>, required: bool },
     Text(String),
-    /// The run ended (an `idle` message): never shown, it closes the turn whose changed files
-    /// Changed files lists.
     Idle,
 }
 
-/// A synthetic message a background shell or subagent sends back when it ends, as Desktop's
-/// timeline shows it: who (`Shell`, or the agent's name), how it ended, and what it was.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Finished {
-    /// The subagent's agent (`explore`); `None` for a shell.
     pub agent: Option<String>,
     pub subagent: bool,
     pub outcome: Outcome,
-    /// Its `description`: the subagent's task, or the command that failed to start.
     pub data: Option<String>,
-    /// Shown however Timeline detail places notices: it failed (`timelineNoticeRequired`).
     pub required: bool,
-    /// The shell (`metadata.shellID`) or child session (`metadata.childID`) it came from.
     pub shell: Option<String>,
     pub child: Option<String>,
 }
 
-/// How a background shell or subagent ended (`metadata.state`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
     Completed,
@@ -114,15 +85,9 @@ fn outcome_of(state: Option<&str>) -> Outcome {
     }
 }
 
-/// A shell or subagent's synthetic message as a notice, or `None` when Desktop shows none: a
-/// shell's with no description that didn't fail (`isNotice`, `timelineNoticeRequired`). A
-/// subagent's report is always one, its own row in the timeline (anomalyco/opencode#64017).
-/// Falls back to `<background-result>` / legacy `<shell>` / `<subagent>` XML attributes when
-/// metadata fields are absent (anomalyco/opencode#64971).
 fn finished(m: &Value, description: Option<&str>, subagent: bool, bg: Option<&super::BackgroundResult>) -> Option<NoticeKind> {
     let meta = &m["metadata"];
     let state = meta["state"].as_str().or_else(|| bg.and_then(|b| b.state.as_deref()));
-    // Shell completion reports the process outcome in metadata, not its state (`shellResultFailed`).
     let shell_failed = meta["timeout"] == true || meta["exit"].as_i64().is_some_and(|e| e != 0);
     let required = state == Some("error") || (!subagent && state == Some("completed") && shell_failed);
     let data = description
@@ -148,8 +113,6 @@ fn finished(m: &Value, description: Option<&str>, subagent: bool, bg: Option<&su
     }))
 }
 
-/// A synthetic inbox item (`{id, type, payload, delivery}` or `{inboxID, item}`) as the notice
-/// Desktop shows for it while it waits: a background shell or subagent that came back.
 pub fn parse_inbox_notice(v: &Value) -> Option<Notice> {
     let (id, item) = if v["item"].is_object() { (&v["inboxID"], &v["item"]) } else { (&v["id"], v) };
     if item["type"] != "synthetic" {
@@ -167,7 +130,6 @@ fn instructions(sources: Vec<String>) -> NoticeKind {
     NoticeKind::Instructions { sources }
 }
 
-/// A notice message, or `None` for a type that isn't one or a notice the timeline doesn't show.
 pub(super) fn parse(m: &Value) -> Option<Message> {
     let id = s(&m["id"]);
     let kind = kind(m["type"].as_str()?, m)?;
@@ -207,7 +169,6 @@ fn kind(ty: &str, m: &Value) -> Option<NoticeKind> {
             if is_subagent || is_shell {
                 return finished(m, description, is_subagent, bg.as_ref());
             }
-            // Background Code Mode script notice (`timeline-next/row.tsx`, anomalyco/opencode#64741, #64971).
             let is_codemode = source == Some("codemode")
                 || (source.is_none() && matches!(&bg, Some(b) if b.kind == super::BackgroundResultKind::CodeMode));
             if is_codemode {
@@ -224,8 +185,6 @@ fn kind(ty: &str, m: &Value) -> Option<NoticeKind> {
                     required: outcome == Outcome::Error,
                 });
             }
-            // Image, video, or unknown future `<background-result kind="...">` notices: tolerated
-            // without crashing or dropping messages even when metadata/description are sparse.
             let job_id = m["metadata"]["jobID"]
                 .as_str()
                 .filter(|id| !id.is_empty())
@@ -248,7 +207,6 @@ fn kind(ty: &str, m: &Value) -> Option<NoticeKind> {
     })
 }
 
-/// The notice a `session.*` event appends, under the id its message takes (`evt_` → `msg_`).
 fn from_event(ty: &str, d: &Value) -> Option<Notice> {
     let id = d["eventID"].as_str()?.replacen("evt_", "msg_", 1);
     let kind = match ty {
@@ -266,13 +224,11 @@ fn from_event(ty: &str, d: &Value) -> Option<Notice> {
     Some(Notice { id, kind })
 }
 
-/// Whether `ty` is an event that appends a notice.
 pub fn is_notice_event(ty: &str) -> bool {
     matches!(ty, "session.agent.selected" | "session.model.selected" | "session.moved" | "session.instructions.updated" | "session.synthetic")
 }
 
 impl Transcript {
-    /// Applies a notice event; returns whether it added one.
     pub(super) fn apply_notice(&mut self, ty: &str, d: &Value) -> bool {
         let Some(n) = from_event(ty, d) else { return false };
         if self.messages.iter().any(|m| m.id() == n.id) {
@@ -282,7 +238,6 @@ impl Transcript {
         true
     }
 
-    /// The run ended (`session.execution.*`): its idle marker, under the id its message takes.
     pub(super) fn apply_idle(&mut self, d: &Value) -> bool {
         let Some(id) = d["eventID"].as_str().map(|e| e.replacen("evt_", "msg_", 1)) else { return false };
         if self.messages.iter().any(|m| m.id() == id) {
@@ -292,7 +247,6 @@ impl Transcript {
         true
     }
 
-    /// The running step's retry, if the server is waiting to try it again.
     pub fn retrying(&self) -> Option<&Retry> {
         self.messages.iter().rev().find_map(|m| match m {
             Message::Assistant(a) => Some(a),

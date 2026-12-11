@@ -1,9 +1,6 @@
-//! Scheduled and event-driven automations (`packages/schema/src/automation.ts`,
-//! `GET /api/experimental/automation`).
 
 use serde_json::{Map, Value};
 
-/// Trigger schedule or event subscription (`Automation.Trigger`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum AutomationTrigger {
     At { at: String, tz: Option<String> },
@@ -12,14 +9,12 @@ pub enum AutomationTrigger {
     Event { server: String, event: String, args: Option<Map<String, Value>> },
 }
 
-/// Destination of a prompt automation (`Automation.Target`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AutomationTarget {
     Session(String),
     Subagent(String),
 }
 
-/// Action executed when an automation fires (`Automation.Action`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum AutomationAction {
     Prompt { prompt: String, to: AutomationTarget },
@@ -27,7 +22,6 @@ pub enum AutomationAction {
     Shell { command: String },
 }
 
-/// Lifecycle state (`Automation.Status`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum AutomationStatus {
     Active,
@@ -54,7 +48,6 @@ impl AutomationStatus {
     }
 }
 
-/// Outcome of the last run (`Automation.Outcome`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum AutomationOutcome {
     Fired,
@@ -79,14 +72,12 @@ impl AutomationOutcome {
     }
 }
 
-/// Creation and last-update timestamps in Unix milliseconds.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AutomationTime {
     pub created: i64,
     pub updated: i64,
 }
 
-/// One automation record (`Automation.Info`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct AutomationInfo {
     pub id: String,
@@ -107,13 +98,11 @@ pub struct AutomationInfo {
     pub time: AutomationTime,
 }
 
-/// Parses the JSON array returned by `GET /api/experimental/automation` (`{ data: [...] }` or `[...]`).
 pub fn parse_automations(v: &Value) -> Vec<AutomationInfo> {
     let items = v.get("data").and_then(Value::as_array).or_else(|| v.as_array());
     items.map(|arr| arr.iter().filter_map(parse_automation).collect()).unwrap_or_default()
 }
 
-/// Parses one `Automation.Info` object (unwrapping `{ data: ... }` when present).
 pub fn parse_automation(v: &Value) -> Option<AutomationInfo> {
     let v = v.get("data").filter(|d| d.is_object()).unwrap_or(v);
     let id = v.get("id")?.as_str()?.to_owned();

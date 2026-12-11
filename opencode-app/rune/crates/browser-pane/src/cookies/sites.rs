@@ -1,21 +1,10 @@
-//! Registrable-domain ("Choose sites") grouping and filtering for cookie imports (`profile/sites.ts`).
-//!
-//! Pure, zero-dependency implementation covering:
-//! - IPv4 and IPv6 literals (with IPv6 canonicalized in brackets `[...]`).
-//! - `localhost` and single-label intranet hosts.
-//! - Multi-label public ccTLD suffixes (`co.uk`, `com.au`, `co.jp`, ...) and private hosting
-//!   suffixes (`github.io`, `pages.dev`, `vercel.app`, `netlify.app`, ...) so tenants stay separate.
-//! - RFC 3492 Punycode label encoding for Unicode domain names in cookie files (`shop.münchen.de` ->
-//!   `xn--mnchen-3ya.de`).
 
 use std::collections::{HashMap, HashSet};
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 use super::{CookieHost, ProfileSite};
 
-/// Multi-label public suffixes & private hosting suffixes (`allowPrivateDomains: true` parity).
 const MULTI_LABEL_SUFFIXES: &[&str] = &[
-    // Common ccTLD 2-label public suffixes
     "ac.at", "ac.cn", "ac.id", "ac.il", "ac.in", "ac.jp", "ac.kr", "ac.nz", "ac.th", "ac.uk",
     "ac.za", "adv.br", "asn.au", "biz.id", "biz.pl", "biz.tr", "co.at", "co.id", "co.il", "co.in",
     "co.jp", "co.ke", "co.kr", "co.nz", "co.th", "co.tz", "co.uk", "co.za", "com.ar", "com.au",
@@ -33,7 +22,6 @@ const MULTI_LABEL_SUFFIXES: &[&str] = &[
     "org.ar", "org.au", "org.br", "org.cn", "org.es", "org.hk", "org.il", "org.in", "org.mx",
     "org.my", "org.nz", "org.ph", "org.pk", "org.pl", "org.ru", "org.sg", "org.tr", "org.tw",
     "org.ua", "org.uk", "org.za", "plc.uk", "res.in", "sch.uk", "web.id",
-    // High-value private suffixes (tenants separated in Chromium cookie scoping)
     "amazonaws.com", "appspot.com", "azurecontainer.io", "azurestaticapps.net", "azurewebsites.net",
     "blogspot.com", "cloudfront.net", "cloudfunctions.net", "cloudflarestorage.com", "deno.dev",
     "duckdns.org", "eu.org", "firebaseapp.com", "fly.dev", "github.io", "githubusercontent.com",
@@ -45,14 +33,11 @@ const MULTI_LABEL_SUFFIXES: &[&str] = &[
     "xip.io",
 ];
 
-/// Returns the site (registrable domain or IP literal) a cookie host belongs to, or `None` for an
-/// invalid host (`profile/sites.ts::cookieSite`).
 pub fn cookie_site(host: &str) -> Option<String> {
     let bare = host.trim_start_matches('.').trim_end_matches('.');
     if bare.is_empty() {
         return None;
     }
-    // IPv6 literal (with or without brackets).
     let unbracketed = bare
         .strip_prefix('[')
         .and_then(|s| s.strip_suffix(']'))
@@ -67,7 +52,6 @@ pub fn cookie_site(host: &str) -> Option<String> {
         return Some(ip.to_string());
     }
 
-    // Validate & ASCII-normalize labels (punycode non-ASCII labels).
     let mut labels = Vec::new();
     for raw in bare.split('.') {
         if raw.is_empty() {
@@ -95,7 +79,6 @@ pub fn cookie_site(host: &str) -> Option<String> {
         return labels.into_iter().next();
     }
 
-    // Check longest matching suffix (3-label e.g. `s3.amazonaws.com`, then 2-label e.g. `co.uk`).
     for suffix_len in [3usize, 2usize] {
         if labels.len() >= suffix_len {
             let tail = labels[labels.len() - suffix_len..].join(".");
@@ -111,7 +94,6 @@ pub fn cookie_site(host: &str) -> Option<String> {
         }
     }
 
-    // Standard single-label TLD (including `*.localhost` -> `app.localhost`).
     Some(format!(
         "{}.{}",
         labels[labels.len() - 2],
@@ -119,8 +101,6 @@ pub fn cookie_site(host: &str) -> Option<String> {
     ))
 }
 
-/// Groups cookie hosts into registrable sites with importable cookie counts (expired cookies and
-/// sites > 255 chars excluded), ordered most-recently-used first then ASCII alphabetical.
 pub fn group_sites(cookies: &[CookieHost], now_secs: f64) -> Vec<ProfileSite> {
     let mut sites: HashMap<String, (u32, f64)> = HashMap::new();
     let mut host_cache: HashMap<&str, Option<String>> = HashMap::new();
@@ -162,7 +142,6 @@ pub fn group_sites(cookies: &[CookieHost], now_secs: f64) -> Vec<ProfileSite> {
         .collect()
 }
 
-/// Builds a cached predicate checking whether a cookie host belongs to one of `chosen_sites`.
 pub fn site_filter(chosen_sites: &[String]) -> impl FnMut(&str) -> bool + use<> {
     let chosen: HashSet<String> = chosen_sites.iter().cloned().collect();
     let mut cache: HashMap<String, bool> = HashMap::new();
@@ -176,7 +155,6 @@ pub fn site_filter(chosen_sites: &[String]) -> impl FnMut(&str) -> bool + use<> 
     }
 }
 
-/// Minimal RFC 3492 Punycode encoder for a single lowercase non-ASCII DNS label (`xn--...`).
 fn punycode_label(input: &str) -> Option<String> {
     const BASE: u32 = 36;
     const TMIN: u32 = 1;

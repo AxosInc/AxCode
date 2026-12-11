@@ -1,4 +1,3 @@
-//! Hit testing and slide-out shift calculation for grouped side-tab vertical drags.
 
 use super::{Block, Geometry, Indicator, Intent, LaneShift, Shifts, Source, StripRow};
 use crate::model::Color;

@@ -1,5 +1,3 @@
-//! App-side `oc-preview://` tab orchestration and async remote/artifact proxy queue on
-//! [`BrowserHost`], with fail-closed fallback for older engines lacking `Ready.preview`.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,15 +9,8 @@ use crate::frame::TabSurface;
 use crate::machine::SharedEngine;
 use crate::protocol::{ContextKind, CursorKind, HostMsg, PreviewKindTag, PreviewSpec};
 
-/// Initial end-to-end byte credit per in-flight `PreviewFetch` (`1 MiB` max in flight per proxy
-/// across host outbox + AF_UNIX socket + engine `PreviewRegistry`; replenished strictly when CEF
-/// consumes bytes via `EngineMsg::PreviewCredit`).
 const INITIAL_PREVIEW_CREDIT_BYTES: usize = 1024 * 1024;
-/// Upper ceiling on accumulated credit per proxy (defensive against malformed peer messages).
 const MAX_PREVIEW_CREDIT_BYTES: usize = 2 * 1024 * 1024;
-/// Maximum time a host fetch worker waits for CEF to consume buffered bytes and return credit
-/// before aborting the fetch and releasing its `PreviewFetchPool` worker (`20 s`, matching
-/// `PREVIEW_PER_READ_TIMEOUT` so unconsumed `fetch()` or paused media cannot pin workers forever).
 const PREVIEW_CREDIT_WAIT_TIMEOUT: Duration = Duration::from_secs(20);
 
 #[derive(Default)]
@@ -29,8 +20,6 @@ struct FlowEntry {
     canceled: bool,
 }
 
-/// End-to-end per-proxy byte-credit flow control between host `PreviewFetchPool` workers and
-/// engine `ProxyResourceHandler::read`. Control messages NEVER wait on this budget.
 #[derive(Default)]
 pub(crate) struct PreviewChunkBudget {
     credit_enabled: AtomicBool,
@@ -107,9 +96,6 @@ impl PreviewChunkBudget {
             if entry.canceled {
                 return false;
             }
-            // Pre-credit `#281`-era engines (`Ready.preview == true, preview_credit == false`) do
-            // not emit `EngineMsg::PreviewCredit`: skip credit blocking so >1 MiB previews never
-            // deadlock (engine's own queue cap + pool caps still bound in-flight data).
             if !self.credit_enabled.load(Ordering::Acquire) {
                 return true;
             }
@@ -140,9 +126,6 @@ impl PreviewChunkBudget {
     }
 }
 
-/// Thread-safe handle allowing background remote/artifact preview HTTP readers to stream
-/// response headers and 64 KiB chunks directly to the engine sidecar with end-to-end byte-credit
-/// back-pressure.
 #[derive(Clone)]
 pub struct PreviewResponder {
     shared: Arc<Mutex<SharedEngine>>,
@@ -177,8 +160,6 @@ impl PreviewResponder {
         })
     }
 
-    /// Streams one base64 chunk gated by per-proxy engine byte credits; returns `false`
-    /// immediately if `alive` flips `false`, the engine cancels the proxy, or it disconnects.
     pub fn send_chunk(&self, req_id: u64, raw_len: usize, data_b64: String, alive: &AtomicBool) -> bool {
         if !self.budget.acquire(req_id, raw_len, alive, &self.shared) {
             return false;
@@ -204,8 +185,6 @@ impl PreviewResponder {
     }
 }
 
-/// Pending remote workspace or artifact fetch emitted by the engine (`EngineMsg::PreviewFetch`),
-/// answered by the desktop app host using strictly the owning session's server credentials.
 #[derive(Clone, Debug)]
 pub struct PreviewFetchRequest {
     pub req_id: u64,
@@ -225,8 +204,6 @@ impl PreviewSpec {
         }
     }
 
-    /// App-side isolated [`ContextKind`] tag matching the engine's isolated preview/artifact scope
-    /// so `t.context.is_isolated()` is always `true` for preview and artifact tabs.
     pub fn context_kind(&self, tab_id: u64) -> ContextKind {
         match self {
             Self::Local { root, .. } => ContextKind::Preview {
@@ -245,13 +222,6 @@ impl PreviewSpec {
 }
 
 impl BrowserHost {
-    /// Opens a new isolated preview tab (`local`, `remote`, or `artifact`).
-    ///
-    /// Fail-closed capability gating (`notes/review-rd281.md` §9):
-    /// - While the engine is not yet `Ready`, the tab waits in `pending_opens` until `Ready` arrives.
-    /// - When `Ready.preview == true`, the engine opens an isolated `oc-preview://` context.
-    /// - When connected to an older engine (`Ready.preview == false`), NEVER falls back to `file://`;
-    ///   refuses cleanly with `"browser.preview.unsupported"`.
     pub fn open_preview_tab(&mut self, display_url: &str, spec: PreviewSpec, agent_driven: bool) -> u64 {
         rune::marks::mark("browser.tab.open");
         let id = self.alloc_tab_id();
@@ -348,9 +318,6 @@ impl BrowserHost {
         id
     }
 
-    /// Replaces the CEF browser behind `tab_id` when navigating between a preview tab and a normal
-    /// web tab (or vice versa), so web pages always run in the user's normal signed-in context and
-    /// previews always run in a fresh isolated preview context.
     pub fn reopen_tab_as_web(&mut self, tab_id: u64, url: &str, mut context: ContextKind) {
         self.preview_chunk_budget.cancel_tab(tab_id);
         self.cancel_download_save_requests(tab_id);
@@ -445,7 +412,6 @@ impl BrowserHost {
         }
     }
 
-    /// Replaces the CEF browser behind `tab_id` with a fresh isolated preview context.
     pub fn reopen_tab_as_preview(&mut self, tab_id: u64, display_url: &str, spec: PreviewSpec) {
         self.preview_chunk_budget.cancel_tab(tab_id);
         self.cancel_download_save_requests(tab_id);
@@ -537,20 +503,14 @@ impl BrowserHost {
         !self.preview_fetches.is_empty()
     }
 
-    /// Drains pending remote/artifact preview fetch requests queued by the engine.
     pub fn drain_preview_fetches(&mut self) -> Vec<PreviewFetchRequest> {
         std::mem::take(&mut self.preview_fetches)
     }
 
-    /// Drains `(tab_id, document)` pairs for local preview tabs that waited for an older engine
-    /// lacking `Ready.preview` so the app can switch them to the Files source viewer instead of
-    /// ever falling back to `file://`.
     pub fn drain_unsupported_local_previews(&mut self) -> Vec<(u64, String)> {
         std::mem::take(&mut self.unsupported_local_previews)
     }
 
-    /// Inserts a locally refused tab (e.g., `browser.preview.unsupported` or policy refusal)
-    /// WITHOUT sending any `HostMsg::OpenTab` to the engine (`notes/review-rd281.md` PR 2 Blocker #4).
     pub fn open_refused_tab(&mut self, code: &str, context: ContextKind) -> u64 {
         let id = self.alloc_tab_id();
         let surface = TabSurface::new();
@@ -598,8 +558,6 @@ impl BrowserHost {
         id
     }
 
-    /// Returns a cloneable responder that streams preview responses directly to the engine outbox
-    /// with bounded chunk back-pressure.
     pub fn preview_responder(&self) -> PreviewResponder {
         PreviewResponder {
             shared: Arc::clone(&self.shared),
@@ -607,7 +565,6 @@ impl BrowserHost {
         }
     }
 
-    /// Sets an explicit load error on a tab (for example `browser.artifact.missing`).
     pub fn set_tab_load_error(&mut self, id: u64, error: Option<String>) {
         if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
             t.load_error = error;
@@ -649,7 +606,6 @@ impl BrowserHost {
         self.send(HostMsg::PreviewResponseEnd { req_id, ok });
     }
 
-    /// Marks a mock tab as a preview (stories and fixture tests).
     pub fn set_mock_preview(&mut self, id: u64, kind: PreviewKindTag, spec: PreviewSpec) {
         if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
             t.preview = Some(kind);
@@ -657,8 +613,6 @@ impl BrowserHost {
         }
     }
 
-    /// Creates a synthetic preview tab without spawning CEF, used by deterministic Storybook stages
-    /// and headless UI tests.
     pub fn insert_mock_tab(&mut self, url: &str, title: &str, status: crate::installer::EngineStatus) -> u64 {
         let id = self.alloc_tab_id();
         let surface = crate::frame::preview();
@@ -710,8 +664,6 @@ impl BrowserHost {
         id
     }
 
-    /// Shows `url` titled `title` in mock tab `id`, loaded at once, as an engine would report a
-    /// finished navigation (stories, captures and tests have no engine).
     pub fn set_mock_page(&mut self, id: u64, url: &str, title: &str) {
         if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
             t.can_go_back |= !t.url.is_empty() && t.url != "about:blank";
@@ -736,7 +688,6 @@ impl BrowserHost {
         }
     }
 
-    /// Sets whether mock tab `id` has an earlier and a later page.
     pub fn set_mock_history(&mut self, id: u64, back: bool, forward: bool) {
         if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
             t.can_go_back = back;
@@ -744,7 +695,6 @@ impl BrowserHost {
         }
     }
 
-    /// Sends every message to the returned receiver instead of an engine (tests).
     pub fn capture_sent(&mut self) -> std::sync::mpsc::Receiver<HostMsg> {
         let (tx, rx) = std::sync::mpsc::channel();
         self.shared

@@ -1,10 +1,3 @@
-//! Settings › Shortcuts (`settings/keybinds/keybinds.tsx`, `keybinds/machine.ts`): every command
-//! by group (General, Session, Navigation, Model and agent, Terminal, Prompt), each with its
-//! shortcut or Unassigned. Pressing one records the next key: Escape stops, Backspace or Delete
-//! alone unbinds, a key another command's shortcut starts with (or that starts with it) is refused
-//! with a toast naming it, any other becomes the command's. The row just saved offers + to add a
-//! key, up to four: a chord such as Ctrl+K Ctrl+C (opencode#64395). Unbind clears it while
-//! recording; Reset to defaults clears every change.
 
 use opencode_i18n::t;
 use opencode_ui::focus::FocusExt;
@@ -28,35 +21,25 @@ pub struct State {
     pub capture: Capture,
 }
 
-/// Recording a shortcut (`KeybindCaptureState`, `keybinds/machine.ts`). Each pressed key saves
-/// the shortcut at once.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Capture {
     #[default]
     Idle,
-    /// Idle, and this command's row was just saved: it offers + to add a key (`idle.recent`).
     Saved(String),
-    /// The next key becomes command `id`'s shortcut, added to `prefix`: the strokes it has, from +.
     Recording { id: String, prefix: Vec<Chord> },
 }
 
-/// What happens to a recording (`KeybindCaptureEvent`); the driver classifies a pressed key.
 pub enum Event {
-    /// A row's shortcut button.
     Toggled(String),
-    /// + on a row: the next key is added to `chord`, the row's shortcut.
     Extended { id: String, chord: Vec<Chord> },
-    /// Focus went to a text field, or the page went away: typing there is no shortcut.
     Cancelled,
     Unbind(String),
     Reset,
     Escape,
     Backspace,
-    /// A key with the titles of the commands its chord would clash with.
     Stroke { chord: Chord, taken: Vec<String> },
 }
 
-/// What a transition asks of the page (`KeybindCaptureEffect`).
 pub enum Effect {
     Bind { id: String, spec: String },
     Reset,
@@ -64,7 +47,6 @@ pub enum Effect {
 }
 
 impl Capture {
-    /// The command recording, by id (`selectCapturingKeybind`).
     pub fn recording(&self) -> Option<&str> {
         match self {
             Self::Recording { id, .. } => Some(id),
@@ -72,7 +54,6 @@ impl Capture {
         }
     }
 
-    /// The strokes the key being recorded adds to (`selectCapturePrefix`).
     fn prefix(&self) -> &[Chord] {
         match self {
             Self::Recording { prefix, .. } => prefix,
@@ -80,7 +61,6 @@ impl Capture {
         }
     }
 
-    /// `transitionKeybindCapture`.
     pub fn step(&mut self, event: Event) -> Vec<Effect> {
         let recording = self.recording().map(str::to_owned);
         match (event, recording) {
@@ -109,7 +89,6 @@ impl Capture {
                 *self = Self::Idle;
                 Vec::new()
             }
-            // With nothing before it, Backspace removes the shortcut; otherwise it drops the key being added.
             (Event::Backspace, Some(id)) => {
                 let mut prefix = self.prefix().to_vec();
                 if prefix.pop().is_none() {
@@ -122,7 +101,6 @@ impl Capture {
             (Event::Stroke { chord, taken }, Some(id)) => {
                 let mut strokes = self.prefix().to_vec();
                 strokes.push(chord);
-                // A clashing key keeps recording, so the next press tries again.
                 if !taken.is_empty() {
                     return vec![Effect::Conflict { keys: sequence::label(&strokes), titles: taken }];
                 }
@@ -137,9 +115,7 @@ struct Entry {
     id: String,
     title: String,
     section: Section,
-    /// Every combo of its keybind as strokes: one for a plain shortcut, more for a chord.
     chords: Vec<Vec<Chord>>,
-    /// The combo its row shows (`firstCombo`); empty when it has none.
     first: Vec<Chord>,
 }
 
@@ -152,7 +128,6 @@ impl Entry {
     }
 }
 
-/// `groupFor`: a command without a section of its own goes by its id's prefix.
 fn group_for(id: &str) -> Section {
     let starts = |p: &[&str]| p.iter().any(|x| id.starts_with(x));
     if starts(&["model.", "agent.", "mcp."]) {
@@ -182,12 +157,6 @@ fn entries(s: &dyn SettingsHost) -> Vec<Entry> {
             continue;
         }
         let stored = overrides::command(c.id).cloned();
-        // What official lists, not what its code means to (`keybinds.tsx:171-185` with
-        // `command.tsx:367-376`): the list is read from the persisted command catalog, which keeps
-        // `follows` but not `hidden`, so a hidden command is listed (the updater's Check for
-        // Updates) and one that follows another's keybind isn't (the browser's Close browser tab),
-        // unless the user has bound it itself. Upstream's `if (opt.hidden) continue` over the
-        // catalog never fires: if upstream starts persisting `hidden`, skip hidden ones here too.
         if c.follows.is_some() && stored.is_none() {
             continue;
         }
@@ -198,12 +167,10 @@ fn entries(s: &dyn SettingsHost) -> Vec<Entry> {
     out
 }
 
-/// A shortcut as its row writes it (`formatKeybind`): "Ctrl+Shift+T", "Ctrl+K Ctrl+C", "".
 fn label(strokes: &[Chord]) -> String {
     sequence::label(strokes)
 }
 
-/// Steps the recording and carries out what it asks.
 fn dispatch(s: &mut dyn SettingsHost, event: Event) {
     let effects = s.settings_pages_mut().shortcuts.capture.step(event);
     for effect in effects {
@@ -226,7 +193,6 @@ fn toggle_capture(s: &mut dyn SettingsHost, id: &str, tx: &mut Tx) {
     pages.find.query.focused = false;
 }
 
-/// + on the row just saved: its next key joins the shortcut it has.
 fn extend_capture(s: &mut dyn SettingsHost, id: &str, chord: Vec<Chord>, tx: &mut Tx) {
     tx.instant();
     dispatch(s, Event::Extended { id: id.to_owned(), chord });
@@ -306,7 +272,6 @@ fn controls<H: SettingsHost + 'static>(s: &H, p: &Pal, e: &Entry) -> El {
     let prefix = if recording { label(capture.prefix()) } else { String::new() };
     let keys = label(&e.first);
     let (words, ink, font) = if recording && !prefix.is_empty() {
-        // The keys the next one adds to (`ShortcutButton`).
         (format!("{prefix} …"), p.text, KEYS_BUTTON)
     } else if recording {
         (t!("settings.shortcuts.pressKeys").to_owned(), p.text, KEYS_BUTTON)
@@ -347,7 +312,6 @@ fn controls<H: SettingsHost + 'static>(s: &H, p: &Pal, e: &Entry) -> El {
             .on_press_tx(move |s: &mut H, tx: &mut Tx| unbind_shortcut(s, &id, tx))
             .child(text(t!("settings.shortcuts.unbind")).font(KEYS).color(p.danger))
     });
-    // The row just saved offers + while its shortcut has room for another key (`extendable`).
     let extendable = *capture == Capture::Saved(e.id.clone()) && !e.first.is_empty() && e.first.len() < sequence::MAX_STROKES;
     let (id, chord) = (e.id.clone(), e.first.clone());
     let add = extendable.then(|| {
@@ -368,7 +332,6 @@ fn controls<H: SettingsHost + 'static>(s: &H, p: &Pal, e: &Entry) -> El {
     row().gap(4.0).center_y().child(row().gap(4.0).center_y().children(unbind).child(button)).children(add)
 }
 
-/// Saves `spec` as command `id`'s keys and puts it to work.
 pub fn bind(s: &mut dyn SettingsHost, id: &str, spec: &str) {
     let (id, spec) = (id.to_owned(), spec.to_owned());
     change_settings(s, |x| {
@@ -431,12 +394,10 @@ fn chord_of(ev: &KeyEvent, tx: &Tx) -> Option<Chord> {
     Some(chord)
 }
 
-/// The recording's keys (`transitionKeybindCapture`), and typing on the page into its search.
 pub fn key(s: &mut dyn SettingsHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.settings_pages().page != super::Page::Shortcuts {
         return false;
     }
-    // A text field, such as the search box, gets its keys; typing there ends the recording (`keybinds.tsx:377-378`).
     let editing = s.settings_pages().shortcuts.filter.focused || s.settings_pages().find.query.focused;
     if editing {
         if s.settings_pages().shortcuts.capture.recording().is_some() {
@@ -454,8 +415,6 @@ pub fn key(s: &mut dyn SettingsHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Modifier { .. } => return true,
         _ => {
             let Some(chord) = chord_of(ev, tx) else { return true };
-            // The commands the chord would clash with (`conflicts`): one starts the other, so the
-            // shorter would run before the longer could finish.
             let mut strokes = s.settings_pages().shortcuts.capture.prefix().to_vec();
             strokes.push(chord);
             let mut taken: Vec<String> = Vec::new();
@@ -484,7 +443,6 @@ fn type_to_search(s: &mut dyn SettingsHost, ev: &KeyEvent, tx: &mut Tx) -> bool 
     true
 }
 
-/// Runs a palette command the user bound in Settings (one with no row in the keymap table).
 pub fn run_bound(s: &mut dyn SettingsHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Some((id, _)) = overrides::commands().into_iter().find(|(_, k)| k.matches_tx(ev, tx)) else { return false };
     if !s.has_command(&id) {

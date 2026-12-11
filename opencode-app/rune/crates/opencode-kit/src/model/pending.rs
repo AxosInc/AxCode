@@ -1,14 +1,8 @@
-//! What a session waits on a person for: permission requests and forms.
 
 use super::*;
 
-/// Something a session is waiting on a person for.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pending {
-    /// A tool wants to run: `action` on `resources`. `input` is the tool's arguments as
-    /// `key: value` lines, when the request carries them (`metadata.input`, an MCP tool's).
-    /// `can_save` reflects a non-empty `save` list (`session-permission-dock.tsx:55`), and
-    /// `required` reflects `metadata.required === true` (`opencode#67687`).
     Permission {
         id: String,
         session: String,
@@ -19,9 +13,6 @@ pub enum Pending {
         can_save: bool,
         required: bool,
     },
-    /// A form, such as the question tool's or a global MCP elicitation (`session == "global"`).
-    /// `directory` preserves `eventLocation.directory` (or the queried `GET /api/form` directory)
-    /// so replies to global forms send `x-opencode-directory` (`packages/client/src/solid/data.ts:2320-2352`).
     Form { id: String, session: String, directory: Option<String>, title: String, fields: Vec<Field> },
 }
 
@@ -46,11 +37,9 @@ impl Pending {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum FieldKind {
-    /// Free text, or one of `options` (plus free text when `custom`).
     Text,
     Number,
     Boolean,
-    /// Any number of `options`.
     Multi,
 }
 
@@ -72,7 +61,6 @@ pub struct Field {
     pub required: bool,
 }
 
-/// `permission.asked`'s payload or one entry of `GET /session/:id/permission`.
 pub fn parse_permission(v: &Value) -> Option<Pending> {
     let id = s(&v["id"]);
     if id.is_empty() {
@@ -95,7 +83,6 @@ pub fn parse_permission(v: &Value) -> Option<Pending> {
     })
 }
 
-/// `form.created`'s `form` or one entry of `GET /session/:id/form` / `GET /api/form`.
 pub fn parse_form(v: &Value) -> Option<Pending> {
     let event_dir = v["eventLocation"]["directory"]
         .as_str()

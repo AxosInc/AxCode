@@ -1,8 +1,3 @@
-//! A prompt as its outbox row (`opencode_storage::OutboxRow`), built and read on the storage
-//! thread, never the UI's. The draft, prompt, paths and operation keep the shapes the file
-//! journal had, so rows imported from it read the same. Each file's bytes are one blob, stored
-//! once by SHA-256: an attachment names it, and the prompt's inline file is `blob:<id>` beside
-//! its `data:` prefix (`blobPrefix`), as the importer writes them.
 
 use std::sync::Arc;
 
@@ -15,10 +10,8 @@ use serde_json::{Value, json};
 use super::machine::Phase;
 use super::{AfterCheck, Sent, State};
 
-/// The prompt's first row and its blobs. `s` is the outbox's copy, its bytes shared.
 pub fn build(server: String, s: Sent) -> OutboxPut {
     let mut blobs: Vec<(String, Arc<[u8]>)> = Vec::new();
-    // An attachment and the prompt's inline file share their bytes: one hash, one blob.
     let mut blob = |bytes: &Arc<[u8]>| -> String {
         if let Some((id, _)) = blobs.iter().find(|(_, b)| Arc::ptr_eq(b, bytes)) {
             return id.clone();
@@ -76,7 +69,6 @@ pub fn build(server: String, s: Sent) -> OutboxPut {
     OutboxPut { row, blobs, clear_documents }
 }
 
-/// The columns a later step changes: where it is, why, and what waits on it.
 pub fn update(s: &Sent) -> OutboxUpdate {
     let state = match s.state() {
         State::Sending => "Sending",
@@ -97,8 +89,6 @@ pub fn update(s: &Sent) -> OutboxUpdate {
     }
 }
 
-/// A stored row as the prompt it holds, its bytes back from their blobs. A row whose bytes are
-/// gone comes back failed, never sent without them.
 pub fn sent(entry: OutboxEntry) -> Sent {
     let OutboxEntry { row, blobs } = entry;
     let bytes = |id: &str| blobs.iter().find(|(b, _)| b == id).map(|(_, d)| d.clone());

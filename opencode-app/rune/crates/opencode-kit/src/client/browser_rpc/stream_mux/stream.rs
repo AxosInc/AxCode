@@ -1,5 +1,3 @@
-//! Bidirectional multiplexed stream handle ([`MuxStream`]) with credit replenishment, bounded
-//! outbound backpressure, half-close FIN, and automatic RESET on drop.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError};
@@ -52,9 +50,6 @@ impl Drop for StreamInner {
     }
 }
 
-/// One bidirectional duplex stream multiplexed over [`ClientMux`]. Cheaply cloneable for
-/// split reader/writer threads; sends `RESET(CANCELLED)` when the last handle drops unless
-/// cleanly half-closed on both ends.
 #[derive(Clone)]
 pub struct MuxStream {
     inner: Arc<StreamInner>,
@@ -65,7 +60,6 @@ impl MuxStream {
         Self { inner: Arc::new(StreamInner { mux, id, finished: AtomicBool::new(false) }) }
     }
 
-    /// Reads available inbound bytes, replenishing `WINDOW_UPDATE` credits in 128 KiB batches.
     pub fn read_timeout(
         &self,
         buf: &mut [u8],
@@ -153,8 +147,6 @@ impl MuxStream {
         }
     }
 
-    /// Writes all `data` with bounded per-stream high/low water backpressure and attachment buffer
-    /// enforcement. If the mux detaches while credit-starved, settles immediately with an error.
     pub fn write_all(&self, data: &[u8], abort: &AbortHandle) -> Result<(), String> {
         if data.is_empty() {
             return Ok(());
@@ -258,8 +250,6 @@ impl MuxStream {
         Ok(())
     }
 
-    /// Sends half-close `FIN` after all queued outbound bytes drain. On clean detach before `FIN`
-    /// is transmitted, returns a cancellation error instead of reporting delivery.
     pub fn finish_write(&self, abort: &AbortHandle) -> Result<(), String> {
         let id = self.inner.id;
         {
@@ -308,7 +298,6 @@ impl MuxStream {
         }
     }
 
-    /// Whether this stream is open, error-free, and idle for HTTP/1.1 keep-alive pool reuse.
     pub fn is_reusable(&self) -> bool {
         let g = self.inner.mux.state.lock().unwrap_or_else(PoisonError::into_inner);
         if g.closed {
@@ -325,7 +314,6 @@ impl MuxStream {
         })
     }
 
-    /// Immediately sends `RESET` and tears down stream resources (e.g. on abort or seek).
     pub fn reset(&self, code: ResetCode, reason: &str) {
         self.inner.reset(code, reason);
     }

@@ -1,5 +1,3 @@
-//! Live target inspection (`inspect: true` & pre/post-execution `command.target` verification),
-//! fail-closed `frameID` + `contextId`-pinned JavaScript `evaluate`, and deadline-safe `wait`.
 
 use std::time::Duration;
 
@@ -14,8 +12,7 @@ use super::target_url::parse_agent_url;
 use super::{ExecPhase, StepOutcome, cdp_err_msg, check_page_guards, send_rpc_cdp, send_rpc_cdp_in_frame};
 use crate::App;
 
-const WAIT_POLL_INTERVAL: Duration = Duration::from_millis(50); // official waitFor (cdp.ts:95)
-/// Hard cap on serialized JSON returned by `browser.evaluate` (`chromium.ts:1552`).
+const WAIT_POLL_INTERVAL: Duration = Duration::from_millis(50);
 const MAX_EVAL_JSON_CHARS: usize = 512_000;
 
 pub(super) struct InspectState {
@@ -83,8 +80,6 @@ impl WaitState {
     }
 }
 
-/// Computes metadata-only authorization target (`resources`, `key`) for `cmd`
-/// (`chromium.ts:1956-2002`). Shared by `inspect: true` and pre/post-execution enforcement.
 pub(super) fn compute_target(
     att: &SessionAttachment,
     app: &App,
@@ -166,12 +161,9 @@ pub(super) fn compute_target(
             .to_owned();
         TargetMeta { resources: vec![path.clone()], key: format!("navigate.path:{generation}:{path}") }
     } else if let Some(refs) = super::action_refs(cmd).filter(|r| !r.is_empty() && !super::CAPTURES.contains(&ty)) {
-        // A ref names its own frame, which wins over any `frameID` the caller passed (official
-        // `chromium.ts:2112-2118`): authorise the frames the refs live in, never the caller's.
         let tab_refs = att.refs.get(&host_id);
         let mut resources = vec![tab.url.clone()];
         for r in &refs {
-            // An unknown ref is stale here, as official `target(ref)` throws (`chromium.ts:2112`).
             if tab_refs.and_then(|t| t.resolve(r)).is_none() {
                 return Err(Outcome::fail(failure_code::STALE_REF, format!("Element ref {r} is stale or absent. Refresh the snapshot first.")));
             }
@@ -221,11 +213,6 @@ pub(super) fn compute_target(
     Ok(target)
 }
 
-/// Returns `true` when `cmd` targets or covers page frames and carries a server-authorized
-/// `target` that must be verified against a live `Page.getFrameTree` before execution
-/// (matching official `packages/gui-plugins/src/browser/chromium.ts:1518`). Commands that touch
-/// no frame (`tabs.*`, `navigate`, `navigate.path`, `back`, `forward`, `reload`, `stop`,
-/// `preview`, `network.get`, `files.get`) incur zero extra CDP round trips.
 pub(super) fn needs_live_frame_verify(cmd: &Command) -> bool {
     if cmd.target.is_none() || cmd.tab_id().is_none() {
         return false;
@@ -240,9 +227,6 @@ pub(super) fn needs_live_frame_verify(cmd: &Command) -> bool {
     )
 }
 
-/// Queues live `Page.getFrameTree` calls on BOTH the top-level target (`None`) and every tracked
-/// non-extension OOPIF session (`Some(sid)`) so in-process child iframes inside top-level and
-/// OOPIFs are refreshed even when `#274` suppresses `Page.*` events.
 pub(super) fn queue_live_frame_refresh(
     att: &SessionAttachment,
     app: &mut App,
@@ -272,9 +256,6 @@ pub(super) fn queue_live_frame_refresh(
     pending
 }
 
-/// Polls pending `Page.getFrameTree` calls from [`queue_live_frame_refresh`], updating
-/// `att.frames` (pruning removed frames & bumping `generation` on reload). Returns `Ok(true)`
-/// once all pending replies arrived, `Ok(false)` while waiting, or `Err(msg)` on fatal failure.
 pub(super) fn step_live_frame_refresh(
     att: &mut SessionAttachment,
     app: &mut App,
@@ -325,9 +306,6 @@ pub(super) fn step_live_frame_refresh(
     Ok(pending.is_empty())
 }
 
-/// Starts `inspect: true`: refreshes live `Page.getFrameTree` on BOTH the top-level target AND
-/// every tracked non-extension OOPIF session so pre-existing in-process child iframes inside
-/// OOPIFs are never missed from `resources`.
 pub(super) fn start_inspect(att: &mut SessionAttachment, app: &mut App, cmd: Command) -> StepOutcome {
     let ty = cmd.action_type().unwrap_or("");
     let needs_live_frames = cmd.tab_id().is_some()
@@ -672,7 +650,6 @@ fn eval_result_to_outcome(
                 "Element is no longer attached to the page. Refresh the snapshot first.",
             );
         }
-        // Official `chromium.ts` evaluate's wording; the details are the page's, attributed and capped.
         let what = format!(
             "Page JavaScript threw an exception. Check the script and {}; inspect the page before repeating code with side effects.",
             if is_ref { "ref" } else { "frameID" }

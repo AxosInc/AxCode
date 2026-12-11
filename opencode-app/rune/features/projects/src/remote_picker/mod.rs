@@ -1,12 +1,3 @@
-//! Choosing a folder on a server (`workspaces/selection/picker.tsx`, `dialog.tsx`, `domain.ts`):
-//! this computer's folder dialog for the app's own server (and one on its loopback port), and
-//! for any other server, whose folders aren't this computer's (WSL, SSH, another machine),
-//! Desktop's `DirectoryPickerDialog`: a path field with suggestions, ~ / Root / Parent, the
-//! server's recent projects, and its folders as a tree read through `/api/fs/list`, then Select
-//! folder. The dialog closes, cancelling the pick, if its server goes.
-//!
-//! The dialog is a state machine ([`Tree`], [`Suggest`]): every listing carries its attempt, and
-//! an answer for another changes nothing.
 
 pub mod view;
 
@@ -25,12 +16,9 @@ use crate::host::{ProjectsHost, on_server};
 use crate::jobs::{ProjectsJob, RemoteRequest};
 use crate::{REMOTE_PICKER_OVERLAY_ID, clean_dir};
 
-/// What runs with the folder picked.
 pub type OnPick = Rc<dyn Fn(&mut dyn ProjectsHost, String, &mut Tx)>;
-/// What runs when a pick ends with nothing.
 pub type OnCancel = Rc<dyn Fn(&mut dyn ProjectsHost, &mut Tx)>;
 
-/// The dialog's open/closed phase (`DirectoryPickerDialog`).
 #[derive(Default)]
 pub enum PickerState {
     #[default]
@@ -38,8 +26,6 @@ pub enum PickerState {
     Open(Box<Open>),
 }
 
-/// The remote directory picker dialog state, holding a fallback editor so late `on_edit`
-/// callbacks never panic if fired after close.
 #[derive(Default)]
 pub struct Picker {
     pub state: PickerState,
@@ -88,25 +74,19 @@ pub struct Open {
     pub server: ServerKey,
     conn: Server,
     pub title: String,
-    /// The server's name, under the title (`directory-picker-subtitle`).
     pub subtitle: String,
-    /// The server's home folder, for `~` (`sync.data.path.home`).
     pub home: String,
-    /// Fixed server location resolved once via `GET /api/location` and reused for every
-    /// `/api/fs/list` call (`packages/app/src/workspaces/selection/dialog.tsx:131-139, 255-278`).
     location: Option<String>,
     pub tree: Tree,
     pub input: TextEdit,
     pub suggest: Suggest,
     pub recent: Vec<Project>,
-    /// Git projects the server knows, which their folders' rows mark.
     git: BTreeSet<String>,
     seq: Seq,
     on_pick: OnPick,
     on_cancel: Option<OnCancel>,
 }
 
-/// One folder's children (`PickerNode`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Node {
     Loading { attempt: Attempt },
@@ -120,16 +100,13 @@ pub struct Dir {
     pub absolute: String,
 }
 
-/// The folder tree (`tree-machine.ts`): where the server is, then a root and its folders.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Tree {
-    /// Asking the server for its home and location.
     Locating { attempt: Attempt },
     Browsing { root: String, nodes: BTreeMap<String, Node>, expanded: BTreeSet<String>, selected: Option<String> },
     Failed,
 }
 
-/// The path field's suggestions (`combobox-machine.ts`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Suggest {
     #[default]
@@ -140,7 +117,6 @@ pub enum Suggest {
 }
 
 impl Tree {
-    /// The folder Select folder picks: the one selected, else the root.
     pub fn result(&self) -> Option<&str> {
         match self {
             Tree::Browsing { selected: Some(s), .. } => Some(s),
@@ -150,13 +126,10 @@ impl Tree {
     }
 }
 
-/// Picks a folder on server `server`, then runs `on_pick` with it.
 pub fn pick(host: &mut dyn ProjectsHost, server: &ServerKey, title: String, tx: &mut Tx, on_pick: OnPick) {
     pick_settling(host, server, title, tx, on_pick, None);
 }
 
-/// [`pick`], and `on_cancel` runs when the pick ends with nothing: Cancel, Escape, a press
-/// outside, a folder dialog that failed, another pick taking its place, or its server going.
 pub fn pick_settling(host: &mut dyn ProjectsHost, server: &ServerKey, title: String, tx: &mut Tx, on_pick: OnPick, on_cancel: Option<OnCancel>) {
     let entry = host.listed_servers().into_iter().find(|e| e.key() == *server);
     let own = host.own_server_base();
@@ -180,7 +153,6 @@ pub fn pick_settling(host: &mut dyn ProjectsHost, server: &ServerKey, title: Str
         );
         return;
     }
-    // Without a connection to it the picker would open on nothing: the pick ends there.
     let Some(conn) = entry.as_ref().and_then(|e| host.server_client(&e.conn)) else {
         if let Some(cancel) = &on_cancel {
             cancel(host, tx);
@@ -189,8 +161,6 @@ pub fn pick_settling(host: &mut dyn ProjectsHost, server: &ServerKey, title: Str
     };
     let (recent, git) = on_server(host, server, |h| {
         let mut seen = BTreeSet::new();
-        // `[...projects.list(), ...sync.data.project]`: the server's projects in its own order, most
-        // recently active first, then by id (`desc(time_active), asc(id)`, `sync.tsx:136-138`).
         let mut all: Vec<&Project> = h.projects().iter().collect();
         all.sort_by(|a, b| b.active.cmp(&a.active).then_with(|| a.id.cmp(&b.id)));
         let recent: Vec<Project> = all
@@ -204,7 +174,6 @@ pub fn pick_settling(host: &mut dyn ProjectsHost, server: &ServerKey, title: Str
     })
     .unwrap_or_default();
     let was_open = host.remote_picker().is_open();
-    // The pick this one takes the place of ends with nothing.
     if let Some(cancel) = host.remote_picker_mut().take_open().and_then(|old| old.on_cancel) {
         cancel(host, tx);
     }
@@ -237,7 +206,6 @@ pub fn pick_settling(host: &mut dyn ProjectsHost, server: &ServerKey, title: Str
     host.spawn_job(ProjectsJob::Remote { server: conn, request: RemoteRequest::Locate { attempt } });
 }
 
-/// Convenience wrapper around [`pick`] taking a closure directly.
 pub fn pick_with(
     host: &mut dyn ProjectsHost,
     server: &ServerKey,
@@ -248,7 +216,6 @@ pub fn pick_with(
     pick(host, server, title, tx, Rc::new(on_pick));
 }
 
-/// Opens a static Storybook preview of the remote folder picker dialog (`remote-folders` scene).
 pub fn open_preview(host: &mut dyn ProjectsHost) {
     let was_open = host.remote_picker().is_open();
     let root = "/workspace".to_owned();
@@ -286,7 +253,6 @@ pub fn open_preview(host: &mut dyn ProjectsHost) {
     }
 }
 
-/// The server said where it is: the tree opens on its home (`start`).
 pub(crate) fn apply_located(
     host: &mut dyn ProjectsHost,
     attempt: Attempt,
@@ -312,13 +278,10 @@ pub(crate) fn apply_located(
     navigate(host, start, tx);
 }
 
-/// `inferHomeDirectory`: `/Users/<you>`, `/home/<you>`, `/root` or `C:/Users/<you>` that `dir`
-/// starts with.
 pub(crate) fn infer_home(dir: &str) -> String {
     canonical(&opencode_kit::path::infer_home(dir))
 }
 
-/// The tree opens on `root`, which is selected (`navigate`).
 pub fn navigate(host: &mut dyn ProjectsHost, root: String, tx: &mut Tx) {
     let (conn, location, root, attempt) = {
         let Some(o) = host.remote_picker_mut().open_mut() else { return };
@@ -338,7 +301,6 @@ pub fn navigate(host: &mut dyn ProjectsHost, root: String, tx: &mut Tx) {
     host.spawn_job(ProjectsJob::Remote { server: conn, request: RemoteRequest::ListDirs { location, dir: root, attempt } });
 }
 
-/// A folder's row: it's selected, and opens or shuts; opening reads it once.
 pub fn toggle(host: &mut dyn ProjectsHost, dir: &str, tx: &mut Tx) {
     let job = {
         let Some(o) = host.remote_picker_mut().open_mut() else { return };
@@ -364,10 +326,6 @@ pub fn toggle(host: &mut dyn ProjectsHost, dir: &str, tx: &mut Tx) {
     }
 }
 
-/// Lists subdirectories of `dir` under the fixed server `location` resolved on picker open,
-/// varying only `path` so browsing folders never boots a new Location per directory
-/// (`packages/app/src/workspaces/selection/dialog.tsx:131-139, 255-278`,
-/// `packages/protocol/src/groups/fs.ts:53-66`).
 pub(crate) fn read_dirs(conn: &Server, location: Option<&str>, dir: &str) -> Option<Vec<Dir>> {
     let url = match location.filter(|l| !l.is_empty()) {
         Some(loc) => format!("/api/fs/list?location%5Bdirectory%5D={}&path={}", percent_encode(loc), percent_encode(dir)),
@@ -419,7 +377,6 @@ pub(crate) fn apply_listed(
     tx.instant();
 }
 
-/// The path field changed: its folder's matching folders are suggested.
 pub fn typed(host: &mut dyn ProjectsHost, tx: &mut Tx) {
     let job = {
         let Some(o) = host.remote_picker_mut().open_mut() else { return };
@@ -443,7 +400,6 @@ pub fn typed(host: &mut dyn ProjectsHost, tx: &mut Tx) {
     host.spawn_job(ProjectsJob::Remote { server: job.0, request: RemoteRequest::ListDirs { location: job.1, dir: job.2, attempt: job.3 } });
 }
 
-/// `pickerAbsoluteInput`: `~` and `~/…` from home, a rooted path as it is, else from `base`.
 fn resolve(value: &str, home: &str, base: &str) -> String {
     let value = value.replace('\\', "/");
     if value == "~" {
@@ -455,8 +411,6 @@ fn resolve(value: &str, home: &str, base: &str) -> String {
     absolute_path(&value, base)
 }
 
-/// The path field's keys: ↑ ↓ move through suggestions, ↩ opens the highlighted one or the
-/// typed path, Escape closes the suggestions, then the dialog.
 pub fn key(host: &mut dyn ProjectsHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     enum Action {
         Handled,
@@ -528,7 +482,6 @@ pub fn key(host: &mut dyn ProjectsHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
 }
 
-/// A suggestion or a typed path: the tree opens on it (`directory.chosen`, `fromInput`).
 pub fn choose_input(host: &mut dyn ProjectsHost, path: String, tx: &mut Tx) {
     if let Some(o) = host.remote_picker_mut().open_mut() {
         o.input = TextEdit::new("");
@@ -537,7 +490,6 @@ pub fn choose_input(host: &mut dyn ProjectsHost, path: String, tx: &mut Tx) {
     navigate(host, path, tx);
 }
 
-/// Select folder: the pick ends with the folder.
 pub fn resolve_pick(host: &mut dyn ProjectsHost, tx: &mut Tx) {
     let Some(o) = host.remote_picker_mut().take_open() else { return };
     let typed = o.input.text.trim();
@@ -552,13 +504,10 @@ pub fn resolve_pick(host: &mut dyn ProjectsHost, tx: &mut Tx) {
     };
     host.on_overlay_closed(REMOTE_PICKER_OVERLAY_ID);
     tx.instant();
-    // The server's own separators: a Windows server's folder in backslashes, as it lists them.
     let path = if path.as_bytes().get(1) == Some(&b':') { path.replace('/', "\\") } else { path };
     (o.on_pick)(host, path, tx);
 }
 
-/// Dismisses the topmost layer inside the remote picker: closes the `"More projects"` overflow
-/// menu (returning focus to its trigger) or path suggestions first, then closes the dialog.
 pub fn dismiss(host: &mut dyn ProjectsHost, tx: &mut Tx) {
     let closed_sub = {
         let Some(o) = host.remote_picker_mut().open_mut() else { return };
@@ -582,7 +531,6 @@ pub fn dismiss(host: &mut dyn ProjectsHost, tx: &mut Tx) {
     }
 }
 
-/// Cancel, Escape, or a press outside: the pick ends with nothing.
 pub fn close(host: &mut dyn ProjectsHost, tx: &mut Tx) {
     if let Some(o) = host.remote_picker_mut().take_open() {
         host.on_overlay_closed(REMOTE_PICKER_OVERLAY_ID);
@@ -593,7 +541,6 @@ pub fn close(host: &mut dyn ProjectsHost, tx: &mut Tx) {
     }
 }
 
-/// Each poll: a picker whose server left the list closes (`picker.tsx:61-63`).
 pub fn poll(host: &mut dyn ProjectsHost, tx: &mut Tx) -> bool {
     let Some(key) = host.remote_picker().open().map(|o| o.server.clone()) else { return false };
     if !host.is_live() || host.server_is_listed_in_runtime(&key) {
@@ -607,10 +554,6 @@ pub(crate) fn input_edit(host: &mut dyn ProjectsHost) -> &mut TextEdit {
     host.remote_picker_mut().input_mut()
 }
 
-/// Dialog-level keys for the remote picker's "More projects" overflow menu (`role="menu"`):
-/// Down on `"More projects"` opens the menu; Up/Down/Home/End step `menuitem` rows, Enter/Space
-/// opens the highlighted project, Tab closes the menu and lets focus advance, and Escape closes
-/// the menu and returns focus to the `"More projects"` trigger.
 pub fn overlay_key(host: &mut dyn ProjectsHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let is_space = matches!(&ev.key, Key::Text(t) if t == " ") && ev.mods == Default::default();
     let chosen = {
@@ -709,13 +652,11 @@ impl Open {
         self.suggest = Suggest::Closed;
     }
 
-    /// The folder's row shows "git repo" (`renderRowDecoration`).
     pub fn git(&self, dir: &str) -> bool {
         self.git.contains(&canonical(dir))
     }
 }
 
-/// `displayPickerPath`: a Windows path with backslashes, else `~` for home.
 pub fn display(path: &str, home: &str) -> String {
     let windows = |p: &str| p.as_bytes().get(1) == Some(&b':');
     if windows(path) || windows(home) {
@@ -730,7 +671,6 @@ pub fn display(path: &str, home: &str) -> String {
     }
 }
 
-/// `shortenPickerRecentPath`: the last two folders after `~/…/`, `/<first>/…/` or the drive.
 pub fn shorten(path: &str, home: &str) -> String {
     let shown = display(path, home);
     let keep = |prefix: &str, rest: &str, sep: &str| {
@@ -754,7 +694,6 @@ pub fn shorten(path: &str, home: &str) -> String {
     shown
 }
 
-/// `pickerRoot`: `/`, `C:/`, `//server/share`.
 pub fn root_of(path: &str) -> String {
     if path.starts_with("//") {
         return path.splitn(5, '/').take(4).collect::<Vec<_>>().join("/");
@@ -767,7 +706,6 @@ pub fn root_of(path: &str) -> String {
     "/".into()
 }
 
-/// `pickerParent`.
 pub fn parent_of(path: &str) -> String {
     let root = root_of(path);
     if path == root || path.len() <= root.len() {

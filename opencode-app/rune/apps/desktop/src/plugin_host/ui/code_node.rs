@@ -1,7 +1,3 @@
-//! Inline syntax-highlighted code snippet host node (`ui.code`, contract 1.15).
-//!
-//! Highlights an inline string using `opencode_code_view` without requiring a workspace file or
-//! `CodeDocument`, backed by an entry- and byte-bounded thread-local highlight cache.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
@@ -55,7 +51,6 @@ impl SnippetCache {
         let source = SourceLines::new(content);
         let total = source.len().clamp(1, MAX_SNIPPET_LINES);
         let chunk = HighlightChunk::lines(lang, 1, total, |n| source.line(n).unwrap_or(""));
-        // Estimate source + highlight span storage conservatively (~3x source length).
         let approx_bytes = content.len().saturating_mul(3).max(256);
         if content.len() <= MAX_CACHE_ITEM_BYTES {
             if let Some(old) = self.map.remove(&key) {
@@ -100,8 +95,6 @@ fn resolve_lang(raw: Option<&str>) -> Option<String> {
     Some(lowered)
 }
 
-/// Bounds raw input to `MAX_SNIPPET_LINES` lines and `MAX_SNIPPET_BYTES` bytes before allocating
-/// `SourceLines`, preserving UTF-8 char boundaries.
 fn cap_input(raw: &str) -> &str {
     let byte_capped = if raw.len() > MAX_SNIPPET_BYTES {
         let mut end = MAX_SNIPPET_BYTES;
@@ -131,8 +124,6 @@ fn cache_key(content: &str, lang: Option<&str>) -> u64 {
     h.finish()
 }
 
-/// `ui.code({ content, language?, wrap?, lineNumbers?, maxLines? })`:
-/// renders an inline syntax-highlighted code block using `opencode_code_view`.
 pub(crate) fn node(a: &mut NodeArgs) -> Result<El, String> {
     let raw = a.string("content").or_else(|| a.content()).unwrap_or_default();
     let content = cap_input(raw);

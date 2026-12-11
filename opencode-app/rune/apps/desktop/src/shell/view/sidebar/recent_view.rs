@@ -1,7 +1,3 @@
-//! Group-and-sort model and menu for Consolidated navigation's List view
-//! (`packages/app/src/shell/titlebar/recent-view.ts`, `recent-view-menu.tsx`, #64668).
-//!
-//! Persisted globally in `opencode.global.dat` under `"navigation.recent-view"` in Desktop's shape.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -304,7 +300,6 @@ pub struct ViewGroup<T> {
     pub rows: Vec<ViewRow<T>>,
 }
 
-/// Groups and sorts Recent rows (`recentGroups`, `recent-view.ts`).
 pub fn build_groups<T>(
     mut rows: Vec<ViewRow<T>>,
     view: &RecentView,
@@ -412,7 +407,6 @@ fn date_bucket(now_ms: i64, ts_ms: i64) -> RecentDate {
     RecentDate::Older
 }
 
-/// Relative time or status metadata shown when `RecentView::metadata` is enabled.
 pub fn meta_label(view: &RecentView, status: RecentStatus, created: i64, updated: i64, now_ms: i64) -> Option<String> {
     if !view.metadata {
         return None;
@@ -436,7 +430,6 @@ pub fn meta_label(view: &RecentView, status: RecentStatus, created: i64, updated
     Some(format!("{}d", secs / 86_400))
 }
 
-/// Opens `RecentViewMenu` anchored to `trigger_key`.
 pub fn open_menu(s: &mut App, trigger_key: String, tx: &mut Tx) {
     let view = current(s).clone();
     let mut group_menu = Menu::new(t!("sidebar.recent.view.groupBy")).min_width(160.0);

@@ -1,6 +1,3 @@
-//! `poll`'s server messages: the replies to this window's own reads and writes (its inbox), and
-//! its server's stream events, which the server's copy took once and each window reacts to
-//! (`windows::peer`, `events`).
 
 use opencode_kit::client::{Incoming, Ticket, TicketKind};
 use opencode_kit::model::{Pending, SessionInfo, Transcript};
@@ -8,13 +5,10 @@ use rune::Tx;
 
 use crate::{App, Route, attachments, fork, permission, reconnect, status_toast, stop, windows};
 
-/// Takes what came in since the last poll. A delivered prompt has no entrance: no snapshot of
-/// the old transcript or queues is needed to render the new state.
 pub(crate) fn poll(s: &mut App, tx: &mut Tx) -> bool {
     let mut changed = false;
     let replies: Vec<Incoming> = s.inbox.as_ref().map(|inbox| inbox.try_iter().collect()).unwrap_or_default();
     if !replies.is_empty() {
-        // A reply only this window heard changes the data its server's windows share.
         windows::peer::touch(s);
     }
     for m in replies {
@@ -33,9 +27,6 @@ pub(crate) fn poll(s: &mut App, tx: &mut Tx) -> bool {
         changed |= match &*h {
             crate::events::Heard::Event(e) => {
                 if crate::motion_log::wanted() { s.diag.motion_events.note(&e.ty); }
-                // Snapshot pre-removal inbox order before `react_live` mutates `sessions`, then
-                // let Inbox layout open the successor on server-pushed `session.deleted` / `session.archived`
-                // (`packages/app/src/shell/tabs/tabs.tsx:739-810`, `opencode#66558`).
                 if matches!(e.ty.as_str(), "session.deleted" | "session.archived") {
                     s.record_inbox_shown();
                 }
@@ -79,7 +70,6 @@ pub(crate) fn poll(s: &mut App, tx: &mut Tx) -> bool {
     changed
 }
 
-/// The stream's own news: it came back, or a line about it.
 fn message(s: &mut App, m: Incoming, tx: &mut Tx) -> bool {
     match m {
         Incoming::Reconnected => {
@@ -90,12 +80,10 @@ fn message(s: &mut App, m: Incoming, tx: &mut Tx) -> bool {
             crate::location_missing::reconnected(s, tx);
             let active_server = crate::servers::runtime::active(s).clone();
             s.sidebar_inbox.branches.reconnected(&active_server);
-            // Re-fetch slash commands and mention catalogs after reconnect (`packages/client/src/solid/data.ts:2541-2544`).
             s.kernel.slots.get_mut(&crate::add_menu::ADD_MENU).slash.invalidate(&active_server, None);
             s.kernel.slots.get_mut(&crate::mentions::MENTIONS).invalidate_catalog(&active_server, None);
             reconnect::back(s);
             crate::plugin_host::bridge::servers::on_stream_up(s, &active_server);
-            // Terminals that failed under the old connection attach again (`server.connected`).
             s.kernel.slots.get_mut(&crate::terminal::TERMINAL).connections += 1;
             s.pump_outbox();
             crate::session_viewed::connected(s);
@@ -107,12 +95,9 @@ fn message(s: &mut App, m: Incoming, tx: &mut Tx) -> bool {
             crate::session::meta::flags::reset_server(s);
             #[cfg(not(target_arch = "wasm32"))]
             crate::surfaces::browser::rpc::on_sse_connected(s, &active_server);
-            // A restarted server forgets its file watches (`server.connected` in Desktop), and a
-            // change made meanwhile went unreported.
             crate::files::watch::connected(s);
             crate::files::watch::reread(s);
         }
-        // The first open: the link was never down, but the health poll can stand down now.
         Incoming::Opened => {
             reconnect::back(s);
             let active_server = crate::servers::runtime::active(s).clone();
@@ -143,8 +128,6 @@ fn message(s: &mut App, m: Incoming, tx: &mut Tx) -> bool {
     true
 }
 
-/// A read or write that failed: the link hears it, a reply's dock takes its own, and the rest
-/// is the toast for a failed write (a read stays in the debug bar: the app retries those).
 fn failed(s: &mut App, e: opencode_kit::wire_error::WireError, tx: &mut Tx) {
     reconnect::call_failed(s, &e, tx);
     if permission::failed(s, &e) {
@@ -153,7 +136,6 @@ fn failed(s: &mut App, e: opencode_kit::wire_error::WireError, tx: &mut Tx) {
     status_toast::from_wire(s, e);
 }
 
-/// A tracked write's outcome, for the machine that asked under the attempt it asked with.
 fn settled(s: &mut App, ticket: Ticket, result: Result<Option<SessionInfo>, opencode_kit::wire_error::WireError>, tx: &mut Tx) {
     let (session, attempt) = (ticket.session.as_str(), ticket.attempt);
     match ticket.kind {
@@ -170,7 +152,6 @@ fn settled(s: &mut App, ticket: Ticket, result: Result<Option<SessionInfo>, open
     }
 }
 
-/// One reply to this window's own reads and writes.
 fn reply(s: &mut App, m: Incoming, tx: &mut Tx) -> bool {
     if !matches!(m, Incoming::Status(_) | Incoming::Failed(_) | Incoming::ActiveFailed(_) | Incoming::StreamDown(_) | Incoming::Unanswered(_) | Incoming::SendFailed { .. }) {
         reconnect::heard(s);
@@ -273,9 +254,6 @@ fn reply(s: &mut App, m: Incoming, tx: &mut Tx) -> bool {
             reconnect::page_in(s, &session);
             s.settle_inbox(&session, &delivered);
             if (first || cold) && s.route == Route::here(session.clone()) {
-                // Guarantee 8: the first load of the open session lands, nothing grows in. One
-                // read up from its end (a place kept from the last run) stays where it is: landing
-                // the end's follow would carry it there.
                 session_view::jump::settle(s, tx);
             }
         }
@@ -283,7 +261,6 @@ fn reply(s: &mut App, m: Incoming, tx: &mut Tx) -> bool {
             if s.start_lookup_missing(&id, tx) {
                 return true;
             }
-            // A restored or `--session` route verified via `Request::Lookup` returned 404: fall back to Home.
             let here = crate::servers::runtime::active(s);
             if s.route == Route::here(id.clone()) && !s.tabs.iter().any(|t| !t.is_draft() && t.server == *here && t.id == id) {
                 s.launch.cold_transcript = None;
@@ -353,9 +330,6 @@ fn reply(s: &mut App, m: Incoming, tx: &mut Tx) -> bool {
             s.settle_pending(&session, directory.as_deref(), epoch, any_failed, tx);
             let inbox = !any_failed && !s.sidebar_inbox.settled() && s.sidebar_inbox.heard_pending(&session);
             let mut changed = inbox;
-            // Sync permissions and forms independently: a transient HTTP error on either endpoint
-            // never prunes cached items, and a delayed GET never deletes a request that arrived
-            // over SSE after `epoch` was stamped (`data.ts:2132,2182`).
             if let Ok(items) = permissions {
                 changed |= apply_pending_kind(s, &session, directory.as_deref(), epoch, false, items);
             }
@@ -364,8 +338,6 @@ fn reply(s: &mut App, m: Incoming, tx: &mut Tx) -> bool {
             }
             return changed;
         }
-        // Only the stream sends this in the app (`windows::peer::heard`); a test's or the fuzz
-        // link's inbox gets the same resync.
         Incoming::Reconnected => {
             s.resync_shared();
             return message(s, Incoming::Reconnected, tx);
@@ -376,8 +348,6 @@ fn reply(s: &mut App, m: Incoming, tx: &mut Tx) -> bool {
         }
         Incoming::Active(ids) => {
             tx.instant();
-            // Overlay execution SSE events received while `Request::Active` was in flight so live
-            // transitions supersede the snapshot (`packages/client/src/solid/data.ts:783-807`).
             let deltas = s.stops.active_sync.landed();
             let mut merged: std::collections::HashSet<String> = ids.into_iter().collect();
             for (sid, started) in deltas {
@@ -397,7 +367,6 @@ fn reply(s: &mut App, m: Incoming, tx: &mut Tx) -> bool {
             }
             s.stops.reconcile(&reconciled);
             reconnect::active(s, &reconciled);
-            // A stop the server hasn't confirmed yet stays stopped, whichever window pressed it.
             *s.running = merged.into_iter().filter(|id| !s.stops.pending(id)).collect();
         }
         Incoming::Projects(projects) => {
@@ -427,7 +396,6 @@ fn reply(s: &mut App, m: Incoming, tx: &mut Tx) -> bool {
                 return true;
             }
             let id = info.id.clone();
-            // A command sent from a draft started it: the draft's tab becomes its tab.
             if let Some(draft) = s.promote_draft(&id, &info.directory) {
                 s.composer_ext.pickers.promote_draft(&draft, &id);
                 crate::pickers::saved::save(s, &draft);
@@ -444,9 +412,6 @@ fn reply(s: &mut App, m: Incoming, tx: &mut Tx) -> bool {
 }
 
 impl App {
-    /// Removes `sid` and any descendant subagents from the server's shared session data when
-    /// `session.deleted` arrives over SSE. Returns `(removed_any, deleted_ids)` where
-    /// `deleted_ids` always begins with `sid` plus any descendants found in `self.sessions`.
     pub(super) fn apply_deleted(&mut self, sid: &str) -> (bool, Vec<String>) {
         let mut gone = vec![sid.to_owned()];
         let mut at = 0;
@@ -466,10 +431,6 @@ impl App {
     }
 }
 
-/// Applies one successful `/permission` (`is_form = false`) or `/form` (`is_form = true`) snapshot
-/// for `session` at `epoch`: prunes only entries of that kind (and matching `directory` for
-/// `session == "global"`) absent from `items` and NOT received over SSE after `epoch` was stamped,
-/// then merges `items`.
 fn apply_pending_kind(s: &mut App, session: &str, directory: Option<&str>, epoch: u64, is_form: bool, items: Vec<Pending>) -> bool {
     let matches_kind = |p: &Pending| matches!(p, Pending::Form { .. }) == is_form;
     let matches_dir = |p: &Pending| {

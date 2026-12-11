@@ -1,4 +1,3 @@
-//! Plugin runtime: VM loading, app halves, lifecycle, dormancy, hot reload, trust, memory, and sources.
 
 pub mod app_half;
 pub(crate) mod boot;

@@ -1,20 +1,4 @@
-//! Pure-Rust Rune client for the on-demand `OpenCode Browser Engine` CEF sidecar.
-//!
-//! Keeps `OpenCode (Rune).app` small (~8 MB) and free of C++/CEF dependencies:
-//! - Finds the installed engine, or fetches it from the build's source (`source.rs`) and checks it against
-//!   the build's trust rule before anything of it runs: in the background once the app is up
-//!   (`BrowserHost::fetch_in_background`, resumable, on a background-priority thread), on first
-//!   use, or as an update beside a running one.
-//! - Speaks line-delimited JSON over a private Unix domain socket (AF_UNIX on Windows too) for tabs,
-//!   input, resize, and CDP.
-//! - Receives zero-copy 2x Retina `IOSurface` frames over a Mach port pipe on macOS, and named D3D
-//!   shared textures on Windows, into Rune's `NativeSurface`. On Linux the engine copies each GPU
-//!   frame into dmabufs it passes over the socket (`fd_lines.rs`), and falls back to BGRA paints.
-//!
-//! The sidecar needs the `engine` feature. Without it, `BrowserHost` keeps its tab model and mock
-//! tabs, and reports `EngineStatus::Unsupported` instead of starting an engine.
 
-// Linux wgpu_core auto-trait depth through NativeSurface/Dmabuf exceeds default 128 in thread spawns.
 #![recursion_limit = "256"]
 
 pub mod address;

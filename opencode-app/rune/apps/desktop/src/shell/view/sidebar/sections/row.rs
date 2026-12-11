@@ -1,7 +1,3 @@
-//! A side tab in the sections list: pixel-identical to vertical `TabStrip` (`tab_strip/tab.rs`):
-//! 28 pt tall, `px(8) gap(8)`, a 16 pt avatar, `text-[13px] font-medium` in `p.faint` (`p.text`
-//! when open or picked) running the full pill width at rest, and an out-of-flow 20 pt status/close
-//! slot pinned 4 pt from the pill's end so inactive titles lose zero width.
 
 use super::*;
 use crate::tabs::sections::drag::Carried;
@@ -10,21 +6,16 @@ use opencode_i18n::t;
 use rune::{Drag, PointerPress};
 use rune_kit::shell::TabItemStatus;
 
-/// The slot at a row's end, 4 pt in from it (matching `TabStrip`, `tab-nav.css:4`): a tab's
-/// mark, a folded section's, and the button that takes the mark's place under the pointer, all
-/// on one column down the list.
 pub(super) const SLOT: f32 = 20.0;
 const SLOT_END: f32 = 4.0;
 const END_CLEAR: f32 = SLOT + SLOT_END;
 const TITLE_FADE: f32 = 16.0;
 const BADGE_FONT: TextStyle = TextStyle::new(11.0, 560.0).lh(14.0).features("\"tnum\"");
 
-/// `what` centred in the slot, out of flow: the button that shares the slot can't push it aside.
 pub(super) fn in_slot(what: El) -> El {
     row().key("mark").absolute(0.0, 0.0).size(SLOT, SLOT).center().a11y_hidden().child(what)
 }
 
-/// What a status draws in the slot: the busy glyph, or a 7 pt dot.
 pub(super) fn status_mark(p: &Pal, status: TabItemStatus) -> El {
     let dot = |key: &'static str, c: Color| el().key(key).size(7.0, 7.0).radius(3.5).fill(c).a11y_hidden();
     match status {
@@ -35,7 +26,6 @@ pub(super) fn status_mark(p: &Pal, status: TabItemStatus) -> El {
     }
 }
 
-/// `over`: this tab flies above the others (its section was just made).
 pub(super) fn tab_row(s: &App, p: &Pal, t: &crate::tabs::Tab, index: usize, nav_order: &[String], show_hints: bool, over: bool) -> El {
     let st = sec::state(s);
     let uid = t.uid();

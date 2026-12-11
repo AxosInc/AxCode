@@ -1,6 +1,3 @@
-//! Native/drawn page right-click context menus (`packages/gui-plugins/src/browser/{page-menu,
-//! native-page-menu}.ts`) and privacy-safe structured page diagnostics (`UP-110` `#65096`,
-//! `page-log.ts`).
 
 use std::fs::OpenOptions;
 use std::io::Write as _;
@@ -17,7 +14,6 @@ use crate::popup::{Item, Menu};
 
 const MAX_DIAG_LOG_BYTES: u64 = 1024 * 1024;
 
-/// Polls engine-raised page context menus and structured page diagnostics (zero work when empty).
 pub fn poll(app: &mut App, tx: &mut Tx) -> bool {
     let mut changed = false;
     if app.workspace_panes.browser.host.has_context_menus() {
@@ -99,7 +95,6 @@ fn open_page_menu(app: &mut App, tab_id: u64, info: PageContextMenu, tx: &mut Tx
         return;
     };
     if tab.refusal.as_deref() == Some("browser.proxy.required") {
-        // Suspended remote tab: cancel immediately rather than showing non-functional commands.
         app.workspace_panes.browser.host.run_context_menu_action(tab_id, info.id, None);
         return;
     }
@@ -124,7 +119,6 @@ fn open_page_menu(app: &mut App, tab_id: u64, info: PageContextMenu, tx: &mut Tx
 
     let mut groups: Vec<Vec<Item>> = Vec::new();
 
-    // 1. Navigation (`page-menu.ts:81-86`)
     groups.push(vec![
         Item::new("back", t!("rune.browser.menu.back")).enabled(can_back),
         Item::new("forward", t!("rune.browser.menu.forward")).enabled(can_forward),
@@ -132,14 +126,12 @@ fn open_page_menu(app: &mut App, tab_id: u64, info: PageContextMenu, tx: &mut Tx
         Item::new("hard-reload", t!("rune.browser.menu.hardReload")),
     ]);
 
-    // 2. Open page in default browser (`page-menu.ts:153`)
     groups.push(vec![if can_open_page {
         Item::new("open-page", t!("rune.browser.menu.openPage"))
     } else {
         Item::new("open-page-unavailable", t!("rune.browser.menu.pageUnavailable")).enabled(false)
     }]);
 
-    // 3. Link actions (`page-menu.ts:88-96`)
     if let Some(link) = &info.link_url {
         let mut items = vec![Item::new("open-link", t!("rune.browser.menu.openLink"))];
         if app.external_url_allowed_for_tab(tab_id, link) {
@@ -149,7 +141,6 @@ fn open_page_menu(app: &mut App, tab_id: u64, info: PageContextMenu, tx: &mut Tx
         groups.push(items);
     }
 
-    // 4. Image actions (`page-menu.ts:98-105`)
     if info.is_image && info.src_url.is_some() {
         let mut items = vec![
             Item::new("open-image", t!("rune.browser.menu.openImage")),
@@ -162,7 +153,6 @@ fn open_page_menu(app: &mut App, tab_id: u64, info: PageContextMenu, tx: &mut Tx
         groups.push(items);
     }
 
-    // 5. Spelling suggestions (`page-menu.ts:119-128`)
     let show_spelling = !menu_extras || info.spellcheck;
     if info.is_editable && show_spelling && let Some(word) = &info.misspelled_word && !word.is_empty() {
         let mut items: Vec<Item> = info
@@ -175,9 +165,6 @@ fn open_page_menu(app: &mut App, tab_id: u64, info: PageContextMenu, tx: &mut Tx
         groups.push(items);
     }
 
-    // 6. Edit / selection (`page-menu.ts:107-117`)
-    // When CEF runs on X11 Ozone inside a Wayland session, its `can_paste` checks X11 rather than
-    // Rune's Wayland clipboard, so keep Paste enabled on editable fields and read the host clipboard.
     let can_paste = info.can_paste || host_clipboard;
     if info.is_editable {
         groups.push(vec![
@@ -201,7 +188,6 @@ fn open_page_menu(app: &mut App, tab_id: u64, info: PageContextMenu, tx: &mut Tx
         }
     }
 
-    // 7. Spellcheck toggle & languages (`page-menu.ts:130-150`, gated on `Ready.menu_extras`)
     if menu_extras && info.is_editable {
         menu = menu
             .separator()
@@ -217,7 +203,6 @@ fn open_page_menu(app: &mut App, tab_id: u64, info: PageContextMenu, tx: &mut Tx
         }
     }
 
-    // 8. Extension context-menu items (`page-menu.ts:155`, `context-menus.ts:235-268`)
     let mut ext_actions: Vec<(String, String)> = Vec::new();
     if allow_ext_menu && !info.extensions.is_empty() {
         menu = menu.separator();
@@ -434,7 +419,6 @@ fn log_diagnostics(app: &App, records: Vec<PageDiagnostic>) {
         return;
     }
     let Some(logs_dir) = crate::dirs::logs() else { return };
-    // Append off the UI thread so Export Logs captures crash diagnostics (`ours.md` §1.2).
     let _ = std::thread::Builder::new().name("browser-page-log".into()).spawn(move || {
         if std::fs::create_dir_all(&logs_dir).is_err() {
             return;
@@ -464,8 +448,6 @@ fn log_diagnostics(app: &App, records: Vec<PageDiagnostic>) {
 }
 
 impl App {
-    /// Routes host-bridged browser text copies/cuts (`EngineMsg::CopiedText`) and Copy image
-    /// results (`EngineMsg::CopiedImage`) to Rune's host clipboard.
     pub(super) fn copy_browser_clipboard(&mut self) {
         let texts: Vec<String> = self.workspace_panes.browser.host.drain_copied_texts().collect();
         for text in texts {

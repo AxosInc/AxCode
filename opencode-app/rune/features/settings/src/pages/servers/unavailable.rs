@@ -1,6 +1,3 @@
-//! `SettingsServerUnavailable` (`settings/servers/unavailable.tsx`): a per-server page while its
-//! server can't be reached keeps its header and the switcher, and shows instead of its body
-//! "Can't reach <server>", Retry and Edit server.
 
 use opencode_i18n::t;
 use opencode_servers::settings::{self, RetryEffect, RetryEvent};
@@ -15,7 +12,6 @@ use opencode_ui::palette::{Pal, kit};
 use super::inventory::{self, Kind};
 use crate::host::SettingsHost;
 
-/// The Retry's probe and its timeout (`retry.run`'s effects), on the app's clock.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Wait {
     #[default]
@@ -33,7 +29,6 @@ fn edit_unavailable_server(s: &mut dyn SettingsHost, http: Option<&str>, tx: &mu
     }
 }
 
-/// The page `title` of a server that can't be reached, with its `description`.
 pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, key: &str, title: &str, description: &str) -> El {
     let server = inventory::selected(s);
     let retrying = s.settings_pages().server.retry.retrying();
@@ -74,7 +69,6 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, key: &str, ti
     crate::pages::page(p, key, header, crate::list(p, "settings-server-unavailable-list", vec![block]))
 }
 
-/// Steps the Retry (`transitionServerRetry`) and runs its effects.
 pub fn step(s: &mut dyn SettingsHost, event: RetryEvent, tx: &mut Tx) {
     let before = s.settings_pages().server.retry.retrying();
     let effects = settings::step(&mut s.settings_pages_mut().server.retry, event);
@@ -94,8 +88,6 @@ pub fn step(s: &mut dyn SettingsHost, event: RetryEvent, tx: &mut Tx) {
     }
 }
 
-/// `poll`: the Retry's probes answered (`retry.settled`) or its time ran out (`retry.timed-out`);
-/// the page follows the server it shows (`server.synced`).
 pub fn poll(s: &mut dyn SettingsHost, tx: &mut Tx) {
     if *s.settings_pages().server.retry.server() != s.settings_pages().server.key {
         let key = s.settings_pages().server.key.clone();

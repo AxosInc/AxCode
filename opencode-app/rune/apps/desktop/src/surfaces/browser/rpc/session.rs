@@ -1,6 +1,3 @@
-//! Per-session `experimental.browser` v4 attachment state, bijective `tab_<uuid> <-> host_id`
-//! isolation, per-tab element refs (with OOPIF session tracking), diagnostics, bounded captures,
-//! and bounded ordered FIFO outbound worker.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -28,7 +25,6 @@ const MAX_OUTBOUND_QUEUE: usize = 128;
 const MAX_CANCELLED_IDS: usize = 256;
 const MAX_SESSION_CAPTURE_BYTES: usize = 32 * 1024 * 1024;
 
-/// Messages sent from the UI thread to one attachment's ordered FIFO HTTP worker.
 pub(super) enum OutboundMsg {
     State(BrowserState),
     Result { request_id: String, outcome: Outcome },
@@ -41,7 +37,6 @@ pub(super) use captures::prune_idle_captures;
 pub(super) use refs::TabRefs;
 
 
-/// One desktop-owned capture artifact owned by a single tab inside a single session.
 #[derive(Clone)]
 pub(super) struct CapturedFile {
     pub id: String,
@@ -51,10 +46,8 @@ pub(super) struct CapturedFile {
     pub resources: Vec<String>,
 }
 
-/// Hard cap on distinct URLs accumulated into one active trace/CPU recording before failing closed.
 const MAX_RECORDING_RESOURCES: usize = 256;
 
-/// In-flight or auto-stopped Chromium performance trace for one tab (`profiling-machine.ts`).
 pub(super) struct TraceRecording {
     pub host_id: u64,
     pub key: String,
@@ -73,7 +66,6 @@ pub(super) struct TraceRecording {
     pub auto_stopped: Option<Result<(String, f64, bool), String>>,
 }
 
-/// In-flight or auto-stopped V8 CPU profile for one tab (`CPU_MAX_DURATION_MS = 30 s`).
 pub(super) struct CpuRecording {
     pub key: String,
     pub started_at: Instant,
@@ -97,7 +89,6 @@ fn push_recording_url(resources: &mut Vec<String>, overflow: &mut bool, url: &st
     resources.push(trimmed.to_owned());
 }
 
-/// Complete per-session state for one `experimental.browser` v4 attachment.
 pub(super) struct SessionAttachment {
     pub server_key: ServerKey,
     pub session_id: String,
@@ -185,8 +176,6 @@ impl SessionAttachment {
         }
     }
 
-    /// Ends any active commands, traces, and CPU/heap profiling on session disposal so Chromium's
-    /// browser-wide tracing controller never stays wedged.
     pub fn dispose_cleanup(&mut self, app: &mut App) {
         let _ = self.pending_previews.step(super::pending_previews::PreviewEvent::Reset);
         let cmds = std::mem::take(&mut self.active_commands);
@@ -235,7 +224,6 @@ impl SessionAttachment {
         self.outbound = Some((connection_id.to_owned(), tx, abort, cancelled));
     }
 
-    /// FIFO-evicting cancellation tracker so a 256th cancel never clears the 255th entry.
     pub fn mark_cancelled(&mut self, request_id: &str) {
         if let Some(abort) = self.fetch_aborts.remove(request_id) {
             abort.abort();
@@ -274,9 +262,6 @@ impl SessionAttachment {
         }
     }
 
-    /// Accumulates a frame/navigation URL into any active (not yet stopped) trace or CPU
-    /// recording on `host_id` so `trace.stop`/`cpu.stop` authorize against every visited URL
-    /// (`packages/gui-plugins/src/browser/profiling.ts:295`).
     pub fn record_recording_url(&mut self, host_id: u64, url: &str) {
         if let Some(rec) = self.trace_recording.as_mut()
             && rec.host_id == host_id
@@ -291,9 +276,6 @@ impl SessionAttachment {
         }
     }
 
-    /// Bootstraps `Page.enable`, `Runtime.enable`, `Target.setAutoAttach({ flatten: true })`, AND
-    /// an initial `Page.getFrameTree` once per tab so `main_frame_id` and pre-existing frames are
-    /// populated immediately.
     pub fn ensure_tab_cdp(&mut self, app: &mut App, host_id: u64) {
         if self.cdp_bootstrapped.contains(&host_id)
             || !app.workspace_panes.browser.host.engine_agent_tools()
@@ -333,8 +315,6 @@ impl SessionAttachment {
         self.cdp_bootstrapped.insert(host_id);
     }
 
-    /// Drains any completed bootstrap `Page.getFrameTree` responses (top-level and OOPIF) into `self.frames`.
-    /// Returns `true` when an isolated context was still initializing and should retry bootstrap.
     pub fn drain_bootstrap_frames(&mut self, app: &mut App) -> bool {
         let mut retry_needed = false;
         let pending = std::mem::take(&mut self.bootstrap_frame_reqs);
@@ -367,8 +347,6 @@ impl SessionAttachment {
         retry_needed
     }
 
-    /// Returns all known document URLs in `host_id` (main document + all in-process & OOPIF
-    /// subframes). Fails closed if the 256-frame tracking cap overflowed.
     pub fn source_urls(&self, app: &App, host_id: u64) -> Result<Vec<String>, String> {
         let main_url = app
             .workspace_panes
@@ -398,8 +376,6 @@ impl SessionAttachment {
             .map(|((_, eid), _)| eid.clone())
     }
 
-    /// Returns the download's origin URL(s), preferring the engine-recorded `DownloadFile.source_url`
-    /// captured in `on_before_download` before any post-download redirect.
     pub fn download_resources(&self, app: &App, host_id: u64, wire_id: &str) -> Result<Vec<String>, String> {
         if let Some(eid) = self.resolve_download_engine_id(host_id, wire_id) {
             if let Some(src) = app
@@ -422,8 +398,6 @@ impl SessionAttachment {
         self.source_urls(app, host_id)
     }
 
-    /// Reconciles this session's `tab_<uuid> <-> host_tab_id` map against `BrowserHost` strictly
-    /// scoped to `self.session_id`, excluding `ContextKind::Private` tabs.
     pub fn sync_tabs(&mut self, app: &mut App) -> (BrowserState, u64) {
         let host_ids: Vec<u64> = app
             .workspace_panes
@@ -585,8 +559,6 @@ impl SessionAttachment {
         *self.generations.get(&host_id).unwrap_or(&1)
     }
 
-    /// Stores a capture while bounding BOTH per-tab count (<= 16) and session-wide memory
-    /// (<= 32 MiB) so repeated captures across many tabs cannot OOM the app.
     pub fn record_capture(&mut self, host_id: u64, file: CapturedFile) {
         self.last_activity = Instant::now();
         self.capture_lru.push_back((host_id, file.id.clone()));

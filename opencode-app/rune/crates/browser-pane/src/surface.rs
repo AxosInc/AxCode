@@ -1,4 +1,3 @@
-//! The one-line Rune element that shows a tab's frames and forwards its input.
 
 use rune::{Align, Drag, El, KeyEvent, MagnifyEvent, Phase, PointerButton, PointerEvent, WheelEvent, el};
 
@@ -14,13 +13,6 @@ impl BrowserHost {
         self.send(HostMsg::Emulate { tab_id, device, scale });
     }
 
-    /// The page's surface element. `scale` is the window's backing scale and `view_zoom` how many
-    /// window points one layout point of this element covers (the app's own zoom). The page gets
-    /// a viewport in window points, so it renders at its own zoom, not the app's. Frames draw
-    /// one texel per device pixel from the top-left corner, so while the element resizes the
-    /// last frame holds still, with the parent's fill in any gap, until one at the new size lands.
-    /// `pressed` runs as any button goes down on the page, so the app can note that the keyboard
-    /// is in it now (the page's own focus never reaches the app).
     pub fn surface_el<S: 'static>(
         &self,
         key: impl Into<String>,
@@ -41,8 +33,6 @@ impl BrowserHost {
             .w_full()
             .focusable(true)
             .cursor(tab.cursor.to_rune())
-            // The engine takes the primary, middle and secondary buttons (CEF has no others): a
-            // Back or Forward press would reach the page as a primary click on what's under it.
             .pointer_buttons([PointerButton::Middle]);
         crate::frame::draw(page, &tab.surface)
             .surface_anchor(Align::Start, Align::Start)
@@ -73,8 +63,6 @@ impl BrowserHost {
                 if should_send {
                     host.send(HostMsg::Resize { tab_id, width_pt, height_pt, scale: sc });
                     if let Some(device) = host.tab(tab_id).and_then(|t| t.device.clone()) {
-                        // CEF receives ordinary surface-local input; the CDP metrics scale
-                        // maps the composited page to that surface's window points.
                         let scale = device.fit([width_pt, height_pt]);
                         host.send(HostMsg::Emulate { tab_id, device: Some(device), scale });
                     }
@@ -200,9 +188,6 @@ impl BrowserHost {
                 tx.live_only();
                 true
             })
-            // Ctrl + wheel (and off macOS a pinch, which arrives as one) steps the page's zoom
-            // presets (`chromium.ts:289` `zoom-changed`), leaving the window's own pinch zoom alone.
-            // A macOS pinch gesture is no `zoom-changed` in Electron, so it goes on to the window.
             .on_magnify(move |s: &mut S, m: MagnifyEvent, _tx| {
                 if cfg!(target_os = "macos") && !m.wheel {
                     return false;
@@ -257,8 +242,6 @@ impl BrowserHost {
             })
     }
 
-    /// Updates layout bounds and notifies the engine for an embedded surface rendered in another
-    /// window (for example a plugin auxiliary window forwarding input to its parent's host).
     pub fn embed_resize(&mut self, tab_id: u64, width_pt: f32, height_pt: f32, scale: f32) {
         let width_pt = width_pt.max(1.0);
         let height_pt = height_pt.max(1.0);
@@ -281,7 +264,6 @@ impl BrowserHost {
         }
     }
 
-    /// Forwards a pointer move to an embedded surface from an auxiliary window.
     pub fn embed_mouse_move(&mut self, tab_id: u64, x: f32, y: f32, mods: rune::Mods, leave: bool) {
         if self.tab(tab_id).is_none() {
             return;
@@ -289,7 +271,6 @@ impl BrowserHost {
         self.send(HostMsg::MouseMove { tab_id, x, y, mods: pack_mods(mods), leave });
     }
 
-    /// Forwards a pointer button press/release to an embedded surface from an auxiliary window.
     pub fn embed_mouse_button(
         &mut self,
         tab_id: u64,
@@ -314,7 +295,6 @@ impl BrowserHost {
         });
     }
 
-    /// Forwards a wheel event to an embedded surface from an auxiliary window.
     pub fn embed_wheel(&mut self, tab_id: u64, x: f32, y: f32, dx: f32, dy: f32, mods: rune::Mods) {
         if self.tab(tab_id).is_none() {
             return;
@@ -323,16 +303,12 @@ impl BrowserHost {
         self.send(HostMsg::Wheel { tab_id, x, y, dx, dy, mods: pack_mods(mods) });
     }
 
-    /// Focuses an embed tab inside the browser engine without overwriting `BrowserHost::focused_tab`
-    /// (so clicking a plugin `ui.embed` never hijacks `Browser:Active` / user browser tab focus).
     pub fn focus_embed_tab(&mut self, tab_id: u64) {
         if self.tabs.iter().any(|t| t.id == tab_id) {
             self.send(HostMsg::FocusTab { tab_id });
         }
     }
 
-    /// Fans out `NativeSurface` frame wakes for `tab_id` to an auxiliary window waker in addition
-    /// to this host's own window waker (or restores the parent-only waker when `None`).
     pub fn set_tab_aux_waker(&mut self, tab_id: u64, aux_waker: Option<rune::Waker>) {
         let Some(tab) = self.tabs.iter().find(|t| t.id == tab_id) else {
             return;
@@ -351,8 +327,6 @@ impl BrowserHost {
         }
     }
 
-    /// Forwards a keyboard event to an embedded surface from an auxiliary window and reports
-    /// whether it was consumed or requires a host clipboard paste.
     pub fn embed_key(&mut self, tab_id: u64, ev: &KeyEvent, down: bool) -> EmbedKeyOutcome {
         if self.tab(tab_id).is_none() {
             return EmbedKeyOutcome::Ignored;
@@ -366,7 +340,6 @@ impl BrowserHost {
         }
     }
 
-    /// Forwards IME composition/commit to an embedded surface.
     pub fn embed_ime(&mut self, tab_id: u64, ime: &rune::Ime) -> bool {
         if self.tab(tab_id).is_none() {
             return false;
@@ -388,7 +361,6 @@ impl BrowserHost {
     }
 }
 
-/// Result of forwarding a keyboard event to a plugin-embedded web surface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EmbedKeyOutcome {
     Ignored,

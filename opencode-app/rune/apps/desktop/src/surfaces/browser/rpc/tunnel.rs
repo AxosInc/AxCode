@@ -1,20 +1,3 @@
-//! Per-remote-server loopback [`TunnelProxy`] lifecycle synced to `BrowserHost::set_partition_proxy`
-//! (WS-1 `#288`/`#292` `ContextKind::RemoteServer` contract + `review-rd-engine.md` point 4 +
-//! `opencode#66217` multiplexed binary WebSocket stream transport & `tunnel.grant`).
-//!
-//! Invariants:
-//! - Every remote tunnel binds strictly to IP literal `127.0.0.1` (never a hostname) with fresh
-//!   384-bit OS-CSPRNG Basic credentials (`realm = "OpenCode Browser Proxy"`).
-//! - When `attached` advertises `tunnel.ws.v1` (and `OPENCODE_BROWSER_TUNNEL_TRANSPORT != legacy`),
-//!   `TunnelProxy::activate` prewarms one authenticated binary WebSocket [`ClientMux`] and signals
-//!   `WorkerMsg::StreamActivated` / `WorkerMsg::StreamEnded` so the WS owns attachment liveness.
-//! - On rotation, the new proxy binds while the prior listener is still open (so the OS cannot
-//!   recycle the port), updates `BrowserHost::set_partition_proxy(server_id, Some(new_cfg))`
-//!   atomically, and only then closes the prior proxy.
-//! - During transient reconnect (`Connecting`/`Backoff` after a prior `Attached` state), the old
-//!   proxy is suspended (`503 Service Unavailable`, zero egress) instead of sending
-//!   `SetPartitionProxy(None)`. On permanent detach/close/block/unsupported/unavailable,
-//!   `BrowserHost::set_partition_proxy(server_id, None)` and `proxy.close()` run immediately.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -45,9 +28,6 @@ struct DesiredTunnel {
     capabilities: Vec<String>,
 }
 
-/// Sends `experimental.browser/tunnel.grant` on the active remote [`TunnelProxy`] for a trusted
-/// desktop navigation URL (`packages/gui-plugins/src/browser/pane.ts:609-644`, opencode#66217).
-/// No-op for local servers, non-HTTP(S) URLs, or legacy servers that did not advertise `tunnel.ws.v1`.
 pub fn grant_remote_navigation(app: &App, sid: Option<&str>, url: &str) {
     let server_key = app.browser_server_for_session(sid);
     if server_key.is_sidecar() && app.session_server_is_local(sid) {
@@ -88,9 +68,6 @@ fn parse_http_url_target(raw: &str) -> Option<TunnelTarget> {
     TunnelTarget::parse(host, port)
 }
 
-/// Immediately suspends any active remote [`TunnelProxy`] for `server_key` when `/api/event`
-/// drops (`on_sse_disconnected`), shutting down all tracked sockets (including upgraded
-/// WebSockets) in 0 ms and clearing the engine partition proxy.
 pub(super) fn suspend_server_tunnels(app: &mut App, server_key: &ServerKey) {
     let mgr = std::mem::take(&mut app.kernel.slots.get_mut(&BROWSER_RPC).tunnels);
     if let Some(cur) = mgr.tunnels.get(server_key) {
@@ -103,8 +80,6 @@ pub(super) fn suspend_server_tunnels(app: &mut App, server_key: &ServerKey) {
     app.kernel.slots.get_mut(&BROWSER_RPC).tunnels = mgr;
 }
 
-/// Reconciles active [`TunnelProxy`] instances against currently attached remote-server sessions
-/// and updates `BrowserHost::set_partition_proxy` on every start, rotation, or stop.
 pub(super) fn sync_remote_tunnels(app: &mut App) {
     let engine_known = app.workspace_panes.browser.host.engine_caps_known();
     let engine_remote_ok = !engine_known || app.workspace_panes.browser.host.engine_remote_proxy();

@@ -1,6 +1,3 @@
-//! Memory reclamation across active and parked servers: runs on `App::rest`, immediately on
-//! tab close / tab switch, and on a quiet 30-second periodic sweep while active so animations
-//! (such as the Thinking spinner or blinking caret) never block reclamation indefinitely.
 
 use std::collections::HashSet;
 
@@ -8,13 +5,10 @@ use opencode_kit::servers::ServerKey;
 
 use crate::{App, Route, files, windows};
 
-/// Periodic quiet sweep cadence while the window is active and `App::on_rest` cannot fire.
 const SWEEP_INTERVAL_SECS: f64 = 30.0;
 
-/// Explicit state machine for the periodic quiet memory sweep.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) enum MemorySweep {
-    /// Window is idle/rested; no periodic timer is armed until activity resumes.
     #[default]
     Rested,
     Scheduled { due: f64 },
@@ -49,7 +43,6 @@ fn step_sweep(state: &mut MemorySweep, event: SweepEvent) -> SweepEffect {
                 SweepEffect::Run { reschedule: None }
             }
         }
-        // Already armed on Rune's clock; do not re-push a new wake deadline on every poll.
         (MemorySweep::Scheduled { .. }, SweepEvent::Poll { .. }) => SweepEffect::None,
         (_, SweepEvent::Rested) => {
             *state = MemorySweep::Rested;
@@ -60,9 +53,6 @@ fn step_sweep(state: &mut MemorySweep, event: SweepEvent) -> SweepEffect {
 
 pub(crate) static SWEEP: opencode_kernel::Slot<MemorySweep> = opencode_kernel::Slot::new();
 
-/// Quiet periodic sweep called from `tick::poll`: reclaims closed sessions and enforces decoded
-/// image budgets across active and parked servers while active without forcing a redraw or
-/// re-arming periodic wakes once rested.
 pub(crate) fn poll(s: &mut App, tx: &mut rune::Tx, changed: bool) {
     let now = *s.clock;
     let active = changed || !s.running.is_empty();
@@ -84,8 +74,6 @@ pub(crate) fn poll(s: &mut App, tx: &mut rune::Tx, changed: bool) {
     }
 }
 
-/// `App::on_rest`: full rest across the active server and every parked server, plus registered
-/// rest hooks and `mimalloc` purging. Disarms the periodic sweep until activity resumes.
 pub(crate) fn rest_all(s: &mut App, _: &mut rune::Tx) -> bool {
     let prev = s.kernel.slots.try_untracked(&SWEEP).copied().unwrap_or_default();
     let mut next = prev;
@@ -97,15 +85,10 @@ pub(crate) fn rest_all(s: &mut App, _: &mut rune::Tx) -> bool {
     false
 }
 
-/// Immediate cleanup when switching to another tab: closes any open full-resolution lightbox and
-/// trims background decoded image pixels down to rest budgets.
 pub(crate) fn on_tab_switched(s: &mut App) {
     s.composer_ext.attach.store.on_tab_switch();
 }
 
-/// Immediate cleanup when closing a session tab: unloads its transcript, page cache, review diffs,
-/// open file previews, turn diffs, context window, and decoded pixels if no other tab, window,
-/// opening hold, or running job still needs it.
 pub(crate) fn on_tab_closed(s: &mut App, server: &ServerKey, id: &str, was_shown: bool) {
     let id = id.to_owned();
     let other_unreported = windows::any_other_window_unreported(&s.window.id);
@@ -148,7 +131,6 @@ pub(crate) fn on_tab_closed(s: &mut App, server: &ServerKey, id: &str, was_shown
             s.composer_ext.attach.store.trim_active();
         }
     });
-    // Drop server-agnostic per-window slots only for sessions not open under another server key.
     for sid in &dropped_ids {
         let open_elsewhere = s.tabs.iter().any(|t| !t.is_draft() && t.id == *sid)
             || matches!(&*s.route, Route::Session { id: rid, .. } if rid == sid)
@@ -177,7 +159,6 @@ fn sweep_all(s: &mut App, full_rest: bool) {
     let has_rest_hooks = scheduler.rest_names().next().is_some();
     let other_unreported = windows::any_other_window_unreported(&s.window.id);
 
-    // Sweep every server half this window holds (active + parked) using per-server tab visibility.
     let initial_active = crate::servers::runtime::active(s).clone();
     let keys = s.checkout.keys();
     let mut all_kept_ids: HashSet<String> = HashSet::new();
@@ -193,8 +174,6 @@ fn sweep_all(s: &mut App, full_rest: bool) {
         });
     }
 
-    // Prune per-window caches only when there are actually stale entries (avoids dirtying Tracked
-    // cells during quiet 30 s sweeps).
     let review_gone: Vec<String> = s
         .kernel
         .slots
@@ -315,8 +294,6 @@ fn sweep_current_server(s: &mut App, other_unreported: bool, full_rest: bool, is
         .filter(|d| !d.is_empty())
         .collect();
 
-    // Servers with no open tabs or route drop all decoded pixels; active servers trim to rest
-    // budgets on idle full rest or keep active viewport budgets during quiet periodic sweeps.
     if !any_tab_here && route_session.is_none() && !draft_route_here {
         s.composer_ext.attach.store.rest_pixels();
     } else if full_rest {
@@ -351,10 +328,6 @@ fn retain_global_user_messages(s: &App) {
     opencode_kit::model::retain_user_messages(&|id| messages.contains(id));
 }
 
-/// Bounds glibc's per-thread C-library arenas at startup on Linux/glibc before worker threads
-/// spawn, unless the caller explicitly configured `MALLOC_ARENA_MAX` or `GLIBC_TUNABLES`.
-/// Four arenas accommodate concurrent Mesa/Vulkan shader-compile, GLib/GIO, and fontconfig
-/// threads without letting 30+ app threads allocate unbounded 64 MiB glibc arenas.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 #[allow(unsafe_code)]
 pub(crate) fn bound_glibc_arenas() {
@@ -367,8 +340,6 @@ pub(crate) fn bound_glibc_arenas() {
     {
         return;
     }
-    // SAFETY: `mallopt(M_ARENA_MAX, 4)` is a standard glibc tuning call invoked once at startup
-    // before worker threads spawn; failure is harmless and ignored.
     unsafe {
         let _ = libc::mallopt(libc::M_ARENA_MAX, MAX_ARENAS);
     }

@@ -1,8 +1,3 @@
-//! Each browser's icon for Settings > Browser (`browser_pane::cookies::icons`), read off the UI
-//! thread: the first ask starts a worker for that browser and answers "not yet"; when the worker
-//! ends it says so (`Landed`) and wakes the app, whose poll then reports a change
-//! (`App::poll_browser`), and the count of finished browsers moves `Dep::Browser`'s version, so
-//! the page asks again. A browser is read once a run, whether or not it has an icon.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -11,8 +6,6 @@ use std::sync::{Arc, Mutex};
 
 use browser_pane::cookies::icons::{AppIcon, application, application_icon};
 
-/// A worker's news for the UI thread: a read or a listing ended since the app last took it. The
-/// wake alone draws nothing: the app builds its view again only when a poll reports a change.
 #[derive(Clone, Default)]
 struct Landed(Arc<AtomicBool>);
 
@@ -29,7 +22,6 @@ impl Landed {
     }
 }
 
-/// What is known of one browser's icon: read, with or without one.
 pub type Known = Option<Arc<AppIcon>>;
 
 #[derive(Default)]
@@ -37,13 +29,10 @@ pub struct AppIcons {
     done: Arc<Mutex<HashMap<String, Known>>>,
     asked: RefCell<HashSet<String>>,
     landed: Landed,
-    /// The other browsers and their profiles (`ImportSources`).
     pub sources: ImportSources,
 }
 
 impl AppIcons {
-    /// The icon of browser `source_id` once read (`Some(None)`: it has none), or `None` while it is
-    /// being read, starting that read on the first ask.
     pub fn get(&self, source_id: &str, waker: Option<rune::Waker>) -> Option<Known> {
         if let Some(known) = self.done.lock().ok().and_then(|d| d.get(source_id).cloned()) {
             return Some(known);
@@ -69,25 +58,15 @@ impl AppIcons {
         None
     }
 
-    /// How many browsers' icons are read: part of `Dep::Browser`'s version.
     pub fn finished(&self) -> usize {
         self.done.lock().map(|d| d.len()).unwrap_or(0)
     }
 
-    /// Whether an icon's read or a listing of the browsers ended since the last call: the poll
-    /// reports it as a change, so the page that asked is built again with it.
     pub fn take_landed(&self) -> bool {
-        // Both are taken: `|` and not `||`.
         self.landed.take() | self.sources.landed.take()
     }
 }
 
-/// The other browsers and their profiles (`cookies::sources::list_sources`), listed off the UI
-/// thread: it reads each browser's `Local State` / `profiles.ini`, which can be large. An ask returns
-/// the last listing at once (`None` before the first is in: Desktop's `sourcesLoaded`,
-/// `gui-plugins/src/browser/jobs.ts:313`) and, when that is older than `FRESH`, starts
-/// another; its end says so (`Landed`), wakes the app and moves `Dep::Browser`'s version, so the
-/// page and the pane's sign-in offer draw again with it.
 #[derive(Default)]
 pub struct ImportSources {
     listed: Arc<Mutex<Option<(rune::time::Instant, Vec<browser_pane::cookies::BrowserSource>)>>>,
@@ -118,7 +97,6 @@ impl ImportSources {
             });
             if spawned.is_err() {
                 self.listing.store(false, Ordering::Release);
-                // No worker to list them: none are listed, which the page can say.
                 if let Ok(mut l) = self.listed.lock()
                     && l.is_none()
                 {
@@ -129,7 +107,6 @@ impl ImportSources {
         current.map(|(_, s)| s)
     }
 
-    /// Moves each time a listing lands: part of `Dep::Browser`'s version.
     pub fn generation(&self) -> usize {
         self.generation.load(Ordering::Acquire)
     }

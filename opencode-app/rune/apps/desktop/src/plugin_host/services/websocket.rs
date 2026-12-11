@@ -1,4 +1,3 @@
-//! Desktop `WebSocket` service adapter over `opencode_plugin_runtime::websocket`.
 
 use std::rc::Rc;
 

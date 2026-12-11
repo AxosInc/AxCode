@@ -1,10 +1,3 @@
-//! The open session tree's running background jobs (`packages/app/src/session/requests/model.ts`,
-//! `packages/app/src/session/requests/background.ts`, anomalyco/opencode#64790, #64966).
-//!
-//! Uses `opencode_kit::model::JobTracker` per server scope so in-flight `experimental.job.updated`
-//! events merge over late HTTP list responses (`merge_job_list`), older servers returning
-//! 404/405/501 cache `JobLoadPhase::Unsupported` until reconnect, and multi-server switches never
-//! bleed jobs or capability state across servers.
 
 use std::collections::BTreeMap;
 
@@ -16,17 +9,13 @@ use serde_json::Value;
 use crate::shells::{JobListReply, SubagentJob, SubagentRequest};
 use crate::{SubagentsHost, ancestors};
 
-/// A background Code Mode script of the open session, for the activity list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Script {
-    /// Its job's id.
     pub id: String,
-    /// The first non-blank line of its `execute` call's `code`, or its job id.
     pub label: String,
     pub started: i64,
 }
 
-/// Active server's job tracker (read-only).
 pub fn tracker(host: &dyn SubagentsHost) -> Option<&JobTracker> {
     host.shells().jobs.get(host.server_scope())
 }
@@ -44,7 +33,6 @@ fn dispatch(host: &mut dyn SubagentsHost, event: JobTrackerEvent) {
     }
 }
 
-/// Lists the running jobs in `session`'s tree when a session opens or reconnects.
 pub fn list(host: &mut dyn SubagentsHost, session: &str) {
     if session.is_empty() || !host.is_live() {
         return;
@@ -55,8 +43,6 @@ pub fn list(host: &mut dyn SubagentsHost, session: &str) {
     dispatch(host, JobTrackerEvent::Opened { session: session.to_owned() });
 }
 
-/// Clears the active server's cached jobs and `Unsupported` state on reconnect so a restarted
-/// or upgraded server is probed afresh.
 pub fn reset(host: &mut dyn SubagentsHost) {
     let scope = host.server_scope().to_owned();
     if host.shells().jobs.get(&scope).is_some_and(|t| !t.is_empty() || t.is_loading() || t.is_unsupported()) {
@@ -64,7 +50,6 @@ pub fn reset(host: &mut dyn SubagentsHost) {
     }
 }
 
-/// Applies one `experimental.job.updated` SSE event; returns whether tracked job state changed.
 pub fn event(host: &mut dyn SubagentsHost, ty: &str, data: &Value) -> bool {
     if !is_job_event(ty) {
         return false;
@@ -78,7 +63,6 @@ pub fn event(host: &mut dyn SubagentsHost, ty: &str, data: &Value) -> bool {
     true
 }
 
-/// Applies the reply to `SubagentRequest::ListJobs`.
 pub(crate) fn listed(host: &mut dyn SubagentsHost, attempt: u64, reply: JobListReply) {
     let event = match reply {
         JobListReply::Supported(jobs) => JobTrackerEvent::Listed { attempt, jobs },
@@ -88,19 +72,14 @@ pub(crate) fn listed(host: &mut dyn SubagentsHost, attempt: u64, reply: JobListR
     dispatch(host, event);
 }
 
-/// Running jobs on the active server.
 pub fn running(host: &dyn SubagentsHost) -> impl Iterator<Item = &JobInfo> {
     tracker(host).into_iter().flat_map(JobTracker::running)
 }
 
-/// Running jobs in `session`'s tree: its own and those of every descendant session.
 pub fn owned_by<'a>(host: &'a dyn SubagentsHost, session: &'a str) -> impl Iterator<Item = &'a JobInfo> + 'a {
     running(host).filter(move |j| ancestors(host, j.owner()).take(32).any(|a| a == session))
 }
 
-/// The open session's own Code Mode scripts running in the background, oldest first
-/// (`requests/background.ts`'s `scripts`). Each completed `execute` call carrying `metadata.jobID`
-/// names the job by the first non-blank line of `input.code`.
 pub fn scripts(host: &dyn SubagentsHost, id: &str) -> Vec<Script> {
     let running: Vec<&JobInfo> = running(host).filter(|j| j.is_codemode() && j.session_id == id).collect();
     if running.is_empty() {
@@ -118,8 +97,6 @@ pub fn scripts(host: &dyn SubagentsHost, id: &str) -> Vec<Script> {
             }
         }
     }
-    // Every script runs as a job, so one still in the foreground only counts once its `execute`
-    // call has ended with the job's id (opencode#65303).
     let mut out: Vec<Script> = running
         .into_iter()
         .filter(|j| named.contains_key(j.id.as_str()))
@@ -133,13 +110,10 @@ pub fn scripts(host: &dyn SubagentsHost, id: &str) -> Vec<Script> {
     out
 }
 
-/// First non-blank line of a script, trimmed.
 pub fn first_line(code: Option<&str>) -> Option<String> {
     code?.lines().map(str::trim).find(|l| !l.is_empty()).map(str::to_owned)
 }
 
-/// Commands of running shells inside a foreground `execute` call's `metadata.toolCalls`
-/// (`executeShellCommands` in `requests/background.ts`).
 pub fn script_shell_commands(metadata: &Value) -> Vec<&str> {
     metadata["toolCalls"]
         .as_array()

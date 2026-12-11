@@ -1,6 +1,3 @@
-//! Per-tab frame tracking and full `chrome.webNavigation` event/query implementation (main frame
-//! and subframes), mirroring official `packages/gui-plugins/src/browser/profile/extension-api/web-navigation.ts`
-//! (`edacc8686a`).
 
 #![forbid(unsafe_code)]
 
@@ -92,7 +89,6 @@ impl TabWebNav {
     }
 }
 
-/// Tracks live frame trees & navigation state across non-isolated pane tabs for `chrome.webNavigation`.
 #[derive(Default)]
 pub struct WebNavTracker {
     tabs: HashMap<u64, TabWebNav>,
@@ -103,8 +99,6 @@ impl WebNavTracker {
         self.tabs.remove(&engine_tab_id);
     }
 
-    /// Processes a CEF navigation signal for a visible (non-agent-driven, non-isolated) tab and
-    /// returns `(event_name, details_without_tab_id)` pairs to emit to `webNavigation` subscribers.
     pub fn ingest(&mut self, tab_url: &str, sig: WebNavSignal, now_ms: f64) -> Vec<(&'static str, Value)> {
         if matches!(sig.kind, WebNavKind::FrameDestroyed) {
             if !sig.is_main
@@ -258,7 +252,6 @@ impl WebNavTracker {
         }
     }
 
-    /// Returns all non-private, non-extension frames for `engine_tab_id` (`web-navigation.ts:127-137`).
     pub fn all_frames(&self, engine_tab_id: u64, tab_url: &str) -> Vec<Value> {
         if is_private_url(tab_url) || is_extension_scheme(tab_url) {
             return Vec::new();
@@ -310,7 +303,6 @@ impl WebNavTracker {
     }
 }
 
-/// Official `web-navigation.ts:17-26`: whether an in-page navigation only changed the URL fragment.
 fn fragment_only(previous: &str, next: &str) -> bool {
     if previous == next || !previous.contains("://") || !next.contains("://") {
         return false;

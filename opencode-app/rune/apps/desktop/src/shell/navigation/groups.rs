@@ -1,6 +1,3 @@
-//! Manual groups shared by New navigation's Tabs mode and Sessions "Group by: Manual" mode
-//! (`packages/app/src/shell/navigation/groups.ts`, `opencode#67793`), persisted globally under
-//! `opencode.global.dat` key `"navigation.groups"`.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -17,7 +14,6 @@ use crate::tabs::pins::{AUTO_COLORS, PinColor};
 
 const KEY: &str = "navigation.groups";
 
-/// Canonical session key used across New navigation: `"<server>\0<session_id>"`.
 pub fn nav_key(server: &ServerKey, session_id: &str) -> String {
     format!("{}\0{session_id}", server.as_str())
 }
@@ -38,7 +34,6 @@ pub struct GroupsDoc {
     pub order: Vec<String>,
 }
 
-/// Drops groups in `left` that no longer have any members (`withoutEmpty`, `groups.ts:75-81`).
 fn without_empty(groups: Vec<NavGroup>, membership: &HashMap<String, String>, left: &[String]) -> Vec<NavGroup> {
     if left.is_empty() {
         return groups;
@@ -207,7 +202,6 @@ pub fn new_group_for(s: &mut App, key: String) {
     });
 }
 
-/// Visual swatch tint for a manual group's color token (matching `pinned_area.rs:33-45`).
 pub fn swatch_color(p: &Pal, color: PinColor) -> Color {
     let (h, bd, bl) = match color {
         PinColor::Blue => (254.0, 0.12, 0.11),
@@ -221,7 +215,6 @@ pub fn swatch_color(p: &Pal, color: PinColor) -> Color {
     if p.dark { rune::color::oklch(0.62, bd, h) } else { rune::color::oklch(0.64, bl, h) }
 }
 
-/// Builds the "Add to group" submenu lines for a session or tab under New navigation.
 pub fn group_menu_lines(s: &App, key: &str) -> Vec<Line> {
     let doc = &super::state(s).groups.doc;
     let current = doc.group_of(key).map(|g| g.id.as_str());
@@ -249,7 +242,6 @@ pub fn group_menu_lines(s: &App, key: &str) -> Vec<Line> {
     }]
 }
 
-/// Handles a picked menu item emitted by [`group_menu_lines`].
 pub fn run_group_menu(s: &mut App, key: &str, menu_id: &str) -> bool {
     let Some(rest) = menu_id.strip_prefix("navgrp:") else { return false };
     match rest {
@@ -270,7 +262,6 @@ pub fn run_group_menu(s: &mut App, key: &str, menu_id: &str) -> bool {
     true
 }
 
-/// Builds the group options menu (Color submenu + Ungroup) for a manual group header.
 pub fn open_group_options(s: &mut App, group_id: &str, at: rune::PopupAnchor, tx: &mut rune::Tx) {
     let Some(cur_color) = super::state(s).groups.doc.groups.iter().find(|g| g.id == group_id).map(|g| g.color) else { return };
     let mut color_sub = Menu::new(t!("navigation.tabGroup.colorMenu"));
@@ -295,7 +286,6 @@ pub fn open_group_options(s: &mut App, group_id: &str, at: rune::PopupAnchor, tx
     });
 }
 
-/// Tab context menu additions for New navigation (`SessionMenuHost::tab_menu_extra`).
 pub fn tab_menu_lines(s: &App, uid: &str) -> Vec<Line> {
     let Some(t) = s.tab(uid) else { return Vec::new() };
     if t.is_draft() {
@@ -305,7 +295,6 @@ pub fn tab_menu_lines(s: &App, uid: &str) -> Vec<Line> {
     group_menu_lines(s, &key)
 }
 
-/// Executes a New navigation tab context menu item (`SessionMenuHost::run_tab_menu_extra`).
 pub fn run_tab_menu(s: &mut App, uid: &str, menu_id: &str) -> bool {
     let Some(t) = s.tab(uid) else { return false };
     if t.is_draft() {

@@ -1,5 +1,3 @@
-//! In-memory omnibox search index & frecency ranking matching upstream
-//! `packages/gui-plugins/src/browser/history/{match.ts,search.ts}`.
 
 use std::collections::HashMap;
 
@@ -18,7 +16,6 @@ struct Term {
     start: Option<String>,
 }
 
-/// Parsed user omnibox query (`parseQuery`).
 #[derive(Clone, Debug)]
 pub struct Query {
     pub words: Vec<String>,
@@ -52,8 +49,6 @@ pub fn parse_query(text: &str) -> Option<Query> {
     Some(Query { words, terms, prefix })
 }
 
-/// Inserts `\x01` before every word start (letter/digit following non-word char) so word-prefix
-/// matches are a single substring scan.
 pub fn search_text(url: &str, title: &str) -> String {
     let mut combined = String::with_capacity(url.len() + title.len() + 2);
     combined.push_str(&bare(url).to_lowercase());
@@ -99,13 +94,10 @@ pub fn completes(query: &Query, text: &str) -> bool {
     query.prefix.as_deref().is_some_and(|p| text.starts_with(p))
 }
 
-/// `log2(1 + visits + typed)`: typed visits count twice (`match.ts::frequency`).
 pub fn frequency(visits: i64, typed: i64) -> f64 {
     (1.0 + (visits.max(0) + typed.max(0)) as f64).log2()
 }
 
-/// Five-step recency decay (`match.ts::recency`): 1.0 within 4d -> 0.7 at 14d -> 0.5 at 31d ->
-/// 0.3 at 90d -> 0.1 at 365d+.
 pub fn recency(visited_ms: i64, now_ms: i64) -> f64 {
     let days = (now_ms - visited_ms) as f64 / DAY_MS;
     if days <= 4.0 {
@@ -149,14 +141,11 @@ struct HostSum {
 }
 
 impl HostSum {
-    /// Caps summed multi-page host score at 4x the host's single best page so one site spamming
-    /// `history.pushState` paths cannot hijack row-1 inline autocomplete over a typed site.
     fn capped_score(&self) -> f64 {
         self.score.min(self.best * 4.0)
     }
 }
 
-/// Compact in-memory search index synchronized with `history.sqlite`.
 #[derive(Default)]
 pub struct PageIndex {
     entries: Vec<Entry>,
@@ -202,7 +191,6 @@ impl PageIndex {
         self.slots.clear();
     }
 
-    /// Returns IDs of the least-frecency / oldest pages to prune down to `keep`.
     pub fn least(&self, keep: usize, now_ms: i64) -> Vec<i64> {
         if self.entries.len() <= keep {
             return Vec::new();
@@ -216,8 +204,6 @@ impl PageIndex {
         scored.into_iter().take(self.entries.len() - keep).map(|(id, _, _)| id).collect()
     }
 
-    /// Ranks up to `limit` matching pages plus the best host-prefix front page when typing a single
-    /// host prefix (`search.ts::findPages`).
     pub fn find_pages<FShown, FFront>(
         &self,
         text: &str,

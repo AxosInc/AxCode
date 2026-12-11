@@ -1,4 +1,3 @@
-//! Pure headless session and inbox state machines extracted from `apps/desktop`.
 
 pub mod fork;
 pub mod pages;

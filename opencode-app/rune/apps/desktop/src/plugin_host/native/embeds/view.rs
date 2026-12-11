@@ -1,5 +1,3 @@
-//! `ui.embed` host node rendering: live isolated browser surface (main window or auxiliary
-//! window forwarding) with clean fallback status frame on unsupported / `wasm32` / error states.
 
 #[cfg(not(target_arch = "wasm32"))]
 use rune::el;
@@ -15,8 +13,6 @@ use crate::plugin_host::cx::{self, Dep};
 use crate::plugin_host::native::p;
 use crate::view::{UI_MED, UI_SMALL};
 
-/// `ui.embed` host node: renders a plugin-owned isolated web surface inside any panel, dialog,
-/// slot, or floating auxiliary window.
 pub fn view(a: &mut NodeArgs) -> Result<El, String> {
     let embed_id = a
         .string("embed")
@@ -70,7 +66,6 @@ pub fn view(a: &mut NodeArgs) -> Result<El, String> {
             {
                 super::note_embed_drawn(tab_id);
                 let surface = if let Some((parent_handle, aux_waker)) = crate::plugin_host::aux_windows::aux_render_context() {
-                    // Ensure NativeSurface frame pushes wake the auxiliary window at 120 Hz.
                     if let Some(waker) = aux_waker {
                         let p_wake = parent_handle.clone();
                         p_wake.update_if(move |parent: &mut App, _| {
@@ -131,8 +126,6 @@ pub fn view(a: &mut NodeArgs) -> Result<El, String> {
     .ok_or_else(|| "ui.embed draws only in a render".to_owned())?
 }
 
-/// Renders an embedded `NativeSurface` inside a plugin auxiliary window, forwarding layout,
-/// pointer, right-click, wheel, keyboard, clipboard paste, and IME focus back to the parent.
 #[cfg(not(target_arch = "wasm32"))]
 fn aux_embed_surface(
     app: &App,
@@ -267,7 +260,6 @@ fn aux_embed_surface(
         })
 }
 
-/// Clean fallback status frame when the web embed engine is unavailable, closed, or refused.
 fn fallback_frame(pal: &Pal, embed_id: &str, heading: &str, detail: &str, radius: f32, bg: rune::Color) -> El {
     let mut box_el = col()
         .key(format!("plugin-embed-fallback-{embed_id}"))

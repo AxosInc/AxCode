@@ -1,6 +1,3 @@
-//! The window's rows, read once as the window opens, in Desktop's mixed-server shape. A window
-//! from before that shape was migrated once, as the database took the files in
-//! (`opencode_storage::native::import`, MS-1's `migration::window`).
 
 use opencode_kit::servers::TabKey;
 use opencode_servers::tabs::WindowDoc;
@@ -9,9 +6,6 @@ use serde_json::{Map, Value};
 
 use crate::RestoreHost;
 
-/// What window `host` saved, in Desktop's mixed-server shape (`WindowDoc`): every row of its
-/// namespace, and the shown draft if it is already in memory (before storage is ready, only the
-/// shown one; [`window_drafts`] brings the rest).
 pub fn load_window_raw(host: &dyn RestoreHost) -> Value {
     let window_id = host.window_id();
     if window_id.is_empty() {
@@ -33,19 +27,14 @@ pub fn load_window_raw(host: &dyn RestoreHost) -> Value {
     Value::Object(doc)
 }
 
-/// Window `host`'s saved tabs, page, shown draft and panes (its closed tabs and other drafts come
-/// in once the storage is ready, [`crate::hydrate_restore`]).
 pub fn read_window(host: &dyn RestoreHost) -> WindowDoc {
     WindowDoc::from_json(&load_window_raw(host))
 }
 
-/// Decodes a [`WindowDoc`] directly from a raw window-namespace JSON object.
 pub fn read_window_json(raw: &Value) -> WindowDoc {
     WindowDoc::from_json(raw)
 }
 
-/// Window `host`'s drafts the storage holds: `(tab key, draft)` for each in memory, and the
-/// document keys still on disk to load via [`RestoreHost::storage_load_docs`].
 pub fn window_drafts(host: &dyn RestoreHost) -> (Vec<(TabKey, Value)>, Vec<String>) {
     let prefix = format!("{}:draft:", opencode_storage::window_namespace(host.window_id()));
     let (mut ready, mut pending) = (Vec::new(), Vec::new());
@@ -60,7 +49,6 @@ pub fn window_drafts(host: &dyn RestoreHost) -> (Vec<(TabKey, Value)>, Vec<Strin
     (ready, pending)
 }
 
-/// Sets `key` of window `host`'s namespace (`Null` removes it). An unchanged value writes nothing.
 pub fn save_window_key(host: &mut dyn RestoreHost, key: &str, value: &Value) {
     let window_id = host.window_id();
     if window_id.is_empty() {
@@ -73,7 +61,6 @@ pub fn save_window_key(host: &mut dyn RestoreHost, key: &str, value: &Value) {
     }
 }
 
-/// Sets (`Some`) or removes (`None`) tab `key`'s draft in window `host`.
 pub fn save_window_draft(host: &mut dyn RestoreHost, key: &TabKey, draft: Option<String>) {
     let window_id = host.window_id();
     if !window_id.is_empty() {

@@ -1,6 +1,3 @@
-//! Loads the user's login shell environment on macOS/Linux and applies OpenCode Desktop's service
-//! environment variables (`packages/desktop/src/main/service/shell-env.ts`,
-//! `packages/desktop/src/main/lifecycle/environment.ts:49-60,127-147`).
 
 #![forbid(unsafe_code)]
 
@@ -15,12 +12,9 @@ use std::time::Duration;
 #[cfg(unix)]
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Cached login-shell environment on Unix (probed at most once per process, off the UI thread).
 #[cfg(unix)]
 static SHELL_ENV: OnceLock<Option<BTreeMap<String, String>>> = OnceLock::new();
 
-/// Set by the AppImage runtime for Desktop itself. Tools that inherit them can mistake Desktop's
-/// AppImage for their own (`packages/client/src/service-contender.ts:13-14`, `opencode#67594`).
 const APPIMAGE_ENV: &[&str] = &["APPIMAGE", "APPDIR", "ARGV0", "OWD"];
 
 fn strip_appimage_env(env: &mut BTreeMap<String, String>) {
@@ -29,10 +23,6 @@ fn strip_appimage_env(env: &mut BTreeMap<String, String>) {
     }
 }
 
-/// Builds the full environment map for spawning `opencode serve --service`, matching official
-/// Desktop's `preferApplicationEnvironment` + `ensureLoopbackNoProxy` + AppImage env stripping
-/// (`packages/desktop/src/main/lifecycle/environment.ts:49-60,136-147`,
-/// `packages/client/src/service-contender.ts:13-25`, `opencode#67594`).
 pub(super) fn service_env(isolated: bool) -> BTreeMap<String, String> {
     let mut env: BTreeMap<String, String> = std::env::vars().collect();
     strip_appimage_env(&mut env);
@@ -44,8 +34,6 @@ pub(super) fn service_env(isolated: bool) -> BTreeMap<String, String> {
     env
 }
 
-/// Same as [`service_env`], but on Unix only merges the login-shell environment if it has already
-/// been probed so quitting the app never blocks on a shell subprocess.
 pub(super) fn cached_service_env(isolated: bool) -> BTreeMap<String, String> {
     let mut env: BTreeMap<String, String> = std::env::vars().collect();
     strip_appimage_env(&mut env);
@@ -59,8 +47,6 @@ pub(super) fn cached_service_env(isolated: bool) -> BTreeMap<String, String> {
 
 #[cfg(unix)]
 fn apply_unix_shell_env(env: &mut BTreeMap<String, String>, shell_env: &BTreeMap<String, String>) {
-    // Official deletes an inherited XDG_STATE_HOME when the user's shell didn't set one
-    // (`environment.ts:53`), unless this run explicitly rooted dirs via RUNE_DIRS_ROOT.
     if !shell_env.contains_key("XDG_STATE_HOME") && !crate::dirs::rooted() {
         env.remove("XDG_STATE_HOME");
     }
@@ -98,9 +84,6 @@ fn apply_service_overrides(env: &mut BTreeMap<String, String>, isolated: bool) {
     apply_loopback_no_proxy(env);
 }
 
-/// Full user environment merged with the cached Unix login-shell environment, for plugin child
-/// processes that need the user's shell `PATH` on GUI-launched macOS/Linux apps without sidecar-
-/// specific overrides. Returns `None` on Windows or when the login shell probe is unavailable.
 pub(super) fn login_env() -> Option<BTreeMap<String, String>> {
     #[cfg(unix)]
     {
@@ -118,8 +101,6 @@ pub(super) fn login_env() -> Option<BTreeMap<String, String>> {
     }
 }
 
-/// Merges `127.0.0.1,localhost,::1` into both `NO_PROXY` and `no_proxy`
-/// (`packages/desktop/src/main/lifecycle/environment.ts:136-147`).
 fn apply_loopback_no_proxy(env: &mut BTreeMap<String, String>) {
     let mut seen = HashSet::new();
     let mut merged = Vec::new();
@@ -238,8 +219,6 @@ fn probe_shell(shell: &str, mode: &str) -> Probe {
     if env.is_empty() { Probe::Unavailable } else { Probe::Loaded(env) }
 }
 
-/// `loadShellEnv` (`packages/desktop/src/main/service/shell-env.ts:99-129`): tries `-il` first,
-/// returns `None` on timeout without falling back, falls back to `-l` on non-zero/error.
 #[cfg(unix)]
 fn load_unix_shell_env() -> Option<BTreeMap<String, String>> {
     let env_shell = std::env::var_os("SHELL").and_then(|s| s.into_string().ok());

@@ -1,9 +1,3 @@
-//! `ui.panelSidebar`: the frame Review and Files share (`SessionReviewV2`, `SessionFilePanelV2`):
-//! the file sidebar at the panel's start or end, resized by a handle on its inner edge (a double
-//! click resets it), the panel's content beside it, and the tree toggle pinned at the panel's
-//! top corner on the sidebar's side. Whether the sidebar shows, how wide it is and which edge it
-//! sits on are one preference every panel shares, as Desktop's `PanelSidebar`
-//! (`createPanelSidebar`, `review-panel-v2`), which ⌘\ toggles.
 
 use opencode_i18n::t;
 use rune::{Align, Cursor, Drag, El, KeyEvent, Phase, PointerPress, PopupAnchor, Tx, col, el, row};
@@ -15,24 +9,18 @@ use crate::keymap::Bind;
 use crate::popup::{self, Item, Menu};
 use crate::review::chrome;
 
-/// `SESSION_REVIEW_V2_SIDEBAR_WIDTH_*`.
 pub const DEFAULT_W: f32 = 240.0;
 pub const MIN_W: f32 = 200.0;
 pub const MAX_W: f32 = 480.0;
-/// Below this panel width (`MIN_W` + a usable main column), `ui.panelSidebar` switches to a
-/// single-pane view instead of squeezing the file sidebar and main pane side by side.
 pub const SINGLE_PANE_W: f32 = 420.0;
 
-/// The resize handle's gesture.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Resize {
     #[default]
     Idle,
-    /// Dragging, from the width the sidebar had and what the user had set then.
     Dragging { from: f32, was: Option<f32> },
 }
 
-/// What moves the handle.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ResizeEvent {
     Down { width: f32 },
@@ -41,8 +29,6 @@ pub enum ResizeEvent {
     Reset,
 }
 
-/// The edge of the panel the sidebar sits on (`sidebarSide`): the inline start (left in a
-/// left-to-right layout) or the inline end.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Side {
     #[default]
@@ -63,8 +49,6 @@ impl Side {
     }
 }
 
-/// Which single pane shows while `ui.panelSidebar` is narrower than [`SINGLE_PANE_W`], keeping
-/// the user's wide-window [`PanelSidebar::opened`] preference intact across resizes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum NarrowPane {
     #[default]
@@ -75,11 +59,9 @@ pub enum NarrowPane {
 #[derive(Clone, Debug, PartialEq)]
 pub struct PanelSidebar {
     pub opened: bool,
-    /// The width the user dragged it to; the default until then.
     pub width: Option<f32>,
     pub side: Side,
     pub resize: Resize,
-    /// Active single pane when the panel is narrower than [`SINGLE_PANE_W`].
     pub narrow_pane: NarrowPane,
 }
 
@@ -90,8 +72,6 @@ impl Default for PanelSidebar {
 }
 
 impl PanelSidebar {
-    /// The preference kept across launches (Desktop's `Persist.global("review-panel-v2")`:
-    /// `sidebarOpened`, `sidebarWidth` within its bounds, and `sidebarSide`).
     pub fn load() -> Self {
         let v = crate::storage::json("opencode.global.dat", "review-panel-v2").unwrap_or_default();
         Self {
@@ -104,19 +84,15 @@ impl PanelSidebar {
     }
 
     fn save(&self) {
-        // As the app's other preferences: a person's run, or a harness run that may write
-        // (`--harness-writes` in a root of its own).
         if crate::attended() {
             crate::storage::set_json("opencode.global.dat", "review-panel-v2", &serde_json::json!({ "sidebarOpened": self.opened, "sidebarWidth": self.width.unwrap_or(DEFAULT_W), "sidebarSide": self.side.name() }));
         }
     }
 
-    /// Whether a panel of width `pane_w` is too narrow to show sidebar and main side by side.
     pub fn is_single_pane(pane_w: f32) -> bool {
         pane_w > 0.0 && pane_w < SINGLE_PANE_W
     }
 
-    /// Whether the sidebar shows for a panel of width `pane_w`.
     pub fn is_opened(&self, pane_w: f32) -> bool {
         if Self::is_single_pane(pane_w) {
             self.narrow_pane == NarrowPane::Sidebar
@@ -130,8 +106,6 @@ impl PanelSidebar {
         self.save();
     }
 
-    /// Toggles the sidebar for a panel of width `pane_w`: flips the transient narrow pane below
-    /// [`SINGLE_PANE_W`] without clobbering the persisted wide-window preference.
     pub fn toggle_for(&mut self, pane_w: f32) {
         if Self::is_single_pane(pane_w) {
             self.narrow_pane = match self.narrow_pane {
@@ -143,12 +117,10 @@ impl PanelSidebar {
         self.toggle();
     }
 
-    /// Returns a narrow single-pane sidebar to its main view after picking a file.
     pub fn close_narrow(&mut self) {
         self.narrow_pane = NarrowPane::Main;
     }
 
-    /// Puts the sidebar on `side`, for every side panel (`PanelSidebar.move`).
     pub fn move_to(&mut self, side: Side) {
         if self.side != side {
             self.side = side;
@@ -156,7 +128,6 @@ impl PanelSidebar {
         }
     }
 
-    /// Steps the resize gesture; a width it settles on is kept.
     pub fn step(&mut self, event: ResizeEvent) {
         let before = self.width;
         self.step_resize(event);
@@ -185,8 +156,6 @@ impl PanelSidebar {
     }
 }
 
-/// The logical width of the active `ui.panelSidebar` panel: the currently rendering panel's
-/// width during render, else the last rendered `panelSidebar` width, else the side region's width.
 pub(crate) fn current_panel_width(app: &App) -> f32 {
     let active = app.plugins.panel_width.get();
     if active > 0.0 {
@@ -211,10 +180,6 @@ fn toggle_for_width(s: &mut App, pane_w: f32, tx: &mut Tx) {
     crate::plugin_host::bump();
 }
 
-/// "Sidebar position" on a right-click of the sidebar or its toggle, or `Shift+F10` on the
-/// toggle (`SessionFilePanelV2SideMenu`, `packages/session-ui/src/v2/components/session-file-panel-v2.tsx:96-117`,
-/// `opencode#66372`): Left and Right, the physical edges, so right is the end edge left to right
-/// and the start edge right to left. A text field in the sidebar keeps its own menu.
 fn open_side_menu(s: &mut App, at: PointerPress, tx: &mut Tx) {
     open_side_menu_at(s, at.into(), tx);
 }
@@ -241,9 +206,7 @@ fn open_side_menu_at(s: &mut App, anchor: PopupAnchor, tx: &mut Tx) {
     });
 }
 
-/// ⌘\ while a panel with the sidebar shows (Review, a file).
 pub fn key(app: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    // Under a New tab page the tab is still the active one, but its tree isn't drawn.
     if !Bind::TreeToggle.matches_tx(ev, tx) || !(app.is_review_active() || app.active_file_tab().is_some()) || app.new_tab_covers_active() {
         return false;
     }
@@ -251,7 +214,6 @@ pub fn key(app: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-/// `ui.panelSidebar(props, { sidebar, main })`.
 pub fn view(a: &mut NodeArgs) -> Result<El, String> {
     crate::plugin_host::cx::with_app(|app| {
         let pal = p(a);
@@ -265,26 +227,17 @@ pub fn view(a: &mut NodeArgs) -> Result<El, String> {
         let pane_w = current_panel_width(app);
         app.plugins.last_sidebar_panel_w.set(pane_w);
         let single_pane = PanelSidebar::is_single_pane(pane_w);
-        // Files' Open file launcher keeps the tree open, its toggle disabled.
         let locked = a.flag("locked");
         let opened = st.is_opened(pane_w) || locked;
         let w = st.width.unwrap_or(default).clamp(min, max);
         let at = st.side;
-        // Official `session-review-v2.css` sets `overflow: hidden` on body, sidebar, and preview
-        // so content never bleeds across panes when the panel narrows.
         let mut body = row().key(format!("{id}-body")).w_full().grow(1.0).min_h(0.0).clip_soft(0.0);
         let main = col().key(format!("{id}-main")).grow(1.0).min_w(0.0).h_full().clip_soft(0.0).child(main);
-        // `session-review-v2-sidebar`: its width holds its 1 pt `border-base` inner edge, which takes
-        // its room from the contents (`border-inline-end`, border-box; `border-inline-start` on the
-        // end edge), so the tree ends inside it.
         let edge = match at {
             Side::Start => [0.0, 1.0, 0.0, 0.0],
             Side::End => [0.0, 0.0, 0.0, 1.0],
         };
         let sidebar = opened.then(|| {
-            // Only pointer right-clicks open the sidebar-position menu on the sidebar body;
-            // keyboard `Shift+F10` inside the sidebar (such as the filter field) keeps its own menu
-            // (`packages/session-ui/src/v2/components/session-file-panel-v2.tsx:35,96`, `opencode#66372`).
             let base = col()
                 .key(format!("{id}-sidebar"))
                 .h_full()
@@ -295,8 +248,6 @@ pub fn view(a: &mut NodeArgs) -> Result<El, String> {
                         open_side_menu(s, at, tx);
                     }
                 });
-            // Below `SINGLE_PANE_W`, the sidebar takes the full panel width in place of `main`
-            // instead of splitting two unusable columns side by side.
             if single_pane {
                 base.w_full().grow(1.0).min_w(0.0).child(side)
             } else {
@@ -306,12 +257,10 @@ pub fn view(a: &mut NodeArgs) -> Result<El, String> {
         if single_pane {
             body = if let Some(sidebar) = sidebar { body.child(sidebar) } else { body.child(main) };
         } else {
-            // On the end edge the body is `row-reverse`: tree, toggle, border and handle all swap sides.
             body = match at {
                 Side::Start => body.children(sidebar).child(main),
                 Side::End => body.child(main).children(sidebar),
             };
-            // The resize handle lies over the edge, above the content beside it.
             if opened {
                 let resize_inputs = (w.to_bits(), min.to_bits(), max.to_bits(), at);
                 body = body.child(rune::memo(format!("{id}-sidebar-resize"), resize_inputs, || handle(w, min, max, at)));
@@ -329,9 +278,6 @@ pub fn view(a: &mut NodeArgs) -> Result<El, String> {
                 chrome::sidebar_toggle(&pal, toggle_key, opened, locked, at == Side::End, move |s: &mut App, tx: &mut Tx| {
                     toggle_for_width(s, pane_w, tx);
                 })
-                    // Keyboard `Shift+F10` / Menu key anchors directly to the toggle's start-bottom
-                    // corner (`opencode#66372`, `session-file-panel-v2.tsx:96-117`), while pointer
-                    // right-click opens at the pointer.
                     .on_secondary_press(move |s: &mut App, at: PointerPress, tx: &mut Tx| {
                         let anchor = if tx.by_keys() { PopupAnchor::Key(toggle_key.to_owned()) } else { at.into() };
                         open_side_menu_at(s, anchor, tx);
@@ -341,8 +287,6 @@ pub fn view(a: &mut NodeArgs) -> Result<El, String> {
     .ok_or_else(|| "ui.panelSidebar draws only in a render".into())
 }
 
-/// Desktop's `ResizeHandle` over the sidebar's inner edge (`resize-handle.css`,
-/// `session-review-v2.css`, `opencode#67765`): 8 pt wide, centred on the edge, with no hover pill.
 fn handle(width: f32, min: f32, max: f32, at: Side) -> El {
     let pinned = match at {
         Side::Start => el().pin(Some(width - 4.0), Some(0.0), None, Some(0.0)),
@@ -357,8 +301,6 @@ fn handle(width: f32, min: f32, max: f32, at: Side) -> El {
         })
         .on_drag(move |s: &mut App, d: &mut Drag, tx: &mut Tx| {
             tx.instant();
-            // The pointer's travel towards the panel's middle widens it: left to right from the
-            // start edge, and the other way from the end edge or in a right-to-left layout.
             let rtl = opencode_i18n::direction() == opencode_i18n::Direction::Rtl;
             let dx = if (at == Side::End) != rtl { -d.dx } else { d.dx };
             let event = match d.phase {

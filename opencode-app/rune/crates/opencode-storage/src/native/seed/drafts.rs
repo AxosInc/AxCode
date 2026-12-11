@@ -1,6 +1,3 @@
-//! Converts Official Desktop prompt drafts (`document` + `blob` tables, `ComposerStore` JSON) and
-//! prompt history (`opencode.global.dat:prompt-history{,-shell}`) into Rune's `draft_doc` and
-//! `prompt-history.v1` documents.
 
 use std::collections::{HashMap, HashSet};
 
@@ -13,11 +10,8 @@ use sha2::{Digest, Sha256};
 pub(super) const MAX_SEED_DOC_BYTES: usize = 4 * 1024 * 1024;
 pub(super) const MAX_SEED_BLOB_BYTES: usize = 16 * 1024 * 1024;
 pub(super) const MAX_SEED_TOTAL_BLOBS_BYTES: usize = 48 * 1024 * 1024;
-/// Matches `crates/opencode-ui/src/prompt_history.rs::MAX` (`#594`) and Official `entry.ts:12`.
 const MAX_HISTORY_ENTRIES: usize = 200;
 
-/// FNV-1a 32-bit hash over UTF-16 code units, base-36 formatted — exact match for Official Desktop's
-/// `packages/util/src/encode.ts::checksum`.
 pub(super) fn official_checksum(content: &str) -> String {
     if content.is_empty() {
         return "0".into();
@@ -43,7 +37,6 @@ fn base36(mut n: u32) -> String {
     buf.into_iter().rev().collect()
 }
 
-/// Official Desktop document key for a draft tab (`packages/app/src/runtime/persistence/storage.ts:359-364`).
 pub(super) fn official_draft_doc_key(draft_id: &str) -> String {
     let raw_head: String = draft_id.chars().take(12).collect();
     let head = if raw_head.is_empty() {
@@ -58,7 +51,6 @@ pub(super) fn official_draft_doc_key(draft_id: &str) -> String {
     format!("opencode.draft.{head}.{sum}.dat:draft:prompt")
 }
 
-/// Maps a UTF-16 code-unit offset in `text` to a UTF-8 byte offset.
 fn utf16_to_byte(text: &str, u16_pos: usize) -> usize {
     let mut units = 0usize;
     for (idx, ch) in text.char_indices() {
@@ -91,9 +83,6 @@ fn decode_data_url(url: &str) -> Option<Vec<u8>> {
     (bytes.len() <= MAX_SEED_BLOB_BYTES).then_some(bytes)
 }
 
-/// Strictly decodes Official Desktop's `{ "blob": { "kind": "text", "ids": [...] } }` chunk refs
-/// in `value`, failing closed on any missing/non-UTF-8 chunk blob or running size past `budget`.
-/// (Unlike `sql::decode_text` / `chunk::decode`, never replaces missing chunks with `""`.)
 fn decode_text_chunks_strict(
     value: &Value,
     official: &Connection,
@@ -149,8 +138,6 @@ fn decode_text_chunks_strict(
     }
 }
 
-/// Parses an Official document JSON string once and strictly resolves all text chunks within
-/// `MAX_SEED_DOC_BYTES`.
 pub(super) fn parse_official_doc_strict(raw: &str, official: &Connection, has_blobs: bool) -> Result<Value, String> {
     if raw.len() > MAX_SEED_DOC_BYTES {
         return Err(format!("document exceeds {MAX_SEED_DOC_BYTES} B cap"));
@@ -163,7 +150,6 @@ pub(super) fn parse_official_doc_strict(raw: &str, official: &Connection, has_bl
     decode_text_chunks_strict(&parsed, official, has_blobs, &mut budget)
 }
 
-/// Reads an Official document by key, parses JSON once, and strictly resolves all text chunks.
 pub(super) fn read_official_doc(official: &Connection, key: &str, has_blobs: bool) -> Result<Option<Value>, String> {
     let raw: Option<String> = official
         .prepare_cached("SELECT value FROM document WHERE key = ?1")
@@ -173,7 +159,6 @@ pub(super) fn read_official_doc(official: &Connection, key: &str, has_blobs: boo
     parse_official_doc_strict(&stored, official, has_blobs).map(Some)
 }
 
-/// Escapes SQLite `LIKE` wildcards (`\`, `%`, `_`) for use with `ESCAPE '\'`.
 fn escape_like(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 4);
     for ch in s.chars() {
@@ -185,8 +170,6 @@ fn escape_like(s: &str) -> String {
     out
 }
 
-/// Loads Official Desktop's `*:session:<sid>:prompt` documents ONLY for `open_sessions` (bounded
-/// frame-0 scan; never loads closed historical sessions into RAM).
 pub(super) fn load_session_docs(official: &Connection, open_sessions: &HashSet<String>) -> Result<HashMap<String, String>, String> {
     let mut out: HashMap<String, String> = HashMap::new();
     if open_sessions.is_empty() {
@@ -220,9 +203,6 @@ pub(super) fn load_session_docs(official: &Connection, open_sessions: &HashSet<S
     Ok(out)
 }
 
-/// Formats Official Desktop's prompt mention part into Rune's mandatory `kind:value` pill id
-/// (`crates/opencode-kit/src/mention.rs:195-204`, `features/mentions/src/index.rs:225-290`,
-/// `features/mentions/src/wire.rs:72-105`).
 fn rune_pill_id(kind: &str, part: &Value) -> Option<String> {
     match kind {
         "file" => {
@@ -339,8 +319,6 @@ fn convert_prompt_parts(
 }
 
 fn parse_context_comment(item: &Value) -> Option<PromptComment> {
-    // Official's `FileContextItem` stores `commentOrigin` (`schema.ts:158`), while Rune's
-    // `FileComment::parse` (`quote.rs:240`) reads `origin`.
     if item["type"].as_str() == Some("file")
         && item.get("origin").is_none()
         && let Some(co) = item.get("commentOrigin")
@@ -352,9 +330,6 @@ fn parse_context_comment(item: &Value) -> Option<PromptComment> {
     PromptComment::parse(item)
 }
 
-/// Converts a strictly decoded Official Desktop `ComposerStore` JSON value into Rune's `draft_doc`
-/// JSON string. Returns `Ok(None)` when the draft is genuinely empty, `Err` if malformed or any
-/// attachment blob is missing/oversized (caller drops the draft tab rather than opening it blank).
 pub(super) fn convert_composer_value(
     val: &Value,
     official: &Connection,
@@ -431,8 +406,6 @@ pub(super) fn convert_composer_value(
     Ok(Some(Value::Object(obj).to_string()))
 }
 
-/// Converts Official Desktop's `opencode.global.dat:prompt-history` and `prompt-history-shell`
-/// into Rune's `opencode.global.dat:prompt-history.v1` JSON (`{"normal":[...],"shell":[...]}`).
 pub(super) fn convert_prompt_history(official: &Connection, has_blobs: bool) -> Option<String> {
     let parse_list = |key: &str| -> Vec<Value> {
         let Ok(Some(val)) = read_official_doc(official, key, has_blobs) else { return Vec::new() };

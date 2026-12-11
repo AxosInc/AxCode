@@ -1,6 +1,3 @@
-//! Profiling and audit executors for `experimental.browser` v4 (`trace.start`/`stop`/`analyze`,
-//! `cpu.start`/`stop`/`analyze`, `heap.snapshot`/`summary`/`query`/`object`/`compare`, and
-//! truthful `lighthouse` `unsupported` refusal).
 
 use std::time::Duration;
 
@@ -67,8 +64,6 @@ pub(in super::super) fn clear_trace_owner(app: &mut App, host_id: u64) {
     }
 }
 
-/// Sends `Tracing.end` (when the tab is still open in the engine) and releases the app-wide trace
-/// owner lock so tab close, session disposal, or command cancel never wedges Chromium's tracing.
 pub(in super::super) fn abort_trace(app: &mut App, host_id: u64) {
     clear_trace_owner(app, host_id);
     if app.workspace_panes.browser.host.tab_open_in_engine(host_id) {
@@ -101,8 +96,6 @@ const TRACE_FLUSH_TIMEOUT_MSG: &str = "Chromium did not finish flushing the trac
 const CPU_STOP_TIMEOUT_MSG: &str = "Chromium did not stop the CPU profile within 10 seconds. No profile export is confirmed. Check browser.files.list({tabID}) before starting another profile.";
 const NAVIGATED_DURING_STOP_MSG: &str = "The page or its frames navigated while stopping the recording. Retry so permissions can re-check all visited URLs.";
 
-/// Routes navigation URLs, trace data, and heap snapshot chunks from tab CDP events into active
-/// recording buffers (`profiling.ts:221-223, 295`).
 pub(in super::super) fn ingest_cdp_event(att: &mut SessionAttachment, ev: &browser_pane::CdpEvent) {
     if ev.method == "Page.frameNavigated"
         && let Some(url) = ev.params.get("frame").and_then(|f| f.get("url")).and_then(Value::as_str)
@@ -161,8 +154,6 @@ pub(in super::super) fn ingest_cdp_event(att: &mut SessionAttachment, ev: &brows
     }
 }
 
-/// Drives `trace.start` (`durationMs`) and `cpu.start` (`CPU_MAX_DURATION_MS = 30 s`) auto-stop
-/// timers and bounded stop/flush timeouts (`profiling-machine.ts:8-14, 200-270`).
 pub(in super::super) fn poll_auto_stops(
     att: &mut SessionAttachment,
     app: &mut App,
@@ -171,7 +162,6 @@ pub(in super::super) fn poll_auto_stops(
     let mut wake: Option<Instant> = None;
     let mut note = |t: Instant| wake = Some(wake.map_or(t, |cur| cur.min(t)));
 
-    // 1. Performance trace auto-stop.
     let mut finish_trace = false;
     if let Some(rec) = att.trace_recording.as_mut()
         && rec.auto_stopped.is_none()
@@ -233,7 +223,6 @@ pub(in super::super) fn poll_auto_stops(
         att.trace_recording = Some(rec);
     }
 
-    // 2. CPU profile 30 s auto-stop.
     let cpu_tabs: Vec<u64> = att.cpu_started.keys().copied().collect();
     for hid in cpu_tabs {
         let mut trigger_stop = false;
@@ -317,9 +306,6 @@ pub(super) fn try_start(
     }
 }
 
-/// Recording requires BOTH `frame_authority` (engine extensions-active profiling refusal) AND
-/// `trace_isolation` (dedicated capability bit for committed-main-frame renderer PID filtering
-/// and the engine-wide single-trace lock; prevents unfiltered traces on `156.0.26-4`).
 fn require_profiling_engine(app: &App, name: &str) -> Result<(), Outcome> {
     let host = &app.workspace_panes.browser.host;
     if !host.engine_frame_authority() || !host.engine_trace_isolation() {

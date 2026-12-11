@@ -1,5 +1,3 @@
-//! Safe extension raster icon reading, magic-byte sniffing, pixel-dimension bounds, and
-//! symlink-free path containment (`within_root`).
 
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
@@ -11,8 +9,6 @@ const ICON_TARGET: u32 = 40;
 const ICON_MAX_BYTES: u64 = 65_536;
 const ICON_MAX_DIM: u32 = 1024;
 
-/// Reads the manifest's declared raster icon as a `data:` URL (`<= 64 KiB`, no symlinks, no SVG,
-/// verified magic bytes matching file extension, and bounded pixel dimensions `1..=1024`).
 pub fn extension_icon_data_url(dir: &Path, manifest: &Manifest) -> Option<String> {
     use base64::Engine as _;
 
@@ -44,10 +40,7 @@ pub fn extension_icon_data_url(dir: &Path, manifest: &Manifest) -> Option<String
     Some(format!("data:{sniffed_mime};base64,{b64}"))
 }
 
-/// Sniffs magic bytes and parses header pixel dimensions of supported raster formats (PNG, GIF,
-/// WebP, JPEG, ICO) to reject spoofed MIME types and `< 64 KiB` pixel bombs before UI decoding.
 pub fn inspect_raster_icon(bytes: &[u8]) -> Option<(&'static str, u32, u32)> {
-    // PNG: 8-byte signature + IHDR (len 13, type "IHDR", big-endian w/h).
     if bytes.len() >= 24 && &bytes[0..8] == b"\x89PNG\r\n\x1a\n" {
         if &bytes[8..16] != b"\x00\x00\x00\x0dIHDR" {
             return None;
@@ -56,13 +49,11 @@ pub fn inspect_raster_icon(bytes: &[u8]) -> Option<(&'static str, u32, u32)> {
         let h = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
         return Some(("image/png", w, h));
     }
-    // GIF87a / GIF89a: little-endian u16 w/h at bytes 6..10.
     if bytes.len() >= 10 && (&bytes[0..6] == b"GIF87a" || &bytes[0..6] == b"GIF89a") {
         let w = u32::from(u16::from_le_bytes([bytes[6], bytes[7]]));
         let h = u32::from(u16::from_le_bytes([bytes[8], bytes[9]]));
         return Some(("image/gif", w, h));
     }
-    // WebP: RIFF....WEBP + VP8X / VP8L / VP8  chunk.
     if bytes.len() >= 30 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
         let chunk = &bytes[12..16];
         if chunk == b"VP8X" {
@@ -83,7 +74,6 @@ pub fn inspect_raster_icon(bytes: &[u8]) -> Option<(&'static str, u32, u32)> {
         }
         return None;
     }
-    // JPEG: SOI (FF D8) + scan markers for SOF0/SOF1/SOF2 (C0..=C2).
     if bytes.len() >= 4 && bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff {
         let mut i = 2usize;
         let mut steps = 0usize;
@@ -125,9 +115,6 @@ pub fn inspect_raster_icon(bytes: &[u8]) -> Option<(&'static str, u32, u32)> {
         }
         return None;
     }
-    // ICO: reserved=0, type=1, count in 1..=64; inspect EVERY embedded PNG IHDR or BMP DIB
-    // payload header (never trust the 1-byte nominal directory size alone, blocking ICO-wrapped
-    // 65535x65535 PNG/BMP pixel bombs).
     if bytes.len() >= 6 && &bytes[0..4] == b"\x00\x00\x01\x00" {
         let count = u16::from_le_bytes([bytes[4], bytes[5]]) as usize;
         let header_end = 6usize.checked_add(count.checked_mul(16)?)?;
@@ -174,7 +161,6 @@ pub fn inspect_raster_icon(bytes: &[u8]) -> Option<(&'static str, u32, u32)> {
                 if raw_w <= 0 || raw_h == 0 || !raw_h.unsigned_abs().is_multiple_of(2) {
                     return None;
                 }
-                // ICO BMP DIB stores height = 2 * actual height (XOR color mask + AND mask).
                 let h = raw_h.unsigned_abs() / 2;
                 (raw_w as u32, h)
             } else {
@@ -191,7 +177,6 @@ pub fn inspect_raster_icon(bytes: &[u8]) -> Option<(&'static str, u32, u32)> {
     None
 }
 
-/// Resolves `rel` strictly inside `root`, refusing symlinks, `..`, absolute paths, and `root` itself.
 pub fn within_root(root: &Path, rel: &str) -> Option<PathBuf> {
     let stripped = rel.trim_start_matches(['/', '\\']);
     if stripped.is_empty() {

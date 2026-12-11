@@ -1,7 +1,3 @@
-//! Desktop `Secrets` service adapter over `opencode_plugin_runtime::secrets`
-//! (OS-backed per-plugin keyring, strictly namespaced to `opencode.plugin.<id>`, fail-closed).
-//! Runs OS keyring calls on a dedicated short-lived thread so a locked macOS/Linux keychain prompt
-//! never stalls the shared 4-thread `plugin_host::tasks` worker pool.
 
 #![forbid(unsafe_code)]
 

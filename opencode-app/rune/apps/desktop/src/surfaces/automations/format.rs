@@ -1,5 +1,3 @@
-//! Trigger, date, relative-time, status and ordering formatters for Automations
-//! (packages/app/src/automations/format.ts, opencode#66393).
 
 use std::cmp::Ordering;
 use std::sync::OnceLock;
@@ -8,12 +6,8 @@ use opencode_i18n::date::{self, Moment, Style, Unit, Width};
 use opencode_i18n::{list, t};
 use opencode_kit::model::{AutomationInfo, AutomationOutcome, AutomationStatus, AutomationTrigger};
 
-/// Fallback reference instant (2026-01-01T00:00:00Z) when a record has no timestamp yet.
 const FALLBACK_REF_MS: i64 = 1_767_225_600_000;
 
-/// Splits a schedule label into `(before, time, after)` so the wall-clock time can show the
-/// timezone in a tooltip (`packages/app/src/automations/format.ts:11-26`, `opencode#67373`).
-/// Intervals (`Every`) and event triggers have no wall-clock time and return `None`.
 pub fn trigger_time_span(row: &AutomationInfo, label: &str) -> Option<(String, String, String)> {
     match &row.trigger {
         AutomationTrigger::Event { .. } | AutomationTrigger::Every { .. } => return None,
@@ -49,12 +43,6 @@ pub fn trigger_time_span(row: &AutomationInfo, label: &str) -> Option<(String, S
     Some((String::new(), label.to_owned(), String::new()))
 }
 
-/// Human-readable description of row.trigger (format.ts:triggerLabel).
-///
-/// Intentional departure from official (`packages/app/src/automations/format.ts`): single-instant
-/// `At` schedules render in the system's local time, and recurring cron schedules that depend on a
-/// wall-clock hour or zone append `row.tz` when it differs from the system's zone so the list does
-/// not require hover or mental zone conversion (`opencode-rune#2142`).
 pub fn trigger_label(row: &AutomationInfo) -> String {
     match &row.trigger {
         AutomationTrigger::At { at, .. } => {
@@ -82,8 +70,6 @@ pub fn trigger_label(row: &AutomationInfo) -> String {
     }
 }
 
-/// The raw cron text of a cron trigger whose label is a description of it, for the inspector to
-/// show beside the description. One with no description is already its own label.
 pub fn described_cron(row: &AutomationInfo) -> Option<&str> {
     match &row.trigger {
         AutomationTrigger::Cron { cron, .. } if describe_cron(cron).is_some() => Some(cron.as_str()),
@@ -91,8 +77,6 @@ pub fn described_cron(row: &AutomationInfo) -> Option<&str> {
     }
 }
 
-/// The exact Unix-millisecond instant of a one-time `At` trigger, when known from `next_due_at`,
-/// an explicit offset in `at` (`Z` or `±HH:MM`), or a fixed-offset `row.tz` (such as `UTC`).
 pub fn at_trigger_instant(row: &AutomationInfo) -> Option<i64> {
     let AutomationTrigger::At { at, .. } = &row.trigger else {
         return None;
@@ -105,11 +89,8 @@ pub fn at_trigger_instant(row: &AutomationInfo) -> Option<i64> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum CronZoneKind {
-    /// Fixed hour(s) and/or day-of-month/weekday (shifts with any offset difference).
     Clock,
-    /// Hourly at a fixed minute (`Every hour at :15`): shifts only on sub-hour offset differences.
     HourlyMinute(u32),
-    /// Pure minute interval (`Every 15 minutes`): zone-invariant.
     None,
 }
 
@@ -118,8 +99,6 @@ struct CronDesc {
     zone_kind: CronZoneKind,
 }
 
-/// Covers the common cron shapes ("every weekday at 9"); anything else keeps its raw cron text
-/// (packages/app/src/automations/format.ts:describeCron). This also reads a day of the month.
 fn describe_cron(cron: &str) -> Option<CronDesc> {
     let fields: Vec<&str> = cron.split_whitespace().collect();
     if fields.len() != 5 {
@@ -166,8 +145,6 @@ fn describe_cron(cron: &str) -> Option<CronDesc> {
         return None;
     }
 
-    // Evenly spaced hours that fill the day (`30 */6 * * *`); `0 9-17 * * *` and `0 0-12/6 * * *`
-    // keep their cron text (opencode#66900). Every hour of the day parses as `*`, the hourly label.
     if !hours.is_empty() {
         let [minute] = minutes[..] else { return None };
         let step = hours.get(1)?.checked_sub(hours[0]).filter(|step| *step > 0)?;
@@ -190,8 +167,6 @@ fn describe_cron(cron: &str) -> Option<CronDesc> {
     })
 }
 
-/// The step of `values` when they run from 0 in equal steps through a cycle of `cycle` (`*/15`
-/// minutes).
 fn even_step(values: &[u32], cycle: u32) -> Option<u32> {
     let step = values.get(1)?.checked_sub(*values.first()?).filter(|step| *step > 0)?;
     let even = values[0] == 0
@@ -373,19 +348,10 @@ fn parse_hhmm_offset(s: &str) -> Option<i32> {
     Some(sign * (hours * 3600 + minutes * 60))
 }
 
-/// Formats Unix milliseconds in the system's local time as medium date + short time.
-///
-/// Intentional departure from official (`packages/app/src/automations/format.ts:formatDate`),
-/// which converts instants to `row.tz` via `Intl.DateTimeFormat(..., { timeZone })`: Rune has no
-/// bundled IANA tz database, and rendering single instants with the system's own DST offset for
-/// `at_ms` via `rune::LocalTime::at` avoids mental zone conversion while keeping the automation's
-/// zone in the tooltip (`opencode-rune#2142`).
 pub fn format_date(at_ms: i64) -> String {
     date::format(Style::DateTime, opencode_ui::style::moment(rune::LocalTime::at(at_ms)))
 }
 
-/// Tooltip rows for an instant rendered in the system's local time so the displayed text and
-/// tooltip never contradict each other while still showing the automation's configured zone.
 pub fn instant_zone_tooltip(at_ms: i64, tz: &str) -> (String, Option<String>) {
     let local = rune::LocalTime::at(at_ms);
     let offset = date::zone(local.offset);
@@ -515,7 +481,6 @@ fn fixed_tz_offset(tz: &str) -> Option<i32> {
     }
     let upper = t.to_ascii_uppercase();
     if let Some(rest) = upper.strip_prefix("ETC/GMT") {
-        // IANA Etc/GMT uses POSIX signs: Etc/GMT+5 is UTC-5, Etc/GMT-3 is UTC+3.
         let (sign, digits) = match rest.as_bytes().first()? {
             b'+' => (-1i32, &rest[1..]),
             b'-' => (1i32, &rest[1..]),
@@ -535,8 +500,6 @@ fn fixed_tz_offset(tz: &str) -> Option<i32> {
     None
 }
 
-/// True when the system's local offset equals `offset` at `ref_ms` and on both Jan 1 and Jul 1 of
-/// that year (ruling out DST zones like `Europe/London` that only match `UTC` in winter).
 fn system_matches_fixed_offset(offset: i32, ref_ms: i64) -> bool {
     let local = rune::LocalTime::at(ref_ms);
     if local.offset != offset {
@@ -555,7 +518,6 @@ fn local_tz_name() -> Option<&'static str> {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn env_tz_name() -> Option<String> {
-    // Platform timezone override boundary (read once via OnceLock).
     #[allow(clippy::disallowed_methods)]
     let raw = std::env::var("TZ").ok()?;
     let trimmed = raw.trim().trim_start_matches(':');
@@ -607,8 +569,6 @@ fn detect_local_tz_name() -> Option<String> {
     env_tz_name()
 }
 
-/// Relative time matching Intl.RelativeTimeFormat(locale, { numeric: "auto" })
-/// (format.ts:relativeTime).
 pub fn relative_time(at_ms: i64, now_ms: i64) -> String {
     let seconds = (at_ms - now_ms) as f64 / 1000.0;
     let minutes = seconds / 60.0;
@@ -628,9 +588,6 @@ pub fn relative_time(at_ms: i64, now_ms: i64) -> String {
         .unwrap_or_else(|| date::relative(days, Unit::Day))
 }
 
-/// How long until `at` in the list's chip: "5m", "2h", "3d", at least 1 (format.ts:shortDuration).
-/// Official writes it with `Intl.NumberFormat`'s narrow units; the sidebar's elapsed times are
-/// the same narrow forms, translated.
 pub fn short_duration(at_ms: i64, now_ms: i64) -> String {
     let minutes = (((at_ms - now_ms) as f64 / 60_000.0).round() as i64).max(1);
     let count = |per: f64| ((minutes as f64 / per).round() as u64).max(1);
@@ -643,7 +600,6 @@ pub fn short_duration(at_ms: i64, now_ms: i64) -> String {
     opencode_i18n::plural!("sidebar.inbox.elapsed.days", count(1440.0))
 }
 
-/// Status string for the inspector subtitle (format.ts:statusLabel).
 pub fn status_label(row: &AutomationInfo) -> &'static str {
     match (row.status, row.last_outcome) {
         (AutomationStatus::Paused, Some(AutomationOutcome::Failed)) => t!("automations.status.failed"),
@@ -654,7 +610,6 @@ pub fn status_label(row: &AutomationInfo) -> &'static str {
     }
 }
 
-/// What a run that didn't simply fire says beside its time; a run that fired says nothing.
 pub fn outcome_note(outcome: Option<AutomationOutcome>) -> Option<&'static str> {
     match outcome? {
         AutomationOutcome::Fired => None,
@@ -666,7 +621,6 @@ pub fn outcome_note(outcome: Option<AutomationOutcome>) -> Option<&'static str> 
     }
 }
 
-/// The session a run woke, from the first line of its output.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Delivery<'a> {
     Prompted(&'a str),
@@ -681,10 +635,6 @@ impl<'a> Delivery<'a> {
     }
 }
 
-/// A run's output as the session it woke and what it logged after: the server writes
-/// `Prompted <session>` or `Started subagent <session>` as the first line
-/// (packages/core/src/automation.ts:217 `deliverySummary`). Output that starts any other way is
-/// all log.
 pub fn split_output(output: &str) -> (Option<Delivery<'_>>, &str) {
     let (first, rest) = output.split_once('\n').unwrap_or((output, ""));
     let session = |id: &'_ str| id.starts_with("ses_") && !id.contains(char::is_whitespace);
@@ -699,8 +649,6 @@ pub fn split_output(output: &str) -> (Option<Delivery<'_>>, &str) {
     }
 }
 
-/// Row sort order: Active (earliest next_due_at first), then Paused, then Done; ties broken by
-/// time.updated descending (format.ts:compareAutomations).
 pub fn compare_automations(a: &AutomationInfo, b: &AutomationInfo) -> Ordering {
     let rank = |s: AutomationStatus| match s {
         AutomationStatus::Active => 0u8,

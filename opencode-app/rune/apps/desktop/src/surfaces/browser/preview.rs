@@ -1,17 +1,3 @@
-//! App-side `oc-preview://` routing and authenticated remote/artifact proxy runner (`#63002`).
-//!
-//! Responsibilities:
-//! - Classify workspace `file://`, remote `workspace://<sid>/...`, `artifact://<id>/...`, and
-//!   same-server `/api/experimental/artifacts/<id>/view/...` URLs into isolated [`PreviewSpec`]s.
-//! - Reject direct `oc-preview://`, cross-session `workspace://`, outside-workspace `file://`,
-//!   and (for agent requests) hidden/secret entry HTML documents.
-//! - Fail closed on older engines once `Ready { preview: false }` is known (never failing during
-//!   `Connecting`, never falling back to `file://`, and never sending `OpenTab("about:blank")`).
-//! - Answer `EngineMsg::PreviewFetch` on a bounded worker pool (8 workers, 64 global slots,
-//!   16/tab RAII permit, `catch_unwind`) using strictly the tab's bound owning session `Server`
-//!   handle (`max_redirects(0)`, `Accept-Encoding: identity`, 15 s header / 30 s read / 120 s
-//!   global timeouts, immediate socket shutdown via `PreviewAbort`, bounded chunk back-pressure,
-//!   exact status/length/range checks, single-encoded remote paths, and generation-guarded errors).
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -33,9 +19,6 @@ use super::preview_pool::PreviewFetchPool;
 use crate::App;
 use crate::panels::{SessionPane, panel_key};
 
-/// Tab-scoped binding pinning a preview tab strictly to the owning session's live server handle,
-/// a monotonic generation, an atomic liveness flag, an HTTP socket abort group, and a per-tab
-/// concurrent-fetch counter.
 pub(crate) struct PreviewTabBinding {
     pub server_key: ServerKey,
     pub server: opencode_kit::client::Server,
@@ -68,18 +51,12 @@ impl App {
         (!self.home.is_empty()).then_some(self.home.as_str())
     }
 
-    /// Whether the active browser engine supports isolated `oc-preview://` tabs.
-    /// Returns `true` while disconnected OR still in `Connecting` (before `Ready` arrives) so
-    /// tabs wait cleanly in `pending_opens`; returns `false` ONLY once `Ready { preview: false }`
-    /// is known (`notes/review-rd281.md` PR 2 Blocker #4).
     pub fn browser_preview_supported(&self) -> bool {
         self.use_mock_browser()
             || !self.workspace_panes.browser.host.engine_caps_known()
             || self.workspace_panes.browser.host.engine_preview()
     }
 
-    /// Resolves `(ServerKey, Server)` strictly for `sid` (never substituting `active` for a parked
-    /// session). Only falls back to `active` when `sid` is `None`.
     pub(crate) fn preview_server_for(&self, sid: Option<&str>) -> Option<(ServerKey, opencode_kit::client::Server)> {
         if let Some(id) = sid {
             let key = crate::servers::runtime::session_server_key(self, id)
@@ -91,7 +68,6 @@ impl App {
         crate::servers::runtime::live_server_for_key(self, &key).map(|srv| (key, srv))
     }
 
-    /// Whether session `sid` lives on the local sidecar disk (`is_sidecar && server.is_local()`).
     pub(crate) fn session_server_is_local(&self, sid: Option<&str>) -> bool {
         if let Some((key, srv)) = self.preview_server_for(sid) {
             return key.is_sidecar() && srv.is_local();
@@ -105,7 +81,6 @@ impl App {
         crate::servers::runtime::active(self).is_sidecar()
     }
 
-    /// Whether session `sid` can open its workspace files in the pane (`policy.ts:398`).
     pub(crate) fn browser_offers_workspace(&self, sid: Option<&str>) -> bool {
         !self.browser_file_roots(sid).is_empty()
             || sid.is_some_and(|id| !self.session_server_is_local(Some(id)) && browser_pane::policy::is_safe_workspace_root(&self.link_directory(id), None))
@@ -153,9 +128,6 @@ impl App {
         }
     }
 
-    /// Classifies `url` for session `sid` into either a normal web navigation, a refusal code,
-    /// or an isolated preview grant specification (`Local`, `Remote`, or `Artifact`).
-    /// When `agent` is `true`, hidden/dotfile entry HTML documents are strictly refused.
     pub fn resolve_preview_target(&self, sid: Option<&str>, url: &str, agent: bool) -> PreviewTarget {
         let trimmed = url.trim();
         let workspace_refusal = if self.browser_offers_workspace(sid) {
@@ -293,8 +265,6 @@ impl App {
         }
     }
 
-    /// Opens a workspace HTML/file preview tab (local or remote) in its own isolated context.
-    /// Never falls back to `file://` on older engines lacking `Ready.preview`.
     pub fn open_workspace_preview_tab(
         &mut self,
         sid: &str,
@@ -323,7 +293,6 @@ impl App {
         }
     }
 
-    /// Opens an artifact preview tab if `href` names an artifact on the owning session's server or `artifact://`.
     pub fn try_open_artifact_link(&mut self, sid: &str, href: &str) -> bool {
         if !self.browser_plugin_ready() {
             return false;
@@ -424,7 +393,6 @@ impl App {
         }
     }
 
-    /// Opens a locally refused tab WITHOUT sending any `HostMsg::OpenTab` to the engine.
     pub(crate) fn open_refused_browser_tab(
         &mut self,
         sid: Option<&str>,
@@ -474,8 +442,6 @@ impl App {
         }
     }
 
-    /// Normalizes a URL for agent tools (`Browser:NormalizeUrl`), allowing local workspace `file://`,
-    /// same-session `workspace://<sid>/...`, and `artifact://<id>/...` when supported and non-hidden.
     pub fn normalize_browser_url_for_session(
         &self,
         sid: Option<&str>,
@@ -508,8 +474,6 @@ impl App {
         }
     }
 
-    /// Drains `EngineMsg::PreviewFetch` items and schedules authenticated streaming readers on the
-    /// bounded `PreviewFetchPool` using strictly the tab's bound owning session `Server`.
     pub(crate) fn pump_preview_fetches(&mut self) -> bool {
         let mut changed = false;
         let errs: Vec<(u64, u64, String)> = self
@@ -531,7 +495,6 @@ impl App {
                 changed = true;
             }
         }
-        // Revoke bindings (and immediately close sockets) for closed tabs or signed-out servers.
         let dead_tabs: Vec<u64> = self
             .workspace_panes
             .browser
@@ -607,8 +570,6 @@ fn dispatch_preview_fetch(
         match (req.kind, spec) {
             (PreviewKindTag::Remote, Some(PreviewSpec::Remote { root, document, .. })) => {
                 let is_win = root_is_windows(&root);
-                // `PreviewFetch.path` arrives per-segment percent-encoded from the engine (#281);
-                // decode ONCE to validate and re-encode ONCE so paths are never double-encoded.
                 let Some(decoded_rel) = parse_prefixed_path(&req.path, "", is_win) else {
                     responder.send_head(req.req_id, false, 403, "application/octet-stream".into(), None, None);
                     return;
@@ -658,8 +619,6 @@ fn dispatch_preview_fetch(
                 } else {
                     encode_rel_path(&entry_path)
                 };
-                // Match official `packages/gui-plugins/src/browser/artifact-preview.ts:14-16`:
-                // scope artifact view requests with `?location[directory]=…` for the owning session.
                 let query = opencode_kit::integration::location_query(bound.directory.as_deref());
                 (
                     format!("{expected_prefix}{rebuilt_tail}{query}"),

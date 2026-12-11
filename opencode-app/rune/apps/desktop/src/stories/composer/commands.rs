@@ -1,6 +1,3 @@
-//! The storybook's Commands story (Composer › Commands): the one command list as `/` shows it
-//! over the composer, as Search commands shows it alone, and in ⌘K's search. R replays; S, P and E switch
-//! between them.
 
 use rune::{El, Play, TextEdit, Tx, col};
 
@@ -44,8 +41,6 @@ fn show(s: &mut App, variant: usize, tx: &mut Tx) {
     }
 }
 
-/// The composer; the window's own layer draws the open switcher over it, so drawing it here too
-/// would be a second `switcher` beside it.
 fn view(s: &App, p: &Pal) -> El {
     col().key("story-commands").w_full().max_w(820.0).pt(340.0).child(crate::stories::composer_view(s, p))
 }

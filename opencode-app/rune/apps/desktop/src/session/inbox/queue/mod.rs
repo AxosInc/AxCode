@@ -1,4 +1,3 @@
-//! Desktop host adapter for `opencode-feature-inbox::queue` (`features/inbox`).
 
 pub use opencode_feature_inbox::queue::*;
 
@@ -346,7 +345,6 @@ impl App {
 
 }
 
-/// Kernel feature registration for the session prompt queue and durable prompt outbox.
 pub struct InboxFeature;
 
 impl Feature<App> for InboxFeature {
@@ -370,7 +368,6 @@ impl Feature<App> for InboxFeature {
             )
             .after("escape.opening"),
         );
-        // Precaution: shares `App::toast` with `app.output_errors`.
         builder
             .schedule(crate::tick::stage::INGEST_PAGES, "inbox.sends", |s, _, _| s.poll_sends())
             .after("app.output_errors")
@@ -378,7 +375,6 @@ impl Feature<App> for InboxFeature {
                 s.poll_sends();
                 false
             });
-        // Known: `inbox.sends` (`take_mail`/receipts) unblocks `pump_outbox`.
         builder
             .schedule(crate::tick::stage::INGEST_PAGES, "inbox.outbox", |s, _, tx| {
                 s.tick_outbox(tx)
@@ -391,8 +387,6 @@ impl Feature<App> for InboxFeature {
     }
 }
 
-/// The `queue*` scenes: the open session busy with `n` prompts queued, over the question dock
-/// when `ask`.
 pub fn scene(s: &mut App, n: usize, ask: bool) {
     crate::scenes::busy_scene(s);
     let Route::Session { id, .. } = (*s.route).clone() else { return };
@@ -408,11 +402,8 @@ pub fn scene(s: &mut App, n: usize, ask: bool) {
 }
 
 rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
-    // Busy with prompts queued above the composer or above the question dock;
-    // `queue-question-morph` answers the question at 1.5 s and asks again at 2.5 s.
     ("queue", |s| scene(s, 1, false)),
     ("queue-3", |s| scene(s, 3, false)),
-    // SCALE's queue sizes (harness/scale `queued_prompts`): a long queue over the composer.
     ("queue-5", |s| scene(s, 5, false)),
     ("queue-25", |s| scene(s, 25, false)),
     ("queue-50", |s| scene(s, 50, false)),
@@ -426,8 +417,6 @@ rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
     }),
 ]);
 
-/// Timeline › Sends behind waiting steers: two steers wait, the run stops, and two more sends
-/// join them under Working, in the order the server delivers them all.
 mod behind_story {
     use rune::Play;
     use serde_json::json;

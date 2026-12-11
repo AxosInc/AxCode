@@ -1,9 +1,3 @@
-//! PsychoScript plugins' panels in a session's side region. Each running plugin that adds panels
-//! is a provider of its own (`App::all_panels`), keyed as Desktop keys a plugin's tabs: a panel
-//! without `list` is one tab, `<plugin>:<panel>`; an instance panel's tabs are
-//! `<plugin>:<instance>`, as its `list` names them, and share one mounted render.
-//!
-//! Its `session.panel` menu items are its entries in the `+` menu and the New tab view.
 
 use opencode_plugin_spec::{PanelPane, PanelSpec, PanelTab};
 use rune::{El, Tx, col};
@@ -17,7 +11,6 @@ use crate::plugin_host::icons::{intern, resolve};
 use crate::plugin_host::services::map;
 use crate::plugin_host::{Plugin, commands, cx, dormant, epoch};
 
-/// One panel of a plugin: its spec and the functions it handed over.
 struct Panel {
     spec: PanelSpec,
     list: Option<JsFn>,
@@ -34,7 +27,6 @@ struct Panel {
 
 pub(crate) type AnswerEntry = (u64, Option<Data>, Vec<cx::Dep>);
 
-/// `f(args)` of plugin `i`, the last answer while nothing it read changed.
 pub(crate) fn answer(app: &App, i: usize, key: &str, f: &JsFn, args: &[Data]) -> Option<Data> {
     use std::hash::{Hash, Hasher};
     let p = &app.plugins.list[i];
@@ -58,8 +50,6 @@ pub(crate) fn answer(app: &App, i: usize, key: &str, f: &JsFn, args: &[Data]) ->
     out
 }
 
-/// A provider per running plugin with panels or `session.panel` menu items, ordered by its
-/// panels' lowest `order`.
 pub fn providers(app: &App) -> Vec<PanelRegistration> {
     app.plugins
         .listed()
@@ -70,7 +60,6 @@ pub fn providers(app: &App) -> Vec<PanelRegistration> {
                 return None;
             }
             let order = c.panels.iter().filter_map(|c| c.spec.order).min().unwrap_or(40) as i32;
-            // A transient panel's tabs leave the strip once its `list` no longer names them.
             let transient = c.panels.iter().any(|c| c.spec.transient == Some(true));
             Some(PanelRegistration::new(intern(&p.manifest.id), order, pane(c.panels.first().and_then(|f| f.spec.pane)), transient))
         })
@@ -84,7 +73,6 @@ fn pane(p: Option<PanelPane>) -> SessionPane {
     }
 }
 
-/// The running plugin `plugin` and its panels.
 fn panels(app: &App, plugin: &str) -> Option<(usize, Vec<Panel>)> {
     let (i, p) = app.plugins.running().find(|(_, p)| p.manifest.id == plugin)?;
     let c = p.half.contribs.borrow();
@@ -108,14 +96,11 @@ fn panels(app: &App, plugin: &str) -> Option<(usize, Vec<Panel>)> {
     Some((i, all))
 }
 
-/// Whether plugin `i` offers panel `p` for `session` (`PanelSpec.enabled`): its function's
-/// answer for the session ([`answer`]), else its value.
 fn offered(app: &App, i: usize, p: &Panel, session: &str) -> bool {
     let Some(f) = &p.enabled else { return p.spec.enabled != Some(false) };
     answer(app, i, &format!("enabled:{}:{session}", p.spec.id), f, &[Data::String(session.to_owned())]) == Some(Data::Bool(true))
 }
 
-/// The panel that draws tab `tab`: the panel of that id, else the instance panel.
 fn owner(all: &[Panel], tab: &str) -> Option<usize> {
     all.iter().position(|p| p.list.is_none() && p.spec.id == tab).or_else(|| all.iter().position(|p| p.list.is_some()))
 }
@@ -124,8 +109,6 @@ fn icon_of(plugin: &str, spec: &PanelSpec) -> &'static rune::Icon {
     resolve(plugin, spec.icon.as_deref().unwrap_or("window-analytics"))
 }
 
-/// The plugin's tabs for the routed session: one per single panel, and the instance panels'
-/// open tabs as their `list` names them.
 pub fn list(app: &App, ctx: &PanelSessionCtx) -> Vec<PanelTabDesc> {
     let Some((i, all)) = panels(app, ctx.plugin) else { return Vec::new() };
     let mut out = Vec::new();
@@ -161,8 +144,6 @@ pub fn list(app: &App, ctx: &PanelSessionCtx) -> Vec<PanelTabDesc> {
     out
 }
 
-/// An instance panel's `list` answer and what it was asked on: the script's version, the open
-/// tabs, and what the call read (`cx::Dep`) as it read it.
 pub(crate) struct Listed {
     asked: u64,
     reads: Vec<cx::Dep>,
@@ -170,9 +151,6 @@ pub(crate) struct Listed {
     tabs: Vec<PanelTab>,
 }
 
-/// `list(session, open)` of an instance panel, asked again only when the script ran, the open
-/// tabs changed, or something the last call read did: the strip is built every frame, and an
-/// unchanged frame enters no VM.
 fn listed(app: &App, owner: &Plugin, list: &JsFn, plugin: &str, panel: &str, session: &str, open: &[String]) -> Vec<PanelTab> {
     let Some(script) = owner.adopted_script() else { return Vec::new() };
     let mut h = std::hash::DefaultHasher::new();
@@ -223,7 +201,6 @@ fn instance_tab(plugin: &str, spec: &PanelSpec, group: &'static str, t: PanelTab
     tab
 }
 
-/// What a panel's functions receive about tab `tab` of `session`.
 fn props(app: &App, panel: &Panel, session: &str, tab: &str, active: bool, placement: &str, size: (f32, f32)) -> Data {
     let directory = app.session(session).map_or("", |s| s.directory.as_str()).to_owned();
     let instance = if panel.list.is_some() { Data::String(tab.to_owned()) } else { Data::Nil };
@@ -238,7 +215,6 @@ fn props(app: &App, panel: &Panel, session: &str, tab: &str, active: bool, place
     ])
 }
 
-/// A tab's content.
 pub fn render(app: &App, p: &Pal, ctx: &PanelViewCtx) -> El {
     let Some((i, all)) = panels(app, ctx.plugin) else { return rune::el() };
     let Some(k) = owner(&all, &ctx.tab.id) else { return rune::el() };
@@ -259,7 +235,6 @@ pub fn render(app: &App, p: &Pal, ctx: &PanelViewCtx) -> El {
     let _restore_scale = RestoreScale(&app.plugins.panel_scale, app.plugins.panel_scale.replace(ctx.env_scale));
     let _restore_width = RestoreWidth(&app.plugins.panel_width, app.plugins.panel_width.replace(ctx.pane_size.0));
     let mut data = props(app, &all[k], ctx.session_id, &ctx.tab.id, ctx.visible, placement, ctx.pane_size);
-    // The nested view it opened in the More drawer (`Layout:OpenDrawerView`).
     let more = &app.layout.narrow.more;
     if let (true, Some(nested), Data::Map(fields)) = (ctx.mobile, more.nested(), &mut data)
         && more.drawn_view() == Some(crate::panels::panel_key(ctx.plugin, &all[k].spec.id).as_str())
@@ -304,7 +279,6 @@ pub fn render(app: &App, p: &Pal, ctx: &PanelViewCtx) -> El {
     col().key(key).w_full().h_full().children(review_bar).child(body.grow(1.0).min_h(0.0).clip_soft(0.0))
 }
 
-/// A tab's own label in the strip (`PanelSpec.label`).
 pub fn tab_lead(app: &App, p: &Pal, plugin: &str, tab: &PanelTabDesc, selected: bool) -> Option<El> {
     let (i, all) = panels(app, plugin)?;
     let k = owner(&all, &tab.id)?;
@@ -315,7 +289,6 @@ pub fn tab_lead(app: &App, p: &Pal, plugin: &str, tab: &PanelTabDesc, selected: 
     Some(render_surface(app, p, i, &format!("label:{}:{session}:{}", all[k].spec.id, tab.id), label, data))
 }
 
-/// Version stamp of `tab`'s custom strip label (`None` when the tab draws the standard icon + title).
 pub fn tab_lead_stamp(app: &App, p: &Pal, plugin: &str, tab: &PanelTabDesc, selected: bool) -> Option<u64> {
     use std::hash::{Hash, Hasher};
     let (i, all) = panels(app, plugin)?;
@@ -326,7 +299,6 @@ pub fn tab_lead_stamp(app: &App, p: &Pal, plugin: &str, tab: &PanelTabDesc, sele
     let session = app.active_session_id().unwrap_or_default();
     let surface = format!("label:{}:{session}:{}", all[k].spec.id, tab.id);
     let reads = plug.half.reads.borrow().get(&surface).cloned();
-    // Until the label has rendered once and recorded its reads, force a build.
     let Some(reads) = reads else {
         return Some(app.plugins.renders.get().wrapping_add(1) | (1u64 << 63));
     };
@@ -335,8 +307,6 @@ pub fn tab_lead_stamp(app: &App, p: &Pal, plugin: &str, tab: &PanelTabDesc, sele
     Some(h.finish())
 }
 
-/// The plugin's `+` and New tab entries: each single panel that wants a launcher, then its
-/// `session.panel` menu items (`menu:<key>`).
 pub fn launchers(app: &App, ctx: &PanelSessionCtx) -> Vec<PanelLauncherDesc> {
     let Some((i, all)) = panels(app, ctx.plugin) else { return asleep_launchers(app, ctx) };
     let manifest = &app.plugins.list[i].manifest;
@@ -351,8 +321,6 @@ pub fn launchers(app: &App, ctx: &PanelSessionCtx) -> Vec<PanelLauncherDesc> {
     out
 }
 
-/// [`launchers`] of a dormant plugin, from its record: its single panels and `session.panel` items,
-/// but for those that answer `enabled` or `when`, which wait for it to start (in idle time).
 fn asleep_launchers(app: &App, ctx: &PanelSessionCtx) -> Vec<PanelLauncherDesc> {
     let Some((i, p)) = app.plugins.listed().find(|(_, p)| p.manifest.id == ctx.plugin && !p.running()) else { return Vec::new() };
     let id = p.manifest.id.as_str();
@@ -375,8 +343,6 @@ fn asleep_launchers(app: &App, ctx: &PanelSessionCtx) -> Vec<PanelLauncherDesc> 
     out
 }
 
-/// Opens entry `id` of plugin `plugin`: runs its `session.panel` item `id` (whose row keys as
-/// Desktop's launcher does, `side-launch-<plugin>-<id>`), else opens panel `id`'s tab in `pane`.
 pub fn open_entry(app: &mut App, plugin: &str, id: &str, pane: SessionPane, tx: &mut Tx) {
     dormant::wake(app, plugin, dormant::Why::Use);
     let session = app.active_session_id().unwrap_or_default().to_owned();
@@ -385,15 +351,11 @@ pub fn open_entry(app: &mut App, plugin: &str, id: &str, pane: SessionPane, tx: 
     }
 }
 
-/// The pointer came onto entry `id` of plugin `plugin`: its `session.panel` item's `hover` runs
-/// with the session.
 pub fn hover_entry(app: &mut App, plugin: &str, id: &str, tx: &mut Tx) {
     let session = app.active_session_id().unwrap_or_default().to_owned();
     commands::hover_menu_item(app, &format!("{plugin}.{id}"), &session, tx);
 }
 
-/// Tab `tab` of `session` became selected, or the side region opened onto it: its panel's
-/// `onFocus` runs at the next poll.
 pub fn focused(app: &mut App, plugin: &str, session: &str, tab: &str, restored: bool) {
     let Some((i, all)) = panels(app, plugin) else { return };
     let Some(k) = owner(&all, tab) else { return };
@@ -408,7 +370,6 @@ pub fn focused(app: &mut App, plugin: &str, session: &str, tab: &str, restored: 
     app.plugins.asked.set(true);
 }
 
-/// Tab `tab` left `session`'s strip: its panel's `onClose` runs.
 pub fn closed(app: &mut App, plugin: &str, session: &str, tab: &str, tx: &mut Tx) {
     #[cfg(not(target_arch = "wasm32"))]
     if plugin == crate::surfaces::browser::PLUGIN
@@ -423,8 +384,6 @@ pub fn closed(app: &mut App, plugin: &str, session: &str, tab: &str, tx: &mut Tx
     commands::spawn(app, i, &f, &[data], tx);
 }
 
-/// What Recently closed keeps of `tab`: what its panel's `closedTab` answers (nothing for nil),
-/// else its panel's `closed`, else the tab's own title.
 pub fn closed_info(app: &App, plugin: &str, session: &str, tab: &PanelTabDesc) -> ClosedTabInfo {
     let Some((i, all)) = panels(app, plugin) else { return ClosedTabInfo::Default };
     let Some(k) = owner(&all, &tab.id) else { return ClosedTabInfo::Default };
@@ -452,8 +411,6 @@ pub fn closed_info(app: &App, plugin: &str, session: &str, tab: &PanelTabDesc) -
     ClosedTabInfo::Allow(ClosedPanelTab { title: closed.title, icon_name, detail: closed.detail, data: closed.data })
 }
 
-/// Brings `tab` of `session` back from Recently closed with its panel's `restore`; false when
-/// the panel has none, so its key opens again.
 pub fn restore(app: &mut App, plugin: &str, session: &str, tab: &str, data: Option<&str>, tx: &mut Tx) -> bool {
     let Some((i, all)) = panels(app, plugin) else { return false };
     let Some(k) = owner(&all, tab) else { return false };
@@ -464,7 +421,6 @@ pub fn restore(app: &mut App, plugin: &str, session: &str, tab: &str, data: Opti
     true
 }
 
-/// Whether one of the plugin's panels asks for the wider session minimum now.
 pub fn wide(app: &App, plugin: &str) -> bool {
     let Some((i, all)) = panels(app, plugin) else { return false };
     all.iter().any(|p| match &p.is_wide {
@@ -473,7 +429,6 @@ pub fn wide(app: &App, plugin: &str) -> bool {
     })
 }
 
-/// The pane the plugin's first panel names for a new tab; `dock` asks Settings › Terminal.
 pub fn home_pane(app: &App, plugin: &str) -> Option<SessionPane> {
     let (_, all) = panels(app, plugin)?;
     Some(match all.first()?.spec.pane {
@@ -485,8 +440,6 @@ pub fn home_pane(app: &App, plugin: &str) -> Option<SessionPane> {
     })
 }
 
-/// The narrow-window views the plugins' panels offer the routed session (`PanelSpec.mobile`),
-/// each keyed by its panel's tab key, `<plugin>:<panel>`.
 pub fn narrow_views(app: &App) -> Vec<(String, opencode_plugin_spec::PanelMobileView)> {
     let session = app.active_session_id().unwrap_or_default();
     let ids: Vec<String> = app.plugins.running().map(|(_, p)| p.manifest.id.clone()).collect();
@@ -496,7 +449,6 @@ pub fn narrow_views(app: &App) -> Vec<(String, opencode_plugin_spec::PanelMobile
         .collect()
 }
 
-/// The tab key of plugin `plugin`'s panel `panel`, or of its instance `instance`.
 pub fn tab_key(plugin: &str, panel: &str, instance: Option<&str>) -> String {
     match instance {
         Some(i) if !i.is_empty() => crate::panels::panel_key(plugin, i),

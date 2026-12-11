@@ -1,9 +1,3 @@
-//! Rewind (Settings › Developer, on by default): anything that just moved wrong. While it's on, Rune
-//! records the last minute of the window's frames (`rune::rewind`): each keyed element's rect and
-//! opacity, never pixels. ⌘⇧⌥R freezes the window and lays the scrubber over it, with what moved
-//! in each frame outlined and the jumps marked on its track. Send writes the selected stretch as
-//! a folder (summary, motion trace, contact sheet) in the app's data folder and sends it to the
-//! open session as a message.
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
@@ -27,9 +21,7 @@ mod story;
 enum State {
     #[default]
     Detached,
-    /// Attached to the window (`tx.record_rewind(Some(&rewind))`): recording frames.
     Recording { rewind: Rewind },
-    /// Attached and frozen: scrubber overlays the window over the captured clip.
     Scrubbing { rewind: Rewind, scrub: Box<Scrub> },
 }
 
@@ -41,7 +33,6 @@ enum Event {
 
 enum Effect {
     Record(Option<Rewind>),
-    /// Only closing an open scrubber on detach needs a frame.
     Redraw,
     BlurInputs,
 }
@@ -70,7 +61,6 @@ impl State {
             (Self::Scrubbing { mut scrub, .. }, Event::Setting(false)) => {
                 scrub.close();
                 *self = Self::Detached;
-                // Attaching shows nothing new; only closing an open scrubber needs a frame.
                 vec![Effect::Record(None), Effect::Redraw]
             }
             (Self::Recording { rewind }, Event::Freeze) => {
@@ -100,9 +90,7 @@ impl State {
 #[derive(Default)]
 pub struct Glitch {
     state: State,
-    /// Closed fallback handed to `Scrub::view`'s lens only if a stale UI callback fires after close.
     closed_scrub: Scrub,
-    /// Where the Dev › Rewind story's card sits (`story.rs`).
     pub demo_y: f32,
 }
 
@@ -127,7 +115,6 @@ impl Glitch {
     }
 }
 
-/// Attaches the recorder while the setting is on, and lets it go when it's turned off.
 pub fn poll(s: &mut App, tx: &mut Tx) -> bool {
     let want = s.settings.record_glitches;
     if want == s.diag.glitch.is_attached() {
@@ -148,7 +135,6 @@ fn is_chord(ev: &KeyEvent, tx: &Tx) -> bool {
     crate::keymap::Bind::Rewind.matches_tx(ev, tx)
 }
 
-/// ⌘⇧⌥R freezes the window (and closes the scrubber again); while it's open, it takes every key.
 pub fn key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.diag.glitch.is_scrubbing() {
         if is_chord(ev, tx) {
@@ -177,7 +163,6 @@ pub fn key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-/// Stops recording and opens the scrubber on the last frame.
 pub fn freeze(s: &mut App) {
     if !s.diag.glitch.is_attached() {
         return;
@@ -198,8 +183,6 @@ fn scrub_lens(s: &mut App) -> &mut Scrub {
     }
 }
 
-/// The app's view, paused while the scrubber shows, with the scrubber over it. The app is wrapped
-/// the same way either way, so nothing in it changes path when the scrubber opens.
 pub fn wrap(s: &App, app: El) -> El {
     let (scale, overlay) = match &s.diag.glitch.state {
         State::Scrubbing { scrub, .. } => (0.0, scrub.view(scrub_lens, send)),
@@ -213,15 +196,12 @@ pub fn wrap(s: &App, app: El) -> El {
         .child(overlay)
 }
 
-/// Where a bundle goes: `<data dir>/rune-opencode/glitches/<ms>`, or the temp folder in tests
-/// and headless runs.
 #[cfg(not(target_arch = "wasm32"))]
 fn bundle_dir(s: &App) -> PathBuf {
     let base = if s.persists() { crate::dirs::data() } else { None };
     base.unwrap_or_else(|| std::env::temp_dir().join("rune-opencode")).join("glitches").join(crate::wall_ms().to_string())
 }
 
-/// The session the bundle goes to: the open one, or the last tab from Home.
 fn target(s: &App) -> Option<String> {
     match &*s.route {
         Route::Session { id, .. } => Some(id.clone()),
@@ -229,8 +209,6 @@ fn target(s: &App) -> Option<String> {
     }
 }
 
-/// The message a bundle sends: its summary to read, with the trace and contact sheet attached
-/// by path.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn prompt(bundle: &rune::rewind::Bundle) -> Prompt {
     let [_, trace, contact] = bundle.files();
@@ -249,8 +227,6 @@ pub fn prompt(bundle: &rune::rewind::Bundle) -> Prompt {
     }
 }
 
-/// On the web there is no local filesystem for path attachments: build the rewind summary in
-/// memory from the clip's recorded stretch, jumps and moved elements and send it as the prompt.
 #[cfg(target_arch = "wasm32")]
 fn web_prompt(sent: &Sent) -> Prompt {
     use std::fmt::Write as _;
@@ -310,7 +286,6 @@ fn send(s: &mut App, sent: Sent, _: &mut Tx) {
             return;
         }
         if busy {
-            // The server's inbox echo shows it where it waits.
             return close(s, &session);
         }
     }
@@ -325,7 +300,6 @@ fn close(s: &mut App, session: &str) {
     *s.diag.status = format!("Sent to {}", title.as_deref().unwrap_or("the session"));
 }
 
-/// Settings › Developer.
 pub fn settings_section(s: &App, p: &Pal) -> El {
     let on = s.settings.record_glitches;
     crate::settings::section(p, "Developer", crate::settings::settings_card(p, "developer-list", [(

@@ -1,5 +1,3 @@
-//! The ChatGPT plan welcome (`DialogChatGPTPlanWelcome`): once, as the connect dialog closes
-//! after OpenAI connected through ChatGPT token sharing, a small card says the plan is in use.
 
 use opencode_i18n::t;
 use rune::{Align, Cx, El, Key, KeyEvent, Link, LinkPaint, Spring, TextStyle, Transition, Tx, col, icon, text};
@@ -12,12 +10,9 @@ use opencode_ui::palette::{Pal, kit};
 use crate::ui::{self, BODY, Fit};
 use crate::{ConnectHost, ModalEvent};
 
-/// `text-[20px] font-[530] leading-7 tracking-[-0.3px]`.
 const TITLE: TextStyle = TextStyle::new(20.0, 530.0).lh(28.0).tracking(-0.3);
 const USAGE_URL: &str = "https://chatgpt.com/settings/usage";
 
-/// Shows the welcome after a connect that earned it, unless it was ever shown or another modal is open.
-/// Returns `true` when the welcome dialog opened.
 pub fn open(host: &mut dyn ConnectHost, tx: &mut Tx) -> bool {
     if host.chatgpt_welcome_seen() || host.connect().is_modal_open() {
         return false;
@@ -26,7 +21,6 @@ pub fn open(host: &mut dyn ConnectHost, tx: &mut Tx) -> bool {
     true
 }
 
-/// Closes the ChatGPT plan welcome dialog, notifies `OverlayStack`, and restores composer focus.
 pub fn close(host: &mut dyn ConnectHost, tx: &mut Tx) {
     if !host.connect().is_welcome_open() {
         return;
@@ -35,7 +29,6 @@ pub fn close(host: &mut dyn ConnectHost, tx: &mut Tx) {
     crate::apply_modal(host, ModalEvent::CloseWelcome, tx);
 }
 
-/// Esc and Enter close it, Enter as the focused Got it does.
 pub fn key(host: &mut dyn ConnectHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !host.connect().is_welcome_open() {
         return false;
@@ -46,7 +39,6 @@ pub fn key(host: &mut dyn ConnectHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-/// The ChatGPT plan welcome modal layer (`DialogSize::Normal`, content fit).
 pub fn layer<H: ConnectHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> Vec<El> {
     if !s.connect().is_welcome_open() {
         return Vec::new();
@@ -55,8 +47,6 @@ pub fn layer<H: ConnectHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> Vec<El> {
     dialog(s, p, win)
 }
 
-/// The card over the scrim: OpenAI's mark, the title and what it means, the usage link, Got it.
-/// Got it is `button-v2` at size large: 32 tall, 15 in, which rune-kit's older `Large` keeps.
 #[allow(deprecated)]
 pub fn dialog<H: ConnectHost + 'static>(s: &H, p: &Pal, win: [f32; 2]) -> Vec<El> {
     if !s.connect().is_welcome_open() {
@@ -70,7 +60,6 @@ pub fn dialog<H: ConnectHost + 'static>(s: &H, p: &Pal, win: [f32; 2]) -> Vec<El
         .w_full()
         .mt(32.0);
     let card = build_card(p, confirm).modal(true, |s: &mut H| close(s, &mut Tx::default()));
-    // `<Dialog fit>` (`providers/connect/chatgpt-welcome.tsx`).
     ui::sized_modal("chatgpt-welcome", p, DialogSize::Normal, Fit::Content, win, card)
 }
 
@@ -81,7 +70,6 @@ fn build_card(p: &Pal, confirm: El) -> El {
         .font(BODY)
         .color(p.muted)
         .link(Link::new(0..words.len(), USAGE_URL).role("link").label(words).hover(LinkPaint::new().color(p.text)))
-        // An `ExternalLink` with no cursor of its own: `a { cursor: default }` (`packages/ui/src/styles/base.css:84`).
         .cursor(rune::Cursor::Default)
         .mt(4.0);
     ui::overlay(p, col())

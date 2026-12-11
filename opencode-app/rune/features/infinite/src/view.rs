@@ -1,7 +1,3 @@
-﻿//! Native Rune UI surfaces for OpenCode Infinite:
-//! - Window bottom bar (mode selector, Advanced toggle, Status, Change IP, Auto-rotate, Settings)
-//! - Session header persistent Total + IP token counter pill with breakdown popup menu
-//! - Full Status/Connection + Settings (Basic & Advanced) modal overlays matching Electron
 
 use rune::{Color, Cx, Drag, El, FileDialogOptions, TextStyle, Transition, Tx, col, el, icon, row, rule, text};
 use rune_kit::{ButtonVariant, Switch, TextInput};
@@ -22,8 +18,6 @@ pub(crate) fn scale_alpha(c: Color, pct: u8) -> Color {
     }
 }
 
-/// `p` with every surface colour (grounds, layers, hovers, accents, fields) at `pct` percent, so
-/// a translucent window is translucent all the way through: text and icons keep their colour.
 pub fn faded_pal(p: &Pal, pct: u8, accent: Option<Color>) -> Pal {
     let mut f = *p;
     if let Some(c) = accent {
@@ -54,16 +48,12 @@ pub fn faded_pal(p: &Pal, pct: u8, accent: Option<Color>) -> Pal {
     ] {
         *c = scale_alpha(*c, pct);
     }
-    // Solid drop shadows under see-through cards read as dark outlines, so they fade with the cards.
     for s in f.raised.iter_mut().chain(f.floating.iter_mut()).chain(f.overlay.iter_mut()) {
         s.color = scale_alpha(s.color, pct);
     }
     f
 }
 
-/// [`faded_pal`] for callers that need a `'static` palette, as the window shell does.
-/// shortcut: one leaked palette per (theme palette, percent, accent) set, one per color tried; swap for
-/// an owned palette if the shell ever stops needing `'static`.
 pub fn faded_pal_static(p: &'static Pal, pct: u8, accent: Option<Color>) -> &'static Pal {
     use std::collections::HashMap;
     thread_local! {
@@ -80,7 +70,6 @@ pub fn faded_pal_static(p: &'static Pal, pct: u8, accent: Option<Color>) -> &'st
     })
 }
 
-/// A bar for a percentage: press or drag anywhere on the track to set it.
 fn percent_slider<H: InfiniteHost + 'static>(
     p: &Pal,
     key: &str,
@@ -182,7 +171,6 @@ fn bar_btn(p: &Pal, key: &str, label: &str, disabled: bool) -> El {
     }
 }
 
-/// Persistent session header token readout (`Total ... Â· IP ...`) beside the context ring.
 pub fn header_tokens<H: InfiniteHost + PopupHost + 'static>(
     s: &H,
     p: &Pal,
@@ -252,7 +240,6 @@ pub fn header_tokens<H: InfiniteHost + PopupHost + 'static>(
         .child(text(label).font(PILL_TEXT.features("\"tnum\"")).color(p.faint))
 }
 
-/// Bottom control strip mounted inside Rune's main window column.
 pub fn bottom_bar<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
     let st = s.infinite();
     let busy = st.busy;
@@ -275,7 +262,6 @@ pub fn bottom_bar<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
         }
         let active = st.selected == *id || (*id != "AUTO" && st.selected != "AUTO" && st.mode == *id);
         let choice = (*id).to_string();
-        // None cuts in even while another action runs, so it never greys out.
         let locked = busy && *id != "NONE";
         let mut c = chip::<H>(p, &format!("inf-mode-{id}"), label, active, locked, help);
         if !locked {
@@ -310,8 +296,6 @@ pub fn bottom_bar<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
             crate::open_dialog(s, DialogKind::Status);
         });
 
-    // One press, same route, a new exit address: what people reach for when a provider starts
-    // answering "limit reached" and the session is still worth keeping.
     let mut new_ip_btn = bar_btn(p, "inf-newip-btn", "Change IP", busy).help(
         "Free limit reached? Same connection, a different IP, checked before it is used. Keeps your chat and your sign-in."
             .to_string(),
@@ -364,14 +348,11 @@ pub fn bottom_bar<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
     } else {
         p.success
     };
-    // Under Auto the bar names the route Auto found: "Auto Â· WARP", as the Electron bar does.
     let mode_text = if st.selected == "AUTO" {
         format!("Auto Â· {}", mode_label(&st.mode))
     } else {
         mode_label(&st.mode).to_string()
     };
-    // shortcut: told apart by the message `select_mode` / `fix_connection` set; a mode switch
-    // connects, only a rotation changes the IP. Upgrade to a field when more busy kinds appear.
     let busy_word = if st.status_message.starts_with("Switching connection")
         || st.status_message == "Finding a working routeâ€¦"
     {
@@ -391,7 +372,6 @@ pub fn bottom_bar<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
         }
         parts.join(" Â· ")
     } else {
-        // Short status: the mode and one word, no IP (verbose carries it), like the Electron bar.
         let state_word = if busy {
             busy_word
         } else if st.status_ok == Some(false) {
@@ -411,8 +391,6 @@ pub fn bottom_bar<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
         .child(el().key("infinite-status-dot").size(8.0, 8.0).radius(4.0).fill(dot_color))
         .child(text(summary).font(SMALL).color(p.faint).truncate().shrink());
 
-    // Push status to the right edge of its flex line (`ms-auto` equivalent) while allowing it
-    // to wrap onto its own trailing row when remaining horizontal space falls below 140pt.
     let status_slot = row()
         .key("infinite-bar-status-slot")
         .grow(1.0)
@@ -446,15 +424,12 @@ pub fn bottom_bar<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
         .child(content)
 }
 
-/// Renders Connection, Providers, or Settings (Basic / Advanced / Personalization) modals matching Electron.
 pub fn dialog_layer<H: InfiniteHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> Vec<El> {
     let kind = s.infinite().dialog;
     if kind == DialogKind::Closed {
         return Vec::new();
     }
     let st = s.infinite();
-    // Every surface in the window follows its opacity (cards, tabs, buttons, fields), not only
-    // the window's own ground.
     let faded = faded_pal(p, st.look.dialog_opacity, crate::parse_hex_color(&st.look.accent_color));
     let p = &faded;
     let win = dialog_window(cx, s.zoom());
@@ -751,10 +726,8 @@ fn status_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
                 })
                 .build(kit(p))
         } else if matches!(r.id.as_str(), "MULLVAD" | "WINDSCRIBE" | "PSIPHON" | "LANTERN") {
-            // A missing program is not fixed in Settings: the row says why instead.
             text("Not installed").font(SMALL).color(p.faint)
         } else {
-            // The route settings (SOCKS5 list, WARP engine) live on the Advanced tab.
             button("Settings", ButtonVariant::Ghost)
                 .on_press_tx(|s: &mut H, tx: &mut Tx| {
                     tx.instant();
@@ -1039,8 +1012,6 @@ fn advanced_settings_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
     if let Some(note) = &st.warp_note {
         warp_col = warp_col.child(text(note.clone()).font(SMALL).color(p.muted).wrap());
     }
-    // The pool is the service's, so its page sits with the engine that owns it, and only while
-    // that engine is the one carrying the traffic.
     if st.warp_engine == "builtin" {
         warp_col = warp_col.child(crate::pool::panel(s, p));
     }
@@ -2048,7 +2019,6 @@ const WIN_MIC: rune::Icon = rune::Icon {
     body: r#"<path d="M8 1.5C6.89543 1.5 6 2.39543 6 3.5V8C6 9.10457 6.89543 10 8 10C9.10457 10 10 9.10457 10 8V3.5C10 2.39543 9.10457 1.5 8 1.5Z" stroke="currentColor"/><path d="M3.5 7.5V8C3.5 10.4853 5.51472 12.5 8 12.5C10.4853 12.5 12.5 10.4853 12.5 8V7.5" stroke="currentColor" stroke-linecap="square"/><path d="M8 12.5V14.5" stroke="currentColor" stroke-linecap="square"/>"#,
 };
 
-/// Notice card shown above the composer while Auto-rotate switches the exit IP.
 pub fn recovery_banner<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> Option<El> {
     let st = s.infinite();
     if !st.recovering {
@@ -2091,7 +2061,6 @@ pub fn recovery_banner<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> Option<El> 
     )
 }
 
-/// Optional Windows Win+H voice-typing button beside Send when enabled in Infinite Basic settings.
 pub fn dictate_button<H: InfiniteHost + 'static>(
     s: &H,
     p: &Pal,
@@ -2119,4 +2088,4 @@ pub fn dictate_button<H: InfiniteHost + 'static>(
             })
             .child(icon(&WIN_MIC, 16.0).color(p.icon_muted)),
     )
-}
+}

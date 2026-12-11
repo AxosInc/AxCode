@@ -1,10 +1,6 @@
-//! A session's undelivered prompts: queued or steering, as the server delivers them.
 
 use super::*;
 
-/// How the server delivers a prompt sent while the session is busy: `Steer` joins the running
-/// turn at its next step boundary; `Queue` waits for the turn (and every steer) to finish. The
-/// server steers when a prompt names neither.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Delivery {
     #[default]
@@ -29,8 +25,6 @@ impl Delivery {
     }
 }
 
-/// A prompt the server admitted but hasn't delivered yet (`GET /api/session/:id/inbox`). Its id
-/// becomes the user message's id once delivered.
 #[derive(Clone, Debug, PartialEq)]
 pub struct InboxItem {
     pub id: String,
@@ -39,9 +33,6 @@ pub struct InboxItem {
     pub files: Vec<Attachment>,
 }
 
-/// One user item, from the inbox list (`{id, type, payload, delivery}`) or a
-/// `session.inbox.enqueued` event (`{inboxID, item: {type, payload, delivery}}`). Synthetic,
-/// compaction and move items are None.
 pub fn parse_inbox_item(v: &Value) -> Option<InboxItem> {
     let (id, item) = if v["item"].is_object() { (&v["inboxID"], &v["item"]) } else { (&v["id"], v) };
     if item["type"] != "user" {
@@ -49,8 +40,6 @@ pub fn parse_inbox_item(v: &Value) -> Option<InboxItem> {
     }
     let payload = &item["payload"];
     let mut text = payload["metadata"]["displayText"].as_str().filter(|t| !t.is_empty()).map_or_else(|| s(&payload["text"]), str::to_owned);
-    // With a presentation (`readPromptPresentation`) it reads as typed, its quotes and the files
-    // it names by path showing as cards, even when it holds no words of its own.
     if let Some((display, comments)) = crate::quote::parse_metadata(&payload["metadata"]) {
         let refs = crate::mention::path_attachments(&payload["metadata"]).unwrap_or_default();
         if display.is_empty() && (!refs.is_empty() || !comments.is_empty()) {
@@ -64,14 +53,11 @@ pub fn parse_inbox_item(v: &Value) -> Option<InboxItem> {
     Some(InboxItem { id: s(id), text, delivery, files: parse_attachments(&payload["files"]) })
 }
 
-/// Undelivered prompts' payloads as the server holds them, by inbox id. `InboxItem` has no field
-/// for it, so apps that build one as a literal keep compiling; editing a queued prompt reads it.
 fn inbox_payload_store() -> &'static Mutex<HashMap<String, Value>> {
     static STORE: OnceLock<Mutex<HashMap<String, Value>>> = OnceLock::new();
     STORE.get_or_init(Default::default)
 }
 
-/// The payload of inbox item `id`, once listed or admitted.
 pub fn inbox_payload(id: &str) -> Option<Value> {
     inbox_payload_store().lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(id).cloned()
 }
@@ -83,18 +69,13 @@ pub(crate) fn retain_inbox_payloads(keep: &dyn Fn(&str) -> bool) -> bool {
     store.len() != before
 }
 
-/// What [`Inbox::apply`] did.
 #[derive(Debug, PartialEq)]
 pub enum InboxChange {
     None,
     Changed,
-    /// The item left the inbox for the transcript.
     Delivered(InboxItem),
 }
 
-/// A background shell or subagent's notice on its way to the model (`visibleTimelineMessages`):
-/// it waits in the inbox, showing under the running work, until the server delivers it to the
-/// transcript, where it keeps its row, or cancels it. A listing without it means it went on.
 #[derive(Clone, Debug, PartialEq)]
 pub enum NoticeState {
     Waiting(Notice),
@@ -104,19 +85,16 @@ pub enum NoticeState {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum NoticeEvent {
-    /// Admitted, or admitted again with a newer payload.
     Admitted(Notice),
     Delivered,
     Cancelled,
 }
 
-/// What the transcript does for a notice's step: take it as a message of its own.
 #[derive(Clone, Debug, PartialEq)]
 pub enum NoticeEffect {
     ToTranscript(Notice),
 }
 
-/// One notice's transition.
 pub fn step_notice(state: NoticeState, event: NoticeEvent) -> (NoticeState, Option<NoticeEffect>) {
     match (state, event) {
         (NoticeState::Waiting(_), NoticeEvent::Admitted(n)) => (NoticeState::Waiting(n), None),
@@ -126,24 +104,16 @@ pub fn step_notice(state: NoticeState, event: NoticeEvent) -> (NoticeState, Opti
     }
 }
 
-/// One session's undelivered prompts, in admission order, kept current from
-/// `session.inbox.*` events.
 #[derive(Clone, Debug, Default)]
 pub struct Inbox {
     pub items: Vec<InboxItem>,
-    /// True once a full server inbox listing (`replace`) has synced this session's inbox.
     pub synced: bool,
-    /// The id of a compaction the server admitted but hasn't started.
     pub compaction: Option<String>,
-    /// Background shells and subagents that came back, in admission order: the notices
-    /// Desktop shows for them under the running work while they wait ([`NoticeState`]).
     notices: Vec<NoticeState>,
-    /// The effects of the notices' steps, for the caller to take ([`Inbox::take_notice_effects`]).
     notice_effects: Vec<NoticeEffect>,
 }
 
 impl Inbox {
-    /// The notices still waiting, in admission order.
     pub fn waiting_notices(&self) -> impl Iterator<Item = &Notice> {
         self.notices.iter().filter_map(|n| match n {
             NoticeState::Waiting(n) => Some(n),
@@ -151,7 +121,6 @@ impl Inbox {
         })
     }
 
-    /// The waiting notices `seen` says the transcript already holds were delivered.
     pub fn settle_notices(&mut self, seen: impl Fn(&str) -> bool) {
         let ids: Vec<String> = self.waiting_notices().filter(|n| seen(&n.id)).map(|n| n.id.clone()).collect();
         for id in ids {
@@ -163,12 +132,10 @@ impl Inbox {
         std::mem::take(&mut self.notice_effects)
     }
 
-    /// Steps the waiting notice `id` (or a new one, when admitted), dropping it once it's done.
     fn step_notice(&mut self, id: &str, event: NoticeEvent) {
         let at = self.notices.iter().position(|n| matches!(n, NoticeState::Waiting(w) if w.id == id));
         let state = match (at, event) {
             (Some(at), event) => (self.notices.remove(at), event),
-            // Admitted for the first time: it starts out waiting.
             (None, NoticeEvent::Admitted(n)) => return self.notices.push(NoticeState::Waiting(n)),
             (None, _) => return,
         };
@@ -188,7 +155,6 @@ impl Inbox {
         self.items.iter().filter(|i| i.delivery == Delivery::Steer)
     }
 
-    /// Adds `item`, or replaces the one with its id in place.
     pub fn upsert(&mut self, item: InboxItem) {
         match self.items.iter_mut().find(|i| i.id == item.id) {
             Some(slot) => *slot = item,
@@ -205,7 +171,6 @@ impl Inbox {
         self.items.iter_mut().find(|i| i.id == id).is_some_and(|i| std::mem::replace(&mut i.delivery, delivery) != delivery)
     }
 
-    /// Reconcile the complete inbox returned by the server.
     pub fn replace(&mut self, rows: &[Value]) {
         self.synced = true;
         self.compaction = rows.iter().find(|i| i["type"] == "compaction").map(|i| s(&i["id"]));
@@ -221,7 +186,6 @@ impl Inbox {
         self.items = rows.iter().filter_map(parse_inbox_item).collect();
     }
 
-    /// Applies one streamed `session.inbox.*` event.
     pub fn apply(&mut self, ty: &str, d: &Value) -> InboxChange {
         let id = d["inboxID"].as_str().unwrap_or("");
         let compaction = match ty {

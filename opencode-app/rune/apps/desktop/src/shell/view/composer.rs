@@ -9,8 +9,6 @@ use opencode_i18n::t;
 
 pub(super) mod touch;
 
-// ---------------------------------------------------------------------------------------------
-// Composer and status bar
 
 pub(super) fn composer_dock(s: &App, p: &Pal) -> El {
     let (session_ver, is_child, compact_state) = match &*s.route {
@@ -31,7 +29,6 @@ pub(super) fn composer_dock(s: &App, p: &Pal) -> El {
         }
         _ => (None, false, (false, None)),
     };
-    // Native desktop never uses the touch composer dock (`packages/app/src/composer/editor/editor.tsx:121-124`).
     let touch = cfg!(target_arch = "wasm32") && session_view::style::touch_controls();
     let touch_server_ver = touch.then(|| (crate::servers::runtime::version(), crate::servers::health::version()));
     let inputs = (
@@ -55,9 +52,6 @@ pub(super) fn composer_dock(s: &App, p: &Pal) -> El {
         rune::Tracked::untracked(&s.composer),
     );
     rune::region_with("composer-dock", inputs, || {
-        // Child/subagent sessions hide the prompt composer, queue, and free-limit panel, showing
-        // only any active question/permission dock (mb-2) above the quiet `SubagentBar`
-        // (`packages/app/src/session/composer/session-composer-region.tsx:41,68-111`).
         if let Route::Session { id, .. } = &*s.route
             && s.session(id).is_some_and(|i| i.parent.is_some())
         {
@@ -72,8 +66,6 @@ pub(super) fn composer_dock(s: &App, p: &Pal) -> El {
                 .children(dock)
                 .children(status);
         }
-        // A session whose folder is gone shows its card in the composer's place, and nothing
-        // over it (`region.tsx`: `above` hides while `missing()`).
         let missing = crate::location_missing::replaces_composer(s);
         let recovery = (!missing).then(|| crate::surfaces::infinite::recovery_banner(s, p)).flatten();
         let queue = match &*s.route {
@@ -101,8 +93,6 @@ pub(super) fn composer_dock(s: &App, p: &Pal) -> El {
     })
 }
 
-/// The composer. A timeline image dragged onto it attaches, as a file from Finder does; the page
-/// takes every other drop (`dropzone`).
 pub(super) fn composer(s: &App, p: &Pal) -> El {
     let base = session_view::composer::composer(s, p)
         .on_drop_files(crate::dropzone::drop)
@@ -118,7 +108,6 @@ pub(super) fn composer(s: &App, p: &Pal) -> El {
     }
 }
 
-/// The composer, keyed `{scope}-composer` when `scope` isn't empty (copies on one stage).
 pub(crate) fn composer_in(s: &App, p: &Pal, scope: &str) -> El {
     session_view::composer::composer_in(s, p, scope)
 }
@@ -140,7 +129,6 @@ impl session_view::dock::DockHost for App {
         self.settings.auto_accept
     }
     fn dock_question_composer(&self) -> bool {
-        // Test fixtures keep the Classic dock unless a scene opts in (`settings/model.tsx:492-496`).
         self.settings.question_composer_with_default(self.live())
     }
     fn dock_question_submit(&self) -> session_view::dock::question::SubmitKey {
@@ -240,8 +228,6 @@ impl ComposerHost for App {
     fn composer_has_extra_payload(&self) -> bool {
         self.kernel.slots.get(&crate::quote::QUOTE).any()
     }
-    /// Desktop's (`composer/model.ts:113-120`): a shell example, a follow-up while the session
-    /// works or has prompts queued, else the question.
     fn composer_placeholder(&self) -> String {
         let queued = matches!(&*self.route, Route::Session { id, .. } if self.inbox_for(id).is_some_and(|i| i.queued().next().is_some()));
         if self.kernel.slots.get(&crate::add_menu::ADD_MENU).shell() {
@@ -264,8 +250,6 @@ impl ComposerHost for App {
     fn composer_dictating(&self) -> bool {
         crate::dictation::is_active(self)
     }
-    /// A session's composer sits on its docks (`region.tsx` passes `borderUnderlay`); the
-    /// new-session page's doesn't.
     fn composer_border_underlay(&self) -> bool {
         matches!(*self.route, Route::Session { .. })
     }
@@ -297,7 +281,6 @@ impl ComposerHost for App {
         crate::plugin_host::services::composer_state::on_composer_edit(self);
         crate::tab_hints::cancel(self, tx);
         if self.composer_typed() {
-            // The + button and the pickers fade out over 200 ms (`editor.tsx:178-182`).
             tx.animated();
             return;
         }
@@ -319,7 +302,6 @@ impl ComposerHost for App {
     }
     fn composer_on_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
         crate::tab_hints::key_down(self, ev, tx);
-        // editor.tsx:343, 387-395: on touch, Return writes a line and Mod+Return submits (never stops).
         if ev.key == Key::Enter && self.composer_docked_actions() && !self.composer.is_composing() {
             if ev.mods.cmd || ev.mods.ctrl {
                 if !tx.key_repeat() { self.send(tx); }
@@ -329,9 +311,6 @@ impl ComposerHost for App {
             }
             return true;
         }
-        // A plugin's popover or dialog over the page takes Escape though the composer has the
-        // keys (session details opens without taking focus), and the new-session page's location
-        // keys work from its composer, as Desktop matches command keys on the document.
         if crate::popup::key(self, ev, tx)
             || crate::plugin_host::popover_key(self, ev, tx)
             || crate::plugin_host::dialog_key(self, ev, tx)
@@ -349,12 +328,9 @@ impl ComposerHost for App {
         if ev.key == Key::Escape && !self.route_busy() && crate::status_toast::key(self, ev, tx) {
             return true;
         }
-        // A recording takes Escape before the page's layers: it throws the dictation away.
         if ev.key == Key::Escape && crate::dictation::is_active(self) && crate::dictation::key(self, ev, tx) {
             return true;
         }
-        // Escape closes the topmost layer and the caret stays put: a contenteditable keeps focus
-        // on Escape, so Desktop's composer never drops the keys that follow.
         if ev.key == Key::Escape {
             crate::escape::key(self, ev, tx);
             return true;
@@ -384,8 +360,6 @@ impl ComposerHost for App {
     }
 }
 
-/// The items before `submit` in the bar under the editor. In a narrow window its pickers fold, a
-/// step at a time (`narrow::Toolbar`), so Send never clips (p263).
 fn toolbar_items(s: &App, p: &Pal, scope: &str, queues: bool) -> Vec<El> {
     let selected = s.selection();
     let model = selected.model;
@@ -397,7 +371,6 @@ fn toolbar_items(s: &App, p: &Pal, scope: &str, queues: bool) -> Vec<El> {
     let agent = (s.settings.show_agent || s.subagent_page().is_some()).then(|| model::capitalize(&selected.agent));
     let model_name = s.composer_ext.pickers.composer_model_name(&model);
     let provider = s.composer_ext.pickers.provider_label(&model);
-    // What the model's button measures to: the provider, its slash's 6 pt either side, the name.
     let model_label = match &provider {
         Some(provider) => format!("{provider} / {model_name}"),
         None => model_name.clone(),
@@ -411,12 +384,7 @@ fn toolbar_items(s: &App, p: &Pal, scope: &str, queues: bool) -> Vec<El> {
         })
     });
     let dictating = crate::dictation::is_active(s);
-    // Desktop's `Default` shows only under the pointer and otherwise keeps its room past the
-    // row's end, which scrolls (`editor.tsx`, `overflow-x-auto`): it folds nothing. The row folds as
-    // if it weren't there, and it shows where it fits without folding anything.
     let default_effort = model.variant.is_empty() || model.variant == "default";
-    // The speed's button, after the effort's and folded with it; none at the standard speed
-    // (`editor.tsx`, opencode#65749).
     let speed = s.speed_shown().then(|| model::capitalize(&s.picker_current(Kind::Speed)));
     let badge = session_view::pickers::view::model_trigger_badge(s, &model.key());
     let badge_text = badge.as_ref().map(|(l, _)| l.as_str());
@@ -441,12 +409,9 @@ fn toolbar_items(s: &App, p: &Pal, scope: &str, queues: bool) -> Vec<El> {
     if speed.is_some() && fold.effort {
         out.push(hidden(session_view::pickers::view::speed_trigger(s, p, fold.chevrons)));
     }
-    // Shell mode has no other delivery, and its Exit stands where that hint would.
     let actions = if s.kernel.slots.get(&crate::add_menu::ADD_MENU).shell() {
         Some(crate::add_menu::exit_shell_button(p, s.layout.narrow.sm()))
     } else {
-        // An open queued prompt's other delivery steers it, whether or not a turn runs
-        // (`editor.tsx:1430-1440`).
         let editing = s.queue_editing().is_some() && session_view::composer::ready(s);
         let steer = editing || s.settings.follow_up == crate::settings::FollowUp::Queue;
         let has_queue = !editing
@@ -459,14 +424,10 @@ fn toolbar_items(s: &App, p: &Pal, scope: &str, queues: bool) -> Vec<El> {
             .flatten()
     };
     out.push(spacer().key("room").h(28.0).min_w(0.0).justify_end().center_y().children(actions));
-    // Shell mode keeps only Exit beside Send (`editor.tsx:491-528`), unless a dictation runs.
-    // It goes and comes back at once, so Exit never lands over it; while it shows, it rides the
-    // composer's edge as Send does (an instant-changes slot would jump to where it lands).
     out.extend(mic.filter(|_| (fold.mic && !s.kernel.slots.get(&crate::add_menu::ADD_MENU).shell()) || dictating).map(|m| m.transition(rune::Transition::none())));
     out
 }
 
-/// How far the toolbar folds to fit the width the composer had at the last layout.
 #[allow(clippy::too_many_arguments)]
 fn folds(
     s: &App,
@@ -474,20 +435,16 @@ fn folds(
     agent: Option<&str>,
     model: &str,
     badge: Option<&str>,
-    // The effort's and the speed's labels, which fold together.
     after: [Option<&str>; 2],
     mic: bool,
     dictating: bool,
 ) -> narrow::Toolbar {
     let room = rune::memo::layout_with(&super::header::scoped(scope, "composer"), |r| r[2] - 16.0);
-    // A ghost button: 11 in, then the chevron 4 after the label and 7 from the end, or 11.
     let label = |text: &str, chevron: bool| 11.0 + narrow::text_w(text, UI) + if chevron { 27.0 } else { 11.0 };
     let need = |k: usize| {
         let t = narrow::Toolbar::after(k);
-        // The add button and its 2 pt margin, the room, and Send.
         let mut items = vec![30.0, 0.0, 28.0];
         if s.kernel.slots.get(&crate::add_menu::ADD_MENU).shell() {
-            // Exit and its keys (from 640 wide), 6 in and 6 apart, and 10 before Send.
             let keys = if s.layout.narrow.sm() { 6.0 + narrow::text_w(t!("common.key.esc"), UI_SMALL) + 8.0 } else { 0.0 };
             items.push(narrow::text_w(t!("ui.promptInput.exitShell"), UI_MED) + keys + 12.0 + 10.0);
         }
@@ -499,7 +456,6 @@ fn folds(
             (Some(_), Agent::Icon) => items.push(28.0),
             _ => {}
         }
-        // The slash takes its 6 pt either side, a little more than the spaces measured.
         let badge_w = badge.map_or(0.0, |b| 4.0 + 8.0 + narrow::text_w(b, session_view::pickers::view::TRIGGER_BADGE));
         let whole = label(model, t.chevrons) + if model.contains(" / ") { 4.0 } else { 0.0 } + badge_w;
         items.push(if t.model_whole { whole } else { whole.min(narrow::MODEL_FLOOR) });

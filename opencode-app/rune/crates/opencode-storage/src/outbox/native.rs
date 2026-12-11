@@ -1,4 +1,3 @@
-//! The outbox's statements, run on the storage thread (`native::writer`).
 
 use std::sync::Arc;
 
@@ -7,14 +6,11 @@ use rusqlite::{Connection, params};
 use super::{OutboxEntry, OutboxOp, OutboxRead, Written};
 use crate::native::sql;
 
-/// An outbox request with its builder run: what to commit (with its blobs and the documents it
-/// clears), or what to read.
 pub(crate) enum Prepared {
     Write(Box<Written>, Vec<(String, Arc<[u8]>)>, Vec<(String, u64)>),
     Read { server: String, adopt: Vec<String>, done: OutboxRead },
 }
 
-/// Runs a put's builder here, off the caller's thread.
 pub(crate) fn prepare(op: OutboxOp) -> Prepared {
     match op {
         OutboxOp::Put(build) => {
@@ -29,8 +25,6 @@ pub(crate) fn prepare(op: OutboxOp) -> Prepared {
     }
 }
 
-/// Commits a write inside the caller's transaction. A blob already stored (a draft held the
-/// same image) isn't written again; an update of a row that isn't there is an error.
 pub(crate) fn write(c: &Connection, w: &Written, blobs: &[(String, Arc<[u8]>)], clear: &[(String, u64)], now_ms: i64) -> rusqlite::Result<()> {
     match w {
         Written::Put(row) => {
@@ -72,7 +66,6 @@ fn blob_stored(c: &Connection, id: &str) -> rusqlite::Result<bool> {
     c.prepare_cached("SELECT 1 FROM blob WHERE id = ?1")?.exists([id])
 }
 
-/// Whether rows wait under any of the `adopt` names.
 pub(crate) fn has_adoptees(c: &Connection, adopt: &[String]) -> rusqlite::Result<bool> {
     for name in adopt {
         if c.prepare_cached("SELECT 1 FROM outbox WHERE server = ?1")?.exists([name])? {
@@ -82,7 +75,6 @@ pub(crate) fn has_adoptees(c: &Connection, adopt: &[String]) -> rusqlite::Result
     Ok(false)
 }
 
-/// Rows kept under the `adopt` names become `server`'s; one it holds already keeps its own.
 pub(crate) fn adopt(c: &Connection, server: &str, adopt: &[String], now_ms: i64) -> rusqlite::Result<()> {
     for name in adopt {
         let rows = sql::read_outbox_server(c, name)?;
@@ -95,7 +87,6 @@ pub(crate) fn adopt(c: &Connection, server: &str, adopt: &[String], now_ms: i64)
     Ok(())
 }
 
-/// Server `server`'s rows, oldest first, with the bytes of every blob they name.
 pub(crate) fn read(c: &Connection, server: &str) -> rusqlite::Result<Vec<OutboxEntry>> {
     let rows = sql::read_outbox_server(c, server)?;
     let mut out = Vec::with_capacity(rows.len());

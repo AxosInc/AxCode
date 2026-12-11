@@ -1,6 +1,3 @@
-//! The window's own surfaces a plugin drives: Toast, Popover, Dialog, Menu, Layout, Links,
-//! Commands and Notifications. Reads answer at once; changes are queued and carried out with the
-//! transaction the entry came with.
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -20,7 +17,6 @@ const MAX_SCROLL_KEYS_PER_PLUGIN: usize = 512;
 const MAX_SCROLL_KEY_LEN: usize = 256;
 const MAX_MENU_SUBMENU_DEPTH: usize = 8;
 
-/// Kernel slot holding per-window plugin scroll offsets (`Layout.ScrollGet` / `Layout.ScrollSet`).
 pub(crate) static LAYOUT_SCROLL: opencode_kernel::Slot<LayoutScrollSlot> =
     opencode_kernel::Slot::new();
 
@@ -29,8 +25,6 @@ pub(crate) struct LayoutScrollSlot {
     pub offsets: HashMap<(Rc<str>, String), f64>,
 }
 
-/// Resolves a plugin's panel argument into a canonical `"<plugin>:<tab>"` key, supporting both
-/// own panel ids and cross-plugin `"<pluginId>:<panelId>"` keys.
 pub(crate) fn resolve_tab_key(own_plugin: &str, panel: &str, instance: Option<&str>) -> String {
     if let Some((target_plugin, target_panel)) = panel.split_once(':') {
         crate::plugin_host::panels::tab_key(target_plugin, target_panel, instance)
@@ -39,14 +33,12 @@ pub(crate) fn resolve_tab_key(own_plugin: &str, panel: &str, instance: Option<&s
     }
 }
 
-/// Whether any modal dialog (host, plugin, or prompt helper) is currently open.
 pub(crate) fn any_dialog_open(app: &App) -> bool {
     app.plugins.dialog_open()
         || crate::plugin_host::ui::prompt_dialog::is_open(app)
         || crate::popup::modal_open_below_popup(app)
 }
 
-/// Stores a finite, non-negative in-memory scroll offset in `LAYOUT_SCROLL`, bounded per plugin.
 pub(crate) fn set_scroll_offset(app: &mut App, plugin: &Rc<str>, key: String, offset: f64) {
     if !offset.is_finite() || key.is_empty() || key.len() > MAX_SCROLL_KEY_LEN {
         return;
@@ -63,14 +55,12 @@ pub(crate) fn set_scroll_offset(app: &mut App, plugin: &Rc<str>, key: String, of
     slot.offsets.insert(full, clamped);
 }
 
-/// Dependency version for `Dep::LayoutScroll`.
 pub(crate) fn scroll_version(app: &App, plugin: &Rc<str>, key: &str) -> u64 {
     let mut h = DefaultHasher::new();
     app.kernel.slots.untracked(&LAYOUT_SCROLL).offsets.get(&(plugin.clone(), key.to_owned())).map(|v| v.to_bits()).hash(&mut h);
     h.finish()
 }
 
-/// Clears persisted scroll offsets for `plugin` when that plugin stops.
 pub(crate) fn clear_plugin_scroll(app: &mut App, plugin: &str) {
     if app.kernel.slots.untracked(&LAYOUT_SCROLL).offsets.keys().any(|(p, _)| p.as_ref() == plugin) {
         app.kernel.slots.get_mut(&LAYOUT_SCROLL).offsets.retain(|(p, _), _| p.as_ref() != plugin);
@@ -225,7 +215,6 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, name: &str, obj: Val) -> JsRe
             method(ctx, obj, "Keybind", |ctx, args| {
                 let id = arg_str(ctx, args, 0)?;
                 let label = with_app("Commands.Keybind", |app| {
-                    // A chord Settings bound it reads stroke by stroke ("Ctrl+K Ctrl+C", opencode#64395).
                     if let Some(strokes) = crate::keymap::sequence::first(&id) {
                         return Ok(Some(crate::keymap::sequence::label(&strokes)));
                     }
@@ -319,7 +308,6 @@ fn next_handle() -> u64 {
     })
 }
 
-/// A toast's buttons that run plugin code or just close it (`ToastAction.run`, `variant`).
 fn buttons(ctx: &mut HostCtx<'_>, plugin: &Rc<str>, spec: Val) -> Vec<crate::status_toast::PluginButton> {
     if !ctx.is_object(spec) {
         return Vec::new();
@@ -356,7 +344,6 @@ fn buttons(ctx: &mut HostCtx<'_>, plugin: &Rc<str>, spec: Val) -> Vec<crate::sta
     out
 }
 
-/// A `ToastHandle`: `Dismiss` closes its toast while it shows, `Update` replaces what it shows.
 fn toast_handle(ctx: &mut HostCtx<'_>, plugin: &Rc<str>, handle: u64) -> Val {
     let h = ctx.new_object(2);
     let q = plugin.clone();
@@ -582,7 +569,6 @@ fn layout(ctx: &mut HostCtx<'_>, p: &Rc<str>, obj: Val) -> JsResult<()> {
             Ok(Val::UNDEFINED)
         })
     });
-    // `PanelSidebar.move` (`packages/plugin/src/gui/solid.ts`): one edge for every side panel.
     method(ctx, obj, "MovePanelSidebar", |ctx, args| {
         let side = arg_str(ctx, args, 0)?;
         with_app("Layout.MovePanelSidebar", |app| {
@@ -599,12 +585,10 @@ fn layout(ctx: &mut HostCtx<'_>, p: &Rc<str>, obj: Val) -> JsResult<()> {
     Ok(())
 }
 
-/// Where a plugin's panel is in a session: 0 closed, 1 listed, 2 selected, 3 on screen.
 pub fn panel_state(app: &App, plugin: &str, panel: &str, session: &str) -> u64 {
     app.tab_state(session, &resolve_tab_key(plugin, panel, None))
 }
 
-/// Whether the window lays out narrow (Desktop's `layout.narrow()`, under 768).
 pub fn narrow(app: &App) -> bool {
     app.narrow()
 }
@@ -718,8 +702,6 @@ fn build_menu_entries(
                     );
                     menu.submenu_enabled(sub_id, title, enabled, sub)
                 } else if has_children {
-                    // Depth cap reached: render as a non-interactive disabled entry so clicking
-                    // never resolves an empty id.
                     let capped_id = e
                         .id
                         .filter(|s| !s.is_empty())
@@ -740,8 +722,6 @@ fn build_menu_entries(
                         (None, Some(id)) => crate::keymap::command_strokes(app, id),
                         _ => Vec::new(),
                     };
-                    // Desktop's menus show a shortcut as neutral `Keybind` chips, a plus or minus at a
-                    // letter key's width (`fullWidth`); a chord shows one chip per stroke.
                     if !strokes.is_empty() {
                         let caps = crate::keymap::sequence::caps(&strokes).into_iter().map(|c| {
                             match c.as_str() {

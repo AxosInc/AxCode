@@ -1,7 +1,3 @@
-//! Sidebar state held on [`crate::ProjectsState`]:
-//! - [`Customize`], [`Grouping`], [`Ordering`], [`Status`], [`Show`], [`Filters`]: Customize
-//!   sidebar view, filters, and per-group Show more counts (`sidebar-customized.tsx`).
-//! - [`Recent`]: Recent sidebar pins (`sidebar.recent`) and revealed count (`recent-sessions.tsx`).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -9,7 +5,6 @@ use std::hash::{Hash, Hasher};
 use opencode_i18n::t;
 use serde_json::{Value, json};
 
-/// Group by (`SidebarGrouping`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Grouping {
     None,
@@ -55,12 +50,10 @@ impl Grouping {
     }
 }
 
-/// Every grouping the menu offers: the server ones only once a second server is listed.
 pub fn groupings(multi_server: bool) -> impl Iterator<Item = Grouping> {
     Grouping::ALL.iter().copied().filter(move |g| multi_server || !g.by_server())
 }
 
-/// Sort by (`SidebarOrdering`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Ordering {
     #[default]
@@ -102,7 +95,6 @@ impl Ordering {
     }
 }
 
-/// A row's status, in the Status filter's order (`SIDEBAR_STATUSES`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Status {
     Running,
@@ -147,7 +139,6 @@ impl Status {
         }
     }
 
-    /// Attention order (`ATTENTION`): needs input, failed, unread, running, idle.
     pub fn attention(self) -> u8 {
         match self {
             Status::Input => 0,
@@ -159,7 +150,6 @@ impl Status {
     }
 }
 
-/// Show (`SidebarShow`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Show {
     pub recent: bool,
@@ -173,7 +163,6 @@ impl Default for Show {
     }
 }
 
-/// Filters (`SidebarFilters`): a project of `"none"` matches rows without one.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Filters {
     pub status: Vec<Status>,
@@ -187,18 +176,13 @@ impl Filters {
     }
 }
 
-/// Customize sidebar view (`sidebar.view`, shared by every window) with this window's filters and
-/// Show more counts, which reset on reload.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Customize {
     pub grouping: Grouping,
     pub ordering: Ordering,
     pub show: Show,
-    /// Collapsed groups by key.
     pub collapsed: BTreeMap<String, bool>,
-    /// This window's filters (`local.filters`).
     pub filters: Filters,
-    /// Rows each group's footer shows, past its first step (`local.limits`).
     pub limits: HashMap<String, usize>,
 }
 
@@ -230,7 +214,6 @@ impl Customize {
             .collect();
     }
 
-    /// The persisted half, for the restore stamp.
     pub fn stamp(&self, h: &mut impl Hasher) {
         (self.grouping, self.ordering, self.show, &self.collapsed).hash(h);
     }
@@ -240,12 +223,9 @@ impl Customize {
     }
 }
 
-/// Recent sidebar pins (`sidebar.recent`) and how many extra rows Show more revealed.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Recent {
-    /// Ordered `${server}\u{0}${sessionID}` keys (`recentSessionKey`).
     pub pins: Vec<String>,
-    /// Rows Show more added past the 7-day window (`view.revealed`).
     pub revealed: usize,
 }
 
@@ -254,7 +234,6 @@ impl Recent {
         json!({ "pins": self.pins })
     }
 
-    /// Drops duplicate and malformed keys, keeping each one's first place (`dedupePins`).
     pub fn restore(&mut self, v: &Value) {
         let mut seen = HashSet::new();
         self.pins = v["pins"]
@@ -267,7 +246,6 @@ impl Recent {
             .collect();
     }
 
-    /// Pinning appends; an existing pin keeps its place (`addPin`).
     pub fn pin(&mut self, key: String) {
         if !self.pins.contains(&key) {
             self.pins.push(key);
@@ -278,15 +256,12 @@ impl Recent {
         self.pins.retain(|k| k != key);
     }
 
-    /// Moves `key` one place among the `visible` pins (`movePin`).
     pub fn shift(&mut self, visible: &[String], key: &str, up: bool) {
         let Some(at) = visible.iter().position(|k| k == key) else { return };
         let Some(to) = (if up { at.checked_sub(1) } else { Some(at + 1).filter(|&t| t < visible.len()) }) else { return };
         self.reorder(visible, at, to);
     }
 
-    /// Moves the visible pin at `from` to `to`, keeping hidden pins in their slots (`arrayMove`,
-    /// `reorderPins`).
     pub fn reorder(&mut self, visible: &[String], from: usize, to: usize) {
         if from >= visible.len() || to >= visible.len() || from == to {
             return;
@@ -305,12 +280,10 @@ impl Recent {
 
 const SEP: char = '\u{0}';
 
-/// `recentSessionKey`.
 pub fn recent_key(server: &str, id: &str) -> String {
     format!("{server}{SEP}{id}")
 }
 
-/// `splitRecentSessionKey`.
 pub fn split_recent_key(key: &str) -> Option<(&str, &str)> {
     key.split_once(SEP)
 }

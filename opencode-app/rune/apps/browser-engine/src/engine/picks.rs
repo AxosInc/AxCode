@@ -1,5 +1,3 @@
-//! Per-tick engine work outside `handle`: deferred isolated-context loads, inspector picks and
-//! `ClearSite` cookie deletions (moved verbatim from `engine.rs` to stay under its 1,500-line cap).
 
 use std::sync::atomic::Ordering;
 
@@ -100,7 +98,6 @@ impl EngineManager {
             let eref = format!("@e{}", self.next_eref);
             self.next_eref += 1;
             if let Some(tab) = self.tabs.get(&tab_id) {
-                // Turn off inspect mode and highlight the chosen node cleanly.
                 self.send_internal_cdp(
                     &tab.host,
                     "Overlay.setInspectMode",

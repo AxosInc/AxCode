@@ -1,11 +1,3 @@
-//! Desktop's session title regeneration (`packages/app/src/session/commands/regenerate-title-machine.ts`,
-//! `regenerate-title.tsx`, `opencode#66396`, `opencode#67748`): `/rename <title>` renames the
-//! session, and a bare `/rename`, Generate session title, or any session menu's Regenerate title
-//! asks the server to generate a new title from the conversation so far (an empty title PATCH).
-//!
-//! Generating takes a model call, so each `(server, session)` has at most one request in flight
-//! at a time (90 s timeout): repeated triggers join it, rename controls stay disabled while it
-//! runs, and its title shimmers in the header meanwhile.
 
 use opencode_i18n::t;
 use opencode_kit::client::Write;
@@ -16,11 +8,7 @@ use rune::Tx;
 use crate::SessionMenuHost;
 use crate::host::on_server;
 
-/// Covers a configured title-model call plus fallback to the session's primary model on slow
-/// providers (`SESSION_TITLE_REGENERATE_TIMEOUT_MS = 90_000`, `regenerate-title-machine.ts:4`).
 const TIMEOUT_SECS: f64 = 90.0;
-/// Grace window for the post-reply `refresh_session` round-trip to land before checking unchanged
-/// or timed-out title state.
 const REFRESH_SETTLE_SECS: f64 = 1.5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,8 +34,6 @@ struct PendingRefresh {
     settle_at: f64,
 }
 
-/// Explicit state machine tracking in-flight AI title regenerations and post-refresh checks,
-/// keyed by `(server, session)` (`SessionTitleRegenerateState`, `regenerate-title-machine.ts`).
 #[derive(Default)]
 pub struct Generating {
     active: Vec<InFlight>,
@@ -55,28 +41,20 @@ pub struct Generating {
 }
 
 pub enum Event<'a> {
-    /// A generated title is wanted for `session` on `server`.
     Asked { server: &'a ServerKey, session: &'a str, previous_title: Option<String>, now: f64 },
-    /// The server answered the ask, or it could not be sent.
     Replied { server: &'a ServerKey, session: &'a str, failed: bool, now: f64 },
-    /// Frame clock tick for 90 s timeouts and post-refresh checks.
     Tick { now: f64 },
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Effect {
-    /// Send the session's update with an empty title.
     Send,
-    /// Refresh the session from the server after success or timeout.
     Refresh { server: ServerKey, session: String },
-    /// Check whether the refreshed title changed after `outcome`.
     CheckRefreshed { server: ServerKey, session: String, previous_title: Option<String>, outcome: Outcome },
-    /// Wake the frame loop at the next deadline.
     WakeAt(u64),
 }
 
 impl Generating {
-    /// Whether `session` on `server` waits for its generated title.
     pub fn has(&self, server: &ServerKey, session: &str) -> bool {
         self.active.iter().any(|e| &e.server == server && e.session == session)
     }
@@ -169,14 +147,9 @@ impl Generating {
     }
 }
 
-/// `/rename` with `words` after it, or with none: the open session `id` takes them as its
-/// title, or the server is asked to generate one.
 pub fn set_title(host: &mut dyn SessionMenuHost, id: &str, words: &str) {
     let words = words.trim();
     if !words.is_empty() {
-        // Sent, and shown when the server's own event names the session again
-        // (`controller.tsx:472-478`): nothing changes here before that, so a rename the server
-        // refuses, or one that could not be sent, leaves the title as it is.
         host.write_server(Write::Rename { session: id.to_owned(), title: words.to_owned() });
         return;
     }
@@ -184,8 +157,6 @@ pub fn set_title(host: &mut dyn SessionMenuHost, id: &str, words: &str) {
     regenerate(host, &server, id);
 }
 
-/// Triggers AI title regeneration for `session` on `server` (any connected server;
-/// `regenerate-title.tsx`, `opencode#67748`).
 pub fn regenerate(host: &mut dyn SessionMenuHost, server: &ServerKey, id: &str) {
     let info = on_server(host, server, |h| {
         h.session(id).map(|i| (i.parent.is_some(), i.title.clone()))
@@ -209,8 +180,6 @@ pub fn regenerate(host: &mut dyn SessionMenuHost, server: &ServerKey, id: &str) 
         h.write_server(Write::Rename { session: id.to_owned(), title: String::new() })
     })
     .unwrap_or(false);
-    // A story's write goes nowhere and a build that can't write sends none (and says so): each
-    // answers at once.
     if host.stage_active() || !sent {
         let _ = host.menus_mut().generating.step(Event::Replied {
             server,
@@ -221,10 +190,7 @@ pub fn regenerate(host: &mut dyn SessionMenuHost, server: &ServerKey, id: &str) 
     }
 }
 
-/// The server answered the ask for `session`'s generated title (`client.session.write`, a
-/// rename with an empty title).
 pub fn replied(host: &mut dyn SessionMenuHost, session: &str, error: Option<WireError>) {
-    // The reply comes in on its own server, checked out for it.
     let server = host.active_server();
     let now = host.clock();
     let effects = host.menus_mut().generating.step(Event::Replied {
@@ -249,7 +215,6 @@ pub fn replied(host: &mut dyn SessionMenuHost, session: &str, error: Option<Wire
     }
 }
 
-/// Polls 90 s regeneration timeouts and post-refresh unchanged-title checks.
 pub fn poll(host: &mut dyn SessionMenuHost, now: f64, tx: &mut Tx) -> bool {
     if host.menus().generating.active.is_empty() && host.menus().generating.pending_refresh.is_empty() {
         return false;

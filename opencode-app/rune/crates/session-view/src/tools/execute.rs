@@ -1,7 +1,3 @@
-//! Execute: flat `Execute` block under `full_codemode` (`anomalyco/opencode#66509`, `#67434`,
-//! `tool-renderer.tsx:2110-2460`, `message-part.css:1213-1240`, `timeline-next.css:71-81`) and
-//! shared helpers for `ScriptTool` (`tools/codemode.rs`), `ExecuteDetails` (`tools/details.rs`),
-//! and script change output rows (`tools/script.rs`).
 
 use opencode_kit::model::ToolStatus;
 use rune::{El, Tx, col, el, icon, row, text};
@@ -15,12 +11,8 @@ use crate::focus::FocusExt;
 use crate::palette::Pal;
 use crate::style::{INSTANT, TOOL_CODE, UI, readable};
 
-/// `--execute-line-trim`: `(var(--line-height-base) - var(--line-height-compact)) / 2`
-/// = `(20 - 16) / 2 = 2 pt` (`timeline-next.css:74-77`, `opencode#67434`).
 const LINE_TRIM: f32 = 2.0;
 
-/// What a script returned, shown as its Output row (`scriptOutputText`, `tool-renderer.tsx:1071`).
-/// A failure shows on its failing row instead.
 pub fn script_output_text(c: &Call) -> String {
     if error(c).is_some() {
         return String::new();
@@ -29,7 +21,6 @@ pub fn script_output_text(c: &Call) -> String {
     if clean == "undefined" { String::new() } else { clean }
 }
 
-/// Whether a flat `execute` block under `full_codemode` renders rows below its title line.
 pub(super) fn shows_flat_body(c: &Call, after_changes: bool) -> bool {
     let any_calls = c.metadata["toolCalls"].as_array().is_some_and(|a| a.iter().any(|v| v["tool"].is_string()));
     let has_err = error(c).is_some();
@@ -37,10 +28,6 @@ pub(super) fn shows_flat_body(c: &Call, after_changes: bool) -> bool {
     any_calls || has_err || has_out
 }
 
-/// Flat `Execute` block used in the New timeline when `full_codemode` is enabled
-/// (`tool-display.tsx:84`, `tool-renderer.tsx:2155-2167`, `opencode#67434`): static muted
-/// title locked open over flush-left calls in the UI sans face, with `Output` moving after the
-/// script's file changes when `after_changes` is true.
 pub fn execute<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, c: &Call, after_changes: bool) -> El {
     let raw_calls = c.metadata["toolCalls"].as_array().map(Vec::as_slice).unwrap_or(&[]);
     let any_calls = raw_calls.iter().any(|v| v["tool"].is_string());
@@ -84,21 +71,17 @@ pub fn execute<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, c: &Call, after_changes
     if output_here {
         list = list.child(output_row(s, p, cx.session, c.id, &out, true));
     }
-    // Flat: 6 pt trigger bottom overhang + 2 pt = 8 pt `--execute-title-gap` (`timeline-next.css:503`).
     root.child(body(list, false, 2.0))
 }
 
-/// How many of a script's latest calls show when it opens, and how many more each "+N more" adds.
 const CALLS_SHOWN: usize = 10;
 const CALLS_REVEALED: usize = 50;
 
-/// How many "+N more" reveals are open on script `id`, and the resulting visible call count.
 pub fn shown_calls<S: TimelineHost>(s: &S, id: &str) -> (usize, usize) {
     let presses = (1..).take_while(|k| s.expanded().contains(&sub_key(id, format!("more-{k}")))).count();
     (presses, CALLS_SHOWN + presses * CALLS_REVEALED)
 }
 
-/// Whether an `execute` call failed, without allocating or stripping ANSI.
 pub fn has_error(c: &Call) -> bool {
     *c.status == ToolStatus::Error || c.metadata["error"] == Value::Bool(true)
 }
@@ -129,7 +112,6 @@ fn more_button<S: TimelineHost>(p: &Pal, id: &str, press: usize, hidden: usize) 
         .child(text(label).font(TOOL_CODE).color(p.faint).group_color(p.text))
 }
 
-/// A runtime failure's message, without its "Error:" prefix; "Failed" when it says nothing.
 pub fn error(c: &Call) -> Option<String> {
     let failed = *c.status == ToolStatus::Error || c.metadata["error"] == Value::Bool(true);
     failed.then(|| {
@@ -235,11 +217,8 @@ fn call_row<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, id: &str, n: usize, call: 
     item
 }
 
-/// Script output row (`ExecuteOutputRow`).
 pub(crate) fn output_row<S: TimelineHost>(s: &S, p: &Pal, session: &str, id: &str, out: &str, flat: bool) -> El {
     let k = sub_key(id, "output");
-    // Shutting, the chevron and the row flip at once, while the output stays mounted under the
-    // row's clip: its height drops now so the fold springs from the press.
     let open = s.expanded().contains(&k);
     let shutting = crate::disclosure::is_shutting(s, &k);
     let lines = out.split('\n').count();
@@ -275,8 +254,6 @@ pub(crate) fn output_row<S: TimelineHost>(s: &S, p: &Pal, session: &str, id: &st
     c.child(if shutting { crate::disclosure::closing_holder(body) } else { body })
 }
 
-/// View code: a 20 pt ghost icon button (`timeline-next.css:557`, `script.tsx:66-76`) revealed
-/// whenever the enclosing `Script` / `Execute` row is hovered, with top tooltip placement.
 pub(super) fn view_code_button<S: TimelineHost>(p: &Pal, session: &str, id: &str) -> El {
     let open = super::details::key(session, id);
     crate::style::hover_reveal(

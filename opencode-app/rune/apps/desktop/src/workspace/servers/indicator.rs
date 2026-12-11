@@ -1,14 +1,9 @@
-//! Desktop's `ServerHealthIndicator` (`servers/registry/row.tsx`), drawn for a health
-//! ([`opencode_kit::servers::health::indicator`]): a 6-point dot (green once healthy, red when
-//! unreachable, faint while unknown), a 12-point lock while it waits for a sign-in, a 12-point
-//! spinner while it connects, the warning when it's incompatible.
 
 use opencode_servers::health::Indicator;
 use rune::{El, el, icon, row};
 
 use crate::palette::Pal;
 
-/// Maps a UI popup [`opencode_ui::popup::Indicator`] to [`mark`].
 pub fn mark_ui(p: &Pal, indicator: opencode_ui::popup::Indicator) -> El {
     let ind = match indicator {
         opencode_ui::popup::Indicator::Healthy => Indicator::Healthy,
@@ -21,9 +16,7 @@ pub fn mark_ui(p: &Pal, indicator: opencode_ui::popup::Indicator) -> El {
     mark(p, ind)
 }
 
-/// The mark itself, 6 wide and 14 tall but for the warning's 16.
 pub fn mark(p: &Pal, indicator: Indicator) -> El {
-    // `bg-icon-success-base` and `bg-icon-critical-base` are Desktop's v1 status colours.
     let dot = |color| el().size(6.0, 6.0).my(3.5).radius(3.0).fill(color);
     let slot = || row().w(6.0).h(14.0).center().role("status");
     match indicator {

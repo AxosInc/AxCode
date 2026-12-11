@@ -1,7 +1,3 @@
-//! The storybook's Timeline › Fade into composer story (p248): the timeline runs down under the
-//! subagent capsule and fades out into the composer's top edge. R starts a subagent and reads a
-//! page up, so the reply passes under the capsule; P starts or finishes the subagent; T makes the
-//! composer four lines tall and back; B goes back to the end, where the last line stands clear.
 
 use rune::{Play, TextEdit};
 use rune_knobs::Group;

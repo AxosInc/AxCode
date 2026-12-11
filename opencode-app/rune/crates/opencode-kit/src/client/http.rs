@@ -1,8 +1,3 @@
-//! Every request a [`Server`] makes, and what counts as OpenCode's answer to it. A redirect is
-//! never followed (OpenCode's API never sends one, so it's a captive portal or a proxy talking),
-//! an error status is read rather than thrown (OpenCode's explanation is in its body), and an
-//! answer only counts when it has the type OpenCode gives it: JSON for its API, a download for a
-//! file's bytes. Anything else is a [`WireError`] that says what answered instead.
 
 use std::{io::Read, time::Duration};
 
@@ -12,21 +7,16 @@ use serde_json::Value;
 use super::Server;
 use crate::wire_error::{WireError, WireKind, explanation, is_json, transport};
 
-/// A response as it came, its body read.
 pub(crate) struct Answer {
     pub status: u16,
     pub content_type: String,
     pub location: Option<String>,
     pub body: Vec<u8>,
-    /// When its headers were in.
     pub first_byte: Instant,
 }
 
-/// Standard inline body budget for multi-message session pages.
 pub(crate) const MESSAGE_INLINE_LIMIT: u64 = 32 << 20;
 
-/// Elevated inline body budget for an explicitly opened single-message fallback (`limit=1` or
-/// `/message/<id>`) carrying many inline screenshot attachments when media refs aren't used.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const SINGLE_MESSAGE_INLINE_LIMIT: u64 = 256 << 20;
 #[cfg(target_arch = "wasm32")]
@@ -37,7 +27,6 @@ fn is_message_route(path: &str) -> bool {
     route.starts_with("/api/session/") && route.split('/').nth(4) == Some("message")
 }
 
-/// Inline reads are bounded *before* JSON decoding, including chunked and decompressed bodies.
 fn inline_limit(path: &str) -> u64 {
     let route = path.split('?').next().unwrap_or(path);
     if route.starts_with("/api/fs/read/") { 16 << 20 }
@@ -45,12 +34,8 @@ fn inline_limit(path: &str) -> u64 {
     else { 64 << 20 }
 }
 
-/// How long an idle kept-alive connection is reused: under the server's own keep-alive (5 s), so
-/// a reused connection is never one the server has already closed.
 const IDLE_REUSE: Duration = Duration::from_secs(4);
 
-/// Whether `base` names this machine, where no proxy belongs: a `HTTP_PROXY` set for the web
-/// would otherwise send the local server's (and a tunnel's) requests away.
 pub(crate) fn loopback(base: &str) -> bool {
     let authority = base.trim().split("://").nth(1).unwrap_or("").split(['/', '?', '#']).next().unwrap_or("");
     let authority = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
@@ -62,8 +47,6 @@ pub(crate) fn loopback(base: &str) -> bool {
     host.eq_ignore_ascii_case("localhost") || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
-/// The agent a server's requests share (connections kept alive between them). A plain `http://`
-/// base (the local server) reads no certificate store (`net_trust::agent_config_for`).
 pub(crate) fn agent_for(base: &str) -> ureq::Agent {
     let config = net_trust::agent_config_for(base).http_status_as_error(false).max_redirects(0).max_idle_age(IDLE_REUSE);
     let config = if loopback(base) { config.proxy(None) } else { config };
@@ -71,14 +54,10 @@ pub(crate) fn agent_for(base: &str) -> ureq::Agent {
 }
 
 impl Server {
-    /// The agent every request of this server shares, made on the first one: on a worker's
-    /// thread, so an `https` server's first use reads the certificate store there, not where the
-    /// server was named.
     pub(crate) fn agent(&self) -> &ureq::Agent {
         self.agent.get_or_init(|| agent_for(&self.base))
     }
 
-    /// One request: `body` sent as JSON when there is one, `timeout` for the whole exchange.
     pub(crate) fn exchange(&self, method: &'static str, path: &str, body: Option<&[u8]>, timeout: Option<Duration>, headers: &[(&str, &str)]) -> Result<Answer, WireError> {
         self.exchange_with_limit(method, path, body, timeout, headers, inline_limit(path))
     }
@@ -100,20 +79,14 @@ impl Server {
         let first_byte = Instant::now();
         let header = |name: &str| resp.headers().get(name).and_then(|v| v.to_str().ok()).map(str::to_owned);
         let (status, content_type, location) = (resp.status().as_u16(), header("content-type").unwrap_or_default(), header("location"));
-        // An error's body is only its explanation: a little of it is enough.
         let length = header("content-length").and_then(|s| s.parse::<u64>().ok());
         let body = if method == "HEAD" {
             Vec::new()
         } else if status >= 300 {
             let mut bytes = Vec::new();
-            // The status remains authoritative even if its explanation is oversized or cut short.
             resp.body_mut().as_reader().take(64 << 10).read_to_end(&mut bytes).ok();
             bytes
         } else if is_message_route(path) && is_json(&content_type) {
-            // An indefinite or large page may be a single enormous tool text string. Probe up to
-            // the inline tool text budget first so giant text outputs still refuse early into
-            // PartialOutput without buffering the whole page, while inline screenshot payloads
-            // proceed cleanly up to `limit`.
             let declared_large = length.is_some_and(|n| n > limit);
             let probe_budget = (2 << 20) + (64 << 10);
             let probe = match length {
@@ -142,16 +115,11 @@ impl Server {
             if length.is_some_and(|n| n > limit) {
                 return Err(fail(WireKind::TooLarge { limit, length }));
             }
-            // ureq enforces the limit on decoded bytes, not just the advertised transfer length.
             resp.body_mut().with_config().limit(limit).read_to_vec().map_err(|e| fail(transport(e)))?
         };
         Ok(Answer { status, content_type, location, body, first_byte })
     }
 
-    /// Reads a session message page with optional `media:` ref negotiation (`explicit_open`) and
-    /// optional elevated single-message body budget (`single_message`) for messages packed with
-    /// inline screenshot results. Speculative background prefetches pass `explicit_open = false`
-    /// so unvisited server locations are never initialized as a side effect of a read.
     pub fn read_message_page(
         &self,
         path: &str,
@@ -173,40 +141,27 @@ impl Server {
         Ok((value, crate::client::ReadTiming { first_byte, bytes, parsing }))
     }
 
-    /// `PATCH path` with `body` as JSON, for the routes that rewrite a document in place: the
-    /// global config (`config.update` at `/api/experimental/config`,
-    /// `packages/protocol/src/groups/config.ts`) and the project's own patches.
     pub fn patch_json(&self, path: &str, body: &Value) -> Result<(), WireError> {
         let bytes = serde_json::to_vec(body).unwrap_or_default();
         self.exchange("PATCH", path, Some(&bytes), Some(Duration::from_secs(20)), &[])?.json("PATCH", path).map(|_| ())
     }
 
-    /// `GET path` of OpenCode's JSON within `timeout`.
     pub fn get_within(&self, path: &str, timeout: Duration) -> Result<Value, WireError> {
         self.get_json(path, None, timeout).map(|(v, _)| v)
     }
 
-    /// Like [`Server::read`], waiting up to `timeout` for the answer.
     pub fn read_within(&self, path: &str, timeout: Duration) -> Result<Value, WireError> {
         self.get_json(path, self.media_refs.then_some(crate::client::MEDIA_CAPABILITY), timeout).map(|(v, _)| v)
     }
 
-    /// Non-speculative message/inbox read for an explicitly opened session: always attaches
-    /// `X-OpenCode-Capabilities: experimental-media-uri` so the server may return `media:<hash>`
-    /// refs instead of multi-megabyte inline payloads (`packages/client/src/solid/data.ts`,
-    /// matching `read_message_page(..., explicit_open = true, ...)`).
     pub fn read_media_refs(&self, path: &str) -> Result<Value, WireError> {
         self.read_media_refs_within(path, Duration::from_secs(15))
     }
 
-    /// Like [`Server::read_media_refs`], waiting up to `timeout` for the answer.
     pub fn read_media_refs_within(&self, path: &str, timeout: Duration) -> Result<Value, WireError> {
         self.get_json(path, Some(crate::client::MEDIA_CAPABILITY), timeout).map(|(v, _)| v)
     }
 
-    /// Reads a session message page with inline payloads (no `media:` ref capability header) for
-    /// self-contained session exports; raises the body budget to `SINGLE_MESSAGE_INLINE_LIMIT`
-    /// when `single_message` is true.
     pub(crate) fn read_inline_page(&self, path: &str, single_message: bool) -> Result<Value, WireError> {
         let limit = if single_message { SINGLE_MESSAGE_INLINE_LIMIT } else { MESSAGE_INLINE_LIMIT };
         self.exchange_with_limit("GET", path, None, Some(Duration::from_secs(60)), &[], limit)?
@@ -214,9 +169,6 @@ impl Server {
             .map(|(v, _, _)| v)
     }
 
-    /// Raw bytes from `path` up to `limit` bytes (for explicit binary viewers such as Office
-    /// documents whose payloads exceed the 16 MiB inline `/api/fs/read/` cap; matches official
-    /// `packages/app/src/workspaces/files/artifact.ts` `MAX_MEDIA_BYTES`).
     pub fn get_bytes_with_limit(&self, path: &str, limit: u64) -> Result<Vec<u8>, WireError> {
         self.exchange_with_limit("GET", path, None, Some(Duration::from_secs(60)), &[], limit)?.bytes("GET", path)
     }
@@ -233,7 +185,6 @@ impl Server {
 }
 
 impl Answer {
-    /// A redirect or an error status as the error it is; `None` for a 2xx.
     fn refusal(&self, method: &'static str, path: &str) -> Option<WireError> {
         let kind = match self.status {
             200..=299 => return None,
@@ -247,7 +198,6 @@ impl Answer {
         Some(WireError::new(method, path, kind))
     }
 
-    /// OpenCode's JSON: a 2xx with a JSON body, or `Value::Null` for its empty answers (`204`).
     pub fn json(self, method: &'static str, path: &str) -> Result<(Value, usize, Instant), WireError> {
         if let Some(e) = self.refusal(method, path) {
             return Err(e);
@@ -265,9 +215,6 @@ impl Answer {
         Ok((value, self.body.len(), parsing))
     }
 
-    /// A file's bytes as OpenCode serves them (`/api/fs/read`, `/api/experimental/media`). OpenCode
-    /// never serves raw bytes as a web page (it sends HTML as `text/plain`), so `text/html` or no
-    /// type at all is someone else's page.
     pub fn bytes(self, method: &'static str, path: &str) -> Result<Vec<u8>, WireError> {
         if let Some(e) = self.refusal(method, path) {
             return Err(e);
@@ -280,7 +227,6 @@ impl Answer {
     }
 }
 
-/// What an answer that isn't OpenCode's was, in words.
 pub(crate) fn kind_of(content_type: &str, empty: bool) -> String {
     match content_type.split(';').next().map(str::trim).unwrap_or("") {
         "" if empty => "an empty answer".to_owned(),

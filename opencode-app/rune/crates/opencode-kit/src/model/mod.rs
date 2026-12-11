@@ -1,6 +1,3 @@
-//! OpenCode's data as this app sees it: projects, sessions and transcripts, parsed leniently
-//! from the server's JSON (`/api/project`, `/api/session`, `/api/session/:id/message`) and
-//! kept current by the same events `/api/event` streams.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -49,14 +46,11 @@ pub use crate::quote::{CommentOrigin, FileComment, NoteComment, PromptComment, Q
 pub struct Project {
     pub id: String,
     pub name: String,
-    /// The project's root folder.
     pub directory: String,
     pub active: i64,
     pub icon: ProjectIcon,
 }
 
-/// The project's `icon`: a discovered image (`url`, usually a data URL), a chosen one
-/// (`override`) or a chosen avatar colour. Empty strings when unset.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ProjectIcon {
     pub url: String,
@@ -69,9 +63,6 @@ impl ProjectIcon {
         ProjectIcon { url: s(&v["url"]), override_url: s(&v["override"]), color: s(&v["color"]) }
     }
 
-    /// The image to show for project `id`, as Desktop picks it (`getProjectAvatarSource`,
-    /// `project-avatar.tsx:78-86`): a chosen image, else none when a colour is chosen, else
-    /// OpenCode's favicon for OpenCode's own repo, else the discovered one.
     pub fn source(&self, id: &str) -> Option<&str> {
         if !self.override_url.is_empty() {
             return Some(&self.override_url);
@@ -86,13 +77,9 @@ impl ProjectIcon {
     }
 }
 
-/// OpenCode's own repo (`project-avatar.tsx:72-76`): its ids hash the origin remote, V1's the
-/// root commit. The repo holds no icon file the server would find, so Desktop names one.
 const OPENCODE_PROJECT_IDS: [&str; 3] =
     ["012780c4098d08caa4ea8c479ed0a4690489f38d", "476fbfe6befa9e63ddd7f9ae71655999a0104256", "4b0ea68d7af9a6031a7ffda7ad66e0cb83315750"];
 
-/// The drawing of `https://opencode.ai/favicon.svg` (`packages/ui/src/assets/favicon/favicon.svg`),
-/// which Desktop loads for those ids: carried here, so it shows on the first frame and offline.
 const OPENCODE_FAVICON: &str = "data:image/svg+xml;utf8,<svg width=\"512\" height=\"512\" viewBox=\"0 0 512 512\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"512\" height=\"512\" fill=\"#131010\"/><path d=\"M320 224V352H192V224H320Z\" fill=\"#5A5858\"/><path fill-rule=\"evenodd\" clip-rule=\"evenodd\" d=\"M384 416H128V96H384V416ZM320 160H192V352H320V160Z\" fill=\"white\"/></svg>";
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -115,7 +102,6 @@ impl Tokens {
             reasoning: n(&v["reasoning"]),
         }
     }
-    /// Tokens in the context window for this step (`packages/schema/src/token-usage.ts:16-18`).
     pub fn context(&self) -> u64 {
         self.input + self.cache_read + self.cache_write + self.output + self.reasoning
     }
@@ -139,12 +125,10 @@ impl ModelRef {
         }
     }
 
-    /// The catalog's key for it: `provider:id` ([`Model::key`]).
     pub fn key(&self) -> String {
         format!("{}:{}", self.provider, self.id)
     }
 
-    /// "claude-opus-5-5" → "Claude Opus 5.5".
     pub fn display(&self) -> String {
         let mut out = Vec::new();
         let parts: Vec<&str> = self.id.split('-').collect();
@@ -185,45 +169,27 @@ pub struct SessionInfo {
     pub updated: i64,
     pub model: ModelRef,
     pub cost: f64,
-    /// When the session last went idle and when someone last viewed it (`time.idle`,
-    /// `time.viewed`): unread while it went idle after the last view.
     pub idle: Option<i64>,
     pub viewed: Option<i64>,
-    /// When its latest run started (`time.busy`).
     pub busy: Option<i64>,
-    /// The session's agent, when it was created (`time.created`), and how its last run ended
-    /// (`outcome`: "succeeded", "failed", "interrupted").
     pub agent: String,
     pub created: i64,
     pub outcome: Option<String>,
-    /// The message a staged revert rewinds to (`revert.messageID`): it and everything after it is hidden.
     pub revert: Option<String>,
-    /// When it was archived (`time.archived`).
     pub archived: Option<i64>,
-    /// The session's `metadata`, which the server copies onto every child it starts.
     pub metadata: Value,
-    /// Whether a desktop holds the session's browser.
     pub browser: BrowserGrant,
 }
 
-/// Whether a desktop holds a session's browser: the server writes a grant into the session's
-/// `permissions` (`browser` `*` `allow`) while a desktop is attached to it and revokes it when
-/// that attachment ends (`packages/plugin-browser/src/connection.ts`; event `session.permissions`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BrowserGrant {
-    /// Details this window has not read from the server (a saved row, a placeholder): they say
-    /// nothing about a grant (`packages/gui-plugins/src/browser/prompt-gate.ts` `unheld`).
     #[default]
     Unread,
-    /// A desktop is attached: this window or another.
     Held,
-    /// No desktop is attached.
     Free,
 }
 
 impl BrowserGrant {
-    /// What a session's `permissions`, as the server sends them, say: it leaves them out of a
-    /// session that has none.
     pub fn of(permissions: &Value) -> Self {
         let grant = |rule: &Value| rule["action"] == "browser" && rule["resource"] == "*" && rule["effect"] == "allow";
         if permissions.as_array().is_some_and(|rules| rules.iter().any(grant)) { Self::Held } else { Self::Free }
@@ -231,14 +197,11 @@ impl BrowserGrant {
 }
 
 impl SessionInfo {
-    /// `metadata.seerProject`: the project session this one is, or was started under, and when
-    /// it was marked.
     pub fn seer_project(&self) -> Option<(&str, i64)> {
         let m = &self.metadata["seerProject"];
         Some((m["id"].as_str()?, m["since"].as_i64()?))
     }
 
-    /// When it was last active: `time.updated`, else `time.created` (`updated ?? created`).
     pub fn active_ms(&self) -> i64 {
         if self.updated > 0 { self.updated } else { self.created }
     }
@@ -260,33 +223,23 @@ pub enum ToolStatus {
 pub enum Part {
     Text { text: String },
     Reasoning { text: String, started: i64, completed: Option<i64> },
-    /// `files`: what the tool returned besides text, such as the image a `read` loaded.
-    /// `metadata`: the tool's own state (a subagent call's `sessionID`).
-    /// A failed call keeps its error there too: see [`tool_error`]; and when it began running:
-    /// see [`tool_ran`].
     Tool { id: String, name: String, status: ToolStatus, title: String, input: Value, files: Vec<Attachment>, metadata: Value },
 }
 
-/// The child session a subagent call runs in, once the call names it.
 pub fn subagent_session<'a>(input: &'a Value, metadata: &'a Value) -> Option<&'a str> {
     metadata["sessionID"].as_str().or_else(|| input["sessionID"].as_str()).filter(|s| !s.is_empty())
 }
 
-/// A message's model (`{ id, providerID, variant }`), when it names one.
 pub(super) fn model_of(v: &Value) -> Option<ModelRef> {
     let m = ModelRef::parse(v);
     (!m.id.is_empty() || !m.provider.is_empty()).then_some(m)
 }
 
-/// User messages' creation times, by message id, as [`user_files`] keeps their files.
 fn user_created_store() -> &'static Mutex<HashMap<String, i64>> {
     static STORE: OnceLock<Mutex<HashMap<String, i64>>> = OnceLock::new();
     STORE.get_or_init(Default::default)
 }
 
-/// What the stores beside `Message::User` keep by message id (its files, creation times, mentions,
-/// path attachments, comments), kept only for the messages `keep` names: an app that lets go of a
-/// transcript calls it, so those go too. A message parsed again fills them again.
 pub fn retain_user_messages(keep: &dyn Fn(&str) -> bool) {
     let mut dropped = attachment::retain_user_files(keep);
     {
@@ -299,17 +252,14 @@ pub fn retain_user_messages(keep: &dyn Fn(&str) -> bool) {
     crate::quote::retain_user_comments(keep);
     dropped |= inbox::retain_inbox_payloads(keep);
     if dropped {
-        // What was let go of a projection may have read: it projects again.
         extras_changed();
     }
 }
 
-/// When user message `id` was sent (ms), once known: a reply's duration runs from it.
 pub fn user_created(id: &str) -> Option<i64> {
     user_created_store().lock().unwrap_or_else(PoisonError::into_inner).get(id).copied()
 }
 
-/// Records when user message `id` was sent (ms).
 pub fn set_user_created(id: &str, at: i64) {
     user_created_store().lock().unwrap_or_else(PoisonError::into_inner).insert(id.to_owned(), at);
 }
@@ -319,17 +269,11 @@ pub fn set_user_created(id: &str, at: i64) {
 pub enum Message {
     User { id: String, text: String },
     Assistant(Assistant),
-    /// A shell command run from the composer (`!`): `text` reads `$ command`, `failed` when it
-    /// timed out or exited non-zero, and `step` holds it as the `shell` call Desktop draws it as
-    /// (`SessionShellMessage`): its command, output and how it ended (see [`shell_message`]).
     Note { id: String, text: String, failed: bool, step: Box<Assistant> },
     Compaction(Compaction),
-    /// A switched agent or model, a move, updated instructions, a restart.
     Notice(Notice),
 }
 
-/// Provider-supplied phase label on an assistant text part (`content.native.phase`,
-/// anomalyco/opencode#64917): takes precedence over tool order when grouping commentary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TextPhase {
     Commentary,
@@ -351,30 +295,17 @@ pub struct Assistant {
     pub id: String,
     pub completed: Option<i64>,
     pub parts: Vec<Part>,
-    /// Optional provider `native.phase` labels by `parts` index (empty unless the provider sent one).
     pub text_phases: Vec<(usize, TextPhase)>,
     pub cost: f64,
-    /// What the step reported as it finished (`tokens`); none while it streams, or when it
-    /// ended without them.
     pub tokens: Option<Tokens>,
     pub error: Option<String>,
-    /// The error's details, beside its message in `error`.
     pub failure: Option<StepError>,
-    /// The server is waiting to try this step again.
     pub retry: Option<Retry>,
-    /// When it started, or 0 when unknown.
     pub created: i64,
-    /// When the provider streamed its first output token (`time.firstToken`); none before then,
-    /// or for steps recorded before the server kept it.
     pub first_token: Option<i64>,
-    /// When the provider's response body ended (`time.streamed`), before its tools ran.
     pub streamed: Option<i64>,
-    /// The model that ran it (`model` in `/api` and `session.step.started`), as Desktop's reply
-    /// footer names it; `None` until known.
     pub model: Option<ModelRef>,
-    /// The agent that ran it, as the footer names it when agents are shown.
     pub agent: Option<String>,
-    /// The files the step changed, by path (`snapshot.files`), for its turn's Changed files.
     pub changed: Vec<String>,
 }
 
@@ -407,7 +338,6 @@ pub(super) fn s(v: &Value) -> String {
     v.as_str().unwrap_or("").to_owned()
 }
 
-/// A JSON array's strings.
 pub(super) fn strings(v: &Value) -> Vec<String> {
     v.as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_owned)).collect()
 }

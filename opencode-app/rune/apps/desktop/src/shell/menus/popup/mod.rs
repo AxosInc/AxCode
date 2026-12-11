@@ -1,4 +1,3 @@
-//! Desktop host adapter for [`opencode_ui::popup`].
 
 pub mod context;
 
@@ -17,7 +16,6 @@ pub use opencode_ui::popup::{
     dismiss, key, menu_button, open, open_drawn, open_searchable, open_with_field, poll, view,
 };
 
-/// `menu` as a drawn surface, row `active` lit (specialized to [`App`] for storybook previews).
 pub fn surface(p: &Pal, menu: &Menu, active: Option<usize>) -> El {
     opencode_ui::popup::surface::<App>(p, menu, active)
 }
@@ -79,10 +77,6 @@ impl opencode_ui::popup::PopupHost for App {
     }
 }
 
-/// Whether any Rune modal (`.modal` / `.modal_tx`) is currently mounted in an overlay layer below
-/// `CHROME_POPUP` (dialogs, media lightboxes, tool details, model picker dialogs, and confirmation
-/// prompts). Excludes full-page Settings, which is tracked on `kernel.overlays` for Escape
-/// handling but does not mount a Rune modal element.
 pub(crate) fn modal_open_below_popup(s: &App) -> bool {
     use crate::pickers::PickerHost as _;
     s.kernel.overlays.entries().iter().any(|e| e.id != crate::settings::OVERLAY_ID)

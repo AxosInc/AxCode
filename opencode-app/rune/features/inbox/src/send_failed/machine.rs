@@ -1,4 +1,3 @@
-//! Thin adapter over `opencode_runtime::machines::send_failed` for [`super::Sent`].
 
 use rune::machine::Effects;
 

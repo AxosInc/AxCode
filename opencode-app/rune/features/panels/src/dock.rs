@@ -1,4 +1,3 @@
-//! The bottom pane across the session screen (`SessionPane::Bottom`), and the inset it reserves.
 
 use rune::{Cursor, Cx, Drag, El, Phase, Tx, col};
 use opencode_ui::palette::{Elevate as _, Pal};
@@ -11,9 +10,6 @@ use crate::tabs::session_tab_pane;
 use crate::view::{SIDE_SPRING, pane_box};
 use crate::width::bottom_height;
 
-/// Pinned tabs always live at the side (`resolve_side_region_now`). A bottom tab must
-/// therefore be stored in that pane, or be a New tab in it. Only ask providers then;
-/// an empty dock doesn't need the Review file count or a terminal's title.
 pub fn bottom_has_candidate(host: &dyn PanelsHost) -> bool {
     let Some(id) = host.panel_session_id() else { return false };
     let side = host.side();
@@ -24,9 +20,6 @@ pub fn bottom_has_candidate(host: &dyn PanelsHost) -> bool {
         })
 }
 
-/// Extra bottom inset reserved inside `window` when the bottom pane is open, so `panel` and
-/// `side-column` sit cleanly above it without changing `window/panel`'s element path. `reg` is the
-/// routed session's side region, resolved once per view for this and [`bottom_dock`].
 pub fn bottom_reserve_height(host: &dyn PanelsHost, reg: Option<&ResolvedRegion>) -> f32 {
     if host.active_session_id().is_none() || host.settings_open() {
         return 0.0;
@@ -45,12 +38,10 @@ pub fn bottom_reserve_height(host: &dyn PanelsHost, reg: Option<&ResolvedRegion>
     0.0
 }
 
-/// The tallest a drag takes the bottom pane: 70% of the window (`window.innerHeight * 0.7`).
 fn bottom_pane_max<H: PanelsHost + 'static>(host: &H, cx: &Cx<H>) -> f32 {
     (cx.layout_size("zoom").map_or(820.0 / host.zoom(), |[_, h]| h) * 0.7).round()
 }
 
-/// The bottom pane across the session screen, while any tab is in it.
 pub fn bottom_dock<H: PanelsHost + 'static>(
     host: &H,
     reg: Option<&ResolvedRegion>,
@@ -89,7 +80,6 @@ pub fn bottom_dock<H: PanelsHost + 'static>(
         .grow(1.0)
         .min_h(0.0)
         .clip_rounded(10.0)
-        // The dock spans the window past the sidebar, 8 in from each side.
         .child(pane_box(host, p, reg, SessionPane::Bottom, (pane_w, h), cx.env().scale, false).grow(1.0).min_h(0.0));
 
     let card = col()
@@ -103,8 +93,6 @@ pub fn bottom_dock<H: PanelsHost + 'static>(
         .on_press(|s: &mut H| focus_bottom_pane(s))
         .child(body);
 
-    // Hidden rather than unmounted, so its terminals keep their screens (`screen.tsx:544`); its
-    // height flies shut and open on the side region's spring.
     let outer = col()
         .key("bottom-dock")
         .w_full()

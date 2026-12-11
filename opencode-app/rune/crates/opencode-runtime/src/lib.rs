@@ -1,8 +1,3 @@
-//! Headless runtime primitives and explicit state machines shared across OpenCode Rune hosts.
-//!
-//! Kept strictly free of UI widgets, `rune::El`/`Cx`/`Color`, `session-view`, and storage
-//! backends so desktop, web (`wasm32`), and embedded hosts can share the exact same domain
-//! transitions and multi-server runtime structures.
 
 #![forbid(unsafe_code)]
 

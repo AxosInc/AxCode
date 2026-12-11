@@ -1,5 +1,3 @@
-//! Explicit state machine, strict URL policy, and kernel-slot storage for plugin-owned
-//! embedded web surfaces (`Embeds` service and `ui.embed`).
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
@@ -11,18 +9,12 @@ use rune::time::Instant;
 use opencode_plugin_runtime::js::map;
 use rune_psychoscript::{Completer, Data};
 
-/// Upper bound for inline HTML or `data:text/html` payloads (4 MiB).
 pub const MAX_INLINE_HTML_BYTES: usize = 4 * 1024 * 1024;
-/// Maximum concurrent live embeds a single plugin may hold in one window.
 pub const MAX_EMBEDS_PER_PLUGIN: usize = 16;
 
-/// Validated embed navigation target.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EmbedTarget {
-    /// Allowed web URL (`https://`, loopback `http://`, or `about:blank`).
     Url(String),
-    /// Inline HTML document (from `opts.html` or `data:text/html`), rendered on an isolated
-    /// `about:blank` document via `Runtime.evaluate`.
     Html { display_url: String, html: String },
 }
 
@@ -42,12 +34,9 @@ impl EmbedTarget {
     }
 }
 
-/// Explicit lifecycle phase for one plugin-owned embedded web surface.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EmbedPhase {
-    /// Host build/platform has no live web embed engine (e.g. non-engine build or `wasm32`).
     Unavailable { url: String, title: String, reason: String },
-    /// Navigation or inline HTML injection in progress.
     Loading {
         tab_id: u64,
         url: String,
@@ -57,7 +46,6 @@ pub enum EmbedPhase {
         can_go_back: bool,
         can_go_forward: bool,
     },
-    /// Document loaded and interactive.
     Ready {
         tab_id: u64,
         url: String,
@@ -66,7 +54,6 @@ pub enum EmbedPhase {
         can_go_back: bool,
         can_go_forward: bool,
     },
-    /// Last navigation was refused by URL policy or failed to load.
     Error {
         tab_id: Option<u64>,
         url: String,
@@ -75,7 +62,6 @@ pub enum EmbedPhase {
         can_go_back: bool,
         can_go_forward: bool,
     },
-    /// Closed by the plugin, engine teardown, or plugin dispose/reload.
     Closed,
 }
 
@@ -136,7 +122,6 @@ impl EmbedPhase {
         }
     }
 
-    /// Fast read-only equality check against an engine tab snapshot to avoid per-poll clones.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn matches_engine(
         &self,
@@ -217,7 +202,6 @@ impl EmbedPhase {
     }
 }
 
-/// Inputs driving [`step`].
 #[derive(Clone, Debug)]
 pub enum EmbedEvent {
     Navigate(EmbedTarget),
@@ -245,7 +229,6 @@ pub enum EmbedEvent {
     EngineClosed,
 }
 
-/// Side effects emitted by [`step`] for the host to execute.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EmbedEffect {
     NavigateTab { tab_id: u64, url: String },
@@ -256,7 +239,6 @@ pub enum EmbedEffect {
     EmitChanged,
 }
 
-/// Pure transition function for [`EmbedPhase`].
 pub fn step(phase: &mut EmbedPhase, event: EmbedEvent) -> Vec<EmbedEffect> {
     let mut effects = Vec::new();
     match event {
@@ -323,9 +305,6 @@ pub fn step(phase: &mut EmbedPhase, event: EmbedEvent) -> Vec<EmbedEffect> {
             EmbedPhase::Ready { tab_id, url, title, inline_html, can_go_back, can_go_forward } => {
                 let tid = *tab_id;
                 if let Some(html) = inline_html.clone() {
-                    // Navigate back to a fresh `about:blank` realm before re-injecting inline HTML
-                    // so top-level `let`/`const` declarations never collide and disconnected
-                    // sidecars wait cleanly for readiness.
                     *phase = EmbedPhase::Loading {
                         tab_id: tid,
                         url: url.clone(),
@@ -404,9 +383,6 @@ pub fn step(phase: &mut EmbedPhase, event: EmbedEvent) -> Vec<EmbedEffect> {
             effects.push(EmbedEffect::EmitChanged);
         }
         EmbedEvent::EngineSync { url, title, loading, can_go_back, can_go_forward, error } => {
-            // Enforce embed URL policy on engine-reported navigations too (redirects, meta
-            // refresh, `location.href`, or link clicks to disallowed non-loopback http:// or
-            // banned schemes are reset to `about:blank` and reported as `Error`).
             let is_inline_blank = matches!(
                 phase,
                 EmbedPhase::Loading { pending_html: Some(_), .. } | EmbedPhase::Ready { inline_html: Some(_), .. }
@@ -573,7 +549,6 @@ fn pick_title(existing: &str, engine_title: &str) -> String {
     }
 }
 
-/// Validates an inline HTML document for `Embeds:CreateAsync({ html = ... })`.
 pub fn validate_inline_html(html: &str) -> Result<EmbedTarget, String> {
     if html.len() > MAX_INLINE_HTML_BYTES {
         return Err(format!("Inline HTML exceeds maximum size of {MAX_INLINE_HTML_BYTES} bytes"));
@@ -581,7 +556,6 @@ pub fn validate_inline_html(html: &str) -> Result<EmbedTarget, String> {
     Ok(EmbedTarget::Html { display_url: "about:srcdoc".to_owned(), html: html.to_owned() })
 }
 
-/// Enforces `browser-policy` URL safety for plugin embeds.
 pub fn validate_embed_url(raw: &str) -> Result<EmbedTarget, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("about:blank") {
@@ -676,7 +650,6 @@ fn percent_decode_utf8(raw: &str) -> Result<String, String> {
     String::from_utf8(out).map_err(|_| "data:text/html payload must be valid UTF-8.".to_owned())
 }
 
-/// One plugin-owned embed entry.
 pub struct EmbedEntry {
     pub plugin_id: Rc<str>,
     pub vm_id: Option<u64>,
@@ -690,7 +663,6 @@ pub struct EmbedEntry {
     pub next_msg_poll: Option<Instant>,
 }
 
-/// One in-flight `Embeds:EvalAsync`, `CaptureAsync`, HTML injection, or message-drain CDP request.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub struct PendingEmbedCdp {
     pub embed_id: String,
@@ -707,10 +679,8 @@ pub enum PendingEmbedCdpKind {
     DrainMessages,
 }
 
-/// One inbound `Embeds.Message` payload queued for delivery: `(plugin_id, vm_id, embed_id, payload)`.
 pub type InboundEmbedMessage = (Rc<str>, Option<u64>, String, Data);
 
-/// Explicit timer-arming state for embed CDP/bridge poll deadlines so each deadline is scheduled once.
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EmbedWake {
@@ -737,7 +707,6 @@ impl EmbedWake {
     }
 }
 
-/// Kernel slot holding every plugin-owned embed for one window (zero fields on `struct App`).
 #[derive(Default)]
 pub struct PluginEmbeds {
     pub next_id: u64,
@@ -746,13 +715,8 @@ pub struct PluginEmbeds {
     pub tab_to_embed: HashMap<u64, String>,
     pub pending_cdp: HashMap<u64, PendingEmbedCdp>,
     pub inbound_messages: Vec<InboundEmbedMessage>,
-    /// Active `Embeds.Message` listener counts per `(plugin_id, vm_id)` (zero when disconnected).
     pub message_listeners: RefCell<HashMap<(Rc<str>, u64), usize>>,
-    /// Embed `tab_id`s rendered by each plugin surface (`"{plugin}:{surface}" -> tab_ids`),
-    /// updated only when the render script executes (not on memo hits).
     pub surface_embeds: RefCell<HashMap<(Rc<str>, String), Vec<u64>>>,
-    /// Embed tab that most recently received a click in this window (for IME without clobbering
-    /// `BrowserHost::focused_tab`).
     pub focused_embed_tab: Option<u64>,
     #[cfg(not(target_arch = "wasm32"))]
     pub poll_wake: Cell<EmbedWake>,
@@ -790,5 +754,4 @@ impl PluginEmbeds {
     }
 }
 
-/// Per-window kernel state slot for plugin-owned embeds.
 pub static EMBEDS: opencode_kernel::Slot<PluginEmbeds> = opencode_kernel::Slot::new();

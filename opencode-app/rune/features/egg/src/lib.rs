@@ -1,15 +1,3 @@
-//! The new-session page's Easter egg, as Desktop's (`new-session/wordmark*`, `pin-board*`,
-//! `brick-breaker*`, `pin-sound.ts`): something lives in the top counter of the wordmark's final
-//! "e". Its eyes peek out when the pointer comes near; pulling it out pops every letter into a 3D
-//! board of 800 pins that lean toward the pointer and fly when knocked; dropping the lodger on the
-//! composer plays Brick Breaker with the pins as bricks; carrying it back into the "e" packs the
-//! board away.
-//!
-//! Nothing of it runs, allocates or draws until the pointer comes near the "e": the page's
-//! wordmark is the plain one (`view::logo_at`), and `Egg::live` is `None`. While it moves, the
-//! frames step here (`poll`) and draw in the compositor (`gpu.rs`) without rebuilding the view; at
-//! rest it asks for no frame, and once the lodger is back in the "e" with its eyes closed,
-//! everything is let go.
 
 pub mod brick;
 mod draw;
@@ -32,7 +20,6 @@ use pins::Pins;
 use pins::draw::{Colors, Quads, Scratch};
 use wordmark::{Event, State};
 
-/// Host state and callbacks required by the new-session Easter egg.
 pub trait EggHost: opencode_kernel::AppEnv {
     fn egg(&self) -> &Egg;
     fn egg_mut(&mut self) -> &mut Egg;
@@ -46,22 +33,14 @@ pub(crate) fn arg(name: &str) -> Option<String> {
     a.iter().position(|x| x == name).and_then(|i| a.get(i + 1).cloned())
 }
 
-/// The egg, or nothing at all.
 #[derive(Default)]
 pub struct Egg {
     pub live: Option<Box<Live>>,
-    /// The page's geometry from its last build, for the palette's way in before the egg is out.
     pub rest: Cell<Geo>,
-    /// The egg has come out once in this run: from then the palette offers its game.
     pub found: bool,
-    /// The window is off screen (minimised, hidden or covered whole): Desktop's frame loops stop
-    /// with `requestAnimationFrame`, and so do the egg's.
     pub off_screen: bool,
 }
 
-/// The window went off screen or came back (`App::on_visibility`). Back, the egg carries on from
-/// where its clock is, as Desktop's loops do: timed moves land where they'd be, physics takes one
-/// clamped step.
 pub fn visibility(s: &mut dyn EggHost, shown: bool, tx: &mut Tx) {
     let egg = s.egg_mut();
     egg.off_screen = !shown;
@@ -70,26 +49,17 @@ pub fn visibility(s: &mut dyn EggHost, shown: bool, tx: &mut Tx) {
     }
 }
 
-/// Where things are on the page, in the new-session panel's points, as the last layout put them.
-/// The view writes it; the egg reads it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Geo {
-    /// The panel's origin in the window, and its size.
     pub panel: [f64; 4],
-    /// The wordmark's box.
     pub logo: [f64; 4],
-    /// The composer's box and its corner radius.
     pub composer: Option<[f64; 4]>,
-    /// The composer and its tray together (the drop hint's box).
     pub wrap: Option<[f64; 4]>,
     pub radius: f64,
-    /// The page is dark: the pins and the lodger take its colours.
     pub dark: bool,
 }
 
 impl Geo {
-    /// The lodger's stage: the 78x14 whole-point pitch footprint, its origin rounded in the panel
-    /// (`fitStage`).
     pub fn stage(&self) -> Stage {
         let [x, y, w, h] = self.logo;
         let pitch = (w / 78.0).round().max(3.0);
@@ -97,13 +67,10 @@ impl Geo {
     }
 }
 
-/// Idle-or-running animation frame loop shared by the pin board and lodger (`wanted` + `last`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum FrameLoop {
     #[default]
     Idle,
-    /// Running; `last` is the previous frame timestamp (`now - 1/60` on wake so the first frame
-    /// steps by one 60 Hz tick when run at `now`).
     Running { last: f64 },
 }
 
@@ -139,7 +106,6 @@ impl FrameLoop {
     }
 }
 
-/// The pin board while it's mounted, with what it draws.
 pub struct Board {
     pub pins: Pins,
     pub colors: Colors,
@@ -150,7 +116,6 @@ pub struct Board {
     frames: FrameLoop,
 }
 
-/// The shimmer across the flat wordmark when it shows again (`wordmark-shimmer`, 800 ms).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Shimmer {
     Off,
@@ -171,22 +136,13 @@ pub struct Live {
     game_asks: Vec<brick::Ask>,
     cues: Vec<sound::Sound>,
     pub shimmer: Shimmer,
-    /// The composer's drop hint, 0 to 1 on its curve (wordmark.css:31-37), as the view's
-    /// transition runs it: where the composer is when the game takes its box.
     sink: ease::Tween,
-    /// The flat wordmark showed last frame (its shimmer runs each time it comes back).
     flat_shown: bool,
-    /// What the page around the egg shows, which the view reads.
     pub page: Page,
-    /// The last frame's clock, which the compositor draws at.
     pub clock: f64,
-    /// The keyboard's way in, playing the pointer's part.
     auto: Auto,
 }
 
-/// The palette's Play Brick Breaker: the egg played as a pointer would, one step a frame. It
-/// pulls the lodger out of the `e` (`Pull`), waits for it to perch (`Perch`), then carries it
-/// onto the composer from where it perched (`Carry`) and lets go there.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum Auto {
     #[default]
@@ -196,23 +152,16 @@ enum Auto {
     Carry { from: [f64; 2], step: u8 },
 }
 
-/// The pull's and the carry's frames: as long as a quick drag's.
 const PULL: u8 = 12;
 const CARRY: u8 = 18;
 
-/// What the egg changes on the page around it: Desktop sets these on the DOM.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Page {
-    /// The composer and its tray fade out for the game (160 ms ease-out), and the tip (200 ms).
     pub composer_hidden: bool,
-    /// The pointer hides over the panel while the paddle plays.
     pub cursor_hidden: bool,
-    /// Who draws the flat wordmark.
     pub flat: Flat,
 }
 
-/// The flat wordmark: the page's own still one, the egg's while its letters move, fade or
-/// shimmer, or none while the pin board stands in for it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Flat {
     #[default]
@@ -247,7 +196,6 @@ impl Live {
         }
     }
 
-    /// Runs the lodger's `f` with a sender, then mounts or drops the pin board as the state asks.
     fn with_lodger<T>(&mut self, now: f64, f: impl FnOnce(&mut Lodger, &mut Sender) -> T) -> T {
         let mut sender = Sender { state: &mut self.state, asks: &mut self.asks };
         let out = f(&mut self.lodger, &mut sender);
@@ -255,8 +203,6 @@ impl Live {
         out
     }
 
-    /// The pin board is mounted from the moment the lodger pops it out until the last pin slots
-    /// back into the "e" (`selectPinBoard`), and closes while the lodger packs it.
     fn sync(&mut self, now: f64) {
         match wordmark::pin_board(self.state) {
             Some(sel) => {
@@ -289,7 +235,6 @@ impl Live {
         }
     }
 
-    /// Nothing moves, nothing is out and the eyes are shut: the egg can go.
     fn spent(&self) -> bool {
         self.state == State::Hidden && self.lodger.c.eyes == 0.0 && !self.lodger.frames.is_running() && self.board.is_none() && self.game.is_none() && self.shimmer == Shimmer::Off && self.lodger.blink == lodger::Blink::Open
     }
@@ -301,7 +246,6 @@ impl Board {
     }
 }
 
-/// The pin board's theme colours (`readColors`): the panel's `bg-base` and the icon tokens.
 fn colors(dark: bool) -> Colors {
     let t = |name: &str, fallback: [f64; 3]| {
         opencode_ui::palette::token(dark, name).map_or(fallback, |c| [c.r, c.g, c.b].map(|v| (f64::from(rune::color::srgb_encode(v)) * 255.0).round()))
@@ -315,12 +259,8 @@ fn colors(dark: bool) -> Colors {
     )
 }
 
-/// The egg's frames: the lodger, the pin board and the game, each stepping on the frame's time,
-/// and the sounds they ask for. True when the view must run again.
 pub fn poll(s: &mut dyn EggHost, now: f64, tx: &mut Tx) -> bool {
     let started = tracing().then(rune::time::Instant::now);
-    // Only a window with a person at it plays (as the app's other sounds), unless a capture asks.
-    // Desktop's sounds also wait while the page is hidden (`audio()`: `document.hidden`).
     let sounds = s.interface_sounds() && (s.persists() || sound::capturing()) && !s.egg().off_screen;
     sound::enable(sounds);
     if sound::tick(now) {
@@ -356,8 +296,6 @@ pub fn poll(s: &mut dyn EggHost, now: f64, tx: &mut Tx) -> bool {
     if live.lodger.frames.is_running() {
         live.with_lodger(now, |l, s| l.frame(now, s));
     }
-    // Desktop's lodger `render` ends by starting the blink timer when it's idle (`wordmark.tsx:396`):
-    // in its own frame, before the board's.
     if matches!(live.state, State::Idle { .. }) {
         live.lodger.schedule_blink(live.state, now, &mut live.rng);
     }
@@ -375,8 +313,6 @@ pub fn poll(s: &mut dyn EggHost, now: f64, tx: &mut Tx) -> bool {
         let keep_running = !b.pins.settled(now);
         b.frames.step(FrameLoopEvent::EndFrame { now, keep_running });
     }
-    // The flat wordmark's shimmer runs each time it shows again (a CSS animation restarts when
-    // `display` comes back); never on the page's first show.
     live.sink.set(if wordmark::drop_over(live.state) { 1.0 } else { 0.0 }, now, 0.26, view::SINK);
     let flat = wordmark::flat_visible(live.state);
     if flat && !live.flat_shown && !live.lodger.still {
@@ -399,7 +335,6 @@ pub fn poll(s: &mut dyn EggHost, now: f64, tx: &mut Tx) -> bool {
             Ask::FocusComposer => focus = true,
         }
     }
-    // Asked for (and their numbers drawn) where they happened; played together at the frame's end.
     for s in live.cues.drain(..) {
         sound::play(s, now);
     }
@@ -421,7 +356,6 @@ pub fn poll(s: &mut dyn EggHost, now: f64, tx: &mut Tx) -> bool {
         gpu::set_animating(false);
         return true;
     }
-    // Brick Breaker gave the keyboard back (`focus.composer`).
     if focus {
         s.focus_composer();
     }
@@ -429,11 +363,9 @@ pub fn poll(s: &mut dyn EggHost, now: f64, tx: &mut Tx) -> bool {
 }
 
 thread_local! {
-    /// `--egg-trace`'s cost columns: this frame's poll and the last GPU prepare, in µs.
     pub static COST: Cell<[f64; 2]> = const { Cell::new([0.0; 2]) };
 }
 
-/// A proof run is tracing the egg (`--egg-trace`).
 pub fn tracing() -> bool {
     thread_local! {
         static ON: bool = arg("--egg-trace").is_some();
@@ -448,7 +380,6 @@ fn memory_stats() -> (i64, u64) {
 #[cfg(target_arch = "wasm32")]
 fn memory_stats() -> (i64, u64) { (0, 0) }
 
-/// `--egg-trace`: the process's memory as the egg wakes and once it has gone.
 pub(crate) fn mark(what: &str, now: f64) {
     if !tracing() {
         return;
@@ -457,8 +388,6 @@ pub(crate) fn mark(what: &str, now: f64) {
     eprintln!("egg memory {what} t={now:.3} heap={heap} footprint={footprint}");
 }
 
-/// `--egg-trace <file>`: one JSON line per frame of what the egg drew, as the harness reads
-/// Desktop's DOM for the same frame, so the two can be compared number by number.
 fn trace(live: &Live, now: f64) {
     use std::io::Write;
     thread_local! {
@@ -509,7 +438,6 @@ fn game_asks(live: &mut Live, now: f64, tx: &mut Tx) {
         }
     }
     if done {
-        // The HUD is drawn, not read: the reader hears the score as the game ends.
         if let Some(g) = live.game.as_deref() {
             tx.announce(opencode_i18n::t!("rune.egg.over", score = g.score), rune::LiveRegion::Polite);
         }
@@ -519,16 +447,12 @@ fn game_asks(live: &mut Live, now: f64, tx: &mut Tx) {
     }
 }
 
-/// The game mounts as the lodger lands on the composer (`selectBrickBreaker`): the composer fades
-/// and its focus goes, the pins hurry home, and the ball starts where the lodger is.
 fn start_game(live: &mut Live, now: f64, tx: &mut Tx) {
     if live.game.is_some() || !wordmark::brick_breaker(live.state) {
         return;
     }
     let geo = live.geo.get();
     let Some(c) = geo.composer else { return };
-    // The composer as drawn: sunk under the lodger by however far its hint has run (Desktop
-    // reads the form's transformed rect).
     let p = live.sink.value(now);
     let [cx, cy] = geo.wrap.map_or([c[0] + c[2] / 2.0, c[1] + c[3] / 2.0], |w| [w[0] + w[2] / 2.0, w[1] + w[3] / 2.0]);
     let s = 1.0 - 0.015 * p;
@@ -540,14 +464,10 @@ fn start_game(live: &mut Live, now: f64, tx: &mut Tx) {
         b.wake(now);
     }
     live.page.composer_hidden = true;
-    // The composer's focus goes (`wrap.inert`); the game's surface takes the keys.
     tx.focus("egg-game", false);
 }
 
-// Input, from the page's elements (`view.rs`). Points are the panel's.
 
-/// The pointer moved over the "e"'s reach or the grip, the egg not necessarily out yet: it wakes
-/// once the eyes would show.
 pub fn pointer_move_at(s: &mut dyn EggHost, geo: Geo, x: f64, y: f64, tx: &mut Tx) {
     if s.egg().live.is_none() {
         if !gpu::on_gpu() {
@@ -567,7 +487,6 @@ pub fn pointer_move_at(s: &mut dyn EggHost, geo: Geo, x: f64, y: f64, tx: &mut T
     pointer_move(s, x, y, tx);
 }
 
-/// The pointer moved over the panel.
 pub fn pointer_move(s: &mut dyn EggHost, x: f64, y: f64, tx: &mut Tx) {
     let now = tx.clock();
     let Some(live) = s.egg_mut().live.as_deref_mut() else { return };
@@ -585,8 +504,6 @@ pub fn pointer_move(s: &mut dyn EggHost, x: f64, y: f64, tx: &mut Tx) {
     }
 }
 
-/// The pointer came into the panel: the board takes its first point as where it was too, so
-/// the entry adds no speed (`onEnter`); the next move gives it.
 pub fn pointer_entered(s: &mut dyn EggHost, tx: &mut Tx) {
     let Some(live) = s.egg_mut().live.as_deref_mut() else { return };
     if let Some(b) = live.board.as_deref_mut() {
@@ -597,7 +514,6 @@ pub fn pointer_entered(s: &mut dyn EggHost, tx: &mut Tx) {
     tx.live_only();
 }
 
-/// The pointer left the panel.
 pub fn pointer_leave(s: &mut dyn EggHost, tx: &mut Tx) {
     let now = tx.clock();
     let Some(live) = s.egg_mut().live.as_deref_mut() else { return };
@@ -611,7 +527,6 @@ pub fn pointer_leave(s: &mut dyn EggHost, tx: &mut Tx) {
     tx.live_only();
 }
 
-/// A press on the grip: the lodger is grabbed.
 pub fn grab_at(s: &mut dyn EggHost, geo: Geo, x: f64, y: f64, tx: &mut Tx) {
     let now = tx.clock();
     if s.egg().live.is_none() {
@@ -629,7 +544,6 @@ pub fn grab_at(s: &mut dyn EggHost, geo: Geo, x: f64, y: f64, tx: &mut Tx) {
     }
 }
 
-/// The grip was let go (or the press was taken away).
 pub fn release(s: &mut dyn EggHost, tx: &mut Tx) {
     let now = tx.clock();
     let Some(live) = s.egg_mut().live.as_deref_mut() else { return };
@@ -638,7 +552,6 @@ pub fn release(s: &mut dyn EggHost, tx: &mut Tx) {
     tx.wake_after(Duration::ZERO);
 }
 
-/// A press on the panel off its controls: the board knocks pins out, or the game serves.
 pub fn panel_press(s: &mut dyn EggHost, x: f64, y: f64, tx: &mut Tx) {
     let now = tx.clock();
     let Some(live) = s.egg_mut().live.as_deref_mut() else { return };
@@ -663,8 +576,6 @@ pub fn panel_release(s: &mut dyn EggHost) {
     }
 }
 
-/// A key going down or up while Brick Breaker plays, as Desktop reads `KeyboardEvent.key`:
-/// the arrows, `a` and `d`, Space, Escape. True when the game took it.
 pub fn game_key(s: &mut dyn EggHost, ev: &rune::KeyEvent, down: bool, tx: &mut Tx) -> bool {
     use brick::GameKey;
     let key = match &ev.key {
@@ -691,7 +602,6 @@ fn key_to_game(s: &mut dyn EggHost, key: brick::GameKey, down: bool, tx: &mut Tx
     took
 }
 
-/// The window lost focus: the game lets held keys go, the board ends a drag.
 pub fn blur(s: &mut dyn EggHost) {
     let Some(live) = s.egg_mut().live.as_deref_mut() else { return };
     if let Some(g) = live.game.as_deref_mut() {
@@ -702,12 +612,7 @@ pub fn blur(s: &mut dyn EggHost) {
     }
 }
 
-// The keyboard's way in. Desktop has none: the egg is the pointer's alone. Here the palette
-// plays it the way a hand would, and the game then takes the keys as Desktop's does.
 
-/// The draft page shows, the lodger is in the "e" or perched with no game yet, and the egg has
-/// been found in this run: an Easter egg the palette lists isn't hidden. Under Reduce Motion there's
-/// no game to play (`wordmark-machine.ts:209`).
 pub fn can_play_command(s: &dyn EggHost) -> bool {
     let egg = s.egg();
     egg.found
@@ -716,8 +621,6 @@ pub fn can_play_command(s: &dyn EggHost) -> bool {
         && egg.live.as_deref().is_none_or(|l| l.auto == Auto::Off && matches!(l.state, State::Hidden | State::Idle { .. }))
 }
 
-/// Runs the palette's "Play Brick Breaker" command: pulls the lodger out and carries it onto the
-/// composer as a hand would.
 pub fn run_play_command(s: &mut dyn EggHost, tx: &mut Tx) {
     if !gpu::on_gpu() {
         return;
@@ -735,7 +638,6 @@ pub fn run_play_command(s: &mut dyn EggHost, tx: &mut Tx) {
     tx.wake_after(Duration::ZERO);
 }
 
-/// Enter or Space on the "e" (or the perched lodger): the palette's play.
 pub fn grip_key(s: &mut dyn EggHost, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
     let press = matches!(&ev.key, rune::Key::Enter) || matches!(&ev.key, rune::Key::Text(t) if t == " ");
     if !press {
@@ -745,7 +647,6 @@ pub fn grip_key(s: &mut dyn EggHost, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-/// One step of the palette's play: the pointer's press, move or release for this frame.
 fn drive(s: &mut dyn EggHost, tx: &mut Tx) {
     let Some(live) = s.egg().live.as_deref() else { return };
     let (auto, state, geo, still) = (live.auto, live.state, live.geo.get(), live.lodger.still);
@@ -757,7 +658,6 @@ fn drive(s: &mut dyn EggHost, tx: &mut Tx) {
             grab_at(s, geo, grip[0], grip[1], tx);
             Auto::Pull(1)
         }
-        // A long enough pull pops it before the press ends; a short one snaps it back.
         Auto::Pull(_) if matches!(state, State::Show { .. } | State::Idle { .. }) => {
             release(s, tx);
             Auto::Perch
@@ -773,7 +673,6 @@ fn drive(s: &mut dyn EggHost, tx: &mut Tx) {
             Auto::Perch
         }
         Auto::Perch => match state {
-            // Under Reduce Motion a drop on the composer plays nothing: the lodger stays perched.
             State::Idle { .. } if still => Auto::Off,
             State::Idle { .. } => {
                 grab_at(s, geo, perch[0], perch[1], tx);

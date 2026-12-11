@@ -1,9 +1,3 @@
-//! Privacy-safe structured page diagnostics for renderer crashes and load failures (`UP-110`
-//! `#65096`, `packages/gui-plugins/src/browser/page-log.ts`).
-//!
-//! Never logs URL paths, queries, fragments, credentials, page titles, or page text — only the
-//! normalized origin (or non-web scheme category), termination status, exit code (plus hex
-//! NTSTATUS on Windows), open duration, loading state, and `agent_driven` flag.
 
 use std::time::Instant;
 
@@ -13,7 +7,6 @@ use serde_json::json;
 use crate::output::Output;
 use crate::wire::EngineMsg;
 
-/// Per-tab timing anchor for structured diagnostics.
 pub struct TabDiagnostics {
     opened_at: Instant,
 }
@@ -98,7 +91,6 @@ impl TabDiagnostics {
     }
 }
 
-/// Maps a CEF `TerminationStatus` to the upstream `page-log.ts` reason vocabulary.
 pub fn termination_reason(status: TerminationStatus) -> &'static str {
     use sys::cef_termination_status_t as T;
     match *status.as_ref() {
@@ -112,12 +104,10 @@ pub fn termination_reason(status: TerminationStatus) -> &'static str {
     }
 }
 
-/// Windows NTSTATUS / exit code formatted as `0xC0000005` (`page-log.ts:99`).
 pub fn exit_code_hex(code: i32) -> String {
     format!("0x{:08X}", code as u32)
 }
 
-/// Only accepts bounded Chromium-style uppercase error token names (never free-form messages/paths).
 fn sanitize_error_token(raw: &str) -> Option<&str> {
     let s = raw.trim();
     if !s.is_empty()
@@ -130,8 +120,6 @@ fn sanitize_error_token(raw: &str) -> Option<&str> {
     }
 }
 
-/// Privacy-safe origin classifier matching upstream `page-log.ts:58-96`.
-/// Never preserves credentials, path, query, or fragment.
 pub fn log_origin(address: &str) -> String {
     let trimmed = address.trim();
     if trimmed.is_empty() {
@@ -170,7 +158,6 @@ pub fn log_origin(address: &str) -> String {
         return "error-page".into();
     }
     if lower.starts_with("http://") || lower.starts_with("https://") {
-        // Credentialed or malformed HTTP(S) URL: never log the authority.
         return "invalid".into();
     }
     "other".into()

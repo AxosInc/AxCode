@@ -1,13 +1,3 @@
-//! Per-window tracked state slots so features store their own state without adding fields to the
-//! host application struct.
-//!
-//! Every slot wraps its value in [`rune::Tracked`], so reading a slot inside a `rune::region` or
-//! `rune::tracked_reads` subscribes to that slot's cell and mutating it invalidates only regions
-//! that read it.
-//!
-//! Slots are addressed by static [`Slot<T>`] handles resolved once per process into a dense `Vec`
-//! index: zero `TypeId` hashing on access, safe across multiple windows, and usable from plain
-//! `fn(&mut App) -> &mut T` lenses.
 
 use std::any::{Any, type_name};
 use std::fmt;
@@ -20,33 +10,16 @@ use rune::Tracked;
 const UNASSIGNED: usize = usize::MAX;
 static NEXT_SLOT: AtomicUsize = AtomicUsize::new(0);
 
-/// Typed static handle identifying a per-window [`rune::Tracked`] slot in [`StateSlots`].
-///
-/// Declare one `static` per slot in the feature's adapter (or feature crate):
-///
-/// ```ignore
-/// static MY_STATE: Slot<MyState> = Slot::new();
-/// ```
-///
-/// Seed it once in `Feature::register` via `builder.register_slot(&MY_STATE)` (or
-/// `builder.register_slot_with(&MY_STATE, ...)`). Its dense index is resolved once per process
-/// and cached in an atomic `usize`, so reads and writes index directly into a `Vec` with zero
-/// hashing and work inside plain `fn(&mut App) -> &mut T` lenses.
 pub struct Slot<T: 'static> {
     index: AtomicUsize,
-    // `fn(T) -> T` is invariant in `T` and unconditionally `Send + Sync`, even when `T` is not
-    // `Send` or `Sync` (for example UI states holding `Rc` or `RefCell`).
     _marker: PhantomData<fn(T) -> T>,
 }
 
 impl<T: 'static> Slot<T> {
-    /// Creates a new slot handle. Store in a `static` item so `&'static Slot<T>` can be passed to
-    /// [`StateSlots`] and [`crate::KernelBuilder`].
     pub const fn new() -> Self {
         Self { index: AtomicUsize::new(UNASSIGNED), _marker: PhantomData }
     }
 
-    /// Returns this handle's dense slot index, assigning one once on first use.
     #[inline]
     pub fn index(&self) -> usize {
         let idx = self.index.load(Ordering::Relaxed);
@@ -112,17 +85,9 @@ fn downcast_tracked_mut<T: 'static>(entry: &mut dyn Any) -> &mut Tracked<T> {
     }
 }
 
-/// Per-window heterogeneous store of [`rune::Tracked`] feature states indexed by static
-/// [`Slot<T>`] handles.
-///
-/// Every stored value lives inside a `rune::Tracked<T>` cell so `rune::region` and
-/// `rune::tracked_reads` subscribe on read and invalidate on write identically to a `Tracked<T>`
-/// field on the host application struct.
 pub struct StateSlots {
     entries: Vec<Option<Box<dyn Any>>>,
     count: usize,
-    /// Tracks absent <-> present slot transitions so even a `try_get` on an unregistered lazy slot
-    /// inside a `rune::region` invalidates once that slot is inserted.
     presence: Tracked<()>,
 }
 
@@ -133,16 +98,10 @@ impl Default for StateSlots {
 }
 
 impl StateSlots {
-    /// Creates an empty slot table.
     pub fn new() -> Self {
         Self { entries: Vec::new(), count: 0, presence: Tracked::new(()) }
     }
 
-    /// Inserts or replaces the tracked value in `slot`.
-    ///
-    /// If `slot` is already populated, writes through its existing [`Tracked`] cell in place
-    /// (preserving its cell id and bumping its version). If vacant, allocates a new [`Tracked`]
-    /// cell and notifies presence subscribers.
     pub fn insert<T: 'static>(&mut self, slot: &'static Slot<T>, value: T) {
         let idx = slot.index();
         if idx >= self.entries.len() {
@@ -157,18 +116,11 @@ impl StateSlots {
         }
     }
 
-    /// Returns a shared reference to the value in `slot`, recording a [`Tracked`] read in any
-    /// active `rune::region` or `rune::tracked_reads`.
-    ///
-    /// Panics if `slot` has not been registered in this `StateSlots`.
     #[inline]
     pub fn get<T: 'static>(&self, slot: &'static Slot<T>) -> &T {
         self.tracked(slot)
     }
 
-    /// Returns a mutable reference to the value in `slot`, bumping its [`Tracked`] cell version.
-    ///
-    /// Panics if `slot` has not been registered in this `StateSlots`.
     #[inline]
     pub fn get_mut<T: 'static>(&mut self, slot: &'static Slot<T>) -> &mut T {
         let idx = slot.index();
@@ -178,8 +130,6 @@ impl StateSlots {
         }
     }
 
-    /// Returns a shared reference to `slot` if present (recording a [`Tracked`] read), or `None`
-    /// if absent (subscribing to slot presence so a later insert still invalidates the region).
     #[inline]
     pub fn try_get<T: 'static>(&self, slot: &'static Slot<T>) -> Option<&T> {
         match self.try_tracked(slot) {
@@ -191,7 +141,6 @@ impl StateSlots {
         }
     }
 
-    /// Returns a mutable reference to `slot` if present, bumping its [`Tracked`] cell version.
     #[inline]
     pub fn try_get_mut<T: 'static>(&mut self, slot: &'static Slot<T>) -> Option<&mut T> {
         let idx = slot.index();
@@ -201,8 +150,6 @@ impl StateSlots {
             .map(|entry| &mut **downcast_tracked_mut::<T>(entry))
     }
 
-    /// Returns a mutable reference to `slot`, inserting `T::default()` if absent, and bumps its
-    /// [`Tracked`] cell version.
     #[inline]
     pub fn get_or_default<T: Default + 'static>(&mut self, slot: &'static Slot<T>) -> &mut T {
         let idx = slot.index();
@@ -220,49 +167,31 @@ impl StateSlots {
         }
     }
 
-    /// Returns a shared reference to `slot` without recording a [`Tracked`] read (matches
-    /// [`Tracked::untracked`]).
-    ///
-    /// Panics if `slot` has not been registered.
     #[inline]
     pub fn untracked<T: 'static>(&self, slot: &'static Slot<T>) -> &T {
         Tracked::untracked(self.tracked(slot))
     }
 
-    /// Non-panicking [`Self::untracked`]: returns `None` without recording any read when absent.
     #[inline]
     pub fn try_untracked<T: 'static>(&self, slot: &'static Slot<T>) -> Option<&T> {
         self.try_tracked(slot).map(Tracked::untracked)
     }
 
-    /// Marks `slot` changed without borrowing it mutably (for interior mutability; matches
-    /// [`Tracked::touch`]).
-    ///
-    /// Panics if `slot` has not been registered.
     #[inline]
     pub fn touch<T: 'static>(&self, slot: &'static Slot<T>) {
         Tracked::touch(self.tracked(slot));
     }
 
-    /// Returns the write count of `slot`'s [`Tracked`] cell (matches [`Tracked::version`]).
-    ///
-    /// Panics if `slot` has not been registered.
     #[inline]
     pub fn version<T: 'static>(&self, slot: &'static Slot<T>) -> u64 {
         Tracked::version(self.tracked(slot))
     }
 
-    /// Returns the cell id of `slot`'s [`Tracked`] cell (matches [`Tracked::id`]).
-    ///
-    /// Panics if `slot` has not been registered.
     #[inline]
     pub fn cell_id<T: 'static>(&self, slot: &'static Slot<T>) -> u32 {
         Tracked::id(self.tracked(slot))
     }
 
-    /// Returns the underlying [`Tracked`] cell for `slot`.
-    ///
-    /// Panics if `slot` has not been registered.
     #[inline]
     pub fn tracked<T: 'static>(&self, slot: &'static Slot<T>) -> &Tracked<T> {
         let idx = slot.index();
@@ -272,17 +201,12 @@ impl StateSlots {
         }
     }
 
-    /// Returns the underlying [`Tracked`] cell for `slot`, if present.
     #[inline]
     pub fn try_tracked<T: 'static>(&self, slot: &'static Slot<T>) -> Option<&Tracked<T>> {
         let idx = slot.index();
         self.entries.get(idx).and_then(Option::as_deref).map(downcast_tracked::<T>)
     }
 
-    /// Borrows two distinct registered slots mutably at the same time, bumping both cells'
-    /// [`Tracked`] versions.
-    ///
-    /// Panics if `a` and `b` refer to the same slot index or either slot is not registered.
     pub fn get_two_mut<A: 'static, B: 'static>(
         &mut self,
         a: &'static Slot<A>,
@@ -322,8 +246,6 @@ impl StateSlots {
         }
     }
 
-    /// Removes and drops the value in `slot` (bumping its [`Tracked`] cell on drop and notifying
-    /// presence subscribers). Returns `true` if a value was present.
     pub fn remove<T: 'static>(&mut self, slot: &'static Slot<T>) -> bool {
         let idx = slot.index();
         if let Some(entry) = self.entries.get_mut(idx)
@@ -336,24 +258,20 @@ impl StateSlots {
         false
     }
 
-    /// Returns `true` if `slot` is currently populated, subscribing to slot presence.
     #[inline]
     pub fn contains<T: 'static>(&self, slot: &'static Slot<T>) -> bool {
         let _ = &*self.presence;
         self.entries.get(slot.index()).is_some_and(Option::is_some)
     }
 
-    /// Number of occupied slots.
     pub fn len(&self) -> usize {
         self.count
     }
 
-    /// Returns `true` when no slots are stored.
     pub fn is_empty(&self) -> bool {
         self.count == 0
     }
 
-    /// Drops all stored slots.
     pub fn clear(&mut self) {
         if self.count > 0 {
             self.entries.clear();

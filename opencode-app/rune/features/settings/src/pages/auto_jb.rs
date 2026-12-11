@@ -1,10 +1,3 @@
-//! Settings › Auto JB (`settings/autojb/auto-jb.tsx`): one Markdown file of extra instructions
-//! per model, switched on here and written to `auto_jb` in the global config, the discovery
-//! folder a project can drop a file in, and the presets the Infinite feature ships.
-//!
-//! The page is optimistic like Desktop's: a row changes the form and sends the whole section, and
-//! a rejected write puts the rows back from the server (`auto-jb.tsx:93-111`) with what the
-//! server said above the list.
 
 use std::path::Path;
 
@@ -20,10 +13,8 @@ use crate::host::SettingsHost;
 use crate::jobs::{SettingsJob, SettingsRequest};
 use crate::{list, setting, setting_with, switch};
 
-/// The folder a project file is dropped into. Kept in step with `SessionAutoJb` in the engine.
 const FOLDER: &str = ".axcode/jailbreak";
 
-/// How long a file stays attached (`ConfigAutoJb.Scope`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Scope {
     #[default]
@@ -51,14 +42,11 @@ impl Scope {
     }
 }
 
-/// One model's file (`ConfigAutoJb.Entry`).
 #[derive(Clone, Debug)]
 pub struct Entry {
     pub model: String,
     pub file: String,
-    /// The project root this entry applies to; absent means every project.
     pub directory: Option<String>,
-    /// Absent means the section's own scope.
     pub scope: Option<Scope>,
 }
 
@@ -77,25 +65,18 @@ impl Entry {
     }
 }
 
-/// What the server's config documents say, as the rows show it.
 pub struct Form {
     pub enabled: bool,
     pub scope: Scope,
     pub extensions: TextEdit,
     pub entries: Vec<Entry>,
-    /// The model picked in the Models row, until Add takes it.
     pub chosen: Option<String>,
-    /// The model a preset is written for.
     pub preset_model: Option<String>,
-    /// What a rejected write said (`notifyServerSettingError`).
     pub note: Option<String>,
-    /// A write is in flight; the rows stay usable, as Desktop's do.
     pub writing: bool,
 }
 
 impl Form {
-    /// `auto_jb` from the last global document that carries one, or the defaults
-    /// (`auto-jb.tsx:59-75`).
     fn from_config(documents: &[Value]) -> Form {
         let saved = documents
             .iter()
@@ -141,8 +122,6 @@ impl Form {
         }
     }
 
-    /// The comma-separated field as the config stores it: dots dropped, blanks skipped, and `md`
-    /// when nothing is left (`auto-jb.tsx:179-186`).
     fn extension_list(&self) -> Vec<String> {
         let list: Vec<String> = self
             .extensions
@@ -155,8 +134,6 @@ impl Form {
     }
 }
 
-/// The page's own machine: it has not read the config yet, it is reading, it has it, or the read
-/// failed.
 #[derive(Default)]
 pub enum Load {
     #[default]
@@ -166,16 +143,13 @@ pub enum Load {
     Failed(String),
 }
 
-/// What the page keeps while Settings is open.
 #[derive(Default)]
 pub struct State {
     pub load: Load,
-    /// Fallback target so `extensions_mut` never panics outside `Ready`.
     scratch: TextEdit,
 }
 
 impl State {
-    /// The extensions field, wherever the page is in its machine.
     fn extensions_mut(&mut self) -> &mut TextEdit {
         match &mut self.load {
             Load::Ready(form) => &mut form.extensions,
@@ -184,13 +158,11 @@ impl State {
     }
 }
 
-/// Reads the config on the way in (`auto-jb.tsx:77-80`).
 pub fn load(s: &mut dyn SettingsHost) {
     s.settings_pages_mut().auto_jb.load = Load::Loading;
     s.spawn_job(SettingsJob::ActiveServer(SettingsRequest::LoadAutoJb));
 }
 
-/// The read came back: the last global document with an `auto_jb` wins.
 pub fn apply_loaded(s: &mut dyn SettingsHost, config: Result<Vec<Value>, String>) {
     let page = &mut s.settings_pages_mut().auto_jb;
     match config {
@@ -207,8 +179,6 @@ pub fn apply_loaded(s: &mut dyn SettingsHost, config: Result<Vec<Value>, String>
     }
 }
 
-/// A write came back: a refusal is shown above the rows and the rows are read again, so the form
-/// never stands on a value the server did not take.
 pub fn apply_patched(s: &mut dyn SettingsHost, result: Result<(), String>) {
     let page = &mut s.settings_pages_mut().auto_jb;
     let Load::Ready(form) = &mut page.load else { return };
@@ -222,8 +192,6 @@ pub fn apply_patched(s: &mut dyn SettingsHost, result: Result<(), String>) {
     }
 }
 
-/// Sends the section a row changed, as Desktop does: only the keys it touched
-/// (`auto-jb.tsx:93-111`).
 fn patch(s: &mut dyn SettingsHost, body: Map<String, Value>) {
     if let Load::Ready(form) = &mut s.settings_pages_mut().auto_jb.load {
         form.writing = true;
@@ -276,8 +244,6 @@ fn pick_preset_model(s: &mut dyn SettingsHost, model: &str) {
     }
 }
 
-/// Adds (or replaces) one model's entry and switches the section on, as attaching the first file
-/// does (`auto-jb.tsx:150-165`).
 fn add_entry(s: &mut dyn SettingsHost, model: &str, file: String, directory: Option<String>) {
     let Some(entries) = form_mut(s).map(|form| {
         form.chosen = None;
@@ -331,7 +297,6 @@ fn remove_entry(s: &mut dyn SettingsHost, model: &str) {
     patch(s, Map::from_iter([("entries".to_owned(), json!(entries))]));
 }
 
-/// Adds the picked model: a project's file first when the row asked for one, then the file itself.
 fn add(s: &mut dyn SettingsHost, project: bool, tx: &mut Tx) {
     let Some(model) = form(s).chosen.clone() else { return };
     if !project {
@@ -378,8 +343,6 @@ fn change(s: &mut dyn SettingsHost, model: String, tx: &mut Tx) {
     );
 }
 
-/// Writes a preset into a project as the chosen model's own file, where the engine finds it with
-/// no settings entry (`auto-jb.tsx:188-203`).
 fn save_preset(s: &mut dyn SettingsHost, id: String, tx: &mut Tx) {
     let Some(model) = form(s).preset_model.clone() else { return };
     let Some(content) = s.auto_jb_preset_content(&id) else { return };
@@ -424,14 +387,10 @@ fn write_file(path: &Path, content: &str) {
 fn form(s: &dyn SettingsHost) -> &Form {
     match &s.settings_pages().auto_jb.load {
         Load::Ready(form) => form,
-        // The rows only draw in `Ready`, so a read that isn't there yet has nothing to name.
         _ => unreachable!("Auto JB rows draw after the config read"),
     }
 }
 
-/// What a picker answers: the section's scope, one entry's scope, the model Add takes, or the
-/// model a preset is written for. Values the menu carries stay plain data so the pick can be a
-/// `'static` closure, as every settings menu is.
 #[derive(Clone)]
 enum Pick {
     SectionScope,
@@ -450,7 +409,6 @@ fn apply_pick(s: &mut dyn SettingsHost, pick: &Pick, id: &str, tx: &mut Tx) {
     }
 }
 
-/// One model, as a picker row: its key, its name, and the provider it groups under.
 #[derive(Clone)]
 struct Choice {
     id: String,
@@ -459,7 +417,6 @@ struct Choice {
     enabled: bool,
 }
 
-/// A `Select` over plain rows, grouped by provider, answering [`Pick`].
 fn pick_select<H: SettingsHost + PopupHost + 'static>(
     p: &Pal,
     key: &str,
@@ -497,7 +454,6 @@ fn pick_select<H: SettingsHost + PopupHost + 'static>(
         })
 }
 
-/// The scope select: the section's, or one entry's.
 fn scope_choices() -> Vec<Choice> {
     [Scope::Request, Scope::Session]
         .into_iter()
@@ -509,7 +465,6 @@ fn scope_select<H: SettingsHost + PopupHost + 'static>(p: &Pal, key: &str, scope
     pick_select::<H>(p, key, t!("settings.autoJb.entry.scope"), scope_choices(), scope.name(), pick)
 }
 
-/// Every model the model list offers, grouped by provider name (`models.listed()`).
 fn model_choices(s: &dyn SettingsHost) -> Vec<Choice> {
     s.models()
         .iter()
@@ -527,7 +482,6 @@ fn model_name(s: &dyn SettingsHost, key: &str) -> String {
     s.models().iter().find(|model| model.key == key).map_or_else(|| key.to_owned(), |model| model.name.clone())
 }
 
-/// The Models row's picker: the models that have no entry yet (`available()`).
 fn add_model_row<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, form: &Form) -> El {
     let choices: Vec<Choice> = model_choices(s)
         .into_iter()
@@ -568,7 +522,6 @@ fn add_model_row<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, form: &F
         ))
 }
 
-/// An entry's file and the project it is for, under its model's name (`auto-jb.tsx:285-317`).
 fn entry_about<H: SettingsHost + 'static>(p: &Pal, entry: &Entry) -> El {
     let file = if entry.file.is_empty() { t!("settings.autoJb.file.missing").to_owned() } else { entry.file.clone() };
     let directory = entry.directory.clone().unwrap_or_else(|| t!("settings.autoJb.entry.everyProject").to_owned());
@@ -580,8 +533,6 @@ fn entry_about<H: SettingsHost + 'static>(p: &Pal, entry: &Entry) -> El {
         .my(-3.5)
 }
 
-/// The list: the switch, its scope and extensions, the discovery folder, the models, and the
-/// presets the Infinite feature ships.
 fn page_rows<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, form: &Form) -> Vec<(&'static str, El)> {
     let mut rows: Vec<(&'static str, El)> = Vec::new();
     rows.push((

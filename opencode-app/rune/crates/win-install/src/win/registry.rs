@@ -1,5 +1,3 @@
-//! The install's keys, all under `HKEY_CURRENT_USER`: its Apps & features entry, the app's URL
-//! scheme, and its notification identity.
 
 use std::path::{Path, PathBuf};
 
@@ -8,7 +6,6 @@ use windows_registry::CURRENT_USER;
 use crate::product::FAMILY;
 use crate::{EXE, HOMEPAGE, OPENCODE_SCHEME, PUBLISHER, Product};
 
-/// The toast icon the install folder ships (the release zip carries it beside the app).
 pub const NOTIFICATION_ICON: &str = "notification-icon.png";
 
 const UNINSTALL: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
@@ -17,9 +14,6 @@ fn entry_key(p: &Product) -> String {
     format!(r"{UNINSTALL}\{}", p.id())
 }
 
-/// Apps & features' entry: the name, version, publisher, icon and size, and the app itself as
-/// the uninstaller (`--uninstall`; `--quiet` for a silent one). The entry has no Modify or
-/// Repair: the setup installs over an install.
 pub fn write_entry(p: &Product, root: &Path, size_kb: u32) -> Result<(), String> {
     let key = CURRENT_USER.create(entry_key(p)).map_err(|e| format!("uninstall entry: {e}"))?;
     let exe = root.join(EXE);
@@ -43,8 +37,6 @@ pub fn write_entry(p: &Product, root: &Path, size_kb: u32) -> Result<(), String>
     Ok(())
 }
 
-/// The other builds of the app installed for the user (another channel, a pull request's build):
-/// their uninstall entries' keys, which share the product's id up to its first channel suffix.
 pub fn other_entries(p: &Product) -> Vec<String> {
     let family = p.family();
     let Ok(key) = CURRENT_USER.open(UNINSTALL) else { return Vec::new() };
@@ -52,7 +44,6 @@ pub fn other_entries(p: &Product) -> Vec<String> {
     names.filter(|name| name != p.id() && (name == family || name.starts_with(&format!("{family}.")))).collect()
 }
 
-/// Whether an uninstall entry of any build of the app names `root` as its install location.
 pub fn entry_at(root: &Path) -> bool {
     let Ok(key) = CURRENT_USER.open(UNINSTALL) else { return false };
     let Ok(names) = key.keys() else { return false };
@@ -72,7 +63,6 @@ pub fn remove_entry(p: &Product) -> Option<String> {
     CURRENT_USER.remove_tree(&key).ok().map(|()| format!("removed HKCU\\{key}"))
 }
 
-/// Points `scheme` at `exe`: a link on it starts the app with the link as its argument.
 pub fn write_scheme(scheme: &str, name: &str, exe: &Path) -> Result<(), String> {
     let exe = exe.to_string_lossy();
     let key = CURRENT_USER.create(format!(r"Software\Classes\{scheme}")).map_err(|e| format!("{scheme}: {e}"))?;
@@ -84,16 +74,12 @@ pub fn write_scheme(scheme: &str, name: &str, exe: &Path) -> Result<(), String> 
     Ok(())
 }
 
-/// `scheme`'s command (`shell\open\command`) when it's registered as a URL protocol; `None` for a
-/// missing key or one without `URL Protocol`, which `repair_scheme` writes again.
 pub fn scheme_command(scheme: &str) -> Option<String> {
     let key = CURRENT_USER.open(format!(r"Software\Classes\{scheme}")).ok()?;
     key.get_string("URL Protocol").ok()?;
     key.open(r"shell\open\command").and_then(|k| k.get_string("")).ok()
 }
 
-/// Removes `scheme` when it still starts a program in `root`; another app's (OpenCode Desktop
-/// took `opencode` back) stays.
 pub fn remove_scheme_if_ours(scheme: &str, root: &Path) -> Option<String> {
     let path = format!(r"Software\Classes\{scheme}");
     let command = CURRENT_USER.open(format!(r"{path}\shell\open\command")).ok()?.get_string("").ok()?;
@@ -104,8 +90,6 @@ pub fn remove_scheme_if_ours(scheme: &str, root: &Path) -> Option<String> {
     CURRENT_USER.remove_tree(&path).ok().map(|()| format!("removed HKCU\\{path}"))
 }
 
-/// The name and icon Windows shows on the install's toasts (`AppUserModelId\<id>`), which the app
-/// takes without writing (`rune_notify::adopt`).
 pub fn write_identity(p: &Product, root: &Path) -> Result<(), String> {
     let key = CURRENT_USER.create(identity_key(p)).map_err(|e| format!("notification identity: {e}"))?;
     key.set_string("DisplayName", p.name()).map_err(|e| format!("notification identity name: {e}"))?;
@@ -123,11 +107,6 @@ fn identity_key(p: &Product) -> String {
     format!(r"Software\Classes\AppUserModelId\{}", p.id())
 }
 
-/// Gives `opencode://` back to OpenCode Desktop when an earlier Rune build took it: the scheme
-/// still starts an `opencode-desktop.exe` (any Rune build, in any folder) or a program that's
-/// gone. It points at OpenCode Desktop's executable when OpenCode Desktop is installed (found from
-/// its own Apps & features entry: OpenCode, then Beta, then Dev), as OpenCode Desktop registers it
-/// (`app.setAsDefaultProtocolClient`), and is removed otherwise. Any other program's stays.
 pub fn hand_back_opencode() -> Option<String> {
     let path = format!(r"Software\Classes\{OPENCODE_SCHEME}");
     let command = CURRENT_USER.open(format!(r"{path}\shell\open\command")).ok()?.get_string("").ok()?;
@@ -145,7 +124,6 @@ pub fn hand_back_opencode() -> Option<String> {
     Some(if written { format!("handed HKCU\\{path} back to {} (it started {})", official.display(), program.display()) } else { format!("removed HKCU\\{path}; couldn't point it at {}", official.display()) })
 }
 
-/// OpenCode Desktop's executable, from its Apps & features entry: OpenCode, then Beta, then Dev.
 fn opencode_desktop() -> Option<PathBuf> {
     let uninstall = CURRENT_USER.open(UNINSTALL).ok()?;
     let rank = |exe: &Path| match exe.file_name().map(|n| n.to_string_lossy().to_lowercase()).as_deref() {
@@ -165,8 +143,6 @@ fn opencode_desktop() -> Option<PathBuf> {
         .map(|(_, exe)| exe)
 }
 
-/// The identity the install registered for its toasts, and the notification settings Windows
-/// keeps for it.
 pub fn remove_identity(p: &Product) -> Vec<String> {
     [
         format!(r"Software\Classes\AppUserModelId\{}", p.id()),

@@ -1,4 +1,3 @@
-//! Single-file virtualized code viewer and document state.
 
 pub mod state;
 pub mod view;

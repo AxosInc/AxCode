@@ -1,6 +1,3 @@
-//! Floating element-comment spotlight + editor (`Comment on part of the page`) and whole-page
-//! note editor (`Add page to session`), matching official `packages/gui-plugins/src/browser/`
-//! (`panel.tsx:1525-1665`, `comment.ts`, `comment.css`, `overlay-machine.ts`).
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -123,8 +120,6 @@ impl BrowserOverlay {
         true
     }
 
-    /// Hashes all rendered overlay state so the browser pane redraws on CDP resolve, typing,
-    /// `@file` mention updates, and held-Ctrl submit-button flips.
     pub fn hash_state(&self, h: &mut impl std::hash::Hasher) {
         use std::hash::Hash as _;
         match &self.state {
@@ -187,7 +182,6 @@ impl App {
             || self.workspace_panes.browser.overlay.commenting_for(tab_id)
     }
 
-    /// Opens the spotlight + floating comment editor for a picked element (`overlay-machine.ts`).
     pub fn open_browser_element_comment(&mut self, element: PickedElement) {
         let tab_id = element.tab_id;
         let backend_id = element.backend_node_id;
@@ -200,7 +194,6 @@ impl App {
         if url.is_empty() || url == "about:blank" {
             return;
         }
-        // Hide Chromium's blue DevTools overlay so only our dimmed spotlight + focus outline shows.
         self.workspace_panes.browser.host.highlight_node(tab_id, None);
         let mut draft = TextEdit::new("");
         draft.focused = true;
@@ -220,7 +213,6 @@ impl App {
         }
     }
 
-    /// Opens the floating `"Add page to session"` note editor (`overlay-machine.ts` `note.opened`).
     pub fn open_browser_page_note(&mut self, tab_id: u64) {
         if matches!(&self.workspace_panes.browser.overlay.state, Overlay::Noting { tab_id: id, .. } if *id == tab_id) {
             return;
@@ -255,7 +247,6 @@ impl App {
         self.workspace_panes.browser.overlay.state = Overlay::Idle;
     }
 
-    /// Reveals the browser tab named by a composer `NoteComment` chip (`renderer.tsx:359`).
     pub fn reveal_browser_note_href(&mut self, href: &str, tx: &mut Tx) {
         let Some(tab_id) = href.split('#').next().and_then(|s| s.parse::<u64>().ok()) else {
             return;
@@ -269,7 +260,6 @@ impl App {
     }
 }
 
-/// Polls `@file` mention searches and closes overlays whose tab disappeared or switched away.
 pub fn poll(app: &mut App, tx: &mut Tx) -> bool {
     let mut changed = false;
     let active_tab = match &app.workspace_panes.browser.overlay.state {
@@ -308,7 +298,6 @@ pub fn poll(app: &mut App, tx: &mut Tx) -> bool {
     changed
 }
 
-/// Tracks held `Ctrl` / `Cmd` so the compact comment action flips live between Add and Send/Steer/Queue.
 pub fn modifiers(app: &mut App, mods: Mods, tx: &mut Tx) -> bool {
     let held = (mods.ctrl || mods.cmd) && !mods.alt && !mods.shift;
     let cfg = field_config(app);
@@ -329,8 +318,6 @@ fn field_config(app: &App) -> Config {
 }
 
 fn delivery_label(app: &App) -> &'static str {
-    // Matches official `host-apis.ts:690-693` (`UP-137` `#65264`): browser comments follow Enter's
-    // delivery (`send` when idle, user's follow-up setting `steer` or `queue` when working).
     match (app.quote_session_busy(), app.quote_follow_up()) {
         (false, _) => opencode_i18n::t!("rune.browser.comment.send"),
         (true, FollowUp::Steer) => opencode_i18n::t!("rune.browser.comment.steer"),
@@ -453,7 +440,6 @@ fn on_backdrop_press(app: &mut App) {
     }
 }
 
-/// Renders the dimmed spotlight and/or floating comment/note editor over `browser-page-stack`.
 pub fn view(s: &App, p: &Pal, tab_id: u64) -> Option<El> {
     let ov = &s.workspace_panes.browser.overlay;
     if !ov.active_for(tab_id) {

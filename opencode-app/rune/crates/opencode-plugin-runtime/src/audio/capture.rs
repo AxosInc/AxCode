@@ -1,8 +1,3 @@
-//! Supervised microphone capture (`Audio:ListInputDevicesAsync` and `Audio:StartCaptureAsync`).
-//!
-//! Uses an explicit state machine (`CaptureState`, `CaptureEvent`, `CaptureEffect`,
-//! `step_capture`), zero unsafe code, pure-Rust linear resampling + channel mixing + WAV/PCM16
-//! encoding, throttled 20 Hz RMS level metering, and automatic teardown on stop/cancel/reload/Drop.
 
 #![forbid(unsafe_code)]
 
@@ -30,17 +25,13 @@ use rune_psychoscript::{Completer, Data};
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) use platform::{list_input_devices, start_platform_capture};
 
-/// Maximum captured PCM payload (32 MiB = 16M i16 samples).
 #[cfg(not(target_arch = "wasm32"))]
 pub const MAX_CAPTURE_BYTES: usize = 32 * 1024 * 1024;
-/// Maximum unconsumed capture buffers retained per window before oldest eviction.
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_PENDING_BUFFERS: usize = 8;
-/// Maximum combined byte size of unconsumed capture buffers retained per window (64 MiB).
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_PENDING_BUFFER_BYTES: usize = 64 * 1024 * 1024;
 
-/// Bounded store of off-thread encoded capture buffers waiting for `StopAsync` retrieval.
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Default)]
 pub(super) struct PendingBuffers {
@@ -98,11 +89,9 @@ impl PendingBuffers {
 }
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_CAPTURE_SAMPLES: usize = MAX_CAPTURE_BYTES / 2;
-/// Minimum interval between RMS level signal emissions (~20 Hz for VU meters).
 #[cfg(not(target_arch = "wasm32"))]
 const LEVEL_INTERVAL: Duration = Duration::from_millis(50);
 
-/// Validated capture configuration from `AudioCaptureOptions`.
 #[derive(Clone, Debug)]
 pub struct CaptureConfig {
     pub device_id: Option<String>,
@@ -143,7 +132,6 @@ impl CaptureConfig {
     }
 }
 
-/// One microphone input device returned by `Audio:ListInputDevicesAsync`.
 #[derive(Clone, Debug)]
 pub struct CaptureDeviceInfo {
     pub id: String,
@@ -151,7 +139,6 @@ pub struct CaptureDeviceInfo {
     pub is_default: bool,
 }
 
-/// One live normalized RMS level update delivered to `AudioCaptureHandle.Level`.
 #[derive(Clone, Debug)]
 pub struct CaptureLevel {
     pub plugin: String,
@@ -160,7 +147,6 @@ pub struct CaptureLevel {
     pub level: f64,
 }
 
-/// Shared state between the audio capture callback/worker and the UI thread.
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) struct ActiveCapture {
     pub(super) stop_flag: Arc<AtomicBool>,
@@ -207,7 +193,6 @@ impl Drop for ActiveCapture {
     }
 }
 
-/// Explicit state machine for microphone capture.
 #[derive(Default)]
 pub(super) enum CaptureState {
     #[default]
@@ -229,8 +214,6 @@ pub(super) enum CaptureState {
         opts: CaptureConfig,
         session: ActiveCapture,
     },
-    /// Hardware stream reached `maxSeconds` or disconnected; recorded samples stay buffered until
-    /// `StopAsync`, `Cancel`, reload, or dispose.
     #[cfg(not(target_arch = "wasm32"))]
     Stopped {
         id: u64,
@@ -294,7 +277,6 @@ pub(super) fn step_capture(state: &mut CaptureState, event: CaptureEvent) -> Cap
     match (std::mem::take(state), event) {
         #[cfg(not(target_arch = "wasm32"))]
         (prev, CaptureEvent::BeginStart { id, plugin, vm, opts, cancel, started_done }) => {
-            // Never allow one plugin to hijack or cancel another plugin's active capture.
             if prev.owner_plugin().is_some_and(|owner| owner != plugin) {
                 *state = prev;
                 return CaptureEffect::RejectStart(started_done);
@@ -444,7 +426,6 @@ pub(super) fn run_capture_effect(effect: CaptureEffect) {
     }
 }
 
-/// Encodes `i16` PCM samples into either a standard 44-byte RIFF/WAVE container or raw PCM16 LE.
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn encode_capture(samples: &[i16], opts: &CaptureConfig) -> Vec<u8> {
     match opts.format {
@@ -453,7 +434,6 @@ pub(super) fn encode_capture(samples: &[i16], opts: &CaptureConfig) -> Vec<u8> {
     }
 }
 
-/// Wraps raw little-endian 16-bit signed PCM bytes into a standard 44-byte RIFF/WAVE header.
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn pcm16_bytes_to_wav(raw_pcm: &[u8], sample_rate: u32, channels: u16) -> Vec<u8> {
     let valid_len = raw_pcm.len() & !1;
@@ -504,8 +484,6 @@ fn write_wav_header(out: &mut Vec<u8>, sample_rate: u32, channels: u16, data_byt
     out.extend_from_slice(&data_bytes.to_le_bytes());
 }
 
-/// Stateful channel mixer, click-free linear resampler, and throttled RMS meter owned directly by
-/// the audio callback thread (zero mutex on sink, reusable scratch buffers).
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) struct CaptureSink {
     in_rate: u32,
@@ -626,10 +604,6 @@ impl CaptureSink {
                 }
             }
         } else {
-            // Interpolate continuously across chunk boundaries: phase in [-1, 0) blends
-            // prev_frame -> frame_at(0), then phase in [0, frames - 1) blends i -> i + 1.
-            // Stopping strictly before `frames - 1` leaves phase in [frames - 1, frames), which
-            // shifts by `-frames` into [-1, 0) for the next chunk with zero clicks.
             let limit = if frames > 1 { (frames - 1) as f64 } else { 0.0 };
             while self.phase < limit {
                 let (a, b, frac) = if self.phase < 0.0 {

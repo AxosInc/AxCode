@@ -1,5 +1,3 @@
-//! Incremental transcript row copying, background index/match scheduling, and result landing
-//! for session timeline Find.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
@@ -12,9 +10,6 @@ use crate::matches::seek_active;
 use crate::transcript_index::{Index, KEY_BUDGET, Kind, Results, Source, retire};
 use crate::{Effect, Event, FindHost, State};
 
-/// What the matches are: none; waiting for the transcript's index to land; those of the rows on
-/// screen while the worker matches the rest (`reveal`: the first match in the transcript lights
-/// and comes into view when they land); or every row's, for the transcript of shape `shape`.
 #[derive(Default)]
 pub(crate) enum Answer {
     #[default]
@@ -24,15 +19,10 @@ pub(crate) enum Answer {
     Complete { query: String, shape: u64, results: Arc<Results> },
 }
 
-/// What a copy of the transcript is checked against: its session, version (with whether it
-/// streams and whether outlines read as words) and how many messages show.
 pub(crate) type CopyKey = (String, u64, usize);
 
-/// Rows copied a frame (`find_shape`): ~4 ms at 100,000 messages.
 pub(crate) const COPY_BUDGET: usize = 16_384;
 
-/// Find's copy of the open transcript's rows: none under way; under way, `done` messages read
-/// and hashed as it goes; or done.
 #[derive(Default)]
 pub(crate) enum Copying {
     #[default]
@@ -41,8 +31,6 @@ pub(crate) enum Copying {
     Done(Source),
 }
 
-/// Find's index worker: idle, or making the index of transcript shape `shape`. It has its own
-/// worker, so keys arriving faster than a large index builds never restart the build.
 #[derive(Default, PartialEq)]
 pub(crate) enum Indexing {
     #[default]
@@ -50,8 +38,6 @@ pub(crate) enum Indexing {
     Running { shape: u64 },
 }
 
-/// Where a new query's lit match goes: the first in the session (official's `queryChanged`), or,
-/// for Find opened on a search result, the first in that message once every match is known.
 #[derive(Clone, Default, PartialEq)]
 pub(crate) enum Target {
     #[default]
@@ -59,7 +45,6 @@ pub(crate) enum Target {
     Message(String),
 }
 
-/// Find's match worker: idle, or matching `query` in the index of shape `shape`.
 #[derive(Default, PartialEq)]
 pub(crate) enum Matching {
     #[default]
@@ -80,7 +65,6 @@ fn search_fold(s: &dyn FindHost) -> Fold {
     Fold::for_language(s.search_fold_language())
 }
 
-/// Find's target is a message the open session hasn't loaded, and older pages remain.
 pub(crate) fn target_waits(s: &dyn FindHost) -> bool {
     let Some(open) = s.find().open() else { return false };
     let (Target::Message(message), Some(id)) = (&open.target, s.active_session_id()) else {
@@ -90,9 +74,6 @@ pub(crate) fn target_waits(s: &dyn FindHost) -> bool {
     !loaded && s.has_unloaded_older_messages(id)
 }
 
-/// Keeps Find's session up with the route: another session's timeline keeps Find open on
-/// that session's matches (`session.changed`), and leaving the session view closes it, as
-/// Desktop's search goes with its session screen (`disposed`).
 fn sync_session(s: &mut dyn FindHost) -> Option<String> {
     let Some(id) = s.active_session_id().map(str::to_owned) else {
         let dirty = {
@@ -127,17 +108,12 @@ fn sync_session(s: &mut dyn FindHost) -> Option<String> {
     Some(id)
 }
 
-/// Brings Find's index and matches up to the open session and the query. A key matches at
-/// most [`KEY_BUDGET`] rows itself: past that, it lights the rows on screen and the worker
-/// matches the rest (and makes the index when the transcript changed).
 pub fn sync_index(s: &mut dyn FindHost) {
     let _ = sync_index_inner(s);
 }
 
-/// [`sync_index`], returning whether the caller should scroll the active match into view now.
 pub(crate) fn sync_index_inner(s: &mut dyn FindHost) -> bool {
     let current = sync_session(s);
-    // Settings covers the session, which keeps its Find as it was.
     if s.settings_open() {
         return false;
     }
@@ -178,12 +154,7 @@ pub(crate) fn sync_index_inner(s: &mut dyn FindHost) -> bool {
             .unwrap_or((None, false));
         let answer = match current_index {
             Some(index) if indexed => match index.candidates_within(&q, KEY_BUDGET) {
-                // Few rows can match: all of them, now (including right when `f.indexer` lands
-                // after a tab switch or early keystroke, avoiding a second worker hop).
                 Some(rows) => Answer::Complete { query: q.clone(), shape, results: Arc::new(index.search(&rows, &q, fold)) },
-                // Too many: the first match in the session, which official lights and brings into
-                // view on every new query (`search-machine.ts` `queryChanged`, `seek(.., 0)`), found
-                // by scanning from the start, and the rows on screen; the worker counts the rest.
                 None => {
                     let mut rows = rows_on_screen(s, &current, &index);
                     let first = index.first_match(&q, fold, KEY_BUDGET);
@@ -197,8 +168,6 @@ pub(crate) fn sync_index_inner(s: &mut dyn FindHost) -> bool {
                     }
                 }
             },
-            // The index is a change behind (or not made yet): wait for `f.indexer`, keeping
-            // `want_reveal` false across session switches (`search-machine.ts:154-160`).
             _ => Answer::Waiting { query: q.clone(), reveal: want_reveal },
         };
         let complete = {
@@ -210,16 +179,11 @@ pub(crate) fn sync_index_inner(s: &mut dyn FindHost) -> bool {
         let f = s.find_mut();
         let Some(open) = f.open_mut() else { return false };
         let had_target = open.target != Target::First;
-        // A new query lights its first match (`queryChanged`), and only a match that is the
-        // first in the session is lit before the rest are counted.
-        // Find opened on a search result's message lights that message's first match once
-        // every match is known.
         let first = match (&open.answer, &open.target) {
             (Answer::Waiting { .. }, _) | (Answer::Partial { .. }, Target::Message(_)) | (Answer::Partial { reveal: true, .. }, _) => None,
             (Answer::Complete { results, .. }, Target::Message(id)) => results.first_in_message(id).or(Some(0)),
             _ => Some(0),
         };
-        // The message isn't loaded yet: older pages are read (`poll`) and the target waits.
         if complete && !waits {
             open.target = Target::First;
             open.reveal_on_land = false;
@@ -231,7 +195,6 @@ pub(crate) fn sync_index_inner(s: &mut dyn FindHost) -> bool {
         drop(f.state.step(Event::MatchesSynced { kept: first }));
         should_seek = should_seek && f.count() > 0;
     }
-    // The index for this shape, once (keys never restart it).
     if !indexed && s.find().open().is_some_and(|o| o.indexing != (Indexing::Running { shape })) {
         let f = s.find_mut();
         if let State::Open(open) = &mut f.state {
@@ -243,8 +206,6 @@ pub(crate) fn sync_index_inner(s: &mut dyn FindHost) -> bool {
             });
         }
     }
-    // Every match of the query, when a key couldn't match it all (or matched it on the last
-    // shape), once the index for this shape is in.
     let job = Matching::Running { shape, query: q.clone() };
     let should_match = {
         let Some(open) = s.find().open() else { return should_seek };
@@ -269,15 +230,11 @@ pub(crate) fn sync_index_inner(s: &mut dyn FindHost) -> bool {
     should_seek
 }
 
-/// The open transcript's shape, once its rows are copied into [`crate::OpenFind::source`]. A change is
-/// copied a slice a frame ([`COPY_BUDGET`] rows that changed), so opening Find on 100,000
-/// messages spreads its copy over a few frames; the shape before stays meanwhile.
 fn find_shape(s: &mut dyn FindHost, current: &str) -> Option<u64> {
     let (key, live, outlines) = {
         let t = s.transcript(current)?;
         let revert = s.session_revert(current);
         let shown = t.visible_len(revert);
-        // Outlines read as their words only while a plugin draws them (Rune UI).
         let outlines = s.code_block_lang("ui");
         let live = t.busy() && !s.is_session_stopped(current) && revert.is_none();
         let version = s.transcript_version(current);
@@ -311,10 +268,6 @@ fn find_shape(s: &mut dyn FindHost, current: &str) -> Option<u64> {
     }
 }
 
-/// Copies the session's searchable rows (`u-{id}` and `t-{a.id}-{n}`, in timeline order; a
-/// reply still streaming keeps its last part even while empty), [`COPY_BUDGET`] rows a call.
-/// A copy under way goes on over the transcript as it is now, so one that changes every frame
-/// still lands; the next change starts another.
 fn copy_rows(s: &dyn FindHost, current: &str, key: &CopyKey, copying: Copying, live: bool, outlines: bool) -> Copying {
     let Some(t) = s.transcript(current) else {
         return Copying::Idle;
@@ -369,7 +322,6 @@ fn copy_rows(s: &dyn FindHost, current: &str, key: &CopyKey, copying: Copying, l
     Copying::Done(next)
 }
 
-/// Rows of `index` the timeline shows now (its last drawn frame).
 fn rows_on_screen(s: &dyn FindHost, session: &str, index: &Index) -> Vec<usize> {
     let mut rows: Vec<usize> = s.visible_timeline_rows(session).iter().filter_map(|k| index.row_of(k)).collect();
     rows.sort_unstable();
@@ -377,7 +329,6 @@ fn rows_on_screen(s: &dyn FindHost, session: &str, index: &Index) -> Vec<usize> 
     rows
 }
 
-/// Lands the worker's index and matches: true when what shows changed.
 pub(crate) fn land(s: &mut dyn FindHost, tx: &mut Tx) -> bool {
     let (index, matched) = {
         let f = s.find();
@@ -420,7 +371,6 @@ pub(crate) fn land(s: &mut dyn FindHost, tx: &mut Tx) -> bool {
         open.reveal_on_land = false;
         (reveal, lit)
     };
-    // A target whose message is still to load keeps waiting, lighting the first match meanwhile.
     let waits = target_waits(s);
     let (reveal, lit) = landed;
     let should_seek = {

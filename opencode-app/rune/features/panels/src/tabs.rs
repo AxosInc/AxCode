@@ -1,5 +1,3 @@
-//! Pure tab-strip placement, preview replacement, move, close, and `Recently closed` stack
-//! (`packages/app/src/shell/state/session-tabs.ts`, `runtime/plugin/closed-tabs.ts`).
 
 use std::collections::{HashMap, HashSet};
 
@@ -9,12 +7,10 @@ use crate::{SESSION_PANES, SessionPane};
 
 pub const CLOSED_TABS_LIMIT: usize = 30;
 
-/// Canonical stored tab key `"{plugin}:{id}"`.
 pub fn panel_key(plugin: &str, id: &str) -> String {
     format!("{plugin}:{id}")
 }
 
-/// Splits `"{plugin}:{id}"` into `(plugin, id)`.
 pub fn split_panel_key(key: &str) -> Option<(&str, &str)> {
     key.split_once(':')
 }
@@ -313,7 +309,6 @@ pub fn open_session_tab(
     open_session_tab_at(current, tab, launchers, first, None, target)
 }
 
-/// Opens and selects `tab`, placing a new tab directly after `after` when present (`UP-118`).
 pub fn open_session_tab_after(
     current: &SessionTabState,
     tab: &str,
@@ -324,8 +319,6 @@ pub fn open_session_tab_after(
     open_session_tab_at(current, tab, launchers, false, after, target)
 }
 
-/// Inserts `tab` without selecting it or touching preview: directly after `after` when present,
-/// else at the end (`session-tabs.ts` `appendSessionTab`, UP-118).
 pub fn append_session_tab(current: &SessionTabs, tab: &str, after: Option<&str>) -> SessionTabs {
     if current.all.iter().any(|k| k == tab) {
         return current.clone();

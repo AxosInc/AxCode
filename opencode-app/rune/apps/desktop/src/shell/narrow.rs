@@ -1,4 +1,3 @@
-//! Desktop host adapter for `opencode-feature-narrow` (`features/narrow`).
 
 pub use opencode_feature_narrow::*;
 
@@ -227,7 +226,6 @@ impl App {
     }
 }
 
-/// Kernel feature registration for narrow-window layout and drawers.
 pub struct NarrowFeature;
 
 impl Feature<App> for NarrowFeature {
@@ -242,13 +240,9 @@ impl Feature<App> for NarrowFeature {
                     let p = crate::palette::pal(s.dark(cx));
                     sheet::layer(s, p, cx)
                 })
-                // Visually at the bottom (SURFACE_POPOVER), kept in `key_band::POPUP` after
-                // `overlay.popup` and ahead of `key_band::MODAL` to preserve existing key
-                // precedence (flagged for review).
                 .with_key_in(crate::overlays::key_band::POPUP, |s, ev, tx| key(s, ev, tx))
                 .after_key("overlay.popup"),
         );
-        // Precaution: layout and narrow machines coordinate sidebar/tab layout transitions.
         builder
             .schedule(crate::tick::stage::REACT_SHELL, "narrow.poll", |s, now, tx| poll(s, now, tx))
             .after("layout_state.poll");

@@ -1,5 +1,3 @@
-//! Page-fetch worker lanes: pulls newest/history jobs from the shared queue, frees the raw JSON
-//! tree before decoding scaled thumbnails, and collects the worker's mimalloc heap before parking.
 
 use std::sync::{Arc, PoisonError, mpsc::Sender};
 use std::time::Duration;
@@ -11,8 +9,6 @@ use serde_json::Value;
 
 use super::{ENTRIES, Fetch, FetchOpts, Job, LaneHealthEvent, MEMORY_BYTES, Page, PageResult, QueueEvent, QueueState, Shared, bridge, now};
 
-/// Selects the next job for `foreground`'s lane: foreground picks newest-first; background serves
-/// explicit history/bridge page reads ahead of single-message re-reads and speculative prefetches.
 fn pick_job(jobs: &std::collections::VecDeque<Job>, foreground: bool) -> Option<usize> {
     if foreground {
         jobs.iter().rposition(|j| j.foreground)
@@ -39,7 +35,6 @@ pub(super) fn worker(q: Shared, fetch: Fetch, out: Sender<PageResult>, wake: Wak
                     break job;
                 }
                 if worked {
-                    // Return cross-thread freed blocks & retired pages before parking idle.
                     drop(state);
                     crate::collect_thread_heap();
                     worked = false;
@@ -54,7 +49,6 @@ pub(super) fn worker(q: Shared, fetch: Fetch, out: Sender<PageResult>, wake: Wak
     }
 }
 
-/// The next job for the lane, if one waits: the web's lanes take what's queued and stop.
 #[cfg(target_arch = "wasm32")]
 pub(super) fn take_now(q: &Shared, foreground: bool) -> Option<Job> {
     let mut state = q.0.lock().unwrap_or_else(PoisonError::into_inner);
@@ -65,7 +59,6 @@ pub(super) fn take_now(q: &Shared, foreground: bool) -> Option<Job> {
     Some(job)
 }
 
-/// Reads `job` from the server and hands each page to `out`; false when the pool stopped.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn read(q: &Shared, fetch: &Fetch, out: &Sender<PageResult>, wake: &Waker, images: &rune::ImageCache, foreground: bool, job: Job) -> bool {
     {
@@ -73,8 +66,6 @@ pub(super) fn read(q: &Shared, fetch: &Fetch, out: &Sender<PageResult>, wake: &W
             let parsing = Instant::now();
             let stubs = crate::context_window::stubs(&value);
             let cursor = value["cursor"]["next"].as_str().map(str::to_owned);
-            // Consume `value` by ownership so each message's JSON base64 strings free before the
-            // next message decodes, cutting peak RAM on screenshot-heavy pages.
             let messages = if job.one {
                 model::parse_message(&value["data"]).into_iter().collect()
             } else {
@@ -107,7 +98,6 @@ pub(super) fn read(q: &Shared, fetch: &Fetch, out: &Sender<PageResult>, wake: &W
                             inner.ready.pop_front();
                         }
                     }
-                    // Clear active before waking the UI thread so an immediate re-enqueue cannot race.
                     inner.active.remove(&(job.key.clone(), job.cursor.clone()));
                 }
             }
@@ -182,8 +172,6 @@ pub(super) fn read(q: &Shared, fetch: &Fetch, out: &Sender<PageResult>, wake: &W
     true
 }
 
-/// Shrinks a message page limit after `TooLarge` so screenshot-heavy pages split under the 32 MiB
-/// inline budget instead of failing the session load.
 fn shrink_limit(current: usize, cap: u64, length: Option<u64>) -> usize {
     let half = (current / 2).max(1);
     match length {
@@ -195,13 +183,11 @@ fn shrink_limit(current: usize, cap: u64, length: Option<u64>) -> usize {
     }
 }
 
-/// 2 s, 4 s, then 8 s between reads.
 fn backoff(attempt: u32) -> Duration {
     let unit = Duration::from_secs(1);
     unit * (2u32 << attempt.min(2))
 }
 
-/// Sleeps `total`; false if the pool stopped meanwhile.
 fn pause(q: &Shared, total: Duration) -> bool {
     let until = Instant::now() + total;
     while Instant::now() < until {

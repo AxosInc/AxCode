@@ -1,6 +1,3 @@
-//! The narrow window's Terminal view (`gui-plugins/src/terminal/panel.tsx` at the `mobile`
-//! placement): a 49 pt bar of the session's terminals as panel tabs with `+` after them, over the
-//! selected terminal. Shown on a session with none, it starts the first.
 
 use opencode_i18n::t;
 use opencode_ui::keymap::TERMINAL_NEW;

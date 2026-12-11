@@ -1,10 +1,3 @@
-//! Headless Vello rasterizer: renders a `vello::Scene` at the requested device-pixel dimensions
-//! into tightly packed `Rgba8Unorm` pixels ready for upload on the host GPU.
-//!
-//! Lazily initializes `wgpu` on the first render so `--version` and document parsing never touch a
-//! GPU driver. Tries hardware adapter + device + Vello renderer first, then falls back cleanly to
-//! a software adapter (`WARP` / `llvmpipe`) and `use_cpu: true` compute paths. Wraps every job
-//! in `catch_unwind` and resets the GPU device on panics or uncaptured GPU errors.
 
 use std::num::NonZeroUsize;
 use std::panic::AssertUnwindSafe;
@@ -61,7 +54,6 @@ fn run(jobs: &Receiver<RasterJob>, out: &Sender<(Response, Vec<u8>)>) {
         batch.extend(jobs.try_iter());
         let batch = coalesce(batch);
         for job in batch {
-            // Reset device if a previous uncaptured GPU error was recorded.
             if gpu.as_ref().is_some_and(Gpu::is_faulted) {
                 gpu = None;
             }
@@ -188,7 +180,6 @@ struct Staging {
     size: u64,
 }
 
-/// Ensures `staging.buffer.unmap()` always runs once `map_async` succeeded.
 struct UnmapGuard<'a>(&'a wgpu::Buffer);
 
 impl Drop for UnmapGuard<'_> {
@@ -207,7 +198,6 @@ impl Gpu {
         let force_cpu = force_cpu_env();
         let mut last_err = "no compatible GPU or software rasterizer adapter was found".to_owned();
 
-        // Try hardware adapter first, then software fallback adapter (WARP / llvmpipe).
         for fallback in [false, true] {
             let Some(adapter) = pollster::block_on(request_adapter(&instance, fallback)) else {
                 continue;

@@ -1,6 +1,3 @@
-//! Custom in-memory `DiffDocument`s created via `Diff:FromFiles` and `Diff:FromPatch`,
-//! rendered natively inside `ui.diffView` using `opencode_code_view::DiffViewer` and reaped on
-//! plugin reload or stop.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -58,12 +55,10 @@ pub struct CustomDiffEntry {
 #[derive(Default)]
 pub struct CustomDiffStore {
     pub entries: HashMap<u64, CustomDiffEntry>,
-    /// Newly created entries waiting for `flush_pending` at the end of the VM turn.
     pub pending: RefCell<Vec<CustomDiffEntry>>,
     pub empty: DiffDocState,
 }
 
-/// Kernel-registered slot owning all plugin-created custom diff documents.
 pub(crate) static CUSTOM_DIFFS: Slot<CustomDiffStore> = Slot::new();
 
 fn estimate_file_diff_bytes(f: &FileDiff) -> usize {
@@ -103,8 +98,6 @@ fn enforce_pending_caps(app: &App, plugin: &str, incoming_bytes: usize) {
     }
 }
 
-/// Moves any custom diff documents created during a VM turn into `CUSTOM_DIFFS.entries`,
-/// enforcing per-plugin document count and retained byte caps.
 pub fn flush_pending(app: &mut App) {
     let drained = {
         let mut p = app.kernel.slots.untracked(&CUSTOM_DIFFS).pending.borrow_mut();
@@ -146,7 +139,6 @@ pub fn flush_pending(app: &mut App) {
     }
 }
 
-/// Reaps custom diff documents owned by `plugin` whose VM id differs from `keep_vm`.
 pub fn reap_plugin(app: &mut App, plugin: &str, keep_vm: Option<u64>) {
     let mut removed_ids = Vec::new();
     {
@@ -216,7 +208,6 @@ pub fn close_doc(app: &mut App, plugin: &str, id: u64) {
     }
 }
 
-/// Dependency version for `Dep::CustomDiff(id)`.
 pub fn version(app: &App, id: u64) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::hash::DefaultHasher::new();
@@ -237,7 +228,6 @@ pub fn version(app: &App, id: u64) -> u64 {
     h.finish()
 }
 
-/// Returns a hash of all custom diffs' stamps for `plugin_watched_stamp` when subscribed.
 pub fn watched_stamp(app: &App) -> u64 {
     use std::hash::{Hash, Hasher};
     let slots = &app.kernel.slots;
@@ -260,8 +250,6 @@ pub fn watched_stamp(app: &App) -> u64 {
     acc
 }
 
-/// Dependency version for `FileTreeModel:Version`, returning `0` and skipping `Dep::CustomDiff`
-/// when `id` does not belong to `plugin`.
 pub fn version_owned(app: &App, plugin: &str, id: u64) -> u64 {
     if with_owned_entry(app, plugin, id, |_| ()).is_none() {
         return 0;
@@ -270,19 +258,16 @@ pub fn version_owned(app: &App, plugin: &str, id: u64) -> u64 {
     version(app, id)
 }
 
-/// File paths of custom diff `id` if owned by `plugin`, or `None` when unowned/closed.
 pub fn file_paths_owned(app: &App, plugin: &str, id: u64) -> Option<Vec<String>> {
     with_owned_entry(app, plugin, id, |e| {
         e.diffs.files().iter().map(|f| f.path().to_owned()).collect()
     })
 }
 
-/// File paths of custom diff `id` owned by `plugin` (for `ui.fileTree`).
 pub fn file_paths(app: &App, plugin: &str, id: u64) -> Vec<String> {
     file_paths_owned(app, plugin, id).unwrap_or_default()
 }
 
-/// Registers `Diff.FromFiles` and `Diff.FromPatch` on the `Diff` service object.
 pub fn register(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     let v_files = vmx.clone();
     method(ctx, obj, "FromFiles", move |ctx, args| {
@@ -539,8 +524,6 @@ fn document(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, id: u64) -> JsResult<Val> {
     Ok(obj)
 }
 
-/// Renders a custom in-memory `DiffDocument` inside `ui.diffView`, verifying plugin ownership
-/// and syncing only explicit prop changes without clobbering `DiffDocument:Focus`.
 pub fn view(app: &App, a: &mut NodeArgs, id: u64, plugin: Option<&str>) -> Result<El, String> {
     let Some(plugin) = plugin else {
         return Err("ui.diffView: custom diff requires an owning plugin render context".into());

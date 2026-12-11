@@ -1,5 +1,3 @@
-//! Tab shortcut numbers (`1`..`9`) shown on tab avatars while holding the platform Mod key
-//! (`packages/app/src/shell/titlebar/tab-hints-machine.ts`, #63089).
 
 use std::cell::Cell;
 use std::time::Duration;
@@ -9,10 +7,8 @@ use rune::{Key, KeyEvent, Mods, PhysicalKeyCode, Tx};
 
 use crate::App;
 
-/// `TAB_HINTS_DELAY_MS` (`tab-hints-machine.ts:1`): hold Mod alone for 400 ms before showing.
 pub const DELAY_SECS: f64 = 0.4;
 
-/// `TabHintsState` (`tab-hints-machine.ts:4-7`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Phase {
     Idle { attempt: u64 },
@@ -43,7 +39,6 @@ pub enum KeyKind {
     Other,
 }
 
-/// `TabHintsEvent` (`tab-hints-machine.ts:13-23`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
     KeyDown { key: KeyKind, mod_held: bool, extra: bool },
@@ -59,7 +54,6 @@ pub enum Effect {
     Redraw,
 }
 
-/// Explicit state machine matching `transitionTabHints` (`tab-hints-machine.ts:40-65`).
 pub fn step(phase: &mut Phase, event: Event, now: f64) -> Effect {
     match event {
         Event::Tick { now } => match *phase {
@@ -89,8 +83,6 @@ pub fn step(phase: &mut Phase, event: Event, now: f64) -> Effect {
                     }
                     Phase::Pending { .. } | Phase::Shown { .. } => Effect::None,
                 },
-                // Once shown, the numbers stay while digits pick tabs; any other shortcut, or a
-                // digit pressed before the delay elapses, cancels them.
                 KeyKind::Digit if matches!(*phase, Phase::Shown { .. }) => Effect::None,
                 KeyKind::Digit | KeyKind::Other => reset(phase),
             }
@@ -112,10 +104,6 @@ fn reset(phase: &mut Phase) -> Effect {
     }
 }
 
-/// Per-window slot holding the tab-hints state machine and last Mod state.
-///
-/// Uses interior `Cell`s so non-visual transitions (`Idle <-> Pending`) never dirty tracked
-/// view readers; `slots.touch(&TAB_HINTS)` fires only when `shown()` actually flips.
 #[derive(Default)]
 pub struct TabHints {
     phase: Cell<Phase>,
@@ -172,14 +160,10 @@ fn apply_effect(effect: Effect, tx: &mut Tx) -> bool {
     }
 }
 
-/// Whether the tab strip should currently display `1`..`9` shortcut overlays (`tab-strip.tsx:697`).
-/// Suppressed when focus is inside the side panel because `Mod+1..9` picks side tabs there.
 pub(crate) fn shown(s: &App) -> bool {
     s.kernel.slots.get(&TAB_HINTS).phase.get().is_shown() && !s.kernel.slots.get(&crate::panels::SIDE).focus.is_focused()
 }
 
-/// Called from `App::on_modifiers`. Returns `true` only when visual hint visibility changed,
-/// preserving `tx.live_only()` on quick Mod taps and unrelated modifier changes.
 pub(crate) fn modifiers(s: &mut App, mods: Mods, tx: &mut Tx) -> bool {
     let (mod_held, extra) = held(mods);
     let slot = s.kernel.slots.untracked(&TAB_HINTS);
@@ -199,7 +183,6 @@ pub(crate) fn modifiers(s: &mut App, mods: Mods, tx: &mut Tx) -> bool {
     apply_effect(effect, tx)
 }
 
-/// Called on key-down in shell, composer, and Home search. Zero cost while `Idle`.
 pub(crate) fn key_down(s: &mut App, ev: &KeyEvent, tx: &mut Tx) {
     let slot = s.kernel.slots.untracked(&TAB_HINTS);
     let mut phase = slot.phase.get();
@@ -217,7 +200,6 @@ pub(crate) fn key_down(s: &mut App, ev: &KeyEvent, tx: &mut Tx) {
     let _ = apply_effect(effect, tx);
 }
 
-/// Cancels pending or shown hints (e.g. on paste or non-key shortcut activity). Zero cost while `Idle`.
 pub(crate) fn cancel(s: &mut App, tx: &mut Tx) {
     let slot = s.kernel.slots.untracked(&TAB_HINTS);
     let mut phase = slot.phase.get();
@@ -233,7 +215,6 @@ pub(crate) fn cancel(s: &mut App, tx: &mut Tx) {
     let _ = apply_effect(effect, tx);
 }
 
-/// Window blur or hide (`window.left` in `tab-hints-machine.ts`).
 pub(crate) fn window_left(s: &mut App, tx: &mut Tx) {
     let slot = s.kernel.slots.untracked(&TAB_HINTS);
     slot.last_mod.set(false);
@@ -250,7 +231,6 @@ pub(crate) fn window_left(s: &mut App, tx: &mut Tx) {
     let _ = apply_effect(effect, tx);
 }
 
-/// Per-frame poll (`stage::REACT_SHELL`). Zero cost unless `Pending`.
 pub(crate) fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     let slot = s.kernel.slots.untracked(&TAB_HINTS);
     let mut phase = slot.phase.get();

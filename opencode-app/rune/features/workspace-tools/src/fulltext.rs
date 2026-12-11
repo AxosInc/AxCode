@@ -1,13 +1,3 @@
-//! Full text (better-search.md tier 2): message text kept on this device, searched by the storage
-//! lane's tables (`opencode_storage::native::search`, STORAGE-4). They hold the copy of each
-//! recently shown session (its last 200 messages), every tab's draft and the queued prompts, and
-//! answer a query with up to 250 of the newest rows that match; `opencode_search::fulltext` ranks
-//! them, two at most a session. The palette and Home's search each keep one, which asks for a
-//! query of two characters or more; the newest question wins (`SearchSurface`).
-//!
-//! A profile without the tables (schema 2 off, `RUNE_STORAGE_V2`; storage in memory; the browser)
-//! answers each question with an error: the palette and Home then search what official's do
-//! (titles; Home's projects too), so they announce nothing.
 
 use std::sync::{Arc, Mutex};
 
@@ -16,27 +6,19 @@ use opencode_search::SearchFold;
 use opencode_search::fulltext::{self, Kind, Snippet};
 use opencode_storage::Storage;
 
-/// The fewest characters a question has: one letter matches nearly every message.
 const MIN_CHARS: usize = 2;
-/// Characters of context a snippet shows around its first match.
 const SNIPPET: usize = 90;
-/// Rows a surface shows from full text, after its title matches.
 pub const ROWS: usize = 20;
 
-/// Object-safe host boundary for local full-text message search across the palette and Home surfaces.
 pub trait FulltextHost: opencode_kernel::AppEnv {
     fn fulltext(&self) -> &Surfaces;
     fn fulltext_mut(&mut self) -> &mut Surfaces;
 
-    /// Raw search query currently active on `which` (`""` when closed or not searching).
     fn surface_query(&self, which: Surface) -> &str;
-    /// Active server key string (matches `search_meta.server`).
     fn active_server_key(&self) -> &str;
-    /// Whether the palette is currently searching archived sessions.
     fn palette_archived(&self) -> bool {
         false
     }
-    /// Selected Home project id filter, if any.
     fn home_selected_id(&self) -> Option<String> {
         None
     }
@@ -47,41 +29,31 @@ pub trait FulltextHost: opencode_kernel::AppEnv {
     fn session(&self, id: &str) -> Option<&SessionInfo>;
     fn search_session(&self, id: &str) -> Option<&SessionInfo>;
     fn project_for_session(&self, session: &SessionInfo) -> Option<&Project>;
-    /// Fallback `(title, directory)` from an open tab matching `session_id` with a non-empty title.
     fn tab_title_and_dir(&self, session_id: &str) -> Option<(&str, &str)> {
         let _ = session_id;
         None
     }
 
-    /// Runs `op` against the process's [`Storage`] instance (immediately if open, else queued).
     fn with_storage(&self, op: Box<dyn FnOnce(&Storage) + Send>);
 }
 
-/// A ranked row: the session, what matched and its line of context.
 #[derive(Clone, Debug)]
 pub struct Row {
     pub session: String,
     pub kind: Kind,
-    /// The message that matched, when it's one of the session's (not a draft or a queued prompt).
     pub message: Option<String>,
     pub snippet: Snippet,
-    /// The session's other rows that matched, left out.
     pub more: usize,
-    /// The session as its tab (or storage) last saw it, when the list doesn't have it: offline, a
-    /// session older than the loaded pages.
     pub fallback: Option<SessionInfo>,
 }
 
-/// What a surface shows from full text.
 #[derive(Clone)]
 pub enum Shown {
     Nothing,
     Rows(Arc<Vec<Row>>),
-    /// The profile has no search tables: message text isn't searched.
     Off,
 }
 
-/// The storage lane's answer to `query`, as it lands.
 struct Landed {
     query: String,
     hits: Result<(Coverage, Vec<Stored>), String>,
@@ -94,7 +66,6 @@ enum Coverage {
     Complete,
 }
 
-/// A row as storage keeps it.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 struct Stored {
     server: String,
@@ -106,8 +77,6 @@ struct Stored {
     updated_ms: i64,
 }
 
-/// One surface's full text: nothing asked (no query, or under [`MIN_CHARS`]); a question out,
-/// showing what the last one found meanwhile; answered; or off (the profile has no tables).
 #[derive(Default)]
 enum State {
     #[default]
@@ -117,7 +86,6 @@ enum State {
     Off { query: String },
 }
 
-/// What the last answer was, shown while the next question is out so a key doesn't blink.
 #[derive(Default)]
 enum Last {
     #[default]
@@ -128,7 +96,6 @@ enum Last {
 
 enum Event {
     Typed(String),
-    /// An answer for `query`: its rows ranked, or the reason there are none.
     Landed { query: String, rows: Result<(Coverage, Vec<Row>), String> },
 }
 
@@ -151,8 +118,6 @@ impl State {
                 *self = state;
                 None
             }
-            // Too short to ask: a question out is cancelled once, and an idle surface stays idle
-            // (no effect, so the poll asks for no frame).
             (state, Event::Typed(q)) if q.chars().count() < MIN_CHARS => (!matches!(state, State::Idle)).then_some(Effect::Cancel),
             (state, Event::Typed(q)) => {
                 let shown = match state {
@@ -173,7 +138,6 @@ impl State {
                 None
             }
             (State::Asking { query, shown }, Event::Landed { query: answered, rows: Err(why) }) if answered == query => {
-                // Said once, when it turns off, not on every question.
                 if !matches!(shown, Last::Off) {
                     eprintln!("opencode-rune: message text isn't searched: {why}");
                 }
@@ -197,7 +161,6 @@ impl State {
     }
 }
 
-/// Which surface asks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Surface {
     Palette,
@@ -207,7 +170,6 @@ pub enum Surface {
 #[derive(Default)]
 pub struct FullText {
     state: State,
-    /// Answers from the storage thread, for the window's next poll.
     inbox: Arc<Mutex<Vec<Landed>>>,
     #[cfg(not(target_arch = "wasm32"))]
     surface: opencode_storage::native::search::SearchSurface,
@@ -249,8 +211,6 @@ impl Surfaces {
         }
     }
 
-    /// Shows `rows` on `which` as the whole answer for `query`, as if storage had found them
-    /// (stories and fixtures, which have no search tables).
     pub fn stage(&mut self, which: Surface, query: &str, rows: Vec<Row>) {
         self.get_mut(which).state = State::Answered { query: query.to_owned(), rows: Arc::new(rows), coverage: Coverage::Complete };
     }
@@ -262,8 +222,6 @@ impl Surfaces {
     }
 }
 
-/// A reply's Markdown as a line of words: no fences, code ticks, emphasis marks, heading or
-/// quote marks, table rules or pipes, and a link's text without its address.
 fn plain(md: &str) -> String {
     let mut out = String::with_capacity(md.len());
     for line in md.lines() {
@@ -297,13 +255,11 @@ fn plain(md: &str) -> String {
 fn kind(stored: &str) -> Kind {
     match stored {
         "draft" => Kind::Draft,
-        // A queued prompt is the user's words.
         "outbox" | "user" => Kind::UserPrompt,
         _ => Kind::AssistantReply,
     }
 }
 
-/// What `which` shows from full text for its query now.
 pub fn fulltext(host: &dyn FulltextHost, which: Surface) -> Shown {
     host.fulltext().shown(which)
 }
@@ -312,13 +268,10 @@ pub fn indexing_history(host: &dyn FulltextHost, which: Surface) -> bool {
     host.fulltext().indexing_history(which)
 }
 
-/// The query each surface searches now, empty while it searches nothing.
 fn fulltext_query(host: &dyn FulltextHost, which: Surface) -> String {
     host.surface_query(which).split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Asks each surface's question when its query changed, and lands the answers: true when
-/// what shows changed.
 pub fn poll_fulltext(host: &mut dyn FulltextHost) -> bool {
     let mut changed = false;
     for which in [Surface::Palette, Surface::Home] {
@@ -386,7 +339,6 @@ fn fulltext_ask(host: &dyn FulltextHost, which: Surface, query: String) {
     }));
 }
 
-/// The browser keeps no search tables.
 #[cfg(target_arch = "wasm32")]
 fn fulltext_ask(host: &dyn FulltextHost, which: Surface, query: String) {
     host.fulltext()
@@ -397,8 +349,6 @@ fn fulltext_ask(host: &dyn FulltextHost, which: Surface, query: String) {
         .push(Landed { query, hits: Err("no search tables in the browser".into()) });
 }
 
-/// Ranks what storage found for `query`: the rows of root sessions the surface lists, with a
-/// session's title as the list has it now, each with its line of context.
 fn fulltext_rank(host: &dyn FulltextHost, which: Surface, query: &str, stored: Vec<Stored>) -> Vec<Row> {
     let server = host.active_server_key();
     let archived = which == Surface::Palette && host.palette_archived();
@@ -409,13 +359,11 @@ fn fulltext_rank(host: &dyn FulltextHost, which: Surface, query: &str, stored: V
         .and_then(|s| host.project_for_session(s))
         .map(|p| p.id.clone());
     let mut hits: Vec<fulltext::Hit> = Vec::new();
-    // Each hit's row in what storage returned.
     let mut kept: Vec<(usize, Option<SessionInfo>)> = Vec::new();
     for (i, h) in stored.iter().enumerate() {
         if h.server != server {
             continue;
         }
-        // A session the list doesn't have is shown as its tab saved it, or with storage's title.
         let listed = host.search_session(host.root_of(&h.session));
         let fallback = listed.is_none().then(|| fulltext_fallback(host, h)).flatten();
         let Some(info) = listed.or(fallback.as_ref()) else { continue };
@@ -448,8 +396,6 @@ fn fulltext_rank(host: &dyn FulltextHost, which: Surface, query: &str, stored: V
         .collect()
 }
 
-/// Stored row `h`'s session when the list doesn't have it: as a tab saved it (its title and
-/// folder), else with storage's title. None with neither.
 fn fulltext_fallback(host: &dyn FulltextHost, h: &Stored) -> Option<SessionInfo> {
     let tab = host.tab_title_and_dir(&h.session).filter(|(title, _)| !title.is_empty());
     let (title, directory) = match tab {
@@ -460,18 +406,14 @@ fn fulltext_fallback(host: &dyn FulltextHost, h: &Stored) -> Option<SessionInfo>
     Some(SessionInfo { id: h.session.clone(), title, directory, updated: h.updated_ms, ..SessionInfo::default() })
 }
 
-/// `which`'s full text rows now (none while it shows nothing or is off).
 pub fn fulltext_rows(host: &dyn FulltextHost, which: Surface) -> &[Row] {
     host.fulltext().rows(which)
 }
 
-/// The message to open session `id` at from `which`'s results for `query`: the one that
-/// matched, when only its messages did (its title doesn't hold the query).
 pub fn found_message(host: &dyn FulltextHost, which: Surface, id: &str, query: &str) -> Option<String> {
     found_message_in_rows(fulltext_rows(host, which), host.session(id), id, query)
 }
 
-/// Resolves the matching message ID for `id` from `rows` when `session`'s title does not contain `query`.
 pub fn found_message_in_rows(rows: &[Row], session: Option<&SessionInfo>, id: &str, query: &str) -> Option<String> {
     let q = query.trim();
     let fold = SearchFold::for_query(q);
@@ -480,7 +422,6 @@ pub fn found_message_in_rows(rows: &[Row], session: Option<&SessionInfo>, id: &s
     row.message.clone().filter(|_| !titled)
 }
 
-/// The row for `id` among `which`'s full text rows.
 pub fn fulltext_row(host: &dyn FulltextHost, which: Surface, id: &str) -> Option<(Arc<Vec<Row>>, usize)> {
     host.fulltext().row(which, id)
 }

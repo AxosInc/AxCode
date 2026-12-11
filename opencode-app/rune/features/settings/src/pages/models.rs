@@ -1,6 +1,3 @@
-//! Settings › Models (`settings/models/models.tsx`): every model the server lists, by provider,
-//! each with a switch that shows or hides it in the model list, a search over them, and each
-//! provider folding shut.
 
 use std::cell::OnceCell;
 use std::collections::HashSet;
@@ -22,10 +19,8 @@ use crate::host::{ProviderRow, SettingsHost};
 use crate::stored;
 
 const CONSOLE_GROUP_KEY: &str = "console:opencode";
-/// How long a Providers -> Models reveal waits for its provider to appear (`MODELS_REVEAL_TIMEOUT_MS`).
 const REVEAL_TIMEOUT_MS: i64 = 5_000;
 
-/// Pending provider reveal started from Settings › Providers (`settings/models/machine.ts`).
 #[derive(Default)]
 pub enum Reveal {
     #[default]
@@ -34,7 +29,6 @@ pub enum Reveal {
     Scroll { provider: String },
 }
 
-/// Console workspace providers detected from the connected catalog (`providers/catalog/console.ts`).
 pub(super) struct ConsoleGroup {
     pub workspace: String,
     pub prefix: String,
@@ -69,8 +63,6 @@ pub(super) fn console_group(s: &dyn SettingsHost) -> Option<ConsoleGroup> {
     })
 }
 
-/// Switches to Settings › Models, clears its filter, expands the path to `provider`, and scrolls
-/// and focuses its section header (`models.tsx:124-198, 269-285`).
 pub(super) fn open_for_provider(s: &mut dyn SettingsHost, provider: &str, tx: &mut Tx) {
     s.settings_pages_mut().search = rune::TextEdit::new("");
     super::open_page(s, super::Page::Models, tx);
@@ -94,7 +86,6 @@ pub fn poll(s: &mut dyn SettingsHost, tx: &mut Tx) -> bool {
     match state {
         Reveal::Idle => false,
         Reveal::Waiting { provider, deadline_ms, expanded } => {
-            // Typing a search filter cancels the reveal so it never fights the user (`machine.ts:98`).
             if !s.settings_pages().search.text.trim().is_empty() || s.now_ms() >= deadline_ms {
                 return false;
             }
@@ -124,9 +115,6 @@ pub fn poll(s: &mut dyn SettingsHost, tx: &mut Tx) -> bool {
     }
 }
 
-/// The providers folded shut, kept per server under Desktop's global
-/// `settings-v2.models.providers` (`collapsed`, by provider): read the first time Models
-/// draws, written on each fold.
 #[derive(Default)]
 pub struct Folds(OnceCell<HashSet<String>>);
 
@@ -147,7 +135,6 @@ impl Folds {
         })
     }
 
-    /// Folds `provider` shut, or open again, and saves the folds.
     fn toggle(s: &mut dyn SettingsHost, provider: &str) {
         let mut shut = s.settings_pages().collapsed.get(s).clone();
         if !shut.remove(provider) {
@@ -156,7 +143,6 @@ impl Folds {
         Self::save(s, shut);
     }
 
-    /// Expands only the specified keys so the saved layout of other providers is kept (`models.tsx:135`).
     fn expand(s: &mut dyn SettingsHost, providers: &[&str]) {
         let mut shut = s.settings_pages().collapsed.get(s).clone();
         let mut changed = false;
@@ -185,22 +171,17 @@ fn read() -> Value {
     opencode_platform::storage::read_json(stored::GLOBAL, KEY).unwrap_or_else(|| json!({}))
 }
 
-/// The server the folds are kept for; none while nothing persists (headless, a fixture).
 fn server(s: &dyn SettingsHost) -> Option<String> {
     s.persists().then(|| s.live_server_base()).flatten()
 }
 
-// `packages/app/src/providers/catalog/order.ts` (`opencode#66736`).
 pub(super) const POPULAR: [&str; 10] = ["opencode-go", "opencode", "google-ai-plan", "openai", "anthropic", "claude-agent", "github-copilot", "google", "openrouter", "vercel"];
 
-/// The models the search finds, each provider's together by name, the providers in Desktop's
-/// order: the popular ones first, then by name.
 fn groups(s: &dyn SettingsHost) -> Vec<(String, Vec<&Model>)> {
     let query = s.settings_pages().search.text.trim().to_owned();
     let mut models: Vec<&Model> = s
         .models()
         .iter()
-        // A model's speeds are not entries of their own (`settings/models/models.tsx` `listed`).
         .filter(|m| m.speed.is_none())
         .filter(|m| query.is_empty() || opencode_search::model_search::score(&query, &[m.group.as_str(), m.name.as_str(), m.id.as_str()]).is_some())
         .collect();
@@ -377,7 +358,6 @@ fn section_header_trigger<H: SettingsHost + 'static>(
         .child(
             el().size(20.0, 20.0)
                 .center()
-                // `.settings-models-group-chevron` (`provider-group.tsx:100`): default 16 pt `<Icon name="chevron-down" />`.
                 .child(icon(&ic::CHEVRON_DOWN, 16.0).color(p.icon_muted).rotate(if open { 0.0 } else { -std::f32::consts::FRAC_PI_2 }).mirror_in_rtl()),
         )
         .child(label);
@@ -388,8 +368,6 @@ fn section_header_trigger<H: SettingsHost + 'static>(
     }
 }
 
-/// OpenCode Console workspace section (`ProviderModelSections` managed branch, `provider-group.tsx:172-218`):
-/// collapsible `OpenCode` + workspace badge over indented provider cards with a clickable collapse rail.
 fn console_section<H: SettingsHost + PopupHost + 'static>(
     s: &H,
     p: &Pal,
@@ -437,8 +415,6 @@ fn console_section<H: SettingsHost + PopupHost + 'static>(
     section
 }
 
-/// Nested card for a Console-managed provider (`ProviderModelGroup`, `provider-group.tsx:225-293`),
-/// with its `⋯` menu offering Enable all / Disable all models.
 fn console_provider_card<H: SettingsHost + PopupHost + 'static>(
     s: &H,
     p: &Pal,
@@ -513,8 +489,6 @@ fn console_provider_card<H: SettingsHost + PopupHost + 'static>(
     card
 }
 
-/// Provider header `⋯` menu offering bulk Enable all / Disable all models
-/// (`ProviderVisibilityMenu`, `provider-group.tsx:250-271`, `opencode#67756`).
 fn provider_visibility_menu<H: SettingsHost + PopupHost + 'static>(
     s: &H,
     p: &Pal,
@@ -552,11 +526,8 @@ fn provider_visibility_menu<H: SettingsHost + PopupHost + 'static>(
         .child(icon(&ic::OUTLINE_DOTS, 16.0).color(p.icon_muted))
 }
 
-/// A direct provider's section: its header folds it and offers the bulk visibility menu; its models
-/// sit in a catalog list with their switches (`provider-group.tsx`, `opencode#67756`).
 fn group<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, category: &str, models: &[&Model], free: bool, open: bool, searching: bool) -> El {
     let provider_id = models.first().map_or(category, |m| m.provider.as_str());
-    // Free models sit in their own section labeled "OpenCode Free"; paid providers keep their own name (`provider-group.tsx:106-107`).
     let name = if free {
         t!("provider.connect.opencode.freeName").to_owned()
     } else {

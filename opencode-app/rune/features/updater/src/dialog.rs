@@ -1,17 +1,11 @@
-//! Native OS message boxes for the app menu's Check for Updates… on non-beta channels
-//! (`packages/gui-plugins/src/updater/main.ts:69-114`): error alert, up-to-date alert, and
-//! Update Ready Restart/Later confirmation. Always called off the UI thread, and skipped in
-//! headless runs.
 #![cfg_attr(windows, allow(unsafe_code))]
 
-/// Alert icon / severity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Info,
     Error,
 }
 
-/// Shows a single-button native alert box (`OK`). No-op in headless builds or on `wasm32`.
 pub fn alert(kind: Kind, title: &str, message: &str) {
     if rune::is_headless() {
         return;
@@ -26,8 +20,6 @@ pub fn alert(kind: Kind, title: &str, message: &str) {
     let _ = (kind, title, message);
 }
 
-/// Shows a two-button native confirmation dialog (`primary` default, `cancel` cancel) and
-/// returns `true` when the user chose `primary`. Returns `false` in headless runs or on error.
 pub fn confirm(title: &str, message: &str, primary: &str, cancel: &str) -> bool {
     if rune::is_headless() {
         return false;
@@ -72,7 +64,6 @@ mod win {
     pub(super) fn alert(kind: Kind, title: &str, message: &str) {
         let title = wide(title);
         let content = wide(message);
-        // SAFETY: a zeroed TASKDIALOGCONFIG is the documented default for every unset field.
         let mut config: TASKDIALOGCONFIG = unsafe { std::mem::zeroed() };
         config.cbSize = std::mem::size_of::<TASKDIALOGCONFIG>() as u32;
         config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION;
@@ -83,7 +74,6 @@ mod win {
             Kind::Error => TD_ERROR_ICON,
         };
         config.pszContent = content.as_ptr();
-        // SAFETY: title and content stay alive for the full duration of the modal call.
         unsafe { TaskDialogIndirect(&config, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) };
     }
 
@@ -96,7 +86,6 @@ mod win {
             TASKDIALOG_BUTTON { nButtonID: PRIMARY_ID, pszButtonText: primary_w.as_ptr() },
             TASKDIALOG_BUTTON { nButtonID: CANCEL_ID, pszButtonText: cancel_w.as_ptr() },
         ];
-        // SAFETY: a zeroed TASKDIALOGCONFIG is the documented default for every unset field.
         let mut config: TASKDIALOGCONFIG = unsafe { std::mem::zeroed() };
         config.cbSize = std::mem::size_of::<TASKDIALOGCONFIG>() as u32;
         config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION;
@@ -107,7 +96,6 @@ mod win {
         config.pButtons = buttons.as_ptr();
         config.nDefaultButton = PRIMARY_ID;
         let mut chosen: i32 = IDCANCEL;
-        // SAFETY: all strings and button descriptors outlive the modal call, which writes `chosen`.
         let hr = unsafe { TaskDialogIndirect(&config, &mut chosen, std::ptr::null_mut(), std::ptr::null_mut()) };
         hr == S_OK && chosen == PRIMARY_ID
     }
@@ -159,7 +147,6 @@ mod linux {
         candidates.iter().copied().find(|p| Path::new(p).is_file())
     }
 
-    /// Escapes Qt rich-text / HTML metacharacters so `kdialog` never renders markup in `message`.
     fn escape_qt_html(s: &str) -> String {
         let mut out = String::with_capacity(s.len());
         for ch in s.chars() {

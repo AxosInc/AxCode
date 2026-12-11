@@ -1,11 +1,3 @@
-//! Discovers the local OpenCode background service when `OPENCODE_SERVER_PASSWORD` is unset, where
-//! OpenCode's own clients look (`@axcode/client` `service-probe.ts`, Desktop's
-//! `background-service.ts`): the service's registration `<state>/opencode/service.json` (`url`,
-//! `password`), with `<state>` = `XDG_STATE_HOME`, else `<home>/.local/state` on every platform
-//! and `<home>` = `USERPROFILE` on Windows; `service-local.json` there for Desktop's local channel
-//! (`OPENCODE_DESKTOP_SERVER_CHANNEL=local`). The CLI's own config (`hostname`, `port`,
-//! `password` in `OPENCODE_CONFIG_DIR`, else `<config>/opencode/service.json`) comes after, for a
-//! service that hasn't registered.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -23,8 +15,6 @@ pub struct LocalService {
     pub password: Option<String>,
 }
 
-/// Parses a `service.json` written by `opencode serve --service`: the registration (`url`) or the
-/// CLI's config (`hostname`, `port`).
 pub fn parse_service_json(text: &str) -> Option<LocalService> {
     let v: Value = serde_json::from_str(text).ok()?;
     let (raw_host, port) = match v.get("url").and_then(Value::as_str) {
@@ -50,7 +40,6 @@ pub fn parse_service_json(text: &str) -> Option<LocalService> {
     Some(LocalService { base: format!("http://{host}:{port}"), port, password })
 }
 
-/// The files to try, in order, from an environment lookup (see the module docs).
 fn candidate_paths(var: impl Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
     let set = |k: &str| var(k).filter(|v| !v.is_empty()).map(PathBuf::from);
     let home = rune::dirs::home_from(&var);
@@ -76,7 +65,6 @@ fn read_one(path: &Path) -> Option<LocalService> {
     parse_service_json(&text)
 }
 
-/// Reads the first valid `service.json` where OpenCode's clients look.
 pub fn read_local_service() -> Option<LocalService> {
     read_local_service_from(&candidate_paths(|k| std::env::var_os(k)))
 }
@@ -94,7 +82,6 @@ fn local_port(base: &str) -> Option<u16> {
     port.parse::<u16>().ok()
 }
 
-/// Returns the `service.json` password when `base` targets the same local port.
 pub fn password_for_base(base: &str) -> Option<String> {
     #[cfg(target_arch = "wasm32")]
     if let Some(password) = page_password(base) {
@@ -105,12 +92,9 @@ pub fn password_for_base(base: &str) -> Option<String> {
     (svc.port == port).then_some(svc.password).flatten()
 }
 
-/// The passwords a page was handed for its servers (`?password=` in its address), by base: a
-/// browser has no `service.json` to read them from.
 #[cfg(target_arch = "wasm32")]
 static PAGE_PASSWORDS: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
 
-/// Remembers `password` for the server at `base`, for every [`Server::new`] of it from now on.
 #[cfg(target_arch = "wasm32")]
 pub fn remember_page_password(base: &str, password: &str) {
     let base = base.trim_end_matches('/').to_owned();
@@ -125,8 +109,6 @@ fn page_password(base: &str) -> Option<String> {
     PAGE_PASSWORDS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(b, _)| b == base).map(|(_, p)| p.clone())
 }
 
-/// Whether `server`, which accepts connections, answers as OpenCode's server
-/// (`packages/client/src/service-probe.ts:39-90`).
 #[cfg(not(target_arch = "wasm32"))]
 fn answers(server: &Server) -> bool {
     server
@@ -147,21 +129,12 @@ fn candidate_for_service(svc: &LocalService, media_refs: bool) -> Server {
     candidate
 }
 
-/// The server and whether it accepts connections (none when it wasn't tried). `registered_up`:
-/// what a caller that has just tried the registered service's address found, so it isn't tried again.
 #[cfg(not(target_arch = "wasm32"))]
 fn discover_with_service(default: &Server, explicit_env_url: bool, svc: Option<LocalService>, registered_up: Option<bool>) -> (Server, Option<bool>) {
     if explicit_env_url {
         return (default.clone(), None);
     }
-    // Official Desktop resolves its own server from `<state>/opencode/service.json`
-    // (`packages/desktop/src/main/service/background-service.ts:48-86,130-153`,
-    // `packages/client/src/service-probe.ts:39-90`), never preferring an unauthenticated or 401
-    // server on `:4096` ahead of a registered service that answers with its credentials.
     let reg = svc.as_ref().map(|s| candidate_for_service(s, default.media_refs));
-    // Each address is tried once. Where nothing listens a try costs its whole 250 ms on Windows
-    // (`Server::reachable`), and each address was tried twice here and once more by the caller:
-    // a launch with no server running learned so after three of them (790 ms).
     let reg_up = reg.as_ref().is_some_and(|candidate| registered_up.unwrap_or_else(|| candidate.reachable()));
     if let Some(candidate) = &reg
         && reg_up
@@ -185,13 +158,8 @@ fn discover_with_service(default: &Server, explicit_env_url: bool, svc: Option<L
     }
 }
 
-/// The background service `service.json` registers, as a server to talk to, with nothing asked
-/// of it: none when `OPENCODE_SERVER_URL` names the server, or no registration is there. A
-/// launch reads from it at once; whether it is OpenCode's is what its answers say, and one
-/// that fails them is looked for again the long way ([`discover_local_server`]).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn registered(default: &Server) -> Option<Server> {
-    // Public standalone discovery API; opencode-kit has no app config.rs layer.
     #[allow(clippy::disallowed_methods)]
     let explicit_env_url = std::env::var("OPENCODE_SERVER_URL").ok().is_some_and(|v| !v.trim().is_empty());
     if explicit_env_url {
@@ -200,17 +168,10 @@ pub fn registered(default: &Server) -> Option<Server> {
     read_local_service().map(|svc| candidate_for_service(&svc, default.media_refs))
 }
 
-/// Resolves the app's own local OpenCode server when `--server` was not passed: prefers a
-/// registered background service in `service.json` when it answers `/api/info`, falls back to
-/// `http://127.0.0.1:4096` (with `OPENCODE_SERVER_PASSWORD` if set) only when no registration
-/// answers, and re-reads `service.json` even if an earlier probe moved to another port.
 pub fn discover_local_server(default: &Server) -> Server {
     discover_local_reach(default, None).0
 }
 
-/// [`discover_local_server`], with whether the server it names accepts connections when finding
-/// it tried that (the caller needn't try again). `registered_up`: what a caller that has just
-/// tried the registered service's address found ([`registered`]).
 pub fn discover_local_reach(default: &Server, registered_up: Option<bool>) -> (Server, Option<bool>) {
     #[cfg(target_arch = "wasm32")]
     {
@@ -219,10 +180,8 @@ pub fn discover_local_reach(default: &Server, registered_up: Option<bool>) -> (S
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        // Public standalone discovery API; opencode-kit has no app config.rs layer.
         #[allow(clippy::disallowed_methods)]
         let explicit_env_url = std::env::var("OPENCODE_SERVER_URL").ok().is_some_and(|v| !v.trim().is_empty());
         discover_with_service(default, explicit_env_url, read_local_service(), registered_up)
     }
 }
-

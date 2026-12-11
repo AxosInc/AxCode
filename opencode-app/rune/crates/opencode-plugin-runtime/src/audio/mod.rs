@@ -1,10 +1,3 @@
-//! Plugin bidirectional audio: clip & buffer playback, cross-platform OS text-to-speech synthesis,
-//! voice enumeration, pause/resume, and supervised microphone capture (`Audio` service).
-//!
-//! Speech (`SpeechState`), clip playback (`PlaybackState`), and microphone capture (`CaptureState`)
-//! run as explicit state machines with pure transitions (`step_speech`, `step_playback`,
-//! `step_capture`), supervised cancellation on stop / plugin reload / dispose / `Drop`, and
-//! zero unsafe code.
 
 pub mod capture;
 mod playback;
@@ -40,14 +33,11 @@ use native::run_linux_audio;
 #[cfg(not(target_arch = "wasm32"))]
 use native::{ProcCancel, list_os_voices, run_os_tts, validate_voice};
 
-/// Maximum TTS text length accepted from a plugin (32 KiB).
 const MAX_SPEAK_BYTES: usize = 32 * 1024;
-/// Maximum in-memory audio payload accepted by `Audio:PlayBytesAsync` (32 MiB).
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_PLAY_BYTES: usize = 32 * 1024 * 1024;
 
 
-/// Resolved source for `Audio:PlayFileAsync` and `Audio:PlayBytesAsync`.
 pub enum AudioSource {
     Url(String),
     #[cfg(not(target_arch = "wasm32"))]
@@ -64,8 +54,6 @@ type PreparedTemps = Arc<Mutex<Vec<(u64, Result<opencode_kit::client::TempMediaF
 #[cfg(not(target_arch = "wasm32"))]
 type StartedCaptures = Arc<Mutex<Vec<(u64, Result<ActiveCapture, String>)>>>;
 
-/// Window-scoped bidirectional audio controller shared by plugins (TTS, clip/buffer playback,
-/// voice listing, pause/resume, and supervised microphone capture).
 #[derive(Default)]
 pub struct Audio {
     #[cfg(not(target_arch = "wasm32"))]
@@ -113,7 +101,6 @@ impl Audio {
         let _ = waker;
     }
 
-    /// Whether `plugin` currently owns active TTS speech, clip playback, or microphone capture.
     pub fn is_busy_for(&self, plugin: &str) -> bool {
         #[cfg(target_arch = "wasm32")]
         {
@@ -206,7 +193,6 @@ impl Audio {
         }
     }
 
-    /// Lists installed OS TTS voices off the UI thread (`Audio:VoicesAsync`).
     pub fn voices(&self, done: Completer) {
         #[cfg(target_arch = "wasm32")]
         {
@@ -331,7 +317,6 @@ impl Audio {
         }
     }
 
-    /// Plays in-memory audio bytes (up to 32 MiB) via a supervised owner-only `TempMediaFile`.
     pub fn play_bytes(&mut self, plugin: &str, vm: Option<u64>, bytes: Vec<u8>, mime: &str, volume: f32, done: Completer) {
         let volume = if volume.is_finite() { volume.clamp(0.0, 1.0) } else { 1.0 };
         #[cfg(target_arch = "wasm32")]
@@ -458,7 +443,6 @@ impl Audio {
         let _ = eff;
     }
 
-    /// Lists available microphone input devices off the UI thread (`Audio:ListInputDevicesAsync`).
     pub fn list_input_devices(&self, done: Completer) {
         #[cfg(target_arch = "wasm32")]
         {
@@ -495,7 +479,6 @@ impl Audio {
         }
     }
 
-    /// Begins supervised microphone capture off the UI thread (`Audio:StartCaptureAsync`).
     pub fn start_capture(&mut self, plugin: &str, vm: Option<u64>, opts: CaptureConfig, done: Completer) {
         #[cfg(target_arch = "wasm32")]
         {
@@ -544,7 +527,6 @@ impl Audio {
         }
     }
 
-    /// Stops capture `capture_id` owned by `plugin` and completes `done` with a buffer token.
     pub fn stop_capture(&mut self, plugin: &str, vm: Option<u64>, capture_id: u64, done: Completer) {
         #[cfg(target_arch = "wasm32")]
         {
@@ -587,7 +569,6 @@ impl Audio {
         }
     }
 
-    /// Retrieves and removes an encoded capture buffer queued by [`stop_capture`].
     pub fn take_capture_buffer(&mut self, plugin: &str, token: u64) -> Option<Vec<u8>> {
         #[cfg(target_arch = "wasm32")]
         {
@@ -624,7 +605,6 @@ impl Audio {
         }
     }
 
-    /// Drains live normalized RMS level updates emitted since the previous poll.
     pub fn take_level_updates(&mut self) -> Vec<CaptureLevel> {
         #[cfg(target_arch = "wasm32")]
         {
@@ -662,7 +642,6 @@ impl Audio {
         self.reap_vm(plugin, None);
     }
 
-    /// Polls active audio playback, speech, and microphone capture via explicit state transitions.
     pub fn poll(&mut self) -> bool {
         #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
         let mut changed = false;

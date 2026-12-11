@@ -1,4 +1,3 @@
-//! Desktop host adapter for `opencode-feature-office` (`features/office`).
 
 pub use opencode_feature_office::{
     Kind, MAX_BYTES, OfficeCompositor, OfficeEnv, configure, engine, pages, poll, quit, sheet, status,
@@ -8,8 +7,6 @@ use opencode_kernel::{Feature, KernelBuilder};
 
 use crate::App;
 
-/// Desktop adapter around `opencode_feature_office::registry` that bridges `open` to
-/// `rune_psychoscript::{Completer, Data}` so `opencode-feature-office` stays free of the plugin VM.
 pub mod registry {
     use opencode_feature_office::Kind;
     pub use opencode_feature_office::registry::*;
@@ -53,7 +50,6 @@ pub mod registry {
 
 impl opencode_feature_office::OfficeHost for App {}
 
-/// Wires desktop's cache directory and wall clock into the Office feature crate once at startup.
 pub fn init() {
     configure(OfficeEnv {
         cache_dir: crate::dirs::cache,
@@ -61,8 +57,6 @@ pub fn init() {
     });
 }
 
-/// `opencode-desktop --office-check [file]`: checks the lazy office-engine configuration (or
-/// verifies an installed sidecar handshake) and, with a file argument, opens it via the sidecar.
 #[cfg(not(target_arch = "wasm32"))]
 #[allow(clippy::disallowed_methods)]
 pub fn check_if_asked() {
@@ -105,7 +99,6 @@ pub fn check_if_asked() {
     };
     match (answer.document, answer.error) {
         (Some(document), _) => {
-            // If engine was downloading, wait until the document actually finishes opening.
             loop {
                 opencode_feature_office::registry::poll();
                 if let Some(snap) = opencode_feature_office::registry::snapshot(document.id) {
@@ -137,7 +130,6 @@ pub fn check_if_asked() {
     }
 }
 
-/// Kernel feature registration for Office document previews.
 pub struct OfficeFeature;
 
 impl Feature<App> for OfficeFeature {
@@ -146,7 +138,6 @@ impl Feature<App> for OfficeFeature {
     }
 
     fn register(&self, builder: &mut KernelBuilder<App>) {
-        // Precaution: both `updater.poll` and `office.poll` can push toasts via `App::toast`.
         let office_poll = builder
             .schedule(crate::tick::stage::INGEST_LOCAL, "office.poll", |s, _, tx| poll(s, tx));
         #[cfg(not(target_arch = "wasm32"))]

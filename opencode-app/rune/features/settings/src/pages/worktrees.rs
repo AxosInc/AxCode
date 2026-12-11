@@ -1,8 +1,3 @@
-//! Settings › Worktrees (`settings/workspaces/workspaces.tsx`): every worktree the server keeps
-//! for the projects, each with its folder, how many sessions it holds and in which project, when
-//! its latest session was last active, its sessions, and Delete; the toolbar's ⋯ menu deletes
-//! those without sessions, or all of them. Deleting runs through `delete`'s machine, its
-//! confirmations in `dialog`.
 
 pub mod delete;
 mod dialog;
@@ -29,23 +24,17 @@ use crate::jobs::{SettingsJob, SettingsRequest};
 
 const BODY: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0).tracking(-0.04);
 const NAME: TextStyle = TextStyle::new(13.0, 530.0).lh(16.0).tracking(-0.04);
-/// `.settings-workspaces-empty` (`settings.css:2122-2137`): 13 on 16 at 440/530 with normal tracking (0).
 const EMPTY_TITLE: TextStyle = TextStyle::new(13.0, 530.0).lh(16.0);
 const EMPTY_BODY: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0);
-/// `.settings-workspaces-active`: 11 on 11 at 440.
 const ACTIVE: TextStyle = TextStyle::new(11.0, 440.0).lh(11.0);
 
 #[derive(Default)]
 pub struct State {
-    /// The deletes' machine.
     pub delete: Machine,
-    /// Its timers on the app clock (ms).
     timers: Vec<(i64, Due)>,
-    /// The toolbar's project menu (`projectFilter`), back to All projects each time the page opens.
     pub filter: Filter,
 }
 
-/// Which project's worktrees the page lists.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Filter {
     #[default]
@@ -53,8 +42,6 @@ pub enum Filter {
     Project(String),
 }
 
-/// `.settings-workspaces-row-motion`: a deleted row closes to nothing over 150 ms and fades
-/// over 120 ms, both ease-out.
 pub(crate) const COLLAPSE: rune::Anim = rune::Anim::new(rune::Curve::tween(delete::COLLAPSE_MS as f32 / 1000.0, rune::Easing::EASE_OUT));
 const FADE: rune::Anim = rune::Anim::new(rune::Curve::tween(0.12, rune::Easing::EASE_OUT));
 
@@ -65,7 +52,6 @@ enum Due {
     Collapse(u64),
 }
 
-/// Asks for each Git project's worktrees.
 pub fn load(s: &mut dyn SettingsHost) {
     let ids: Vec<String> = s.projects().iter().map(|p| p.id.clone()).collect();
     for id in ids {
@@ -142,7 +128,6 @@ fn selection(s: &dyn SettingsHost, only: Option<&str>) -> Option<String> {
     }
 }
 
-/// Worktrees, of project `only` alone on its own pages (`SettingsWorkspaces projectID`).
 pub fn view_for<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, only: Option<&str>) -> El {
     let selected = selection(s, only);
     let list = worktrees(s, selected.as_deref());
@@ -158,13 +143,10 @@ pub fn view_for<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, only: Opt
             worktree_row(s, p, w, active.as_deref(), i + 1 < n, divided, selected.is_some())
         })
         .collect();
-    // Keep the empty-state wrapper mounted so deleting the last worktree smoothly animates it
-    // open over 150 ms ease-out while fading opacity over 120 ms (`settings.css:1967-1999`).
     let empty_content = col()
         .key("settings-workspaces-empty")
         .w_full()
         .gap(4.0)
-        // `.settings-workspaces-empty` (`settings.css:2122-2137`): 13/16 with normal tracking (0).
         .child(text(t!("settings.workspaces.empty")).font(EMPTY_TITLE).color(p.text).wrap())
         .child(text(t!("settings.workspaces.empty.description")).font(EMPTY_BODY).color(p.muted).wrap());
     let empty_motion = col()
@@ -425,7 +407,6 @@ fn sessions(now_ms: i64, p: &Pal, linked: &[&SessionInfo]) -> El {
         .children(rows)
 }
 
-/// Tells the deletes' machine `event` and runs what it asks for.
 pub fn dispatch(s: &mut dyn SettingsHost, event: Event) {
     let was_confirming = s.settings_pages().worktrees.delete.confirming();
     let state = std::mem::take(&mut s.settings_pages_mut().worktrees.delete);
@@ -442,7 +423,6 @@ pub fn dispatch(s: &mut dyn SettingsHost, event: Event) {
     }
 }
 
-/// Fires the machine's due timers; true when one fired.
 pub fn poll(s: &mut dyn SettingsHost, tx: &mut Tx) -> bool {
     if !s.settings_pages().worktrees.delete.removed.is_empty() {
         let keys: Vec<String> = s
@@ -470,7 +450,6 @@ pub fn poll(s: &mut dyn SettingsHost, tx: &mut Tx) -> bool {
             Due::Inspect(attempt) => Event::InspectTimedOut { attempt },
             Due::Delete(attempt) => Event::DeleteTimedOut { attempt },
             Due::Collapse(attempt) => {
-                // Animate the empty-state wrapper opening when the last collapsed row leaves.
                 tx.motion_curve(COLLAPSE);
                 Event::CollapseCompleted { attempt }
             }
@@ -528,7 +507,6 @@ fn run(s: &mut dyn SettingsHost, effect: Effect) {
     }
 }
 
-/// What a check found that stops a delete (`inspectionMessages`): linked sessions, then local changes.
 pub(super) fn messages(i: Inspection) -> Vec<String> {
     let mut out = Vec::new();
     if i.linked {
@@ -540,7 +518,6 @@ pub(super) fn messages(i: Inspection) -> Vec<String> {
     out
 }
 
-/// A worktree's check (`inspect`): working changes, branch changes, active folder, linked sessions.
 pub(crate) fn inspect_on_server(srv: &Server, directory: &str, active: Option<&str>, linked: bool) -> Option<Inspection> {
     let loc = format!("location%5Bdirectory%5D={}", percent_encode(directory));
     let listed = |v: Value| v.get("data").unwrap_or(&v).as_array().is_some_and(|a| !a.is_empty());
@@ -549,7 +526,6 @@ pub(crate) fn inspect_on_server(srv: &Server, directory: &str, active: Option<&s
     Some(Inspection { active: active.is_some_and(|a| contains(directory, a)), linked, dirty: working || branch })
 }
 
-/// `getRelativeTime` (`shell/time.ts`): "Just now", "5m ago", "3h ago", "2d ago", then local date.
 pub fn relative_time(now: i64, then: i64) -> String {
     let s = (now - then).div_euclid(1000);
     let m = s.div_euclid(60);

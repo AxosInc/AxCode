@@ -1,9 +1,3 @@
-//! The verified archive is staged, not installed. A process with the database promotes the
-//! record only when that same tree is observed at the install path. Profiles from older builds
-//! that wrote `rune.installedRelease` at staging without `rune.stagedBundle` keep working: when
-//! the newly installed version runs, `engine::read_installed_sha` matches `rune.installedRelease`
-//! as before without reporting a false `Installed`, and if the old build never swapped, the
-//! running old version mismatches `rune.installedRelease` and stages cleanly.
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -20,13 +14,11 @@ pub(crate) struct Release {
     pub version: String,
     pub sha256: String,
     pub bundle: BundleId,
-    /// Sibling folder name beside `root` when routed around an obstructed `.ready-<sha256>`.
     #[serde(default)]
     pub dir: Option<String>,
 }
 
 impl Release {
-    /// Returns the staged directory path beside `root`, validating any recorded sibling name.
     pub(super) fn staged_path(&self, root: &Path) -> PathBuf {
         let name = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let base = format!(".{name}.ready-{}", self.sha256);
@@ -73,8 +65,6 @@ pub(super) fn staged_dir_if_matches(root: &Path, version: &str, sha256: &str) ->
 
 pub(super) fn at(root: &Path) -> Option<Release> {
     if let Some(mut r) = read(STAGE).filter(|r| bundle::matches_id(root, &r.bundle)) {
-        // Refresh `file_id` at `root` so even on filesystems (FAT32/exFAT) whose synthetic IDs
-        // move across a directory rename, later launches match `file_id` without re-hashing.
         r.bundle.file_id = bundle::current_file_id(root);
         opencode_platform::storage::write_json(NAMESPACE, INSTALL, &serde_json::json!(r));
         super::super::engine::record_installed(&r.version, &r.sha256);

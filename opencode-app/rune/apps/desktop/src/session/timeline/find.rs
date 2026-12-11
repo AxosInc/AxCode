@@ -1,4 +1,3 @@
-//! Desktop host adapter for `opencode-feature-find` (`features/find`).
 
 pub use opencode_feature_find::*;
 
@@ -135,7 +134,6 @@ impl App {
     }
 }
 
-/// Kernel feature registration for session timeline Find.
 pub struct FindFeature;
 
 impl Feature<App> for FindFeature {
@@ -167,7 +165,6 @@ impl Feature<App> for FindFeature {
             .after("escape.todo"),
         );
         builder.add_setup("find.waker", |s, w| setup(s, w));
-        // Known: `find::matches` reads and writes `expanded` and reads timeline projection.
         builder
             .schedule(crate::tick::stage::DERIVE_TIMELINE, "find.poll", |s, _, tx| poll(s, tx))
             .after("timeline.projection");

@@ -1,4 +1,3 @@
-//! Desktop host adapter for `opencode-feature-history::rewind` (`features/history`).
 
 pub use opencode_feature_history::rewind::*;
 
@@ -168,7 +167,6 @@ impl RewindHost for App {
 }
 
 impl App {
-    /// Captures `session`'s current composer draft, attachments and quotes.
     pub fn capture_draft(&self, session: &str) -> SavedDraft {
         if self.composer_holds(session) {
             return SavedDraft {
@@ -186,7 +184,6 @@ impl App {
         SavedDraft { entry: Entry { text, pills: parked.pills }, caret, files: parked.files, paths: parked.paths, quotes: parked.quotes }
     }
 
-    /// Replaces `session`'s composer draft, attachments and quotes (now if open, or for when it opens).
     pub fn apply_draft(&mut self, session: &str, draft: SavedDraft) {
         if self.composer_holds(session) {
             return self.write_composer_draft(draft);

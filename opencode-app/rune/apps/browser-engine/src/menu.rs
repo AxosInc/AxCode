@@ -1,11 +1,3 @@
-//! CEF `ContextMenuHandler` replacing Chromium's default popup menu with a policy-checked
-//! descriptor sent to the host (`packages/gui-plugins/src/browser/{page-menu,native-page-menu}.ts`).
-//!
-//! Security invariants:
-//! - Chromium's built-in `MenuModel` is cleared (`model.clear()`) and `run_context_menu` always
-//!   returns `1`, so unmanaged DevTools / View Source / Print / Save-as entries never appear.
-//! - Link and image URLs are checked against `browser_policy` before reaching the menu or
-//!   executing `SaveImage`.
 
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
@@ -22,13 +14,11 @@ use crate::output::Output;
 use crate::prompts::PromptShared;
 use crate::wire::{ContextMenuCommand, EngineMsg, PageContextMenu};
 
-/// Reads strings out of a borrowed CEF string list without taking ownership.
 pub fn read_cef_string_list(list: &CefStringList) -> Vec<String> {
     let raw: *const sys::_cef_string_list_t = list.into();
     if raw.is_null() {
         return Vec::new();
     }
-    // SAFETY: `list` is a live CEF string list borrowed for the duration of the callback.
     unsafe {
         let count = sys::cef_string_list_size(raw as *mut _);
         let mut out = Vec::with_capacity(count);
@@ -50,30 +40,21 @@ struct HeldMenu {
     id: u64,
     src_url: Option<String>,
     target: crate::extensions::context_menus::MenuTarget,
-    /// The menu was for an editable field: only then do Spellcheck / Languages run.
     editable: bool,
-    /// Full (wire-bounded) selection captured at menu open for host-clipboard Copy/Cut.
     selection_text: String,
     can_copy: bool,
     can_cut: bool,
-    /// The frame the menu opened in (CEF's identifier, which is the DevTools frame id).
     frame_id: Option<String>,
     callback: RunContextMenuCallback,
 }
 
-/// What the engine still does after a menu command ran.
 pub enum MenuFollowUp {
-    /// An extension's item: the engine tells the extension (`contextMenus.onClicked`).
     Extension { ext_id: String, item_id: String, target: crate::extensions::context_menus::MenuTarget },
-    /// Copy image: the engine reads and re-encodes the image (`menu_extras.rs`).
     CopyImage { url: String, frame_id: Option<String> },
-    /// Host-bridged Copy/Cut: text captured directly from `ContextMenuParams::selection_text`.
     CopyText { text: String },
-    /// Host-bridged Copy/Cut fallback via isolated-world selection reader.
     CopySelection { cut: bool },
 }
 
-/// Per-tab held CEF context menu callback (at most one active at a time).
 #[derive(Default)]
 pub struct TabMenuState {
     held: Mutex<Option<HeldMenu>>,
@@ -107,13 +88,11 @@ impl TabMenuState {
                 None
             }
         };
-        // Always cancel CEF's native menu runner; we execute the chosen action directly.
         let held = matched?;
         held.callback.cancel();
         let held_src_url = held.src_url;
         let cmd = action?;
         match cmd {
-            // `src_url` is held only for an image with contents, outside preview tabs.
             ContextMenuCommand::CopyImage => {
                 return held_src_url.map(|url| MenuFollowUp::CopyImage { url, frame_id: held.frame_id });
             }
@@ -244,8 +223,6 @@ wrap_context_menu_handler! {
             _params: Option<&mut ContextMenuParams>,
             model: Option<&mut MenuModel>,
         ) {
-            // Strip Chromium's default menu (DevTools, View Source, Print, etc.), keeping one
-            // sentinel entry so CEF invokes `run_context_menu` instead of suppressing it.
             if let Some(model) = model {
                 model.clear();
                 model.add_item(1, Some(&CefString::from("menu")));
@@ -261,8 +238,6 @@ wrap_context_menu_handler! {
             callback: Option<&mut RunContextMenuCallback>,
         ) -> ::std::os::raw::c_int {
             let Some(callback) = callback else { return 1 };
-            // The agent's right-click (or a page's menu off the agent's input) never opens the app's
-            // menu over the person's window: only after their own press or key (`chromium.ts:2500-2501`).
             if !self.shared.enabled.load(Ordering::Relaxed) || self.prompts.menu_suppressed.load(Ordering::Acquire) {
                 callback.cancel();
                 return 1;
@@ -351,7 +326,6 @@ wrap_context_menu_handler! {
                 page_url: clean_page_url,
                 frame_url: clean_frame_url,
                 link_url,
-                // Never expose `src_url` / `SaveImage` on preview tabs (`notes/review-rd281.md` #5).
                 src_url,
                 is_image,
                 has_image_contents: params.has_image_contents() != 0,

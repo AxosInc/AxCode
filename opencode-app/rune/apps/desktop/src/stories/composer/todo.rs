@@ -1,7 +1,3 @@
-//! The storybook's Todo pill story (Composer › Todo pill): the agent works through a six-step
-//! plan, the pill naming the todo in hand and its list open over the composer. O opens and
-//! closes the list, N moves the plan on a step (its tick grows in), T runs two at once, S starts thirty subagents
-//! beside it, F finishes the plan (the pill goes), R replays.
 
 use opencode_kit::model::{Assistant, Message, Part, ToolStatus};
 use rune::Play;
@@ -30,7 +26,6 @@ pub const PLAN: &[&str] = &[
 
 const PART: &str = "call_story_todowrite";
 
-/// Two done, one in progress, the changelog dropped, and the list open.
 fn open(s: &mut App, _: &mut Play<App>) {
     s.finish_stream();
     let id = sid(s);    s.running.insert(id);
@@ -38,8 +33,6 @@ fn open(s: &mut App, _: &mut Play<App>) {
     *s.kernel.slots.get_mut(&crate::todos::TODO_OPEN) = true;
 }
 
-/// The plan with the first `step` todos done (the changelog cancelled once it's reached) and the
-/// next one in progress, as the session's latest `todowrite` call.
 pub fn set_step(s: &mut App, step: usize) {
     let todos: Vec<_> = PLAN
         .iter()
@@ -73,7 +66,6 @@ fn two_at_once(s: &mut App) {
     set_plan(s, json!({ "todos": todos }));
 }
 
-/// Puts `input` on the open session as its latest finished `todowrite` call.
 pub fn set_plan(s: &mut App, input: serde_json::Value) {
     let id = sid(s);
     let Some(t) = s.transcripts.get_mut(&id) else { return };

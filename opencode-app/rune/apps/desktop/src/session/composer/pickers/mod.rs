@@ -1,6 +1,3 @@
-//! The composer's agent, model and effort live in `session_view::pickers`, shared with other Rune apps.
-//! This module is the app's side: where picks are kept, what the open session runs with, the
-//! project picker, and the server's word on a switch.
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -27,10 +24,6 @@ impl PickerHost for App {
         Some(crate::widgets::provider_mark(provider, p.icon))
     }
     fn picker_scope(&self) -> String {
-        // Each draft tab has its own picks, as official's drafts do (`composer/persistence.tsx`,
-        // `new-session/route.tsx`: a draft tab's own composer state and providers). Official
-        // keeps a draft's model and effort but shows the first agent again whenever the draft
-        // is shown again; here the draft keeps the agent it was given too, with its model.
         match &*self.route { Route::Session { id, .. } | Route::Draft(id) => id.clone(), _ => DRAFT.into() }
     }
     fn picker_draft(&self) -> bool {
@@ -44,7 +37,6 @@ impl PickerHost for App {
         let Route::Session { id, .. } = &*self.route else { return false };
         self.session(id).and_then(|i| i.revert.as_ref()).is_some()
     }
-    /// Desktop's order, not another session's model: a server with no sessions still names one.
     fn picker_fallback_model(&self) -> Option<ModelRef> {
         self.composer_ext.pickers.fallback_model()
     }
@@ -69,8 +61,6 @@ impl PickerHost for App {
         if self.live() && self.integrations(dir.as_deref()).is_none() {
             self.sync_catalogs(dir);
         }
-        // A valid list can still be incomplete while a provider starts. Opening the picker is
-        // a chance to ask again, without polling a genuinely empty server at rest.
         let selected = self.selection().model;
         if self.live() && (self.composer_ext.pickers.models.is_empty() || (!selected.id.is_empty()
             && !self.composer_ext.pickers.models.iter().any(|m| m.id == selected.id && m.provider == selected.provider))) {
@@ -91,7 +81,6 @@ impl PickerHost for App {
     fn picker_agent_opening(&mut self, tx: &mut Tx) {
         crate::connect::picker_reads::ensure_active_agents(self, true, tx);
     }
-    /// `+` connects an integration (`select-dialog.tsx:1010-1034`), then the sliders.
     fn model_budget(&self, key: &str) -> Option<(String, bool)> {
         self.plugins.model_badge(key)
     }
@@ -181,17 +170,12 @@ impl PickerHost for App {
     }
 }
 
-/// The picker edit each prompt went out with, by message id, until the server has it. This
-/// window's alone: another window's send carries an edit this one doesn't hold, and an edit is
-/// never replayed from disk.
 #[derive(Default)]
 struct SentPicks(HashMap<String, (String, Arc<Selection>)>);
 
-/// Where a window keeps them: not a pick by session, so not `Pickers`' map.
 static SENT_PICKS: Slot<SentPicks> = Slot::new();
 
 impl SentPicks {
-    /// Prompt `id` goes to `scope` carrying `pick`, which goes once the server has it.
     fn record(&mut self, id: &str, scope: &str, pick: Option<Arc<Selection>>) {
         match pick {
             Some(pick) => self.0.insert(id.to_owned(), (scope.to_owned(), pick)),
@@ -199,20 +183,16 @@ impl SentPicks {
         };
     }
 
-    /// The edit prompt `id` carried.
     fn release(&mut self, id: &str) -> Option<(String, Arc<Selection>)> {
         self.0.remove(id)
     }
 
-    /// Prompt `id` never reached the outbox: there is nothing to release.
     fn forget(&mut self, id: &str) {
         self.0.remove(id);
     }
 }
 
 impl App {
-    /// `session.agent.selected` and `session.model.selected`: what the session runs with now,
-    /// in the server's copy (`App::apply_shared`).
     pub fn apply_selected(&mut self, ty: &str, data: &Value, sid: &str) -> Option<Box<Selection>> {
         if !matches!(ty, "session.agent.selected" | "session.model.selected") { return None; }
         let info = self.sessions.iter_mut().find(|s| s.id == sid)?;
@@ -226,9 +206,6 @@ impl App {
         Some(Box::new(Selection { model: info.model.clone(), agent: info.agent.clone(), effort: Effort::Chosen }))
     }
 
-    /// After `apply_selected`, in each window: a pick it now runs with is forgotten, so the
-    /// session follows changes made elsewhere. A picker records the agent a session leaves
-    /// unnamed, so both sides compare through the same default.
     pub fn selected_landed(&mut self, sid: &str, confirmed: &Selection) {
         if !confirmed.model.id.is_empty() {
             self.composer_ext.pickers.confirm_switched(sid, &confirmed.model);
@@ -245,8 +222,6 @@ impl App {
         }
     }
 
-    /// Notes the pick prompt `id` goes out with. A queued prompt is left out: it only records a
-    /// choice, without switching the running session, so its pick stays held.
     pub(crate) fn note_pick(&mut self, id: &str, prompt: &Prompt) {
         let scope = self.picker_scope();
         let pick = self.composer_ext.pickers.selections.submitted(&scope, prompt.agent.as_deref(), prompt.model.as_ref());
@@ -254,8 +229,6 @@ impl App {
         self.note_switched(&scope, prompt);
     }
 
-    /// Records a non-queued model switch sent for `session` so rapid sends ahead of SSE echo still
-    /// re-switch when the user picks back to the previously confirmed model (`submit.ts` `switched`).
     pub(crate) fn note_switched(&mut self, session: &str, prompt: &Prompt) {
         if prompt.delivery == Some(opencode_kit::model::Delivery::Queue) {
             return;
@@ -267,10 +240,6 @@ impl App {
         }
     }
 
-    /// The server has a prompt this window sent with a pick: the session runs with that edit, so
-    /// it goes and the session follows changes made elsewhere. The outbox is every window's, so
-    /// the release lands in the window holding the pick whichever one heard back first; a failed
-    /// prompt keeps its edit for the retry.
     pub(crate) fn settle_picks(&mut self) -> bool {
         let waiting: Vec<String> = match self.kernel.slots.try_untracked(&SENT_PICKS) {
             Some(picks) if !picks.0.is_empty() => picks.0.keys().cloned().collect(),
@@ -288,17 +257,13 @@ impl App {
                         landed = true;
                     }
                 }
-                // A refused send, a story's, or another server's: nothing to release here.
                 None => self.kernel.slots.get_or_default(&SENT_PICKS).forget(&id),
-                // Still on its way, or failed and waiting on its retry: the edit stays.
                 Some(_) => {}
             }
         }
         landed
     }
 
-    /// The fixture's server: a prompt that switches the session says so in its stream, before
-    /// its reply, as a live server does.
     pub fn serve_choice(&mut self, session: &str, prompt: &opencode_kit::client::Prompt, at: f64) {
         if let Some(agent) = &prompt.agent {
             self.schedule(at, "session.agent.selected", serde_json::json!({ "sessionID": session, "agent": agent }));
@@ -309,7 +274,6 @@ impl App {
         }
     }
 
-    /// The project a new session would start in: the one whose folder holds the draft's.
     pub fn draft_project(&self) -> Option<&opencode_kit::model::Project> {
         self.project_at(self.draft_dir())
     }

@@ -1,10 +1,6 @@
-//! `opencode-desktop --write-plugin-types <dir>`: writes what a plugin author's editor needs
-//! beside their plugins (`opencode.d.ts`, `types/*.d.ts`, `tsconfig.json`, `plugin.schema.json`),
-//! generated from the contract this app implements, and exits.
 
 use std::path::Path;
 
-/// Writes the files into `dir`; the paths written, or why it stopped.
 pub fn write(dir: &Path) -> Result<Vec<String>, String> {
     let mut wrote = Vec::new();
     for (rel, content) in opencode_plugin_spec::AUTHOR_FILES {
@@ -18,7 +14,6 @@ pub fn write(dir: &Path) -> Result<Vec<String>, String> {
     Ok(wrote)
 }
 
-/// Handles `--write-plugin-types <dir>` at launch: true when it ran (the app then exits).
 pub fn from_args() -> bool {
     let Some(dir) = crate::arg("--write-plugin-types") else { return false };
     match write(Path::new(&dir)) {

@@ -1,4 +1,3 @@
-//! JSON persistence (`ui.json`) and the zero-allocation change stamp for `SideState`.
 
 use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
@@ -68,8 +67,6 @@ impl SideState {
         self.to_json_where(|_| true)
     }
 
-    /// The sessions `keep` names, as [`SideState::to_json`] keeps them (key-sorted so JSON
-    /// output stays deterministic under `serde_json`'s `preserve_order`).
     pub fn to_json_where(&self, keep: impl Fn(&str) -> bool) -> Value {
         let mut keys: Vec<&String> = self.sessions.keys().filter(|k| keep(k)).collect();
         keys.sort_unstable();
@@ -83,8 +80,6 @@ impl SideState {
         }
     }
 
-    /// Takes the sessions `v` holds that aren't here yet (the window's `side.rest`, read after
-    /// the first frame): what the first frame drew stays as it is.
     pub fn restore_rest(&mut self, v: &Value) {
         if self.shared_open.is_none() {
             self.shared_open = v["sharedOpen"].as_bool();

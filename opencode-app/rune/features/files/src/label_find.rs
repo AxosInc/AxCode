@@ -1,4 +1,3 @@
-//! Re-export of `opencode_code_view::data::label_find` plus the Mermaid diagram find alias.
 
 use std::rc::Rc;
 

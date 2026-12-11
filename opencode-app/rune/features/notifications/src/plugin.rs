@@ -1,16 +1,10 @@
-//! Plugin-originated OS notifications (`Notifications:Notify`) with cross-window and repeat
-//! deduplication, Agent vs Errors preference filtering, and click callback routing.
 
 use crate::host::NotificationsHost;
 use crate::{COORDINATOR, SinkState, strip_bidi};
 
-/// Maximum concurrent plugin OS notifications kept in the system list (separate from app `CAP`
-/// and browser-extension `EXT_CAP` so plugins can never evict OpenCode's own toasts).
 pub const PLUGIN_CAP: usize = 20;
-/// Maximum deduplication keys remembered for plugin notifications.
 const CLAIMED_CAP: usize = 500;
 
-/// Validated plugin notification payload handed to the OS sink.
 pub struct PluginNotice<'a> {
     pub plugin_id: &'a str,
     pub dedup_id: Option<&'a str>,
@@ -22,7 +16,6 @@ pub struct PluginNotice<'a> {
     pub callback_id: Option<&'a str>,
 }
 
-/// Claims `(plugin_id, dedup_id)` across windows and repeats; returns `false` if already claimed.
 pub fn claim_plugin_notice(plugin_id: &str, dedup_id: &str) -> bool {
     let key = format!("plugin:{plugin_id}\0{dedup_id}");
     COORDINATOR.with_borrow_mut(|c| {
@@ -37,8 +30,6 @@ pub fn claim_plugin_notice(plugin_id: &str, dedup_id: &str) -> bool {
     })
 }
 
-/// Posts a plugin OS notification through the active system sink, respecting Agent vs Errors
-/// settings, window focus, and `PLUGIN_CAP`. Returns `true` if the OS toast was posted.
 pub fn post_plugin_os(host: &mut dyn NotificationsHost, notice: &PluginNotice<'_>) -> bool {
     let prefs = host.notification_prefs();
     let allowed = if notice.is_error { prefs.errors } else { prefs.agent };
@@ -94,7 +85,6 @@ pub fn post_plugin_os(host: &mut dyn NotificationsHost, notice: &PluginNotice<'_
     })
 }
 
-/// Removes active OS notifications posted by `plugin_id` in this window (on reload/stop).
 pub fn clear_plugin_notifications(host: &mut dyn NotificationsHost, plugin_id: &str) {
     if COORDINATOR.with_borrow(|c| c.plugin_shown.is_empty()) {
         return;

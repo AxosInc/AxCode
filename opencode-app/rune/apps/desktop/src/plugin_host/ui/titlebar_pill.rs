@@ -1,11 +1,3 @@
-//! A titlebar item's pill (Desktop's `TitlebarItemButton`, `titlebar-items.tsx`,
-//! `titlebar-items.css`): a round blue-tinted pill over `bg-deep` holding its icon, which grows on
-//! hover or focus to show its label (11/16 at 530). In the titlebar it is 20 across with the
-//! label before the icon; in the sidebar's footer (`vertical`) 28 across with the label after it.
-//!
-//! It springs open and shut (Desktop snaps), its label sliding out from beside the icon as the
-//! pill widens and fading before the closing edge reaches it. Each hover drops a fresh arrow in
-//! from above as the last one falls out the bottom. Reduce Motion lands all of it at once.
 
 use opencode_ui::focus::FocusExt;
 use rune::{Curve, Easing, El, MotionIntent, Spring, SpringPair, Transition, Tx, el, row, text};
@@ -14,7 +6,6 @@ use rune_knobs::{Group, Knob};
 use crate::App;
 use crate::palette::Pal;
 
-/// Desktop's default titlebar item icon: a download arrow (`titlebar-items.tsx`).
 pub static DOWNLOAD: rune::Icon = rune::Icon { name: "titlebar-download", view: 14.0, body: r#"<path d="M7 11V3M3.5 7.63128L7 11L10.5 7.63128" stroke="currentColor" fill="none"/>"# };
 
 pub const OPEN: Knob = Knob::new("Pill open", 0.12, 0.6, 0.3).step(0.01).about("Spring seconds to grow out");
@@ -28,7 +19,6 @@ pub const LAND_BOUNCE: Knob = Knob::new("Arrow bounce", 0.0, 0.5, 0.32).step(0.0
 pub const GROUP: Group = Group::new("Update pill", "window", &[OPEN, BOUNCE, CLOSE, DROP, LAND, LAND_BOUNCE]);
 rune_register::register!(crate::knobs::GROUP_LIST: Group = [GROUP]);
 
-/// What a pill shows: its plugin's `show()` answer.
 pub struct Pill {
     pub key: &'static str,
     pub label: String,
@@ -37,15 +27,12 @@ pub struct Pill {
     pub busy: bool,
 }
 
-/// `color-mix(in srgb, a n%, b)` for opaque `a` and `b`.
 fn mix_srgb(a: rune::Color, b: rune::Color, n: f32) -> rune::Color {
     use rune::color::{srgb_decode, srgb_encode};
     let m = |x: f32, y: f32| srgb_decode(srgb_encode(x) * n + srgb_encode(y) * (1.0 - n));
     rune::Color { r: m(a.r, b.r), g: m(a.g, b.g), b: m(a.b, b.b), a: a.a * n + b.a * (1.0 - n) }
 }
 
-/// The pointer entered (`inside`) or left pill `key`; entering one that isn't `busy` drops a
-/// fresh arrow in.
 pub fn hover(s: &mut App, key: &'static str, inside: bool, busy: bool, tx: &mut Tx) {
     let now = inside.then_some(key);
     if s.plugins.titlebar_hover == now || !(inside || s.plugins.titlebar_hover == Some(key)) {
@@ -58,7 +45,6 @@ pub fn hover(s: &mut App, key: &'static str, inside: bool, busy: bool, tx: &mut 
     tx.animated();
 }
 
-/// `pill` as a titlebar (`vertical` false) or sidebar footer item; a press runs `press`.
 pub fn view(app: &App, p: &Pal, vertical: bool, pill: Pill, press: Option<impl Fn(&mut App, &mut Tx) + 'static>) -> El {
     let k = &app.diag.knobs;
     let light_blue = (!p.dark).then(|| session_view::palette::token(false, "blue-700").unwrap_or(p.accent));
@@ -74,8 +60,6 @@ pub fn view(app: &App, p: &Pal, vertical: bool, pill: Pill, press: Option<impl F
     let open = hovered || app.plugins.titlebar_focus.as_deref() == Some(key);
     let side = if vertical { 28.0 } else { 20.0 };
     let busy = pill.busy;
-    // Opening overshoots a touch past the label's 16 pt of room; closing never dips under the
-    // circle. The fill and label ride the same spring.
     let spring = if open { Spring::new(k.get(&OPEN), k.get(&BOUNCE)) } else { Spring::new(k.get(&CLOSE), 0.0) };
     let glyph = if busy {
         rune_kit::Loader::new().size(12.0).color(p.v2.icon_accent).build(crate::palette::kit(p))

@@ -1,7 +1,3 @@
-//! An image file open in the Files panel: Desktop's `ImageStage` (`@axcode/plugin` file
-//! `artifact-view.tsx:281-506`), fitted with room to spare, zoomed with a click, a pinch or its
-//! `PreviewControls`, and panned once zoomed (rune-kit's `Stage`). An SVG previews this way too
-//! and switches to its source, as Markdown does.
 
 use rune::{El, Image, ImageCache, SurfaceFit, el};
 use rune_kit::{Stage, StageZoom};
@@ -10,8 +6,6 @@ use opencode_ui::palette::{Pal, kit};
 
 use crate::{FilesHost, FilesPane, SessionFiles};
 
-/// Decode lifecycle of a picture file: while `next` decodes on a reload, `previous` stays visible
-/// so replacing a picture never flashes blank; once landed, only the decoded image remains.
 enum Decode {
     Decoding { next: Image, previous: Option<Image> },
     Landed(Image),
@@ -79,17 +73,13 @@ impl Decode {
     }
 }
 
-/// A picture file's decoded image and its zoom.
 pub struct FileImage {
     decode: Decode,
     pub zoom: StageZoom,
     svg: bool,
-    /// The file's size in bytes.
     bytes: u64,
 }
 
-/// What Desktop shows as a picture, by extension (`util/src/artifact.ts`): a format the image
-/// cache can't read shows as a binary file.
 pub fn is_image(path: &str) -> bool {
     extension(path).is_some_and(|e| {
         matches!(
@@ -122,13 +112,11 @@ impl FileImage {
         }
     }
 
-    /// Keeps `old`'s zoom and decoded pixels until the reloaded image finishes decoding.
     pub fn carry_from(&mut self, old: FileImage) {
         self.decode.step(DecodeEvent::CarryPrevious(old.shown_ready().cloned()));
         self.zoom = old.zoom;
     }
 
-    /// The decoded handle currently shown (the new one once ready, else the previous revision's).
     pub fn shown(&self) -> &Image {
         self.decode.shown()
     }
@@ -138,14 +126,11 @@ impl FileImage {
         (img.is_ready() && img.error().is_none()).then_some(img)
     }
 
-    /// Its own size in points: an SVG rasterizes at twice its own.
     fn natural(&self) -> Option<[f32; 2]> {
         let [w, h] = self.shown().size()?;
         Some(if self.svg { [w as f32 / 2.0, h as f32 / 2.0] } else { [w as f32, h as f32] })
     }
 
-    /// What the toolbar says of it (`artifact-view.tsx` `meta`): its dimensions once decoded and
-    /// its size, `1200 x 520 · 23 kB`.
     pub fn meta(&self) -> Vec<String> {
         let dimensions = self
             .natural()
@@ -154,23 +139,19 @@ impl FileImage {
         dimensions.into_iter().chain([opencode_i18n::bytes(self.bytes)]).collect()
     }
 
-    /// Whether `landed` would report the picture decoded: polls write the files only then.
     pub fn lands(&self) -> bool {
         self.decode.lands()
     }
 
-    /// True once, when the decode finishes.
     pub fn landed(&mut self) -> bool {
         matches!(self.decode.step(DecodeEvent::CheckReady), DecodeEffect::Landed)
     }
 
-    /// Decoded and drawable; a file that failed shows as binary.
     pub fn shows(&self) -> bool {
         self.shown().error().is_none()
     }
 }
 
-/// The open picture's zoom, for the stage's handlers: the active file tab's.
 fn zoom_dyn(host: &mut dyn FilesHost) -> &mut StageZoom {
     let active = host.active_file_tab().and_then(|(sid, path)| Some((sid, path?)));
     let FilesPane { sessions, spare_zoom, .. } = host.files_mut();
@@ -184,7 +165,6 @@ fn zoom<H: FilesHost>(s: &mut H) -> &mut StageZoom {
     zoom_dyn(s)
 }
 
-/// The stage for `img`, filling the panel under the toolbar.
 pub fn stage<H: FilesHost + 'static>(s: &H, p: &Pal, img: &FileImage) -> El {
     let k = kit(p);
     let natural = img.natural().unwrap_or([1.0, 1.0]);
@@ -213,7 +193,6 @@ pub fn stage<H: FilesHost + 'static>(s: &H, p: &Pal, img: &FileImage) -> El {
     })
 }
 
-/// Whether the open file shows as a picture: a decoded image, or an SVG in preview.
 pub fn showing<'a>(ws: &'a SessionFiles, path: &str) -> Option<&'a FileImage> {
     let img = ws.images.get(path).filter(|i| i.shows())?;
     if img.svg && !super::markdown::shows_rendered(ws, path) {

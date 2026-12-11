@@ -1,5 +1,3 @@
-//! Store (values kept with the app, shared by every window), Contracts (delegated to
-//! `opencode_plugin_runtime::contracts`) and Console (the Studio output and command bar).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -16,13 +14,8 @@ use crate::plugin_host::plugin::Kind;
 use crate::plugin_host::{console, vm::Vmx};
 
 thread_local! {
-    /// Each store value's version, by plugin then key: what memos and `Changed` follow. A session
-    /// value's write also moves its store's (the bare name's), which `Version` and `Changed` read.
     static VERSIONS: RefCell<HashMap<String, HashMap<String, u64>>> = RefCell::default();
-    /// Ephemeral process-memory store values (`Store.Memory`), keyed by `(plugin, name)`: survives
-    /// plugin hot reload, never touches SQLite, and resets on app restart.
     static MEMORY: RefCell<HashMap<(String, String), Data>> = RefCell::default();
-    /// Dedicated version counters for `Store.Memory`, isolated from persistent `VERSIONS`.
     static MEMORY_VERSIONS: RefCell<HashMap<(String, String), u64>> = RefCell::default();
 }
 
@@ -85,12 +78,10 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, name: &str, obj: Val) -> JsRe
     }
 }
 
-/// The version of store `key` of `plugin`.
 pub fn store_version(plugin: &str, key: &str) -> u64 {
     VERSIONS.with_borrow(|v| v.get(plugin).and_then(|keys| keys.get(key)).copied().unwrap_or(0))
 }
 
-/// Notes that store `key` of `plugin` changed (for a session's value, its store too).
 pub fn store_changed(plugin: &str, key: &str) {
     VERSIONS.with_borrow_mut(|v| {
         if !v.contains_key(plugin) {
@@ -111,7 +102,6 @@ pub fn store_changed(plugin: &str, key: &str) {
     crate::plugin_host::bump();
 }
 
-/// The version of ephemeral `Store.Memory` `name` for `plugin`.
 pub fn memory_version(plugin: &str, name: &str) -> u64 {
     MEMORY_VERSIONS.with_borrow(|v| v.get(&(plugin.to_owned(), name.to_owned())).copied().unwrap_or(0))
 }
@@ -124,7 +114,6 @@ fn memory_changed(plugin: &str, name: &str) {
     crate::plugin_host::bump();
 }
 
-/// Reads the current value of an ephemeral `Store.Memory` entry for `watch.rs` signal payloads.
 pub(super) fn memory_value(plugin: &str, name: &str) -> Option<Data> {
     MEMORY.with_borrow(|m| m.get(&(plugin.to_owned(), name.to_owned())).cloned())
 }
@@ -203,15 +192,11 @@ fn value(
     let read = {
         let (plugin, ns, name, default) = (plugin.clone(), ns.clone(), name.clone(), default);
         type ParsedCache = HashMap<Rc<str>, (u64, Data)>;
-        // Each key's value as last parsed, by its version: a render reads it every time it runs.
         let parsed: Rc<RefCell<ParsedCache>> = Rc::default();
         move |ctx: &mut HostCtx<'_>, session: &str| -> JsResult<Val> {
             let key: Rc<str> = if per_session {
                 with_app("Store", |app| {
                     let (scope, folder_known) = session_scope(app, session);
-                    // A session the server hasn't listed yet (a subagent's page at launch) has no
-                    // folder, and its values are kept under its folder: what read this reads
-                    // again, under the session's own key, once the server lists it.
                     if !folder_known {
                         cx::read(Dep::Session(session.to_owned()));
                     }
@@ -227,7 +212,6 @@ fn value(
             {
                 return Ok(data_to_val(ctx, data));
             }
-            // A value saved before values were kept per server is under the bare session id.
             let text = if per_session {
                 session_text(&plugin, &ns, &name, session, &key)
             } else {
@@ -286,15 +270,10 @@ fn value(
     Ok(o)
 }
 
-/// Where session `session`'s values live (`SessionStateKey`): its server's scope (`local` for
-/// the app's own), then its folder in base64 and its id; the session of a tab on another server
-/// takes that tab's server. A global value (no session) stays as it is.
 pub(crate) fn scope_session(app: &crate::App, session: &str) -> String {
     session_scope(app, session).0
 }
 
-/// [`scope_session`], and whether the session's folder is known: it isn't while the server
-/// hasn't listed the session and no tab holds it, and the scope then names no folder.
 fn session_scope(app: &crate::App, session: &str) -> (String, bool) {
     use opencode_kit::servers::key::{base64_url_encode, session_route_key, session_state_key};
     if session.is_empty() {
@@ -318,7 +297,6 @@ fn session_scope(app: &crate::App, session: &str) -> (String, bool) {
     )
 }
 
-/// A session value under its scoped key or, for an older save, its bare session id.
 pub(crate) fn session_text(
     plugin: &str,
     ns: &str,
@@ -333,12 +311,10 @@ pub(crate) fn session_text(
     })
 }
 
-/// The generation of contract `id` (0 when nothing provides it).
 pub fn contract_generation(id: &str) -> u64 {
     opencode_plugin_runtime::contracts::generation(id)
 }
 
-/// Forgets what plugin `owner`'s `kind` half provided from any VM but `keep`.
 pub fn withdraw_owner(owner: &str, kind: Kind, keep: Option<u64>) {
     if opencode_plugin_runtime::contracts::withdraw_owner(owner, kind, keep) {
         crate::plugin_host::bump();
@@ -387,9 +363,6 @@ fn contracts(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
             invoke_in_vm: invoke_contract_in_vm,
         },
     )?;
-    // Reserve `"browser"` for the host-provided narrow contract (`UP-095-3P-CONTRACT`, official
-    // `packages/plugin/src/gui/browser.ts`): third-party plugins cannot squat it and each consumer
-    // gets isolated per-VM `ExperimentalBrowserTab` handles.
     let k_provide = ctx.key("Provide");
     let base_provide = ctx
         .obj_get(obj, k_provide)

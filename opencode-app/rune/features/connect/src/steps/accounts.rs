@@ -1,5 +1,3 @@
-//! A connected integration's accounts step (`AccountsView`): pick the active account, rename or
-//! remove one from its options menu, or add another.
 
 use std::time::Duration;
 
@@ -18,7 +16,6 @@ use crate::run;
 use crate::ui::{self, BODY};
 use crate::{ConnectHost, ConnectJob, ConnectRequest};
 
-/// Saves the account's new name (`AccountNameInput`), then leaves the field.
 fn rename_account(host: &mut dyn ConnectHost, credential: &str, tx: &mut Tx) {
     let label = host.connect().dialog().map(|o| o.rename.text.trim().to_owned()).unwrap_or_default();
     crate::connect_event(host, Event::RenameClosed, tx);
@@ -44,7 +41,6 @@ fn rename_key(host: &mut dyn ConnectHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-/// A connection that needs a fresh sign-in has its own link or signs in again.
 fn choose_account(host: &mut dyn ConnectHost, a: &Connection, tx: &mut Tx) {
     tx.instant();
     match &a.status {
@@ -134,7 +130,6 @@ pub(super) fn view<H: ConnectHost + 'static>(s: &H, p: &Pal) -> El {
         }
         if *action == AccountAction::Renaming(a.id.clone()) {
             let credential = a.id.clone();
-            // `account-name.tsx`'s InlineInput is `dir="auto"`.
             let field = TextInput::new(&o.rename)
                 .label(opencode_i18n::t!("settings.providers.account.name"))
                 .width(None)

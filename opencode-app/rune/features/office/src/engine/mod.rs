@@ -1,7 +1,3 @@
-//! Explicit state machine and process-global manager for the lazy-downloaded `opencode-office-engine`.
-//!
-//! Zero I/O, zero network, and zero threads run at desktop startup: nothing happens until a user
-//! opens their first `.docx`, `.xlsx`, or `.pptx` file (or runs `--office-check`).
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod download;
@@ -25,9 +21,6 @@ pub use installer::{Distrust, Fault, Net, OFFICE_ENGINE_REVISION, Version};
 #[cfg(not(target_arch = "wasm32"))]
 pub use installer::{Installed, installed, set_home};
 
-/// Availability state of the lazy-downloaded office engine.
-///
-/// Idle -> Downloading -> Verifying -> Starting -> Ready -> Failed(fault) -> retry()
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EngineStatus {
     Idle,
@@ -81,7 +74,6 @@ fn emit(ev: EngineEvent) {
     crate::registry::redraw();
 }
 
-/// Current engine status for UI rendering.
 pub fn status() -> EngineStatus {
     let guard = manager().state.lock().unwrap_or_else(|e| e.into_inner());
     match &*guard {
@@ -94,8 +86,6 @@ pub fn status() -> EngineStatus {
     }
 }
 
-/// Whether the engine is already installed on disk (or configured via dev override) without
-/// starting any download.
 pub fn is_installed() -> bool {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -107,7 +97,6 @@ pub fn is_installed() -> bool {
     }
 }
 
-/// Ensures the office engine is downloaded (if needed) and running. Safe to call repeatedly.
 pub fn ensure_started() {
     let mut guard = manager().state.lock().unwrap_or_else(|e| e.into_inner());
     if !matches!(&*guard, State::Idle) {
@@ -116,7 +105,6 @@ pub fn ensure_started() {
     start_transition(&mut guard);
 }
 
-/// Retries downloading or starting the engine after a failure.
 pub fn retry() {
     let mut guard = manager().state.lock().unwrap_or_else(|e| e.into_inner());
     if !matches!(&*guard, State::Idle | State::Failed { .. }) {
@@ -249,7 +237,6 @@ fn fail_boot(generation: u64, fault: Fault) {
     }
 }
 
-/// Sends a request to the running sidecar. Returns false when the engine is not Ready.
 pub(crate) fn send(req: Request, payload: Vec<u8>) -> bool {
     #[cfg(target_arch = "wasm32")]
     {
@@ -266,7 +253,6 @@ pub(crate) fn send(req: Request, payload: Vec<u8>) -> bool {
     }
 }
 
-/// Drains all pending engine events (called from registry::poll).
 pub(crate) fn drain_events() -> Vec<EngineEvent> {
     let mut out = Vec::new();
     if let Ok(guard) = manager().events_rx.lock()
@@ -279,8 +265,6 @@ pub(crate) fn drain_events() -> Vec<EngineEvent> {
     out
 }
 
-/// Stops the running sidecar cleanly when the desktop app quits. Releases the manager lock
-/// before shutting down the child process so reader threads can never deadlock.
 pub fn quit() {
     let previous = {
         let mut guard = manager().state.lock().unwrap_or_else(|e| e.into_inner());
@@ -294,8 +278,6 @@ pub fn quit() {
     let _ = previous;
 }
 
-/// Blocking check for opencode-desktop --office-check: if an engine is already installed, spawns
-/// it and verifies the protocol handshake; otherwise reports whether lazy download is configured.
 pub fn check_ready() -> Result<String, String> {
     #[cfg(target_arch = "wasm32")]
     {

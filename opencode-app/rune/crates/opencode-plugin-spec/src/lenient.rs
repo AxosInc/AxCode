@@ -1,14 +1,11 @@
-//! Lenient list decoders: accept either a JSON array or an empty object (`{}`) as an empty list.
 
 use serde::de::{Deserialize, DeserializeOwned, Deserializer, Error};
 use serde_json::Value;
 
-/// A list field: an array, or an empty table.
 pub fn seq<'de, D: Deserializer<'de>, T: DeserializeOwned>(d: D) -> Result<Vec<T>, D::Error> {
     list(Value::deserialize(d)?).map_err(D::Error::custom)
 }
 
-/// An optional list field: absent or null, an array, or an empty table.
 pub fn opt_seq<'de, D: Deserializer<'de>, T: DeserializeOwned>(d: D) -> Result<Option<Vec<T>>, D::Error> {
     match Value::deserialize(d)? {
         Value::Null => Ok(None),
@@ -16,7 +13,6 @@ pub fn opt_seq<'de, D: Deserializer<'de>, T: DeserializeOwned>(d: D) -> Result<O
     }
 }
 
-/// `value` as a list: an empty object reads as an empty array.
 pub fn list<T: DeserializeOwned>(value: Value) -> Result<Vec<T>, serde_json::Error> {
     match value {
         Value::Object(m) if m.is_empty() => Ok(Vec::new()),

@@ -1,5 +1,3 @@
-//! High-readability timeline mode: vision-science calibrated palette tokens for default `oc-2`,
-//! non-destructive OKLCH-L APCA guardrails for custom themes, and per-frame typography state.
 
 use std::cell::Cell;
 
@@ -9,36 +7,26 @@ use crate::palette::Pal;
 
 thread_local! {
     static ACTIVE: Cell<bool> = const { Cell::new(false) };
-    /// Whether the active text renderer dilates light stems (e.g. `FontSmoothing::On` / `Windfoil`).
     static DILATED: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Pushes this frame's readability state before `pal()` and view building.
 pub fn set_frame(active: bool, dilated: bool) {
     ACTIVE.set(active);
     DILATED.set(dilated);
 }
 
-/// Whether the High-readability timeline mode is active on this frame.
 pub fn active() -> bool {
     ACTIVE.get()
 }
 
-/// Whether the renderer applies stem dilation (`FontSmoothing::On` / `Windfoil`).
 pub fn dilated() -> bool {
     DILATED.get()
 }
 
-/// Compact stamp for memoization tuples (`timeline/mod.rs`, `session.rs`, `composer.rs`).
 pub fn stamp() -> u8 {
     u8::from(ACTIVE.get()) | (u8::from(DILATED.get()) << 1)
 }
 
-/// Calibrates `p` in place when High-readability mode is active:
-/// - Default `oc-2` (`theme == 0`): applies the verified dark/light Soft-Slate / Soft-Paper palette
-///   (halation-free prose, APCA-floored muted/faint/punctuation, subtle chrome-vs-content depth).
-/// - Custom themes (`theme > 0`): preserves surfaces and syntax hues (`Δh = 0°`), clamping only
-///   out-of-band reading inks along OKLCH `L` to meet APCA/WCAG comfort floors and ceilings.
 pub(crate) fn calibrate(p: &mut Pal) {
     p.readable = true;
     if p.forced {
@@ -57,9 +45,6 @@ fn hex(s: &str, fallback: Color) -> Color {
 
 fn calibrate_default(p: &mut Pal) {
     if p.dark {
-        // Dark Soft Slate (h ≈ 255°, C ≈ 0.005 surfaces / near-achromatic inks):
-        // bg_deep #0d0e10 (L 0.160), bg_base #17191b (L 0.212), code_bg #121315 (L 0.187),
-        // text #dee0e1 (L 0.903, Lc -86.5), muted #b6b7b9 (Lc -62.2), faint #959698 (Lc -44.4).
         p.bg_deep = hex("#0d0e10", p.bg_deep);
         p.bg_base = hex("#17191b", p.bg_base);
         p.layer1 = hex("#212428", p.layer1);
@@ -91,8 +76,6 @@ fn calibrate_default(p: &mut Pal) {
         p.diff.add_word_text = p.text;
         p.diff.del_word_text = p.text;
     } else {
-        // Light Soft Paper: eliminates #ffffff glare (+104.8 -> +98.3) and fixes sub-AA faint
-        // (#808080 3.95:1 -> #6e7278 4.55:1) and syntax tokens (property/string/keyword >= 4.5:1).
         p.bg_deep = hex("#eff1f5", p.bg_deep);
         p.bg_base = hex("#f7f8fa", p.bg_base);
         p.layer1 = hex("#f1f3f6", p.layer1);

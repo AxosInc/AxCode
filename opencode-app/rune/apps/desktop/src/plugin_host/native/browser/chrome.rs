@@ -1,5 +1,3 @@
-//! Native JS bindings for browser chrome Phase 1c features (`Find`, `StopFinding`, `FindResult`,
-//! `ReloadIgnoreCache`, `ClearCacheAsync`, `Favicon`) and conversation app-link review draining.
 
 use opencode_plugin_runtime::js::{
     Completer, Data, HostCtx, JsError, JsResult, JsVal, Val, arg_bool, arg_opt_bool, arg_str,
@@ -12,8 +10,6 @@ use super::super::opt_str_val;
 use super::{App, DEVTOOLS_TIMEOUT, later, not_running, read_tab, scope, with_app};
 
 pub(super) fn service_methods(ctx: &mut HostCtx<'_>, obj: Val) -> JsResult<()> {
-    // App-scheme link reviews are rendered natively by the host (`surfaces/browser/prompts/app_link.rs`)
-    // so review tokens never cross into JS; keep `TakeAppLinkReview` returning null for compatibility.
     method(ctx, obj, "TakeAppLinkReview", |_, _| Ok(Val::NULL));
     method(ctx, obj, "SetSiteDetailed", |ctx, args| {
         let detailed = arg_bool(args, 0)?;
@@ -29,7 +25,6 @@ pub(super) fn service_methods(ctx: &mut HostCtx<'_>, obj: Val) -> JsResult<()> {
         })?;
         Ok(Val::UNDEFINED)
     });
-    // Selects the address-bar inline-completion range (`panel.tsx:255`, backward so caret sits at `focus`).
     method(ctx, obj, "SetAddressSelection", |ctx, args| {
         let anchor = arg_u64(args, 0)? as usize;
         let focus = arg_u64(args, 1)? as usize;
@@ -66,7 +61,6 @@ pub(super) fn service_methods(ctx: &mut HostCtx<'_>, obj: Val) -> JsResult<()> {
     Ok(())
 }
 
-/// A downloaded file as the plugin sees it: Desktop's `files.list` fields (no path).
 pub(super) fn file_json(f: &browser_pane::DownloadFile) -> serde_json::Value {
     let state = match f.state {
         browser_pane::DownloadState::Pending => "pending",
@@ -76,8 +70,6 @@ pub(super) fn file_json(f: &browser_pane::DownloadFile) -> serde_json::Value {
     serde_json::json!({ "id": f.id, "name": f.name, "mime": f.mime, "bytes": f.bytes, "state": state, "error": f.error })
 }
 
-/// Reads a completed download of the page, off the UI thread: its text when it's UTF-8, else
-/// its bytes in base64, as Desktop's `files.get` hands a file over; at most 5 MiB, its limit.
 pub(super) fn read_file(ctx: &mut HostCtx<'_>, args: &[Val], done: Completer) -> JsResult<()> {
     const MAX: u64 = 5 * 1024 * 1024;
     let id = arg_str(ctx, args, 0)?;
@@ -117,7 +109,6 @@ pub(super) fn read_file(ctx: &mut HostCtx<'_>, args: &[Val], done: Completer) ->
                 }
                 browser_pane::DownloadState::Completed => {}
             }
-            // Opened only where the engine keeps downloads, never at a path the engine merely named.
             let Some(path) = s.workspace_panes.browser.host.download_path(tab_id, &file) else {
                 return done.reject(format!(
                     "Couldn't read {}: it isn't in the browser's downloads folder",
@@ -162,24 +153,18 @@ pub(super) fn tab_methods(
     id: u64,
     clear_cache_fn: JsVal,
 ) -> JsResult<()> {
-    // The strip's amber `prompt.tab` dot: the page waits on the user while the pane doesn't show it
-    // (official `asking`, `packages/gui-plugins/src/browser/model.ts:900-904` at `b9a60d9d`).
     method(ctx, obj, "Asking", move |ctx, _| {
         let v = read_tab(ctx, id, "BrowserTab.Asking", |app, id| Ok(app.browser_tab_asking(id)))?;
         Ok(Val::bool(v))
     });
-    // The strip's blue `tab.activity` dot: an agent opened or drove this tab while hidden
-    // (official `unseen`, `packages/gui-plugins/src/browser/machine.ts:690-715` at `b9a60d9d`).
     method(ctx, obj, "Unseen", move |ctx, _| {
         let v = read_tab(ctx, id, "BrowserTab.Unseen", |app, id| Ok(app.browser_tab_unseen(id)))?;
         Ok(Val::bool(v))
     });
-    // True while a link-opened tab's first page has not named itself yet (`UP-118`, `pane-machine.ts`).
     method(ctx, obj, "Unnamed", move |ctx, _| {
         let v = read_tab(ctx, id, "BrowserTab.Unnamed", |app, id| Ok(app.browser_tab_unnamed(id)))?;
         Ok(Val::bool(v))
     });
-    // Shift+Click on the toolbar Reload button triggers hard reload (`panel.tsx:973`).
     method(ctx, obj, "ReloadFromClick", move |ctx, _| {
         let sc = scope::TabScope::capture(ctx);
         if !sc.is_builtin_browser || sc.tool_sid.is_some() {
@@ -204,7 +189,6 @@ pub(super) fn tab_methods(
         })?;
         Ok(Val::UNDEFINED)
     });
-    // Opens the floating "Add page to session" note editor (`panel.tsx:1615-1665`).
     method(ctx, obj, "OpenNote", move |ctx, _| {
         let sc = scope::TabScope::capture(ctx);
         if !sc.is_builtin_browser || sc.tool_sid.is_some() {
@@ -215,7 +199,6 @@ pub(super) fn tab_methods(
         })?;
         Ok(Val::UNDEFINED)
     });
-    // True while element picker or element-comment spotlight is active (`panel.tsx:1244`).
     method(ctx, obj, "OverlayAccent", move |ctx, _| {
         let v = read_tab(ctx, id, "BrowserTab.OverlayAccent", |app, id| {
             Ok(app.browser_overlay_accent(id))

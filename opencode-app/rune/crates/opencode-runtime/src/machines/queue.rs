@@ -1,13 +1,3 @@
-//! One session's queue, after Desktop's `session/composer/queue-machine.ts`. A queued prompt can
-//! open in the composer for an edit (`editing`); changes run one at a time, in the order they
-//! were asked for (`active`, then `pending`), each with its attempt, and an edit, steer or
-//! removal leaves the composer free, so a row can be edited while one runs
-//! (`editing-while-mutating`). A steered or removed row leaves the strip at once and comes back
-//! if the server refuses; an edit shows its words, pending, in the original's place; a reorder
-//! keeps its rows where they were dropped until the whole rewrite settles; an undone row stays,
-//! pending, until the server lets the prompt go, and only then do its words go into the
-//! composer. Rows the server confirmed gone stay hidden until its events catch up (`gone`), each
-//! for at most `GONE_SECS`.
 
 use opencode_kit::client::PathAttachment;
 use opencode_kit::model::{Attachment, Delivery, InboxItem};
@@ -16,16 +6,10 @@ use rune::machine::{Attempt, Effects, Seq};
 
 pub use crate::draft::Entry;
 
-/// `QUEUE_MUTATION_TIMEOUT_MS`: bounds an edit, reorder or undo (a steer or removal is one
-/// request, bounded by the request itself).
 pub const MUTATION_TIMEOUT_SECS: f64 = 60.0;
-/// How long a confirmed row stays hidden waiting for the server's event (`queue.ts:181`).
 pub const GONE_SECS: f64 = 30.0;
-/// How long an undo whose cancel failed waits for the server to say it cancelled the prompt.
 pub const UNDO_DOUBT_SECS: f64 = 60.0;
 
-/// What the composer holds, or held before an edit opened (`EditStash`): its words and pills,
-/// caret, files, paths and mode.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Draft {
     pub entry: Entry,
@@ -36,15 +20,11 @@ pub struct Draft {
 }
 
 impl Draft {
-    /// Nothing to send: no words, files or paths.
     pub fn is_empty(&self) -> bool {
         self.entry.text.trim().is_empty() && self.files.is_empty() && self.paths.is_empty()
     }
 }
 
-/// The queued prompt open in the composer (`ActiveEdit`). `stash` is the draft the composer held
-/// before the first row opened; every way out of the edit puts it back. `loaded` is what the row
-/// put in the composer.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Edit {
     pub id: String,
@@ -52,25 +32,18 @@ pub struct Edit {
     pub stash: Draft,
 }
 
-/// An edit confirmed from the composer (`EditOperation`). `moved` maps each inbox id the edit
-/// replaces to the id admitted in its place: the original's and, for a queued edit, the prompts
-/// after it, re-admitted to keep their order.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EditOp {
     pub original: String,
     pub delivery: Delivery,
-    /// The composer's content, which a failure hands back.
     pub prompt: Draft,
-    /// The replacement's admission, as the server takes it.
     pub admission: serde_json::Value,
     pub text: String,
     pub files: usize,
     pub moved: Vec<(String, String)>,
-    /// The server admitted every replacement, so a later failure keeps the edit.
     pub admitted: bool,
 }
 
-/// How a queued-prompt reorder chooses the new order.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ReorderKind {
     Exact(Vec<String>),
@@ -79,21 +52,13 @@ pub enum ReorderKind {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Operation {
-    /// A queued prompt steers now (Send once the turn stopped).
     Steer { id: String },
-    /// A queued prompt goes.
     Remove { id: String },
-    /// A queued prompt comes back to the composer, after what's typed there.
     Undo { id: String, text: String, files: Vec<Attachment> },
-    /// A pending steer moves to the queue (its menu's Move to queue).
     Requeue { id: String },
-    /// A pending steer goes (its menu's Delete).
     Delete { id: String },
     Edit(Box<EditOp>),
-    /// A waiting queue-first request (`first` in `queue-machine.ts`); activates into [`Self::Reorder`].
     First { id: String, after: Vec<String> },
-    /// The queue rewritten in `kind`'s order. Its rows keep their keys and order until the whole
-    /// rewrite settles, so admissions and cancellations can't grow or shrink the strip.
     Reorder { kind: ReorderKind, rows: Vec<Row>, moved: Vec<(String, String)> },
 }
 
@@ -106,13 +71,10 @@ impl Operation {
         }
     }
 
-    /// The strip hides its row while it runs or waits.
     fn hides(&self) -> bool { matches!(self, Operation::Steer { .. } | Operation::Remove { .. }) }
 
-    /// Leaves the composer free, so a row can be edited while it runs (`isConcurrent`).
     fn concurrent(&self) -> bool { !matches!(self, Operation::Undo { .. } | Operation::First { .. } | Operation::Reorder { .. }) }
 
-    /// Has a time bound (`bounded`): every server-backed change, whose reply can be lost.
     fn bounded(&self) -> bool { true }
 
     fn moved(&self) -> &[(String, String)] {
@@ -124,7 +86,6 @@ impl Operation {
     }
 }
 
-/// The change in flight, with its attempt and, for a bounded one, when it times out.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Active {
     pub attempt: Attempt,
@@ -132,7 +93,6 @@ pub struct Active {
     due: Option<f64>,
 }
 
-/// A row of the strip (`QueueRow`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
     pub id: String,
@@ -147,12 +107,9 @@ pub enum State {
     Idle,
     Editing { edit: Edit },
     Mutating { active: Active, pending: Vec<Operation> },
-    /// `active` leaves the composer free ([`Operation::concurrent`]).
     EditingWhileMutating { edit: Edit, active: Active, pending: Vec<Operation> },
 }
 
-/// How far a timed-out change got (`QueueMutationStage`): `Committed`, a step it can't take back
-/// is in flight, so it waits for that; `Settled`, the server holds the whole change.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Stage {
     #[default]
@@ -164,17 +121,12 @@ pub enum Stage {
 #[derive(Clone, Debug, Default)]
 pub struct Queue {
     pub state: State,
-    /// Rows the server confirmed gone, until their expiry.
     gone: Vec<(String, f64)>,
-    /// Each inbox id a finished edit or reorder replaced, with the id admitted in its place.
     moved: Vec<(String, String)>,
-    /// An undo whose cancel failed, until its expiry: the server may have cancelled the prompt
-    /// and lost the answer, and then its words belong in the composer (`Synced`).
     doubt: Option<Undone>,
     seq: Seq,
 }
 
-/// A queued prompt an undo asked for, with its words.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Undone {
     pub id: String,
@@ -184,12 +136,9 @@ pub struct Undone {
 }
 
 pub enum Event {
-    /// The server's queued prompts, in order (`inbox.synced`); `delivered`: the doubted undo's
-    /// prompt reached the transcript; `show`: a prompt the server just confirmed queued.
     Synced { ids: Vec<String>, delivered: bool, show: Option<String> },
     EditStart { id: String, reverted: bool, draft: Draft, loaded: Draft },
     EditCancel,
-    /// `ids`: fresh ids, one per queued prompt, for the replacements an edit admits.
     EditConfirm { delivery: Delivery, reverted: bool, prompt: Draft, admission: serde_json::Value, ids: Vec<String>, now: f64 },
     ReorderRequested { ids: Vec<String>, reverted: bool, rows: Vec<Row>, now: f64 },
     FirstRequested { id: String, after: Vec<String>, reverted: bool, force: bool, now: f64 },
@@ -199,16 +148,11 @@ pub enum Event {
     Moved { attempt: Attempt, moved: Vec<(String, String)> },
     Admitted { attempt: Attempt },
     Succeeded { attempt: Attempt, now: f64 },
-    /// `hidden`: the inbox ids the failed change already withdrew or cancelled; `why`, the
-    /// client's error when it had one.
     Failed { attempt: Attempt, hidden: Vec<String>, why: Option<WireError>, now: f64 },
-    /// The clock: expired gone rows show again, and a change past its bound ends as it got.
     Tick { now: f64, stage: Stage, hidden: Vec<String> },
-    /// The composer goes to another page: an open edit gives the composer its draft back.
     Leave,
 }
 
-/// An edit confirmed from the composer, as [`Event::EditConfirm`] carries it.
 struct Confirm {
     delivery: Delivery,
     reverted: bool,
@@ -219,36 +163,25 @@ struct Confirm {
 
 #[derive(Debug, PartialEq)]
 pub enum Effect {
-    /// The composer takes the queued prompt, in normal mode, with the caret at its end.
     Load(Draft),
-    /// The composer gets its earlier draft back; with `keep`, what was typed into the edit of
-    /// that prompt joins it.
     Restore { stash: Draft, focus: bool, keep: Option<Draft> },
-    /// Words join what the composer holds: an undone prompt's, or a failed edit's.
     Merge { text: String, files: Vec<Attachment>, paths: Vec<PathAttachment> },
     Run { attempt: Attempt, operation: Operation },
-    /// Stops the change at its next step; a request already sent still finishes.
     Abort { attempt: Attempt },
-    /// The change failed: its typed error (`status_toast::failed_wire`), or none when it was never sent.
     Failed(Option<WireError>),
-    /// "Redo the revert before you reorder or edit queued prompts".
     Reverted,
-    /// "Leave shell mode before undoing a queued prompt".
     UndoShell,
 }
 
 impl Queue {
-    /// Whether a change runs: the strip's actions wait.
     pub fn busy(&self) -> bool {
         self.active().is_some()
     }
 
-    /// The prompt of an undo whose cancel failed, which the server may still have cancelled.
     pub fn doubted(&self) -> Option<&str> {
         self.doubt.as_ref().map(|d| d.id.as_str())
     }
 
-    /// The row open in the composer.
     pub fn editing(&self) -> Option<&str> {
         self.edit().map(|e| e.id.as_str())
     }
@@ -260,12 +193,10 @@ impl Queue {
         }
     }
 
-    /// Whether an undo runs, which holds the composer's submit.
     pub fn undoing(&self) -> bool {
         matches!(&self.state, State::Mutating { active: Active { operation: Operation::Undo { .. }, .. }, .. })
     }
 
-    /// Whether `id` has a change running or waiting, which its menu's actions wait for.
     pub fn acting(&self, id: &str) -> bool {
         self.operations().any(|o| o.id() == id)
     }
@@ -277,12 +208,10 @@ impl Queue {
         }
     }
 
-    /// The change in flight, which `Incoming` results must match.
     pub fn running(&self) -> Option<(Attempt, &Operation)> {
         self.active().map(|a| (a.attempt, &a.operation))
     }
 
-    /// When the next timer is due: a change's bound or a gone row's expiry.
     pub fn due(&self) -> Option<f64> {
         self.gone
             .iter()
@@ -300,7 +229,6 @@ impl Queue {
         active.into_iter().chain(pending)
     }
 
-    /// Inbox ids replaced by an edit or reorder, finished or in flight, with their replacements.
     pub fn moved(&self) -> Vec<(String, String)> {
         let mut out = self.moved.clone();
         if let Some(a) = self.active() {
@@ -309,7 +237,6 @@ impl Queue {
         out
     }
 
-    /// The id a row first had before edits and reorders replaced it, which keys its element.
     pub fn origin(&self, id: &str) -> String {
         let moved = self.moved();
         let mut at = id.to_owned();
@@ -322,9 +249,6 @@ impl Queue {
         at
     }
 
-    /// The strip's rows (`selectQueueRows`): the queued prompts, less those a change took out,
-    /// with edits in flight showing their words, pending, and a reorder's rows where they were
-    /// dropped.
     pub fn rows(&self, items: &[&InboxItem], label: impl Fn(&InboxItem) -> (String, usize)) -> Vec<Row> {
         let operations: Vec<&Operation> = self.operations().collect();
         let hidden: Vec<&str> = self
@@ -344,8 +268,6 @@ impl Queue {
             .iter()
             .filter_map(|item| {
                 let id = item.id.as_str();
-                // A re-admitted copy stays hidden while the row it replaces is listed, so the strip
-                // keeps its order; a steered edit leaves the strip once the server admits it.
                 if moves.iter().any(|(old, next)| next == id && listed(old)) {
                     return None;
                 }
@@ -360,7 +282,6 @@ impl Queue {
         match self.active().map(|a| &a.operation) {
             Some(Operation::Undo { id, .. }) => rows.into_iter().map(|r| Row { pending: r.pending || r.id == *id, ..r }).collect(),
             Some(Operation::Reorder { rows: kept, moved, .. }) => {
-                // Fresh prompts still appear while the reordered rows keep their places.
                 let covered = |id: &str| kept.iter().any(|r| r.id == id) || moved.iter().any(|(_, n)| n == id);
                 kept.iter().filter(|r| !hidden.contains(&r.id.as_str())).cloned().chain(rows.into_iter().filter(|r| !covered(&r.id))).collect()
             }
@@ -383,8 +304,6 @@ impl Queue {
         match event {
             Event::Synced { ids, delivered, show } => {
                 let mut effects = self.synced(&ids, show.as_deref());
-                // A doubted undo's prompt left the queue without being delivered: the cancel went
-                // through, so its words come back.
                 if let Some(d) = self.doubt.take_if(|d| !ids.contains(&d.id))
                     && !delivered
                 {
@@ -439,8 +358,6 @@ impl Queue {
                 let Some(attempt) = self.active().filter(|a| a.due.is_some_and(|d| now + 1e-9 >= d)).map(|a| a.attempt) else {
                     return Effects::none();
                 };
-                // A change past its bound ends as it got: one whose irreversible step is in
-                // flight waits for that, a finished one succeeds, and anything else fails.
                 if stage == Stage::Committed {
                     if let State::Mutating { active, .. } | State::EditingWhileMutating { active, .. } = &mut self.state {
                         active.due = None;
@@ -467,7 +384,6 @@ impl Queue {
 
     fn synced(&mut self, ids: &[String], show: Option<&str>) -> Effects<Effect> {
         self.gone.retain(|(g, _)| ids.contains(g) && show != Some(g.as_str()));
-        // A replacement in flight can continue a finished one's chain.
         let chains = self.moved();
         let reaches = |start: &str| {
             let mut at = start;
@@ -483,21 +399,15 @@ impl Queue {
         let kept: Vec<(String, String)> = self.moved.iter().filter(|(_, next)| ids.contains(next) || reaches(next)).cloned().collect();
         self.moved = kept;
         let Some(edit) = self.edit().filter(|e| !ids.contains(&e.id)) else { return Effects::none() };
-        // The server delivered or cancelled the prompt being edited: the composer gets its
-        // earlier draft back, and keeps whatever was typed into the edit.
         let keep = Some(edit.loaded.clone());
         let Some(edit) = self.close_edit() else { return Effects::none() };
         Effects::one(Effect::Restore { stash: edit.stash, focus: true, keep })
     }
 
     fn start_edit(&mut self, id: String, reverted: bool, draft: Draft, loaded: Draft, rows: &[Row]) -> Effects<Effect> {
-        // Other rows stay editable while an edit, steer or removal runs; the row it's changing
-        // ignores clicks and shows pending until the server catches up.
         if self.active().is_some_and(|a| !a.operation.concurrent()) || !rows.iter().any(|r| r.id == id && !r.pending) {
             return Effects::none();
         }
-        // Re-admitting a queued prompt commits a staged revert, which drops every prompt queued
-        // after its boundary.
         if reverted {
             return Effects::one(Effect::Reverted);
         }
@@ -535,8 +445,6 @@ impl Queue {
             return Effects::one(Effect::Reverted);
         }
         self.close_edit();
-        // The composer returns to the draft it held before the edit and the strip shows the
-        // edited prompt as pending; a failure hands the edit back.
         let mut effects = Effects::one(Effect::Restore { stash: edit.stash.clone(), focus: true, keep: None });
         if prompt.is_empty() {
             return effects;
@@ -545,12 +453,10 @@ impl Queue {
         if pristine && delivery == Delivery::Queue {
             return effects;
         }
-        // An unchanged prompt steers in place instead of being replaced.
         if pristine {
             effects.extend(self.enqueue(Operation::Steer { id: edit.id }, base_rows, now));
             return effects;
         }
-        // A queued edit re-admits the prompts after it, so they're pending too.
         let position = rows.iter().position(|r| r.id == edit.id);
         let after: Vec<&Row> = match (delivery, position) {
             (Delivery::Queue, Some(at)) => rows[at + 1..].iter().collect(),
@@ -595,8 +501,6 @@ impl Queue {
     }
 
     fn request(&mut self, operation: Operation, rows: &[Row], base_rows: &[Row], now: f64) -> Effects<Effect> {
-        // Pending steers (Requeue, Delete) have no row in the strip; a row already changing
-        // ignores another press.
         let strip = matches!(operation, Operation::Steer { .. } | Operation::Remove { .. });
         if (strip && (!rows.iter().any(|r| r.id == operation.id() && !r.pending) || self.gone.iter().any(|(g, _)| g == operation.id())))
             || self.acting(operation.id())
@@ -623,10 +527,8 @@ impl Queue {
         }
     }
 
-    /// `operation` runs, with `pending` waiting behind it.
     fn start(&mut self, operation: Operation, pending: Vec<Operation>, base_rows: &[Row], now: f64) -> Effects<Effect> {
         let operation = activate(operation, base_rows);
-        // A new change to the doubted prompt decides it: its words don't come back on their own.
         self.doubt.take_if(|d| d.id == operation.id());
         let attempt = self.seq.next();
         let due = operation.bounded().then_some(now + MUTATION_TIMEOUT_SECS);
@@ -670,8 +572,6 @@ impl Queue {
         let Some(active) = self.active().filter(|a| a.attempt == attempt).cloned() else { return Effects::none() };
         self.hide(hidden, now);
         let mut effects = Effects::one(Effect::Failed(why));
-        // Nothing typed is lost: an edit that never reached the server returns to the composer,
-        // merged into what it holds now, or into the draft an open edit stashed.
         let returned = match active.operation {
             Operation::Edit(e) if !e.admitted => Some(e.prompt),
             Operation::Undo { id, text, files } => {
@@ -693,8 +593,6 @@ impl Queue {
         self.gone.extend(ids.into_iter().map(|id| (id, now + GONE_SECS)));
     }
 
-    /// The next waiting change starts. Prompts the finished one re-admitted carry over to their
-    /// new ids, so a change asked for meanwhile never targets an id the rewrite cancelled.
     fn advance(&mut self, moved: &[(String, String)], base_rows: &[Row], now: f64) -> Effects<Effect> {
         let remap = |id: &mut String| {
             if let Some((_, next)) = moved.iter().find(|(o, _)| o == id) {
@@ -766,7 +664,6 @@ fn activate(operation: Operation, base_rows: &[Row]) -> Operation {
     Operation::Reorder { kind: ReorderKind::First { id, after }, rows, moved: Vec::new() }
 }
 
-/// A failed edit's words join the draft an open edit stashed (`mergePrompt`).
 fn merge(into: &mut Draft, prompt: Draft) {
     into.entry.text = merged_text(&into.entry.text, &prompt.entry.text);
     into.caret = into.entry.text.len();
@@ -774,8 +671,6 @@ fn merge(into: &mut Draft, prompt: Draft) {
     into.paths.extend(prompt.paths);
 }
 
-/// `appendPrompt`: a paragraph break between two prompts with words; a prompt of only files adds
-/// none.
 pub fn merged_text(draft: &str, prompt: &str) -> String {
     match (draft.trim_end().is_empty(), prompt.trim().is_empty()) {
         (true, _) => prompt.to_owned(),

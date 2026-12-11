@@ -1,8 +1,3 @@
-//! Standalone movie links in assistant Markdown. The original link remains the caption and
-//! fallback. No video in a reply loads without a user click: local video files (inside the
-//! workspace, or outside on local sessions) render a play control disclosing the real path and
-//! verify + load only on click; `http(s)` video links remain ordinary links that open in the
-//! embedded browser pane.
 mod seek;
 mod transport;
 
@@ -19,12 +14,8 @@ use crate::{TimelineHost, palette::Pal};
 
 type ClipKey = (String, String, usize);
 
-/// Explicit slot lifecycle for an inline reply clip.
 enum Slot {
-    /// User clicked Play and host verified `source`; next `view()` builds and starts `Player`.
     Starting { href: String, source: String },
-    /// `view()` built `Player`; only the row element owns the strong `Rc<Clip>` so scrolling out
-    /// of the memo cache releases decoders and drops the slot in `poll()`.
     Active { href: String, clip: Weak<Clip> },
 }
 
@@ -44,8 +35,6 @@ struct Embed {
     name: String,
 }
 
-/// Only discrete changes invalidate a memoized message. Progress and pointer samples
-/// paint through Live bindings. Expose a fresh slider value to assistive clients each second.
 #[derive(Clone, Copy, PartialEq)]
 struct Presentation {
     face: Face,
@@ -134,7 +123,6 @@ impl Clips {
                         c.observe(OverlayEvent::Tick { now }, tx);
                     }
                     c.track.poll(&c.player);
-                    // When tucked away the movie's own frame clock suffices.
                     if !paused && c.shown() { tx.wake_at(now + 1.0 / 60.0); }
                 }
                 changed |= c.presentation_changed(tx);
@@ -160,7 +148,6 @@ impl Clips {
             return el().key(format!("clip-{at}")).role("button").focusable(true)
                 .label(format!("{label}: {name}")).child(text(label).font(crate::style::UI).color(p.muted))
                 .on_press_tx(move |s: &mut S, tx| {
-                    // Retain the failed player with the fallback so a redraw doesn't retry it.
                     if clip.face() == Face::Failed { s.open_link(&target, tx); }
                 });
         }
@@ -285,7 +272,6 @@ fn has_visible_markdown(slice: &str, ref_defs: &str) -> bool {
 }
 
 pub(crate) fn reply<S: TimelineHost>(s: &S, p: &Pal, row_key: &str, src: &str, streaming: bool, render: impl Fn(Range<usize>, &str) -> El) -> Option<El> {
-    // During streaming the final paragraph may still acquire more prose.
     if streaming || !src.contains('[') || !opencode_kit::path::mentions_video(src) { return None; }
     let parser = Parser::new_ext(src, Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS);
     let ref_defs = format_reference_defs(parser.reference_definitions());
@@ -293,8 +279,6 @@ pub(crate) fn reply<S: TimelineHost>(s: &S, p: &Pal, row_key: &str, src: &str, s
     let mut paragraph = false;
     let mut clips = Vec::new();
     for (event, range) in parser.into_offset_iter() {
-        // Only a complete link on a line of top-level prose. Fences, tables, quotes,
-        // inline code, image syntax and link text inside sentences keep their Markdown.
         let candidate = if paragraph && depth == 1 {
             match &event {
                 Event::Start(Tag::Link { dest_url, .. }) => Some(dest_url.as_ref()),
@@ -322,8 +306,6 @@ pub(crate) fn reply<S: TimelineHost>(s: &S, p: &Pal, row_key: &str, src: &str, s
         }
     }
     if clips.is_empty() { return None; }
-    // Keep every clip control inline beside its link even when document-wide reference definitions
-    // are present, appending reference definitions invisibly to each Markdown slice.
     let mut out = col().w_full().gap(8.0);
     let mut from = 0;
     for embed in clips {

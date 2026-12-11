@@ -1,8 +1,4 @@
-//! Loopback, unspecified-host, and remote tunnel proxy endpoint validation.
 
-/// Parses an IPv4 literal permissively according to BSD `inet_aton` / WHATWG URL host rules
-/// (1–4 dot-separated parts in decimal, `0x` hex, or leading-`0` octal), so non-canonical forms
-/// like `127.1`, `2130706433`, `0x7f000001`, `0177.0.0.1`, or `0` are recognized cleanly.
 fn parse_ipv4_permissive(hostname: &str) -> Option<std::net::Ipv4Addr> {
     if hostname.is_empty() || hostname.ends_with('.') {
         return None;
@@ -17,7 +13,6 @@ fn parse_ipv4_permissive(hostname: &str) -> Option<std::net::Ipv4Addr> {
             return None;
         }
         let val = if let Some(hex) = part.strip_prefix("0x").or_else(|| part.strip_prefix("0X")) {
-            // WHATWG URL §3.5 parses empty `"0x"` as `0`.
             if hex.is_empty() {
                 0
             } else {
@@ -70,8 +65,6 @@ fn parse_ipv6_host(hostname: &str) -> Option<std::net::Ipv6Addr> {
     no_zone.parse::<std::net::Ipv6Addr>().ok()
 }
 
-/// Whether `hostname` names a loopback address (`localhost`, `*.localhost`, `127.0.0.0/8` in any
-/// canonical or permissive `inet_aton` form, `::1`, or IPv4-mapped `::ffff:127.0.0.0/104`).
 pub fn loopback_host(hostname: &str) -> bool {
     let h = hostname.trim().trim_end_matches('.');
     if h.is_empty() {
@@ -94,9 +87,6 @@ pub fn loopback_host(hostname: &str) -> bool {
     false
 }
 
-/// Whether `hostname` targets the local host via loopback OR unspecified addresses (`0.0.0.0/8`,
-/// `[::]`, `[::ffff:0.0.0.0/104]`, octal/hex/decimal equivalents) — used to block handing
-/// remote-server local URLs to the user's local OS default browser.
 pub fn is_local_or_loopback_host(hostname: &str) -> bool {
     if loopback_host(hostname) {
         return true;
@@ -113,9 +103,6 @@ pub fn is_local_or_loopback_host(hostname: &str) -> bool {
     false
 }
 
-/// Whether `host` is a strict canonical loopback IP literal (`127.0.0.0/8` or `::1`, with optional
-/// `[...]`) — rejects hostnames like `localhost` / `*.localhost` so configuring a proxy never
-/// depends on local DNS or `/etc/hosts` resolution.
 pub fn is_strict_loopback_ip(host: &str) -> bool {
     let trimmed = host.trim();
     if trimmed.is_empty() {
@@ -136,8 +123,6 @@ pub fn is_strict_loopback_ip(host: &str) -> bool {
         .is_ok_and(|v6| v6.is_loopback())
 }
 
-/// Validates a remote tunnel proxy endpoint: must be a strict loopback IP literal (`127.0.0.1` /
-/// `::1`), non-zero port, and carry non-empty Basic credentials (`username` and `password`).
 pub fn validate_proxy_endpoint(
     host: &str,
     port: u16,
@@ -161,9 +146,6 @@ pub fn validate_proxy_endpoint(
     Ok(())
 }
 
-/// Whether an IPv4 address is globally routable (excludes unspecified, loopback, RFC 1918 private,
-/// CGNAT/Tailscale `100.64.0.0/10`, link-local & cloud IMDS `169.254.0.0/16`, documentation,
-/// benchmarking, multicast, and reserved ranges).
 pub fn is_public_ipv4(ip: std::net::Ipv4Addr) -> bool {
     let [a, b, c, _] = ip.octets();
     !(a == 0
@@ -181,9 +163,6 @@ pub fn is_public_ipv4(ip: std::net::Ipv4Addr) -> bool {
         || a >= 224)
 }
 
-/// Whether an IPv6 address is globally routable (excludes unspecified, loopback, ULA `fc00::/7`
-/// incl. AWS IMDS `fd00:ec2::254`, link-local `fe80::/10`, multicast, documentation, Teredo, and
-/// non-public embedded IPv4 in mapped/compatible/NAT64/6to4 ranges).
 pub fn is_public_ipv6(ip: std::net::Ipv6Addr) -> bool {
     if ip.is_unspecified() || ip.is_loopback() {
         return false;
@@ -222,7 +201,6 @@ pub fn is_public_ipv6(ip: std::net::Ipv6Addr) -> bool {
     (seg[0] & 0xe000) == 0x2000
 }
 
-/// Whether `ip` is globally routable (neither loopback, private LAN, link-local/IMDS, nor ULA).
 pub fn is_public_ip(ip: std::net::IpAddr) -> bool {
     match ip {
         std::net::IpAddr::V4(v4) => is_public_ipv4(v4),
@@ -235,16 +213,11 @@ fn looks_like_ipv4_number(s: &str) -> bool {
         return false;
     }
     if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
-        // Include empty `"0x"` because WHATWG URL §3.5 parses `"0x"` as `0` (e.g. `127.0x`).
         return hex.bytes().all(|b| b.is_ascii_hexdigit());
     }
     s.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// Returns `true` only if `input` is a credential-free `http://` or `https://` URL whose host is
-/// a globally routable public IP literal or multi-label public DNS name (refusing credentials,
-/// loopback, RFC 1918 LAN, CGNAT, link-local/IMDS, ULA, `.localhost`/`.local`/`.internal`/`.arpa`/
-/// `metadata.goog`, alternate IPv4 encodings, and invalid/zero ports).
 pub fn is_public_http_url(input: &str) -> bool {
     let Some(origin) = crate::destination_origin(input) else {
         return false;

@@ -1,5 +1,3 @@
-//! Verifies the unpacked office engine bundle against the build's trust rule before it moves into
-//! place or executes. Mirrors `crates/browser-pane/src/trust.rs`.
 
 use std::path::Path;
 

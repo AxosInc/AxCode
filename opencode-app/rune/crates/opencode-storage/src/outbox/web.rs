@@ -1,6 +1,3 @@
-//! The outbox in IndexedDB (`outbox`, `blobs`): a put's blobs and row go in one readwrite
-//! transaction, and its callback runs when that transaction completes, as durable as the
-//! browser makes it. Rows are keyed `<server>\n<id>`.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -25,7 +22,6 @@ fn transaction(web: &Rc<RefCell<Web>>, stores: &[&str], mode: IdbTransactionMode
     db.transaction_with_str_sequence_and_mode(&names, mode).ok()
 }
 
-/// `done` once `tx` completes (`Ok`) or fails or aborts (`Err`).
 fn on_complete(tx: &IdbTransaction, done: impl FnOnce(Result<(), StorageError>) + 'static) {
     let done = Rc::new(RefCell::new(Some(done)));
     let ok = done.clone();
@@ -87,7 +83,6 @@ pub(crate) fn handle(web: &Rc<RefCell<Web>>, op: OutboxOp, done: Option<Done>) {
                     row.operation_json = u.operation_json;
                     rows.put_with_key(&JsValue::from_str(&outbox_json(&row)), &k).ok();
                 }
-                // No such row: the update fails, as a native one does.
                 None => {
                     t.abort().ok();
                 }
@@ -104,7 +99,6 @@ pub(crate) fn handle(web: &Rc<RefCell<Web>>, op: OutboxOp, done: Option<Done>) {
     }
 }
 
-/// Once `tx` completes: the rows in memory follow, then `done`.
 fn settle(web: &Rc<RefCell<Web>>, tx: &IdbTransaction, written: Written, done: Option<Done>) {
     let cache = web.borrow().cache.clone();
     on_complete(tx, move |result| {
@@ -117,8 +111,6 @@ fn settle(web: &Rc<RefCell<Web>>, tx: &IdbTransaction, written: Written, done: O
     });
 }
 
-/// Every row of `server` and of the `adopt` names (moved to `server` in the same transaction),
-/// then the bytes of the blobs they name.
 fn read(web: &Rc<RefCell<Web>>, server: String, adopt: Vec<String>, done: super::OutboxRead) {
     let Some(tx) = transaction(web, &["outbox"], IdbTransactionMode::Readwrite) else {
         return done(Err(StorageError("IndexedDB is unavailable".into())));
@@ -156,7 +148,6 @@ fn read(web: &Rc<RefCell<Web>>, server: String, adopt: Vec<String>, done: super:
     });
 }
 
-/// Reads each blob the rows name, then answers with the rows and their bytes.
 fn with_blobs(web: &Rc<RefCell<Web>>, rows: Vec<OutboxRow>, done: super::OutboxRead) {
     let mut ids: Vec<String> = Vec::new();
     for row in &rows {

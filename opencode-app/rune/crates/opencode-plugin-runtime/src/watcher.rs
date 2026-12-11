@@ -1,6 +1,3 @@
-//! App-independent workspace-confined filesystem watcher (`Workspace.WatchPath`) and strict
-//! pre-syscall path confinement with an explicit lifecycle state machine, deduplicated change
-//! queue, off-thread watch setup, and automatic teardown on reload/stop.
 
 #![forbid(unsafe_code)]
 
@@ -20,39 +17,32 @@ use rune_psychoscript::{Data, JsError, JsFn, JsResult, JsVal};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::js::{call_fn_val, method};
 
-/// Bounded queued path notifications per plugin half.
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_PENDING: usize = 512;
 
-/// Maximum watcher events delivered per poll so bursts do not stall a 120 Hz frame.
 pub const MAX_DRAIN_PER_POLL: usize = 64;
 
-/// Heavy directories skipped when recursively watching a parent directory.
 #[cfg(not(target_arch = "wasm32"))]
 const IGNORED_DIRS: &[&str] = &[".git", "node_modules", "target", ".hg", ".svn"];
 
-/// Explicit lifecycle phase of a plugin filesystem watch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WatchPhase {
     Watching,
     Closed,
 }
 
-/// Inputs driving [`step`].
 #[derive(Debug)]
 pub enum WatchEvent {
     FsChanged(String),
     CloseRequested,
 }
 
-/// Effects emitted by [`step`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum WatchEffect {
     EmitChanged(String),
     StopWatcher,
 }
 
-/// Pure transition function for a filesystem watch handle.
 pub fn step(phase: &mut WatchPhase, event: WatchEvent) -> Option<WatchEffect> {
     match (*phase, event) {
         (WatchPhase::Watching, WatchEvent::FsChanged(rel)) => Some(WatchEffect::EmitChanged(rel)),
@@ -64,8 +54,6 @@ pub fn step(phase: &mut WatchPhase, event: WatchEvent) -> Option<WatchEffect> {
     }
 }
 
-/// Rejects UNC/device prefixes, drive-relative or root-relative escapes, NTFS ADS (`:`),
-/// Windows reserved device names, and trailing separators on write BEFORE any OS syscall.
 #[cfg(not(target_arch = "wasm32"))]
 fn validate_raw_path(raw: &str, for_write: bool) -> Result<(), String> {
     if raw.chars().any(|c| c == '\0' || c.is_control()) {
@@ -79,11 +67,9 @@ fn validate_raw_path(raw: &str, for_write: bool) -> Result<(), String> {
         return Err("write target must be a file path".into());
     }
     let bytes = norm.as_bytes();
-    // Reject Windows drive-relative (`C:foo`) paths on every platform.
     if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes.get(2) != Some(&b'/') {
         return Err("drive-relative paths are not permitted".into());
     }
-    // On Windows, reject root-relative paths like `\Windows` or `/Windows` without a drive prefix.
     #[cfg(windows)]
     if norm.starts_with('/') {
         return Err("root-relative paths are not permitted".into());
@@ -165,10 +151,6 @@ fn path_eq_ci(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// Confines `raw` to `root` by canonicalizing ONLY the parent directory and joining the raw
-/// leaf name without following a leaf symlink. Used by `DeleteFileAsync` and `RenameFileAsync`
-/// so symlinks inside the workspace are unlinked or renamed directly rather than destroying or
-/// overwriting their target. Always refuses the workspace root itself.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn confine_parent(root: &str, raw: &str, for_write: bool) -> Result<(PathBuf, PathBuf), String> {
     if root.trim().is_empty() {
@@ -207,9 +189,6 @@ pub fn confine_parent(root: &str, raw: &str, for_write: bool) -> Result<(PathBuf
     Ok((canon_root, final_path))
 }
 
-/// Resolves `raw` inside `root` strictly, performing lexical confinement BEFORE any OS syscall
-/// on `raw` (preventing Windows SMB/UNC NTLM leaks and escape probing), then verifying physical
-/// containment via `canonicalize` and rejecting symlinks or dangling symlinks that escape.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn confine_path(root: &str, raw: &str, for_write: bool) -> Result<(PathBuf, PathBuf), String> {
     if root.trim().is_empty() {
@@ -246,15 +225,12 @@ pub fn confine_path(root: &str, raw: &str, for_write: bool) -> Result<(PathBuf, 
         canon_root.join(rel)
     };
 
-    // Now safe to hit disk: candidate is guaranteed lexically inside canon_root.
     if let Ok(canon_target) = std::fs::canonicalize(&candidate) {
         if !canon_target.starts_with(&canon_root) {
             return Err("path escapes the active workspace".into());
         }
         return Ok((canon_root, canon_target));
     }
-    // Walk up to the deepest existing entry (stopping at dangling symlinks via `symlink_metadata`)
-    // so neither not-yet-created paths nor dangling symlinks can escape.
     let mut existing = candidate.as_path();
     let mut tail: Vec<std::ffi::OsString> = Vec::new();
     while std::fs::symlink_metadata(existing).is_err() {
@@ -281,7 +257,6 @@ pub fn confine_path(root: &str, raw: &str, for_write: bool) -> Result<(PathBuf, 
     Ok((canon_root, confined))
 }
 
-/// Converts a canonical path inside `canon_root` to a workspace-relative `/`-separated string.
 pub fn relative_slash(canon_root: &Path, path: &Path) -> Option<String> {
     let rel = path.strip_prefix(canon_root).ok()?;
     let parts: Vec<String> = rel
@@ -326,7 +301,6 @@ impl WatchInbox {
             return false;
         }
         if self.queue.len() >= MAX_PENDING {
-            // Emit a single root/rescan marker ("") instead of silently dropping events.
             let marker = (id, String::new());
             if self.set.insert(marker.clone()) {
                 self.queue.push_back(marker);
@@ -363,7 +337,6 @@ impl WatchEntry {
     }
 }
 
-/// All active `Workspace:WatchPath` handles owned by one plugin half.
 #[derive(Default)]
 pub struct Watchers {
     entries: RefCell<HashMap<u64, WatchEntry>>,
@@ -377,13 +350,10 @@ impl Drop for Watchers {
 }
 
 impl Watchers {
-    /// Whether this half has any active file watchers.
     pub fn is_busy(&self) -> bool {
         !self.entries.borrow().is_empty()
     }
 
-    /// Drains up to [`MAX_DRAIN_PER_POLL`] queued path change notifications for `vm`, returning
-    /// `(deliveries, has_more)`.
     pub fn drain(&self, vm: u64) -> (Vec<(JsVal, Data)>, bool) {
         let mut popped = Vec::new();
         let has_more = match self.inbox.lock() {
@@ -428,7 +398,6 @@ impl Watchers {
         (out, has_more)
     }
 
-    /// Closes and drops every watcher whose VM is not `keep_vm` and purges their queued events.
     pub fn reap(&self, keep_vm: Option<u64>) {
         let mut removed = Vec::new();
         self.entries.borrow_mut().retain(|&id, entry| {
@@ -452,7 +421,6 @@ impl Watchers {
         }
     }
 
-    /// Opens a confined watcher on `raw_path` inside `workspace_root` and returns a JS `WatchHandle`.
     pub fn watch(
         self: &Rc<Self>,
         ctx: &mut HostCtx<'_>,
@@ -482,7 +450,6 @@ impl Watchers {
                     .to_path_buf();
                 (parent, Some(target))
             };
-            // Skip heavy ignored dirs unless the caller explicitly targeted inside one (e.g. `.git/HEAD`).
             let skip_ignored = is_dir && !has_ignored_component(&canon_root, &watch_dir);
 
             let id = NEXT_WATCH.fetch_add(1, Ordering::Relaxed);
@@ -516,7 +483,6 @@ impl Watchers {
                 },
             );
 
-            // Set up the OS watcher off the UI thread so recursive directory watches never stall frames.
             let inbox = self.inbox.clone();
             crate::tasks::run(move || {
                 install_watcher(id, canon_root, watch_dir, is_dir, skip_ignored, target_file, phase, watcher_slot, inbox, waker);
@@ -539,8 +505,6 @@ fn has_ignored_component(root: &Path, path: &Path) -> bool {
     })
 }
 
-/// Resolves an OS event path inside `canon_root`, falling back to canonicalizing its parent
-/// when the leaf was deleted or renamed away.
 #[cfg(not(target_arch = "wasm32"))]
 fn resolve_event_path(canon_root: &Path, raw: &Path) -> Option<PathBuf> {
     if let Ok(canon) = std::fs::canonicalize(raw) {
@@ -616,7 +580,6 @@ fn install_watcher(
     } else {
         #[cfg(target_os = "linux")]
         {
-            // Walk non-ignored directories on Linux so inotify does not burn handles on `.git`/`node_modules`.
             const MAX_LINUX_DIRS: usize = 4096;
             let mut stack = vec![watch_dir];
             let mut count = 0usize;
@@ -645,7 +608,6 @@ fn install_watcher(
             return;
         }
     }
-    // Re-check Close() race before installing the watcher.
     let still_open = phase.lock().is_ok_and(|p| *p == WatchPhase::Watching);
     if still_open && let Ok(mut slot) = watcher_slot.lock() {
         *slot = Some(rec);

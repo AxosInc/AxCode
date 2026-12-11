@@ -1,7 +1,3 @@
-//! The server's integrations (`/api/integration`): model providers and services that connect
-//! with an API key, a browser sign-in, a command or an external login, the accounts they hold
-//! (`/api/credential`), and the MCP servers of a location (`/api/mcp`). Requests here keep the
-//! server's own error message (`{ message }`), as Desktop's `formatServerError` shows it.
 
 use std::time::Duration;
 
@@ -9,14 +5,12 @@ use serde_json::{Value, json};
 
 use crate::client::{Server, encode_component};
 
-/// One integration as the server lists it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Integration {
     pub id: String,
     pub name: String,
     pub methods: Vec<Method>,
     pub connections: Vec<Connection>,
-    /// `metadata.source`: `"mcp"` for an MCP server's sign-in.
     pub source: Option<String>,
 }
 
@@ -29,11 +23,9 @@ pub enum MethodKind {
     External,
 }
 
-/// A way to connect (`IntegrationMethod`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Method {
     pub kind: MethodKind,
-    /// None for a key method and environment variables.
     pub id: Option<String>,
     pub label: Option<String>,
     pub form: Vec<Field>,
@@ -46,7 +38,6 @@ pub enum FieldKind {
     Integer,
     Boolean,
     Multiselect,
-    /// A link to open in the browser, finished by "I finished".
     External { url: String },
 }
 
@@ -57,7 +48,6 @@ pub struct FieldOption {
     pub description: Option<String>,
 }
 
-/// One condition of a field's `when`: the field applies while every condition holds.
 #[derive(Clone, Debug, PartialEq)]
 pub struct When {
     pub key: String,
@@ -65,7 +55,6 @@ pub struct When {
     pub value: Value,
 }
 
-/// One question of a method's form (`FormField`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Field {
     pub key: String,
@@ -83,17 +72,12 @@ pub struct Field {
     pub max_items: Option<usize>,
 }
 
-/// A connection the integration has: a stored credential (an account) or an environment variable.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Connection {
     pub credential: bool,
-    /// The credential's id, or the variable's name.
     pub id: String,
-    /// The account's label, or `$NAME` for a variable.
     pub label: String,
-    /// `key`, `oauth` or `external` for a credential.
     pub method: String,
-    /// Set when the connection needs a fresh sign-in.
     pub status: Option<ConnectionStatus>,
 }
 
@@ -103,31 +87,25 @@ pub struct ConnectionStatus {
     pub url: Option<String>,
 }
 
-/// A browser sign-in the server opened (`IntegrationAttempt`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Authorization {
     pub attempt: String,
     pub url: String,
     pub instructions: String,
-    /// The browser hands back a code to paste, rather than finishing on its own.
     pub code: bool,
-    /// The sign-in also takes the redirect URL pasted from the browser.
     pub paste: bool,
     pub created: i64,
     pub expires: i64,
 }
 
-/// How a browser sign-in or a command stands (`IntegrationAttemptStatus`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum AttemptStatus {
-    /// A command's latest output comes with it.
     Pending(String),
     Complete,
     Failed(String),
     Expired,
 }
 
-/// An MCP server of a location (`McpServer`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct McpServer {
     pub name: String,
@@ -157,22 +135,18 @@ impl McpStatus {
 }
 
 impl Integration {
-    /// The methods the dialog offers, as the TUI orders them: sign-ins first, API keys last
-    /// (`connectMethods`). Environment variables connect nothing from here.
     pub fn connect_methods(&self) -> Vec<Method> {
         let mut out: Vec<Method> = self.methods.iter().filter(|m| m.kind != MethodKind::Env).cloned().collect();
         out.sort_by_key(|m| m.kind == MethodKind::Key);
         out
     }
 
-    /// The stored credentials, the active one first, as the server lists them.
     pub fn accounts(&self) -> Vec<&Connection> {
         self.connections.iter().filter(|c| c.credential).collect()
     }
 }
 
 impl Method {
-    /// The key method's label, or "API key" when the server names it nothing.
     pub fn title(&self) -> String {
         self.label.clone().unwrap_or_else(|| if self.kind == MethodKind::Key { "API key".into() } else { String::new() })
     }
@@ -294,12 +268,10 @@ pub fn parse_mcp(v: &Value) -> Vec<McpServer> {
     }).collect()
 }
 
-/// `?location[directory]=…`, or nothing for the server's default location.
 pub fn location_query(dir: Option<&str>) -> String {
     dir.filter(|d| !d.is_empty()).map_or_else(String::new, |d| format!("?location%5Bdirectory%5D={}", encode_component(d)))
 }
 
-/// Appends `location[directory]=…` to `path` unless it is already present or `dir` is empty.
 pub fn with_location_query(path: &str, dir: Option<&str>) -> String {
     let Some(dir) = dir.filter(|d| !d.is_empty()) else {
         return path.to_owned();
@@ -312,14 +284,11 @@ pub fn with_location_query(path: &str, dir: Option<&str>) -> String {
 }
 
 impl Server {
-    /// A request whose failure says what the server said (`{ message }`), else its status.
     pub fn call(&self, method: &'static str, path: &str, body: Option<Value>) -> Result<Value, String> {
         self.call_within(method, path, body, Duration::from_secs(30))
     }
 
-    /// [`Self::call`], waiting up to `timeout` for the answer (a model's reply can take minutes).
     pub fn call_within(&self, method: &'static str, path: &str, body: Option<Value>, timeout: Duration) -> Result<Value, String> {
-        // A DELETE here never carries a body.
         let body = body.filter(|_| method != "DELETE").map(|b| b.to_string().into_bytes());
         let answer = self.exchange(method, path, body.as_deref(), Some(timeout), &[]).and_then(|a| a.json(method, path));
         answer.map(|(v, ..)| v).map_err(|e| match e.kind {
@@ -328,10 +297,6 @@ impl Server {
         })
     }
 
-    /// Sends a plugin API request (`Server:RequestAsync`, `Server:RpcAsync`, `Server:PairAsync`)
-    /// with optional workspace directory scope, filtered custom headers, and explicit timeout.
-    /// Returns `Ok((status, json, text))` for any HTTP response (including non-2xx statuses) or
-    /// `Err(message)` on transport failure.
     pub fn plugin_request(
         &self,
         method: &'static str,
@@ -354,8 +319,6 @@ impl Server {
             {
                 continue;
             }
-            // Never let plugins overwrite auth, cookies, host, hop-by-hop framing, internal
-            // x-opencode-* headers, or content-type on JSON-sending methods (avoiding duplicates).
             let lower = name.to_ascii_lowercase();
             if lower.starts_with("x-opencode-")
                 || matches!(
@@ -385,8 +348,6 @@ impl Server {
         }
         let body_bytes = body.filter(|_| method != "GET" && method != "HEAD").map(|b| b.to_string().into_bytes());
         let base_path = path.split('?').next().unwrap_or(&path);
-        // `/btw` (`POST /api/session/:id/generate`, `opencode#67674`) relies on the server/provider
-        // timeouts rather than a fixed client deadline unless the caller passed one explicitly.
         let effective_timeout = match timeout {
             Some(d) => Some(d),
             None if method == "POST" && base_path.starts_with("/api/session/") && base_path.ends_with("/generate") => None,
@@ -414,21 +375,18 @@ impl Server {
         format!("/api/integration/{}/connect/{tail}{}", encode_component(id), location_query(dir))
     }
 
-    /// Saves an API key (`connect/key`), with the method form's answer.
     pub fn connect_key(&self, id: &str, dir: Option<&str>, key: &str, answer: Option<&Value>) -> Result<(), String> {
         let mut body = json!({ "key": key });
         if let Some(a) = answer { body["answer"] = a.clone(); }
         self.call("POST", &Self::connect_path(id, "key", dir), Some(body)).map(|_| ())
     }
 
-    /// Records an external login (`connect/external`), which the server checks itself.
     pub fn connect_external(&self, id: &str, dir: Option<&str>, method: &str, answer: Option<&Value>) -> Result<(), String> {
         let mut body = json!({ "methodID": method });
         if let Some(a) = answer { body["answer"] = a.clone(); }
         self.call("POST", &Self::connect_path(id, "external", dir), Some(body)).map(|_| ())
     }
 
-    /// Starts a browser sign-in (`connect/oauth`).
     pub fn oauth_connect(&self, id: &str, dir: Option<&str>, method: &str, answer: Option<&Value>) -> Result<Authorization, String> {
         let mut body = json!({ "methodID": method });
         if let Some(a) = answer { body["answer"] = a.clone(); }
@@ -439,7 +397,6 @@ impl Server {
         self.call("GET", &Self::connect_path(id, &format!("oauth/{}", encode_component(attempt)), dir), None).map(|v| parse_status(&v))
     }
 
-    /// Finishes a sign-in with the code the browser gave (`…/complete`).
     pub fn oauth_complete(&self, id: &str, attempt: &str, dir: Option<&str>, code: &str) -> Result<(), String> {
         self.call("POST", &Self::connect_path(id, &format!("oauth/{}/complete", encode_component(attempt)), dir), Some(json!({ "code": code }))).map(|_| ())
     }
@@ -448,7 +405,6 @@ impl Server {
         self.call("DELETE", &Self::connect_path(id, &format!("oauth/{}", encode_component(attempt)), dir), None).map(|_| ())
     }
 
-    /// Runs a sign-in command on the server (`connect/command`); its attempt id comes back.
     pub fn command_connect(&self, id: &str, dir: Option<&str>, method: &str) -> Result<String, String> {
         self.call("POST", &Self::connect_path(id, "command", dir), Some(json!({ "methodID": method })))
             .map(|v| v["data"]["attemptID"].as_str().unwrap_or_default().to_owned())
@@ -462,12 +418,10 @@ impl Server {
         self.call("DELETE", &Self::connect_path(id, &format!("command/{}", encode_component(attempt)), dir), None).map(|_| ())
     }
 
-    /// Forgets a stored credential (`DELETE /api/credential/:id`).
     pub fn credential_remove(&self, credential: &str) -> Result<(), String> {
         self.call("DELETE", &format!("/api/credential/{}", encode_component(credential)), None).map(|_| ())
     }
 
-    /// Makes a stored credential its integration's active account.
     pub fn credential_activate(&self, credential: &str) -> Result<(), String> {
         self.call("POST", &format!("/api/credential/{}/activate", encode_component(credential)), None).map(|_| ())
     }
@@ -480,8 +434,6 @@ impl Server {
         self.call("GET", &format!("/api/mcp{}", location_query(dir)), None).map(|v| parse_mcp(&v))
     }
 
-    /// Connects (`enabled`) or disconnects an MCP server of a location
-    /// (`MCP_TOGGLE_TIMEOUT_MS = 60_000`, `packages/app/src/providers/connect/mcp-machine.ts:2`).
     pub fn mcp_toggle(&self, name: &str, dir: Option<&str>, enabled: bool) -> Result<(), String> {
         let verb = if enabled { "connect" } else { "disconnect" };
         let path = format!("/api/experimental/mcp/{}/{verb}{}", encode_component(name), location_query(dir));

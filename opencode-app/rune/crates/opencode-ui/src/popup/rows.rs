@@ -1,5 +1,3 @@
-//! Pieces of a drawn menu's rows: a submenu row's chevron, a change count's note, a row that
-//! only tells, and the default server health mark.
 
 use super::Indicator;
 use rune::{El, Icon, TextStyle, el, icon, row, text};
@@ -7,15 +5,12 @@ use rune_theme_opencode::icons as ic;
 use crate::palette::{Pal, kit};
 use crate::popover::Look;
 
-/// `menu-v2-item-chevron`: a submenu row's end.
 pub(super) static CHEVRON: Icon = Icon {
     name: "menu-v2-chevron",
     view: 16.0,
     body: r#"<path d="M6 4L10 8L6 12V4Z" fill="currentColor"/>"#,
 };
 
-/// `· +added -removed`: the separator muted, the counts in the diff's inks as `DiffChanges`
-/// standard draws them (the mono face at 14, 8 apart).
 pub(super) fn diff_note(p: &Pal, added: u32, removed: u32) -> El {
     let st = TextStyle::new(13.0, 440.0).lh(16.0).tracking(-0.04);
     let count = TextStyle::new(14.0, 440.0).mono().lh(21.0);
@@ -32,9 +27,6 @@ pub(super) fn diff_note(p: &Pal, added: u32, removed: u32) -> El {
         )
 }
 
-/// A row that only tells (`SessionLocationDetail`): its 16 pt glyph in the muted ink and its
-/// line, 13/440 in the base ink, 28 tall. When a `note` is present (e.g. key/value metrics rows),
-/// renders label on the left and right-aligned tabular `note` value on the right.
 pub(super) fn detail_row(p: &Pal, look: Look, key: &str, i: &super::menu::Item) -> El {
     let base = row()
         .key(key.to_owned())
@@ -67,7 +59,6 @@ pub(super) fn detail_row(p: &Pal, look: Look, key: &str, i: &super::menu::Item) 
     }
 }
 
-/// Desktop's default `ServerHealthIndicator` mark for [`super::Item::status`].
 pub(super) fn status_mark(p: &Pal, indicator: Indicator) -> El {
     let dot = |color| el().size(6.0, 6.0).my(3.5).radius(3.0).fill(color);
     let slot = || row().w(6.0).h(14.0).center().role("status");

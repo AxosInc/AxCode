@@ -1,22 +1,3 @@
-//! Site-permission lifecycle tracker and hardware-device / File System Access guards for
-//! `opencode-browser-engine` (`notes/review-rd-engine.md` Fix PR 3 `#305`).
-//!
-//! Lifecycle invariants:
-//! - `"Always allow"` / `"Never allow"` (`Default` profile only) keep Chromium's
-//!   `HostContentSettingsMap` live so `new Notification()`, `navigator.permissions.query()`, and
-//!   `geolocation.watchPosition()` work natively until revoked or changed in `Settings > Browser`
-//!   (`HostMsg::SyncSitePermissions` / `HostMsg::ResetPermission`).
-//! - `"Allow this time"` (`Default` and isolated `VisitOnly` contexts) keeps `ALLOW` live for the
-//!   tab's current origin lifetime, then resets `(ctx, origin, kind)` to `DEFAULT` on committed
-//!   cross-origin navigation (`on_address_change`), tab close (`close_managed_tab`,
-//!   `ExtEffect::CloseTab`, `ReopenTabs`), or `Shutdown` (before `cef::shutdown()`) when no other
-//!   live tab in that context or `Default` persistent grant holds it.
-//! - Startup `scrub_legacy_content_settings` wipes all 6 exact-origin permission tables in
-//!   `Default/Preferences` before Rune syncs `rune.sitePermissions`, guaranteeing crashed one-time
-//!   grants never persist across restarts.
-//! - All 7 hardware-device and File System Access guards (`USB`, `SERIAL`, `HID`, `BLUETOOTH`,
-//!   `BLUETOOTH_SCANNING`, `FILE_SYSTEM_READ`, `FILE_SYSTEM_WRITE`) are locked to `BLOCK` on both
-//!   `Default` and every isolated `CefRequestContext` (via prefs and explicit-origin settings).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -48,11 +29,6 @@ enum OriginClass {
     Invalid,
 }
 
-/// Canonicalizes `raw` using the `url` crate (`Url::origin().ascii_serialization()`), stripping
-/// default ports (`:80`/`:443`), canonicalizing IPv6, punycode-encoding Unicode IDNs, and mapping
-/// `blob:http(s)://...` to its creator's `http(s)` tuple origin. Opaque origins (`about:blank`,
-/// `chrome-error://chromewebdata/`, `data:`, etc.) hold no profile grant (`Opaque`), whereas
-/// unparseable strings fail closed (`Invalid`).
 fn classify_origin(raw: &str) -> OriginClass {
     match url::Url::parse(raw.trim()) {
         Ok(u) => match u.origin() {
@@ -65,7 +41,6 @@ fn classify_origin(raw: &str) -> OriginClass {
     }
 }
 
-/// Returns the canonical ASCII serialization of an `http(s):` origin (or `None` for non-web/invalid).
 fn origin_of(raw: &str) -> Option<String> {
     match classify_origin(raw) {
         OriginClass::Web(o) => Some(o),
@@ -83,7 +58,6 @@ const DEVICE_GUARD_TYPES: [sys::cef_content_setting_types_t; 7] = [
     sys::cef_content_setting_types_t::CEF_CONTENT_SETTING_TYPE_FILE_SYSTEM_WRITE_GUARD,
 ];
 
-/// Default-scope content-setting pref names corresponding to `DEVICE_GUARD_TYPES` (`2 == BLOCK`).
 pub const DEVICE_GUARD_PREFS: [&str; 7] = [
     "profile.default_content_setting_values.usb_guard",
     "profile.default_content_setting_values.serial_guard",
@@ -105,7 +79,6 @@ fn content_types(kind: PermissionKind) -> &'static [sys::cef_content_setting_typ
     }
 }
 
-/// Sets Chromium's `HostContentSettingsMap` entry for exact `(origin, origin, kind)` to `ALLOW` or `BLOCK`.
 pub fn set_content_setting(ctx: &RequestContext, origin: &str, kind: PermissionKind, allow: bool) {
     let Some(orig) = origin_of(origin) else { return };
     let url = CefString::from(orig.as_str());
@@ -117,7 +90,6 @@ pub fn set_content_setting(ctx: &RequestContext, origin: &str, kind: PermissionK
     for &ct in content_types(kind) {
         ctx.set_content_setting(Some(&url), Some(&url), ct.into(), val.into());
     }
-    // Clear any companion `GEOLOCATION_WITH_OPTIONS` dictionary override so Chromium observes `GEOLOCATION`.
     if kind == PermissionKind::Location {
         ctx.set_website_setting(
             Some(&url),
@@ -128,7 +100,6 @@ pub fn set_content_setting(ctx: &RequestContext, origin: &str, kind: PermissionK
     }
 }
 
-/// Resets Chromium's `HostContentSettingsMap` entry for exact `(origin, origin, kind)` to `DEFAULT`.
 pub fn reset_content_setting(ctx: &RequestContext, origin: &str, kind: PermissionKind) {
     let Some(orig) = origin_of(origin) else { return };
     let url = CefString::from(orig.as_str());
@@ -146,8 +117,6 @@ pub fn reset_content_setting(ctx: &RequestContext, origin: &str, kind: Permissio
     }
 }
 
-/// Locks all 7 hardware-device and File System Access guards and `CHROME_SERVICE_SETTINGS` to
-/// `BLOCK` on `Default`'s global context.
 pub fn block_device_permission_guards(ctx: &RequestContext) {
     let block = sys::cef_content_setting_values_t::CEF_CONTENT_SETTING_VALUE_BLOCK;
     for ct in DEVICE_GUARD_TYPES {
@@ -156,20 +125,6 @@ pub fn block_device_permission_guards(ctx: &RequestContext) {
     block_chrome_service_settings(ctx);
 }
 
-/// Content settings for Chrome services official's Electron does not contain (READER-7's audit,
-/// `notes/review-rd274.md`): FedCM (N2), the anti-abuse Privacy Sandbox setting (N6a), payment
-/// handlers (N7), and the minor locks (window management, idle detection, local fonts). Then what
-/// official's permission check handler denies that Chrome allows without asking (N12: sensors,
-/// background sync, keyboard and pointer lock, fullscreen without a gesture), and the device kinds
-/// the guards above leave out (N9/N10). Default-scope prefs so isolated contexts, where a `None`
-/// origin is a no-op, get them too (`context::lock_chrome_services`).
-/// Not here, each found by halving the list:
-/// - `PROTOCOL_HANDLERS`: set to `BLOCK`, on `Default` as a content setting or on an isolated
-///   context as its pref, it leaves every isolated tab never loading in CEF 156;
-///   `registerProtocolHandler`'s prompt is denied by the prompt handler.
-/// - `BACKGROUND_FETCH` and `PERIODIC_BACKGROUND_SYNC`: set to `BLOCK` at the default scope, each
-///   crashes CEF 156 before `Ready` (access violation in `libcef.dll`, offset `0xa99a84b`); their
-///   Blink features are off in `cef_runtime.rs` instead.
 const CHROME_SERVICE_SETTINGS: [(sys::cef_content_setting_types_t, &str); 15] = [
     (sys::cef_content_setting_types_t::CEF_CONTENT_SETTING_TYPE_FEDERATED_IDENTITY_API, "webid_api"),
     (
@@ -198,8 +153,6 @@ pub fn chrome_service_setting_prefs() -> impl Iterator<Item = String> {
     CHROME_SERVICE_SETTINGS.iter().map(|(_, name)| format!("profile.default_content_setting_values.{name}"))
 }
 
-/// Locks `CHROME_SERVICE_SETTINGS` to `BLOCK` on `Default`'s default scope; isolated contexts,
-/// where a `None` origin is a no-op, get the same values as prefs.
 fn block_chrome_service_settings(ctx: &RequestContext) {
     let block = sys::cef_content_setting_values_t::CEF_CONTENT_SETTING_VALUE_BLOCK;
     for (ct, _) in CHROME_SERVICE_SETTINGS {
@@ -207,9 +160,6 @@ fn block_chrome_service_settings(ctx: &RequestContext) {
     }
 }
 
-/// Locks all 7 hardware-device and File System Access guards to `BLOCK` for an explicit `origin`
-/// on an isolated/incognito `CefRequestContext` (where `set_content_setting(None, None, ...)` is a
-/// CEF no-op).
 pub fn block_device_permission_guards_for_origin(ctx: &RequestContext, origin: &str) {
     let Some(orig) = guard_origin(origin) else { return };
     let url = CefString::from(orig.as_str());
@@ -234,10 +184,6 @@ fn guard_origin(raw: &str) -> Option<String> {
     None
 }
 
-/// Scrubs all exact-origin entries across the 6 site-permission tables in `Default/Preferences` at
-/// startup so crashed one-time grants and stale pre-sync overrides never survive a restart. Rune
-/// then restores only its own `rune.sitePermissions` (`Default` `"Always"`/`"Never"`) via
-/// `HostMsg::SyncSitePermissions`.
 pub fn scrub_legacy_content_settings(ctx: &RequestContext) {
     let tables: &[(&str, PermissionKind)] = &[
         ("profile.content_settings.exceptions.notifications", PermissionKind::Notifications),
@@ -256,14 +202,12 @@ pub fn scrub_legacy_content_settings(ctx: &RequestContext) {
             continue;
         }
         for entry_key in crate::menu::read_cef_string_list(&raw_keys) {
-            // Keys in `Preferences` have the form `"https://host:port,*"` or `"https://host:port,https://host:port"`.
             let origin = entry_key.split(',').next().unwrap_or(&entry_key);
             reset_content_setting(ctx, origin, kind);
         }
     }
 }
 
-/// Stable partition key identifying which `CefRequestContext` a tab belongs to (`None` = `Default`).
 pub fn context_scope_id(kind: &ContextKind, tab_id: u64) -> Option<String> {
     match kind {
         ContextKind::Default => None,
@@ -280,27 +224,21 @@ pub fn context_scope_id(kind: &ContextKind, tab_id: u64) -> Option<String> {
 
 #[derive(Default)]
 struct TrackerState {
-    /// Persistent `"Always allow"` (`true`) / `"Never allow"` (`false`) entries in `Default`.
     persistent: HashMap<(String, PermissionKind), bool>,
-    /// Active `"Allow this time"` visit grants keyed by `(ctx_scope, tab_id) -> ((origin, kind) -> ctx)`.
     visits: HashMap<(Option<String>, u64), HashMap<(String, PermissionKind), RequestContext>>,
 }
 
-/// Engine-wide tracker keeping `"Always"` and `"Allow this time"` Chromium content settings in
-/// exact step with tab lifetimes and Rune's `rune.sitePermissions` store.
 #[derive(Default)]
 pub struct PermissionTracker {
     state: Mutex<TrackerState>,
 }
 
 impl PermissionTracker {
-    /// Records a persistent `Default`-profile `"Always allow"` or `"Never allow"` decision.
     pub fn record_persistent(&self, origin: &str, kind: PermissionKind, allow: bool) {
         let Some(orig) = origin_of(origin) else { return };
         self.state.lock().unwrap().persistent.insert((orig, kind), allow);
     }
 
-    /// Records an active `"Allow this time"` visit grant for `(ctx_scope, tab_id, origin, kind)`.
     pub fn record_visit(
         &self,
         ctx_scope: Option<String>,
@@ -319,8 +257,6 @@ impl PermissionTracker {
             .insert((orig, kind), ctx);
     }
 
-    /// Syncs Chromium's `Default` `HostContentSettingsMap` to exactly match Rune's persisted
-    /// `rune.sitePermissions` (`Default` `"Always allow"` / `"Never allow"` only).
     pub fn sync_profile_permissions(&self, entries: &[SitePermissionEntry]) {
         let Some(global) = cef::request_context_get_global_context() else { return };
         let mut next: HashMap<(String, PermissionKind), bool> = HashMap::new();
@@ -358,7 +294,6 @@ impl PermissionTracker {
         }
     }
 
-    /// Explicitly revokes `(origin, kind)` in `Default` (e.g. `Settings > Browser` removal).
     pub fn reset_profile_permission(&self, origin: &str, kind: PermissionKind) {
         let Some(orig) = origin_of(origin) else { return };
         {
@@ -376,8 +311,6 @@ impl PermissionTracker {
         }
     }
 
-    /// Committed top-level navigation changed `tab_id`'s origin: drops every `"Allow this time"`
-    /// grant belonging to prior origins and resets Chromium when no other tab or persistent rule holds it.
     pub fn on_origin_changed(
         &self,
         ctx_scope: Option<&str>,
@@ -408,8 +341,6 @@ impl PermissionTracker {
         apply_reset_actions(actions);
     }
 
-    /// Tab closed (`CloseTab`, `close_managed_tab`, `ExtEffect::CloseTab`, duplicate `open_tab`,
-    /// or Linux `ReopenTabs`): releases all `"Allow this time"` grants held by `tab_id`.
     pub fn on_tab_closed(&self, tab_id: u64) {
         let actions = {
             let mut st = self.state.lock().unwrap();
@@ -444,10 +375,6 @@ impl PermissionTracker {
             })
     }
 
-    /// Returns `true` if `url` is an `http(s):` origin holding a live `Default` `ALLOW` (persistent
-    /// or active one-time) for `clipboard-read`, `geolocation`, or `notifications`, OR if `url`
-    /// fails to parse or tracker state is poisoned (fail-closed). Opaque origins (`about:blank`,
-    /// `chrome-error://chromewebdata/`, `data:`, etc.) return `false`.
     pub fn has_inherited_default_grant(&self, url: &str) -> bool {
         let orig = match classify_origin(url) {
             OriginClass::Web(o) => o,
@@ -463,9 +390,6 @@ impl PermissionTracker {
             })
     }
 
-    /// Guard 1 (committed-origin check): returns `Some(url_opt)` when a controlled `Default` tab's
-    /// committed origin holds an inherited grant or cannot be determined; `None` otherwise.
-    /// Never inspects destination URLs, so navigating away from a granted origin always succeeds.
     pub fn tab_blocked_url(
         &self,
         browser: Option<&Browser>,
@@ -487,7 +411,6 @@ impl PermissionTracker {
         let committed = match main_url {
             Some(ref u) if matches!(classify_origin(u), OriginClass::Web(_)) => Some(u.as_str()),
             Some(ref u) if u.trim().to_ascii_lowercase().starts_with("chrome-error://") => {
-                // Unreachable error page: inspect `snap_url` only to see if the failed target held a grant.
                 snap_url.as_deref()
             }
             Some(ref u) => Some(u.as_str()),
@@ -503,8 +426,6 @@ impl PermissionTracker {
         }
     }
 
-    /// Resets every remaining active `"Allow this time"` grant back to `DEFAULT` (or restores its
-    /// `Default` persistent setting) and drops every held `RequestContext` BEFORE `cef::shutdown()`.
     pub fn shutdown(&self) {
         let actions = {
             let mut st = self.state.lock().unwrap();
@@ -582,9 +503,6 @@ wrap_navigation_entry_visitor! {
     }
 }
 
-/// Synchronously reads the URL of the session history entry at `current_index + delta` (`-1` for
-/// Back, `+1` for Forward) so controlled `Back`/`Forward` refuses granted origins before `go_back`
-/// can trigger a BFCache restore.
 pub fn history_entry_url(host: &BrowserHost, delta: i32) -> Option<String> {
     let entries = Arc::new(Mutex::new(Vec::new()));
     let mut visitor = HistoryEntryCollector::new(entries.clone());

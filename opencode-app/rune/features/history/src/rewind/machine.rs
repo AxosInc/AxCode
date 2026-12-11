@@ -1,4 +1,3 @@
-//! Thin adapter binding `opencode_runtime::machines::rewind` to [`SavedDraft`].
 
 use super::SavedDraft;
 

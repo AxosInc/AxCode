@@ -1,5 +1,3 @@
-//! A file SQLite can't read (a power cut or a disk error damaged it): told apart from one another
-//! process holds, moved aside once, and what the windows showed kept in its replacement.
 
 use rusqlite::Connection;
 
@@ -7,9 +5,6 @@ use super::super::sql;
 use crate::boot_packet::BootPacket;
 use crate::cache::Cache;
 
-/// Whether SQLite finds the file damaged: it can't be read as a database, or a quick check of
-/// its pages fails. Only asked after the open failed, so its cost (a read of the file) is paid
-/// on that path alone. A file another process holds answers busy, which isn't damage.
 pub(super) fn damaged(path: &std::path::Path) -> bool {
     let Ok(c) = Connection::open(path) else { return false };
     let corrupt = |e: &rusqlite::Error| matches!(e, rusqlite::Error::SqliteFailure(f, _) if matches!(f.code, rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase));
@@ -19,8 +14,6 @@ pub(super) fn damaged(path: &std::path::Path) -> bool {
     }
 }
 
-/// Writes what a boot record shows (its windows' rows, frames and shown drafts) into a new file,
-/// in one transaction.
 pub(super) fn adopt_shown(conn: &Connection, p: &BootPacket, now_ms: i64) -> rusqlite::Result<()> {
     let mut shown = Cache { complete: true, ..Cache::default() };
     p.fill_cache(&mut shown);
@@ -51,7 +44,6 @@ pub(super) fn adopt_shown(conn: &Connection, p: &BootPacket, now_ms: i64) -> rus
     tx.commit()
 }
 
-/// Moves the damaged file and its WAL to `opencode.damaged-<when>.sqlite` (`-wal`) beside it.
 pub(super) fn keep_damaged(path: &std::path::Path, now_ms: i64) -> std::io::Result<std::path::PathBuf> {
     let dir = path.parent().ok_or(std::io::ErrorKind::NotFound)?;
     let kept = (0..100).map(|n| dir.join(if n == 0 { format!("opencode.damaged-{now_ms}.sqlite") } else { format!("opencode.damaged-{now_ms}-{n}.sqlite") })).find(|p| !p.exists()).ok_or(std::io::ErrorKind::AlreadyExists)?;

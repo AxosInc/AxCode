@@ -1,11 +1,7 @@
-//! Home's server and project selection (`home/machine.ts`, ported transition for transition):
-//! which server Home focuses and which of its used projects is selected, checked against the
-//! servers Home lists, with the selected project's worktree listing demand beside it.
 
 use opencode_kit::servers::key::ServerKey;
 use rune::machine::{Attempt, Effects};
 
-/// `layout.home.selection` (`HomeProjectSelection`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Selection {
     pub server: Option<ServerKey>,
@@ -13,8 +9,6 @@ pub struct Selection {
 }
 
 impl Selection {
-    /// `selection(server, directory)` (`home/machine.ts:339-344`): no server is no selection, and
-    /// an empty directory is none.
     pub fn new(server: Option<ServerKey>, directory: Option<String>) -> Selection {
         let Some(server) = server else { return Selection::default() };
         Selection { server: Some(server), directory: directory.filter(|d| !d.is_empty()) }
@@ -24,7 +18,6 @@ impl Selection {
         Selection { server: Some(server), directory: None }
     }
 
-    /// `toggleHomeProjectSelection` (`shell/layout/helpers.ts:15-23`).
     pub fn toggle(&self, server: &ServerKey, directory: &str) -> Selection {
         if self.server.as_ref() == Some(server)
             && self.directory.as_deref().is_some_and(|d| same_directory_key(d) == same_directory_key(directory))
@@ -35,39 +28,29 @@ impl Selection {
     }
 }
 
-/// A used project (`HomeProjectItem`, `:6-9`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Project {
     pub id: String,
     pub worktree: String,
 }
 
-/// A server Home lists (`HomeServerSnapshot`, `:11-18`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ServerSnapshot {
     pub key: ServerKey,
     pub failed: bool,
     pub connected: bool,
-    /// Its project list loaded, and an older build's directories for it are migrated.
     pub projects_ready: bool,
     pub used_projects: Vec<Project>,
-    /// All projects known on the server (deduplicated by directory), checked as a fallback after
-    /// `used_projects` so selecting or restoring a project outside `usedProjectIDs` is never
-    /// silently dropped to "All projects".
     pub all_projects: Vec<Project>,
 }
 
-/// `HomeEnvSnapshot` (`:20-27`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Env {
-    /// The stored layout, the stored servers and the plugins' servers have all loaded.
     pub hydrated: bool,
     pub stored: Selection,
     pub servers: Vec<ServerSnapshot>,
 }
 
-/// The selected project's worktree listing, once per connected server and project
-/// (`HomeWorktreeSync`, `:29-38`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Worktrees {
     #[default]
@@ -76,29 +59,21 @@ pub enum Worktrees {
     Listed { server: ServerKey, project_id: String },
 }
 
-/// A project add whose result selects the project, unless the user selects something first.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Adding {
     pub attempt: Attempt,
     pub server: ServerKey,
 }
 
-/// What every live state keeps (`HomeSelectionBase`, `:40-48`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Base {
     pub issued: Attempt,
-    /// The selection storage holds, as last read or written.
     pub stored: Selection,
     pub servers: Vec<ServerSnapshot>,
     pub adding: Option<Adding>,
     pub worktrees: Worktrees,
 }
 
-/// `HomeSelectionState` (`:50-70`):
-/// - `Hydrating`: the layout or a server source hasn't loaded. Home shows the stored server when
-///   listed, else the first, and writes nothing; a selection made meanwhile is `user`, which wins.
-/// - `Verifying`: the server is listed; the directory waits for its projects to be kept or cleared.
-/// - `Ready`: the server and its optional used project are checked against the loaded state.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum State {
     Hydrating { base: Base, user: Option<Selection> },
@@ -108,7 +83,6 @@ pub enum State {
 }
 
 impl Default for State {
-    /// `INITIAL_HOME_SELECTION_STATE` (`:110-118`).
     fn default() -> State {
         State::Hydrating { base: Base::default(), user: None }
     }
@@ -157,8 +131,6 @@ impl State {
         }
     }
 
-    /// What Home shows as selected: always a listed server while there is one, and a used
-    /// project's own path (`selectHomeSelection`, `:166-183`).
     pub fn selection(&self) -> Selection {
         match self {
             State::Disposed => Selection::default(),
@@ -176,7 +148,6 @@ impl State {
     }
 }
 
-/// `transitionHomeSelection` (`home/machine.ts:120-164`).
 pub fn step(state: &mut State, event: Event) -> Effects<Effect> {
     let Some(base) = state.base() else { return Effects::none() };
     match event {
@@ -227,14 +198,11 @@ pub fn step(state: &mut State, event: Event) -> Effects<Effect> {
     }
 }
 
-/// `synced` (`:189-212`).
 fn synced(state: &mut State, env: Env) -> Effects<Effect> {
     let Some(base) = state.base() else { return Effects::none() };
     let stored = Selection::new(env.stored.server.clone(), env.stored.directory.clone());
     if let State::Hydrating { user, .. } = &*state {
         let next = Base { servers: env.servers, stored: stored.clone(), ..base.clone() };
-        // Until everything loaded, the stored server may be missing only because its source
-        // hasn't reported yet.
         if !env.hydrated {
             let next = State::Hydrating { base: next, user: user.clone() };
             return finish(state, next, Effects::none());
@@ -242,7 +210,6 @@ fn synced(state: &mut State, env: Env) -> Effects<Effect> {
         let target = user.clone().unwrap_or(stored);
         return place(state, next, target);
     }
-    // Another part of the app wrote the selection, such as a session's "Show in Home".
     let external = env.stored != base.stored;
     let next = Base {
         servers: env.servers,
@@ -254,7 +221,6 @@ fn synced(state: &mut State, env: Env) -> Effects<Effect> {
     place(state, next, target)
 }
 
-/// A selection the user made: it wins over a project add still running (`choose`, `:214-220`).
 fn choose(state: &mut State, target: Selection) -> Effects<Effect> {
     let Some(base) = state.base() else { return Effects::none() };
     let base = Base { adding: None, ..base.clone() };
@@ -265,17 +231,13 @@ fn choose(state: &mut State, target: Selection) -> Effects<Effect> {
     place(state, base, target)
 }
 
-/// Checks `target` against the listed servers and writes what storage doesn't hold yet
-/// (`place`, `:222-254`).
 fn place(state: &mut State, base: Base, target: Selection) -> Effects<Effect> {
-    // Home always lists a server; without one the selection stays as it is.
     let Some(first) = base.servers.first() else {
         let next = state.with_base(base);
         return finish(state, next, Effects::none());
     };
     let entry = base.servers.iter().find(|s| Some(&s.key) == target.server.as_ref());
     let (server, verify, project) = match (entry, &target.directory) {
-        // The selected server is gone: its directory was its own, so only the first is kept.
         (None, _) => (first.key.clone(), None, None),
         (Some(e), None) => (e.key.clone(), None, None),
         (Some(e), Some(dir)) if !e.projects_ready => (e.key.clone(), Some(dir.clone()), None),
@@ -294,8 +256,6 @@ fn place(state: &mut State, base: Base, target: Selection) -> Effects<Effect> {
     finish(state, next, Effects::one(Effect::SelectionPersist(persisted)))
 }
 
-/// Starts the worktree demand when the selected used project changes or its server connects,
-/// and drops it otherwise (`finish`, `:256-276`).
 fn finish(state: &mut State, mut next: State, mut fx: Effects<Effect>) -> Effects<Effect> {
     let target = worktree_target(&next);
     if let Some(base) = next.base_mut() {
@@ -320,7 +280,6 @@ fn finish(state: &mut State, mut next: State, mut fx: Effects<Effect>) -> Effect
     fx
 }
 
-/// `worktreeTarget` (`:278-288`).
 fn worktree_target(state: &State) -> Option<(ServerKey, String)> {
     let current = state.selection();
     let entry = state.base()?.servers.iter().find(|s| Some(&s.key) == current.server.as_ref())?;
@@ -328,12 +287,6 @@ fn worktree_target(state: &State) -> Option<(ServerKey, String)> {
     Some((entry.key.clone(), find_project(entry, dir)?.id.clone()))
 }
 
-/// `findProject` (`:333-337`): matched by `sameDirectory` (`packages/util/src/path.ts:60-72`).
-///
-/// Intentional divergence from `packages/app/src/home/machine.ts:333-337`: checks
-/// `used_projects` first and falls back to `all_projects` so a known server project outside
-/// `usedProjectIDs` stays selected instead of being silently cleared (which caused New session
-/// to open in the wrong folder).
 fn find_project<'a>(server: &'a ServerSnapshot, directory: &str) -> Option<&'a Project> {
     let key = same_directory_key(directory);
     server
@@ -343,8 +296,6 @@ fn find_project<'a>(server: &'a ServerSnapshot, directory: &str) -> Option<&'a P
         .find(|p| same_directory_key(&p.worktree) == key)
 }
 
-/// `comparablePath` (`packages/util/src/path.ts:51-57`): forward slashes for Windows paths, no
-/// trailing slash except on roots.
 pub fn comparable_path(path: &str) -> String {
     let windows = path.as_bytes().get(1) == Some(&b':') || path.starts_with("\\\\");
     let value = if windows { path.replace('\\', "/") } else { path.to_owned() };
@@ -359,9 +310,6 @@ pub fn comparable_path(path: &str) -> String {
     trimmed.to_owned()
 }
 
-/// Normalization key for `containsDirectory` / `sameDirectory` (`packages/util/src/path.ts:60-72`):
-/// applies `comparable_path` and lowercases Windows drive (`^[a-z]:/`) and UNC (`//`) paths so
-/// `C:\Repos\x` and `c:\repos\x` compare equal while POSIX paths stay case-sensitive.
 pub fn same_directory_key(path: &str) -> String {
     let key = comparable_path(path);
     let b = key.as_bytes();

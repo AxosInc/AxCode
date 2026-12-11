@@ -1,7 +1,3 @@
-//! Settings › Preferences (`settings/general/general.tsx`): Interface layout, Language, Default
-//! environment, Auto-accept permissions, Show agent, Follow-up behavior, Submit question answers
-//! with, Pinch to zoom and Spellcheck, this app's own rows (Terminal placement, macOS Option-as-Meta, Windows shell
-//! prompt marks), and the sections plugins put on the page (`PluginSettingsSections page="general"`).
 
 use opencode_i18n::t;
 use opencode_ui::focus::FocusExt;
@@ -32,8 +28,6 @@ fn pick_worktree(s: &mut dyn SettingsHost, id: &str, _tx: &mut Tx) {
     change_settings(s, |x| x.worktree = Worktree::parse(Some(id)));
 }
 
-/// New sessions start in, and under Current project the Worktree it uses. Default directory
-/// names the folder the server reports for itself (`GET /api/location`) once it's known.
 fn start_rows<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> Vec<(&'static str, El)> {
     let st = s.settings();
     let title = t!("rune.settings.newSession.startIn.title");
@@ -73,7 +67,6 @@ fn pick_question_submit(s: &mut dyn SettingsHost, id: &str, _tx: &mut Tx) {
     change_settings(s, |x| x.question_submit = QuestionSubmitKey::parse(Some(id)));
 }
 
-/// A chord as Desktop's `formatKeybind` writes it in a sentence ("Enter", "Ctrl+Enter").
 fn key_words(chord: &str) -> String {
     rune::Keybind::new(chord).chords().first().map_or_else(String::new, |c| opencode_ui::keymap::base::sentence(*c))
 }
@@ -210,8 +203,6 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
                 choice(s, p, "settings-follow-up-behavior-select", t!("settings.general.row.followUpBehavior.title"), st.follow_up, pick_follow_up),
             ),
         ),
-        // `QuestionSubmitKeySetting` (`settings/general/general.tsx:140-168`): each choice is
-        // named by its key, and the description names the Enter that does the other thing.
         (
             "settings-question-submit-key",
             setting(
@@ -250,7 +241,6 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
                 switch(p, "spellcheck-switch", st.spellcheck).on_press(|s: &mut H| toggle_spellcheck(s)),
             ),
         ),
-        // Official Settings > General (`settings/general/general.tsx:354-361`, opencode#66499).
         #[cfg(not(target_arch = "wasm32"))]
         (
             "settings-keep-service-running",
@@ -323,9 +313,6 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
     )
 }
 
-/// Official Preferences header link (`general.tsx:335-343`, `external-link.tsx:13`):
-/// `ExternalLink` adds `underline` which wins over `no-underline` in Tailwind v4 cascade, so the
-/// link rests underlined in `text-muted` and shifts to `text-base` on hover/focus.
 fn help_feedback_link<H: SettingsHost + 'static>(p: &Pal) -> El {
     const URL: &str = "https://opencode.ai/desktop-feedback";
     let words = t!("settings.helpFeedback");
@@ -355,7 +342,6 @@ fn help_feedback_link<H: SettingsHost + 'static>(p: &Pal) -> El {
         .child(rune::icon(&super::console_link::ARROW_UP_RIGHT, 14.0).color(p.muted).group_color(p.text))
 }
 
-/// Side or Bottom: where the terminal opens.
 fn placement<H: SettingsHost + 'static>(s: &H, p: &Pal) -> El {
     let mut r = row()
         .key("terminal-placement-control")

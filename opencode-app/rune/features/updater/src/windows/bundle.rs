@@ -1,28 +1,3 @@
-//! Bundle swap and retirement on Windows.
-//!
-//! Preferred path (`Mode::Transacted`): both directory renames commit together in one Kernel
-//! Transaction Manager (KTM / TxF) transaction (`Swap`), so the install path is never absent, and
-//! retirement unlinks the previous bundle inside a transaction guarded by an exclusive-write handle
-//! on its executable.
-//!
-//! Runtime fallback (`Mode::Plain`): TxF exists only on local NTFS and can be disabled by policy
-//! or blocked by filter drivers; Windows Dev Drives (ReFS), exFAT/FAT32 and network shares return
-//! not-supported errors either on `CreateTransaction` or on the first transacted file call that
-//! enlists the volume. On those exact error codes (`tx_not_supported`), `publish` and `retire`
-//! drop the unused transaction and run `PlainSwap` / `retire_plain`:
-//! - Each same-volume `fs::rename` is metadata-atomic on its own, so neither `root`, `stage` nor
-//!   `previous` is ever half-written or mixed.
-//! - **Weaker guarantee on the plain path:** `root` is briefly absent between `MoveOldAside` and
-//!   `PlaceNew` (microseconds in normal operation, or until repaired if the helper is killed at
-//!   `OldAside`). A launch aimed at `root\opencode-desktop.exe` in that instant fails honestly at
-//!   OS `CreateProcessW` (`ERROR_FILE_NOT_FOUND` / `ERROR_PATH_NOT_FOUND`) rather than ever
-//!   starting half a bundle. If `PlaceNew` returns an error, `RestoreOld` puts `previous` back at
-//!   `root`; if the helper is killed at `OldAside`, `windows::repair_interrupted` restores `root`
-//!   from the verified stage or `previous` before any `.old-*` folder can be retired.
-//! - Plain retirement opens `old\opencode-desktop.exe` for exclusive write (`FILE_SHARE_DELETE`
-//!   only) before touching any sibling file: a mapped executable refuses with
-//!   `ERROR_SHARING_VIOLATION`, keeping every asset intact; once opened, the executable is
-//!   unlinked first before closing the guard handle and removing the remaining files.
 #![allow(unsafe_code)]
 
 use std::ffi::OsString;
@@ -72,9 +47,6 @@ fn check(ok: i32) -> io::Result<()> {
     if ok == 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
 }
 
-/// Only explicit "KTM / TxF not supported or disabled on this volume" codes fall back to plain
-/// renames. Sharing, locking, permission, missing-path, conflict and disk-space errors are real
-/// failures and never fall back.
 fn tx_not_supported(err: &io::Error) -> bool {
     let Some(code) = err.raw_os_error().and_then(|c| u32::try_from(c).ok()) else { return false };
     matches!(
@@ -93,14 +65,6 @@ fn tx_not_supported(err: &io::Error) -> bool {
     )
 }
 
-/// Proof-only fault switch for forcing the non-transacted fallback path on an NTFS machine.
-///
-/// Guaranteed absent from shipping builds by two independent compile-time gates:
-/// 1. `#[cfg(debug_assertions)]`: `[profile.release]` (`Cargo.toml`) compiles with Cargo's
-///    default `debug-assertions = false`, eliminating this function and its call sites from the
-///    compiled binary.
-/// 2. `build_channel() == "local"` (`option_env!("OPENCODE_RUNE_BUILD_CHANNEL")`): release CI
-///    sets `"dev"` or `"stable"`, so even an optimized build with assertions enabled ignores it.
 #[cfg(debug_assertions)]
 fn debug_txf_fault(at_create: bool) -> Option<io::Error> {
     if crate::build_channel() != "local" {
@@ -123,13 +87,10 @@ impl Transaction {
         if let Some(err) = debug_txf_fault(true) {
             return Err(err);
         }
-        // SAFETY: default transaction options, no borrowed pointers. Closing the handle before
-        // commit (including process termination) rolls the transaction back.
         let h = unsafe { CreateTransaction(ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0, ptr::null()) };
         if h == INVALID_HANDLE_VALUE || h.is_null() {
             return Err(io::Error::last_os_error());
         }
-        // SAFETY: `CreateTransaction` succeeded and returned a valid, owned transaction handle.
         Ok(Self(unsafe { OwnedHandle::from_raw_handle(h) }))
     }
 
@@ -138,7 +99,6 @@ impl Transaction {
         if let Some(err) = debug_txf_fault(false) {
             return Err(err);
         }
-        // SAFETY: NUL-terminated paths and a live transaction handle; no progress callback.
         check(unsafe { MoveFileTransactedW(wide(from).as_ptr(), wide(to).as_ptr(), None, ptr::null(), 0, self.0.as_raw_handle()) })
     }
 
@@ -147,9 +107,6 @@ impl Transaction {
         if let Some(err) = debug_txf_fault(false) {
             return Err(err);
         }
-        // SAFETY: NUL-terminated path and live transaction; `FILE_FLAG_OPEN_REPARSE_POINT`
-        // prevents traversing junctions/symlinks and `FILE_FLAG_BACKUP_SEMANTICS` allows opening
-        // directory handles directly so checks and deletion stay handle-bound.
         let h = unsafe {
             CreateFileTransactedW(
                 wide(path).as_ptr(),
@@ -167,17 +124,14 @@ impl Transaction {
         if h == INVALID_HANDLE_VALUE || h.is_null() {
             return Err(io::Error::last_os_error());
         }
-        // SAFETY: `CreateFileTransactedW` succeeded and returned a valid, owned handle.
         Ok(unsafe { OwnedHandle::from_raw_handle(h) })
     }
 
     fn commit(self) -> io::Result<()> {
-        // SAFETY: `self.0` is a live transaction handle owned by `self`, committed once before drop.
         check(unsafe { CommitTransaction(self.0.as_raw_handle()) })
     }
 }
 
-/// Transacted swap states (`Mode::Transacted`).
 enum Swap {
     Staged,
     OldAside,
@@ -201,7 +155,6 @@ impl Swap {
     }
 }
 
-/// Non-transacted swap states (`Mode::Plain`; see module docs for the weaker between-rename window).
 enum PlainSwap {
     Staged,
     OldAside,
@@ -303,8 +256,6 @@ fn retire_plain(old: &Path) -> io::Result<()> {
 }
 
 fn open_plain(path: &Path, access: u32, share: u32) -> io::Result<OwnedHandle> {
-    // SAFETY: NUL-terminated path; `FILE_FLAG_OPEN_REPARSE_POINT` refuses following links/junctions
-    // and `FILE_FLAG_BACKUP_SEMANTICS` allows opening directories directly by handle.
     let h = unsafe {
         CreateFileW(
             wide(path).as_ptr(),
@@ -319,7 +270,6 @@ fn open_plain(path: &Path, access: u32, share: u32) -> io::Result<OwnedHandle> {
     if h == INVALID_HANDLE_VALUE || h.is_null() {
         return Err(io::Error::last_os_error());
     }
-    // SAFETY: `CreateFileW` succeeded and returned a valid, owned handle.
     Ok(unsafe { OwnedHandle::from_raw_handle(h) })
 }
 
@@ -332,15 +282,12 @@ fn open_node(tx: Option<&Transaction>, path: &Path, access: u32, share: u32) -> 
 
 fn handle_attrs(h: &OwnedHandle) -> io::Result<u32> {
     let mut info = mem::MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::zeroed();
-    // SAFETY: valid handle and writable `BY_HANDLE_FILE_INFORMATION` buffer.
     check(unsafe { GetFileInformationByHandle(h.as_raw_handle(), info.as_mut_ptr()) })?;
-    // SAFETY: `GetFileInformationByHandle` succeeded and initialized `info`.
     Ok(unsafe { info.assume_init().dwFileAttributes })
 }
 
 fn mark_delete(h: &OwnedHandle) -> io::Result<()> {
     let info = FILE_DISPOSITION_INFO { DeleteFile: true };
-    // SAFETY: valid open handle with `DELETE` access and correctly sized `FILE_DISPOSITION_INFO`.
     check(unsafe {
         SetFileInformationByHandle(
             h.as_raw_handle(),
@@ -351,15 +298,11 @@ fn mark_delete(h: &OwnedHandle) -> io::Result<()> {
     })
 }
 
-/// Enumerates direct child names from an already-open directory handle (`FileIdBothDirectoryInfo`),
-/// avoiding path-based `read_dir` re-resolution while the directory handle stays pinned.
 fn read_dir_handle(h: &OwnedHandle) -> io::Result<Vec<OsString>> {
     let mut names = Vec::new();
-    // 8-byte aligned 16 KiB buffer satisfying `FILE_ID_BOTH_DIR_INFO` alignment.
     let mut buf = vec![0u64; 2048];
     let byte_len = buf.len() * mem::size_of::<u64>();
     loop {
-        // SAFETY: valid directory handle and properly aligned writable buffer of `byte_len` bytes.
         let ok = unsafe {
             GetFileInformationByHandleEx(h.as_raw_handle(), FileIdBothDirectoryInfo, buf.as_mut_ptr().cast(), byte_len as u32)
         };
@@ -370,14 +313,12 @@ fn read_dir_handle(h: &OwnedHandle) -> io::Result<Vec<OsString>> {
             }
             return Err(err);
         }
-        // SAFETY: `buf` owns `byte_len` initialized bytes and outlives `bytes`.
         let bytes: &[u8] = unsafe { std::slice::from_raw_parts(buf.as_ptr().cast::<u8>(), byte_len) };
         let mut off = 0usize;
         loop {
             if off + mem::size_of::<FILE_ID_BOTH_DIR_INFO>() > bytes.len() {
                 break;
             }
-            // SAFETY: `off` is 8-byte aligned (guaranteed by `NextEntryOffset`) and within `bytes`.
             let entry = unsafe { &*(bytes.as_ptr().add(off).cast::<FILE_ID_BOTH_DIR_INFO>()) };
             let name_bytes = entry.FileNameLength as usize;
             let name_off = off + mem::offset_of!(FILE_ID_BOTH_DIR_INFO, FileName);
@@ -405,14 +346,6 @@ fn read_dir_handle(h: &OwnedHandle) -> io::Result<Vec<OsString>> {
     Ok(names)
 }
 
-/// Handle-bound, reparse-point-safe recursive delete.
-///
-/// Opens every node with `FILE_FLAG_OPEN_REPARSE_POINT` and without `FILE_SHARE_DELETE` (pinning
-/// the opened directory and its ancestors against rename/swap while children are walked), verifies
-/// `FILE_ATTRIBUTE_REPARSE_POINT == 0` on the open handle itself, and marks each file/directory
-/// deleted via `SetFileInformationByHandle(FileDispositionInfo)` on that same handle.
-/// At `is_root`, `opencode-desktop.exe` is first opened with exclusive `GENERIC_WRITE | DELETE`
-/// (share `0`) and deleted before any sibling asset so a mapped executable fails fast intact.
 fn unlink_node(tx: Option<&Transaction>, path: &Path, is_root: bool) -> io::Result<()> {
     let h = open_node(tx, path, DELETE | FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE)?;
     let attrs = handle_attrs(&h)?;
@@ -450,8 +383,6 @@ fn unlink_node(tx: Option<&Transaction>, path: &Path, is_root: bool) -> io::Resu
     mark_delete(&h)
 }
 
-/// Identifies a verified bundle across a same-volume rename on NTFS, ReFS (128-bit `FileIdInfo`),
-/// and filesystems without stable file IDs (`exe_len` + `exe_sha256`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct BundleId {
     #[serde(default)]
@@ -505,12 +436,10 @@ pub(crate) fn current_file_id(dir: &Path) -> Option<String> {
 fn file_id_128(path: &Path) -> Option<String> {
     let f = fs::OpenOptions::new().access_mode(FILE_READ_ATTRIBUTES).custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT).open(path).ok()?;
     let mut info = std::mem::MaybeUninit::<FILE_ID_INFO>::uninit();
-    // SAFETY: valid handle; `FILE_ID_INFO` matches `FileIdInfo` and covers 64-bit NTFS and 128-bit ReFS IDs.
     let ok = unsafe { GetFileInformationByHandleEx(f.as_raw_handle(), FileIdInfo, info.as_mut_ptr().cast(), std::mem::size_of::<FILE_ID_INFO>() as u32) };
     if ok == 0 {
         return None;
     }
-    // SAFETY: `GetFileInformationByHandleEx` succeeded and wrote a complete `FILE_ID_INFO` into `info`.
     let info = unsafe { info.assume_init() };
     if info.FileId.Identifier == [0u8; 16] {
         return None;
@@ -536,16 +465,12 @@ fn hash_file(path: &Path) -> io::Result<(u64, String)> {
     Ok((total, hex))
 }
 
-/// True only once `pid` has completely exited (its handle table is closed, or the PID no longer exists).
 pub(super) fn process_gone(pid: u32) -> bool {
-    // SAFETY: queries synchronization state only and closes any returned handle once.
     let h = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
     if h.is_null() {
         return io::Error::last_os_error().raw_os_error() == Some(ERROR_INVALID_PARAMETER as i32);
     }
-    // SAFETY: `h` is a valid non-null process handle with `PROCESS_SYNCHRONIZE` access returned by `OpenProcess`.
     let done = unsafe { WaitForSingleObject(h, 0) == WAIT_OBJECT_0 };
-    // SAFETY: `h` is owned by this function and closed once after waiting.
     unsafe { CloseHandle(h) };
     done
 }

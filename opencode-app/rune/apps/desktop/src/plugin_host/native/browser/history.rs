@@ -1,5 +1,3 @@
-//! Native JS bindings for `browser_pane::history::HistoryStore` and read-only user-explicit
-//! browser history import (`UP-106` `#65073`).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -118,8 +116,6 @@ pub(super) fn service_methods(ctx: &mut HostCtx<'_>, obj: Val) -> JsResult<()> {
         let typed = arg_opt_bool(args, 2)?;
         let tab_id = arg_opt_str(ctx, args, 3)?;
         with_app("Browser.HistoryVisit", |app| {
-            // Only record top-level HTTP(S) visits from a live default-context non-agent,
-            // non-preview tab (never isolated/private/remote/preview/agent navigations).
             if browser_pane::policy::destination_origin(&url).is_none()
                 || !is_recordable_tab(app, tab_id.as_deref())
             {
@@ -199,13 +195,8 @@ pub(super) fn service_methods(ctx: &mut HostCtx<'_>, obj: Val) -> JsResult<()> {
         })?;
         Ok(Val::from(count))
     });
-    // Official's list of browsers and their profiles (`profile/sources.ts:60-143,349-423`): a
-    // profile counts when it has a cookie database, named from `Local State` or `profiles.ini`.
-    // Nothing until the first listing is in, so the page can tell "not listed yet" from "none"
-    // (`jobs.ts:313` `sourcesLoaded`).
     method(ctx, obj, "HistoryImportSources", |ctx, _| {
         require_builtin_browser(ctx, "Browser.HistoryImportSources")?;
-        // Listed off the UI thread; the page draws again when a listing lands.
         cx::read(Dep::Browser);
         let sources = with_app("Browser.HistoryImportSources", |app| {
             Ok(app.workspace_panes.browser.app_icons.sources.get((*app.waker).clone()))
@@ -231,9 +222,6 @@ pub(super) fn service_methods(ctx: &mut HostCtx<'_>, obj: Val) -> JsResult<()> {
             .collect();
         Ok(data_to_val(ctx, &Data::List(list)))
     });
-    // The browser's own icon (`settings.tsx:108-111` `Identity image`): `["rgba", pixels, w, h]`,
-    // `["png", bytes]`, `["none"]` when the browser has no application this knows or the OS no icon,
-    // or `undefined` while it is still being read off the UI thread (`surfaces::browser::app_icons`).
     method(ctx, obj, "HistoryImportIcon", |ctx, args| {
         require_builtin_browser(ctx, "Browser.HistoryImportIcon")?;
         let source_id = arg_str(ctx, args, 0)?;
@@ -276,7 +264,6 @@ pub(super) fn service_methods(ctx: &mut HostCtx<'_>, obj: Val) -> JsResult<()> {
         require_builtin_browser(ctx, "Browser.HistoryImportProfile")?;
         let browser_id = arg_str(ctx, args, 0)?;
         let profile_id = arg_str(ctx, args, 1)?;
-        // Resolved only through `list_sources()` ids, so a plugin never names a filesystem path.
         let Some((engine, db_path)) = source_history_database(&browser_id, &profile_id) else {
             return Ok(data_to_val(ctx, &map([("error", Data::String("Browser profile not found".into()))])));
         };

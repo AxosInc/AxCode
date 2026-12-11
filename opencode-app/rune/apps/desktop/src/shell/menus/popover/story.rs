@@ -1,6 +1,3 @@
-//! The storybook's Popover › Open and close: the model list (or the agent menu) opening over the
-//! composer, with the Popover knobs beside it (or set to their Grow and shrink preset). O opens, C closes, T toggles three times quickly
-//! (open, close, open, 80 ms apart) to catch an interrupted entrance, R replays.
 
 use crate::pickers::PickerHost as _;
 use rune::Play;
@@ -17,8 +14,6 @@ const KEYS: &[Trigger] = &[
     Trigger { key: 't', label: "Toggle quickly", run: quick },
 ];
 
-/// The third sets the knobs to the Grow and shrink preset, to see a close that moves too, on the
-/// agent menu: the model list is a dialog now (`pickers::dialog`), which the knobs don't move.
 const VARIANTS: &[(&str, usize)] = &[("Model list", 0), ("Agent menu", 1), ("Grow and shrink", 2)];
 
 const KNOBS: &[Group] = &[super::motion::GROUP];
@@ -27,10 +22,7 @@ fn kind(s: &App) -> Kind {
     if s.fixture_run.variant == 0 { Kind::Model } else { Kind::Agent }
 }
 
-/// Opens or closes the story's popover with the motion its trigger and Esc use.
 fn toggle(s: &mut App, tx: &mut Play<App>) {
-    // Neither the search nor the composer takes focus: a focused field would keep every
-    // letter, O, C and T included.
     if s.composer_ext.pickers.open().is_some() {
         s.close_picker(false);
         super::motion::closing(&s.diag.knobs, tx);

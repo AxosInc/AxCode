@@ -1,12 +1,3 @@
-//! Windows GPU frames: each CEF shared texture is copied into one of a tab's few named D3D11
-//! shared textures, which the app opens on its own D3D12 device by name.
-//!
-//! CEF's texture is only valid during `OnAcceleratedPaint`, so the copy finishes before the
-//! callback returns, and so before the app hears of the frame. The app signals the tab's named
-//! shared fence to a frame's id once it has read that frame; a texture is written again only
-//! after the fence passes the id of the frame it holds. The app shows only the newest frame, so
-//! a fence at `n` frees every texture holding a frame up to `n`. With every texture still unread
-//! the frame is dropped, and the engine repaints the tab once one frees up.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -32,37 +23,28 @@ use windows::Win32::Graphics::Dxgi::{
 use windows::Win32::System::Threading::{CreateEventW, ResetEvent, WaitForSingleObject};
 use windows::core::{HSTRING, Interface};
 
-/// Shared texture ring depth per tab: 5 absorbs high-refresh (165-240 Hz) swap-chain + IPC jitter
-/// while staying well inside Rune's 16-entry opened-texture cache.
 const SLOTS: usize = 5;
 
 enum CopySync {
-    /// Zero-spin GPU fence + Win32 auto-reset event (D3D11.4).
     Fence {
         context4: ID3D11DeviceContext4,
         fence: ID3D11Fence,
         event: Owned,
         value: AtomicU64,
     },
-    /// Fallback event query when `ID3D11DeviceContext4` is unavailable.
     Query(ID3D11Query),
 }
 
-/// The engine's D3D11 device, on the app's GPU. COM calls on it happen on CEF's UI thread only.
 pub struct Gpu {
     device: ID3D11Device5,
     context: ID3D11DeviceContext,
     sync: CopySync,
 }
 
-// SAFETY: D3D11 devices are free-threaded; the immediate context and `sync` (`context4`,
-// `fence`, `event`, and fallback `query`) are used only on CEF's UI thread (`OnAcceleratedPaint`
-// and the engine's message loop), never concurrently.
 unsafe impl Send for Gpu {}
 unsafe impl Sync for Gpu {}
 
 impl Gpu {
-    /// A device on the adapter with `luid` (`HighPart`, `LowPart`), else the default adapter.
     pub fn new(luid: Option<(i32, u32)>) -> Option<Arc<Self>> {
         let adapter: Option<IDXGIAdapter> = luid.and_then(|(high, low)| unsafe {
             let factory: IDXGIFactory4 = CreateDXGIFactory1().ok()?;
@@ -99,9 +81,7 @@ impl Gpu {
     fn make_fence_sync(device: &ID3D11Device5, context: &ID3D11DeviceContext) -> Option<CopySync> {
         let context4: ID3D11DeviceContext4 = context.cast().ok()?;
         let mut fence: Option<ID3D11Fence> = None;
-        // SAFETY: `device` is live; `fence` receives a newly created COM interface.
         unsafe { device.CreateFence(0, D3D11_FENCE_FLAG_NONE, &mut fence) }.ok()?;
-        // SAFETY: creates a private auto-reset Win32 event closed by `Owned`.
         let event = unsafe { CreateEventW(None, false, false, windows::core::PCWSTR::null()) }.ok()?;
         Some(CopySync::Fence {
             context4,
@@ -111,27 +91,22 @@ impl Gpu {
         })
     }
 
-    /// Waits until the GPU has run everything submitted so far (a copy takes ~0.1 ms). False if
-    /// the device was lost or it took over a second.
     fn finish(&self) -> bool {
         match &self.sync {
             CopySync::Fence { context4, fence, event, value } => {
                 let next = value.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
-                // SAFETY: `context4`, `fence`, and `event` are owned by `self` and live on CEF's UI thread.
                 unsafe {
                     if context4.Signal(fence, next).is_err() {
                         return false;
                     }
                     self.context.Flush();
                     let completed = fence.GetCompletedValue();
-                    // `u64::MAX` signals device removal / TDR (ID3D11Fence::GetCompletedValue).
                     if completed == u64::MAX {
                         return false;
                     }
                     if completed >= next {
                         return true;
                     }
-                    // Clear any stale signal left by a previously timed-out wait before re-arming.
                     let _ = ResetEvent(event.0);
                     if fence.SetEventOnCompletion(next, event.0).is_err() {
                         return false;
@@ -183,7 +158,6 @@ impl Gpu {
     }
 }
 
-/// A frame copied into a shared texture, as the app opens it.
 pub struct Copied {
     pub width: u32,
     pub height: u32,
@@ -191,7 +165,6 @@ pub struct Copied {
     pub release_fence: String,
 }
 
-/// One tab's shared textures and release fence.
 pub struct TabFrames {
     gpu: Arc<Gpu>,
     tag: String,
@@ -199,7 +172,6 @@ pub struct TabFrames {
     size: (u32, u32),
     slots: Vec<Slot>,
     release: Option<Release>,
-    /// A frame was dropped with every texture unread; repaint once one frees up.
     pub dropped: bool,
 }
 
@@ -207,7 +179,6 @@ struct Slot {
     texture: ID3D11Texture2D,
     _handle: Owned,
     name: String,
-    /// The frame it holds, 0 for none.
     frame: u64,
 }
 
@@ -227,7 +198,6 @@ impl Drop for Owned {
     }
 }
 
-// SAFETY: as for `Gpu`: only CEF's UI thread touches these, behind the tab's mutex.
 unsafe impl Send for TabFrames {}
 
 impl TabFrames {
@@ -243,8 +213,6 @@ impl TabFrames {
         }
     }
 
-    /// Copies CEF's shared texture `cef_handle` (valid during this paint only) into a free
-    /// texture as frame `frame_id`. None when it couldn't, or every texture is still unread.
     pub fn copy(&mut self, cef_handle: HANDLE, frame_id: u64) -> Option<Copied> {
         let source: ID3D11Texture2D = unsafe { self.gpu.device.cast::<ID3D11Device1>().ok()?.OpenSharedResource1(cef_handle) }.ok()?;
         let mut desc = D3D11_TEXTURE2D_DESC::default();
@@ -273,22 +241,18 @@ impl TabFrames {
         })
     }
 
-    /// Whether a texture is free for the next frame.
     pub fn has_free(&self) -> bool {
         let Some(release) = &self.release else { return true };
         let read = unsafe { release.fence.GetCompletedValue() };
         self.slots.iter().any(|s| s.frame <= read)
     }
 
-    /// A new app connected: the old one reads nothing more, so every texture is free.
     pub fn forget_reads(&mut self) {
         for slot in &mut self.slots {
             slot.frame = 0;
         }
     }
 
-    /// Drops every shared D3D11 texture while a tab is hidden to release GPU/shared memory.
-    /// The next `copy()` allocates a fresh generation so named shared handles never collide.
     pub fn release_slots(&mut self) {
         self.slots.clear();
         self.size = (0, 0);

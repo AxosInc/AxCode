@@ -1,4 +1,3 @@
-//! Rail search input and result list views for Settings search (`settings/search.tsx`, `search.css`).
 
 use opencode_i18n::t;
 use opencode_ui::focus::FocusExt;
@@ -10,9 +9,7 @@ use super::{Entry, active_index, category, category_label, clear, open, shown};
 use crate::host::SettingsHost;
 use crate::pages;
 
-/// The results' labels and rows: 13 on 16 at 440, -0.04 tracking.
 const ROW: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0).tracking(-0.04);
-/// The field's text below 800 pt: 16 on `line-height-compact`'s 16.
 const NARROW_INPUT: TextStyle = TextStyle::new(16.0, 440.0).lh(16.0).tracking(-0.04);
 
 fn clear_and_focus(s: &mut dyn SettingsHost, tx: &mut Tx) {
@@ -44,7 +41,6 @@ fn hover_result(s: &mut dyn SettingsHost, id: &str, inside: bool, tx: &mut Tx) {
     }
 }
 
-/// The rail's field (`.settings-search`): 28 pt, transparent until hovered, focused or typed in.
 pub fn field<H: SettingsHost + 'static>(s: &H, p: &Pal, narrow: bool) -> El {
     let q = &s.settings_pages().find.query;
     let lit = q.focused || !q.text.is_empty();
@@ -73,8 +69,6 @@ pub fn field<H: SettingsHost + 'static>(s: &H, p: &Pal, narrow: bool) -> El {
         .hover(p.hover);
     let field = if q.focused { field.border(1.0, p.v2.border_focus) } else { field };
     field
-        // `search.css`: the page rows below inset their icons 6; the other 2 goes after the icon,
-        // so the text still starts where it did.
         .child(el().pl(6.0).pr(2.0).child(icon(&ic::MAGNIFYING_GLASS, 16.0).color(p.icon_muted)))
         .child(
             opencode_ui::style::field(q, if narrow { NARROW_INPUT } else { ROW })
@@ -97,7 +91,6 @@ pub fn field<H: SettingsHost + 'static>(s: &H, p: &Pal, narrow: bool) -> El {
         .children(clear_button)
 }
 
-/// The results in the rail (`SearchList`): sections under sticky 28 pt headers, 36 pt rows 1 apart.
 pub fn results<H: SettingsHost + 'static>(s: &H, p: &Pal) -> El {
     let (list, more) = shown(s);
     let query = s.settings_pages().find.query.text.trim().to_owned();
@@ -198,7 +191,6 @@ pub fn results<H: SettingsHost + 'static>(s: &H, p: &Pal) -> El {
         .children(footer)
 }
 
-/// A title with the query's first match in the accent (`SearchHighlight`).
 fn highlight(p: &Pal, title: &str, query: &str) -> El {
     let t = text(title.to_owned()).font(ROW).color(p.text).truncate().shrink().min_w(0.0);
     let fold = rune_kit::search::Fold::for_language(opencode_i18n::locale().tag());

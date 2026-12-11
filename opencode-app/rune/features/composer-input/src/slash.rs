@@ -1,7 +1,3 @@
-//! The `/` command popover over the composer, as in Desktop (`suggestions/machine.ts`,
-//! `composer/model.ts`'s `slashCommands`): the server's commands for the composer's directory,
-//! then the app's own (those with a `/name`), filtered by the draft's first word.
-//! Picking an app command runs it at once; a server command fills in `/name `.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -24,58 +20,36 @@ pub struct Command {
     pub description: String,
 }
 
-/// The app's `/` commands in the order Desktop registers them: the session's
-/// (`use-session-commands.tsx:445-500`), Open file (`:515-522`), the terminal plugin after it
-/// (`gui-plugins/src/terminal/renderer.tsx:90`), MCPs (`:655-664`), then the composer's
-/// (`composer/commands.tsx:109-162`) and BTW (`gui-plugins/src/btw/renderer.tsx:47`).
 const ORDER: [&str; 14] = ["new", "undo", "redo", "compact", "fork", "export", "open", "terminal", "mcp", "model", "connect", "reload", "agent", "btw"];
 
-/// One app or plugin `/` command offered alongside the server's commands.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuiltinSlashCommand {
     pub id: &'static str,
     pub name: String,
     pub title: String,
     pub description: String,
-    /// The strokes of its shortcut here: one for a plain shortcut, more for a chord, none unbound.
     pub keys: Vec<Chord>,
-    /// An app or plugin command whose `/name` takes words (`slash.arguments`): picking it types
-    /// `/name ` instead of running immediately.
     pub args: bool,
 }
 
-/// One row of the popover: a server command, or an app command (`builtin`, its id).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Item {
-    /// The row's id: the server command's name, or `builtin.<id>`.
     pub id: String,
     pub name: String,
-    /// What the query matches besides the name: an app command's title.
     pub title: String,
     pub description: String,
-    /// Its shortcut's strokes here, the user's own or its default: an app command's, or a plugin's.
     pub keys: Vec<Chord>,
     pub builtin: Option<&'static str>,
-    /// An app command whose `/name` takes words (`slash.arguments`): picking it types `/name `.
     pub args: bool,
 }
 
-/// Per-`(ServerKey, directory)` fetch state for `GET /api/command?location[directory]=…`
-/// (`packages/client/src/solid/data.ts:1522-1540, 2541-2544`).
 #[derive(Clone, Debug, Default, PartialEq)]
 enum SlotState {
-    /// Not yet loaded for this `(server, directory)`.
     #[default]
     Idle,
-    /// Invalidated by `command.updated` or `Incoming::Reconnected` while keeping previously loaded
-    /// commands until the refetch lands.
     Stale { commands: Vec<Command> },
-    /// A `GET /api/command` is in flight; keeps previously loaded commands while reloading.
     Loading { attempt: Attempt, commands: Vec<Command> },
-    /// Freshly loaded for this `(server, directory)`.
     Loaded { commands: Vec<Command> },
-    /// The last fetch failed; keeps previously loaded commands without caching an empty list and
-    /// retries when `/` reopens or the slot is invalidated.
     Failed { commands: Vec<Command> },
 }
 
@@ -168,10 +142,7 @@ impl PopoverState {
 
 #[derive(Default)]
 pub struct Slash {
-    /// Offline/fixture commands used when no live server is connected.
     fixture: Vec<Command>,
-    /// Server- and directory-scoped `/api/command` cache so commands never bleed across servers
-    /// or composer directories.
     slots: HashMap<(ServerKey, String), SlotState>,
     seq: Seq,
     popover: PopoverState,
@@ -184,14 +155,11 @@ impl Slash {
         self.fetch = Latest::new(waker);
     }
 
-    /// Loads offline/fixture commands (used when no live server is connected).
     pub fn load_fixture(&mut self, commands: Vec<Command>) {
         self.fixture = commands;
         *self.projection.get_mut() = None;
     }
 
-    /// Marks `server`'s cached `/api/command` slot(s) stale when `command.updated` or
-    /// `Incoming::Reconnected` arrives (`packages/client/src/solid/data.ts:1522-1540, 2541-2544`).
     pub fn invalidate(&mut self, server: &ServerKey, dir: Option<&str>) {
         match dir.filter(|d| !d.is_empty()) {
             Some(d) => {
@@ -209,7 +177,6 @@ impl Slash {
         }
     }
 
-    /// Drops all cached `/api/command` slots for `server` when its connection is removed or replaced.
     pub fn forget_server(&mut self, server: &ServerKey) {
         self.slots.retain(|(k, _), _| k != server);
         *self.projection.get_mut() = None;
@@ -223,59 +190,42 @@ impl Slash {
     }
 }
 
-/// Object-safe host boundary for `/` slash commands: catalog lookup, fuzzy ranking, server command
-/// fetching, execution, and popover rendering.
 pub trait SlashHost {
-    /// Read-only access to the slash command cache/fetcher (must not dirty `Tracked` cells).
     fn slash(&self) -> &Slash;
-    /// Mutable access to the slash command cache/fetcher.
     fn slash_mut(&mut self) -> &mut Slash;
 
-    /// Read-only access to the composer suggestion state (used to read the active `/` query and
-    /// highlight).
     fn slash_suggest(&self) -> &Suggest;
 
-    /// Active composer editor (write), cleared or filled with `/name ` when a command is picked.
     fn slash_composer_mut(&mut self) -> &mut TextEdit;
 
-    /// Active server key that cached slash commands belong to.
     fn slash_server_key(&self) -> ServerKey {
         ServerKey::sidecar()
     }
-    /// Directory of the active session or draft for `/api/command` queries.
     fn slash_directory(&self) -> String;
-    /// Whether the host is backed by a live server (rather than an offline fixture).
     fn slash_is_live(&self) -> bool {
         self.slash_live_server().is_some()
     }
-    /// Whether the active view has a live composer ready to prefetch `/api/command` for its folder.
     fn slash_prefetch_ready(&self) -> bool {
         false
     }
-    /// Live OpenCode server connection, when connected.
     fn slash_live_server(&self) -> Option<Server> {
         None
     }
 
-    /// Built-in app and plugin `/` commands currently offered by the host.
     fn builtin_slash_commands(&self) -> Vec<BuiltinSlashCommand> {
         Vec::new()
     }
-    /// Executes a no-argument built-in or plugin command by `id`.
     fn run_builtin_command(&mut self, id: &str, tx: &mut Tx) {
         let _ = (id, tx);
     }
-    /// Executes an argument-taking command by `id` with trimmed `args`.
     fn run_slash_command(&mut self, id: &str, args: &str, tx: &mut Tx) {
         let _ = (id, args, tx);
     }
-    /// Refreshes suggestion list highlights after server slash commands land.
     fn refresh_slash_suggestions(&mut self, tx: &mut Tx) {
         let _ = tx;
     }
 }
 
-/// `/api/command`'s `{ data: [{ name, description }] }`, or the fixture's list.
 pub fn commands(v: &Value) -> Vec<Command> {
     data_list(v)
         .filter_map(|c| {
@@ -287,22 +237,16 @@ pub fn commands(v: &Value) -> Vec<Command> {
         .collect()
 }
 
-/// `parseSlashCommand`: the name after a leading `/` and the trimmed rest.
 pub fn parse_slash(text: &str) -> Option<(&str, &str)> {
     let rest = text.strip_prefix('/')?;
     let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
     Some((&rest[..end], rest[end..].trim()))
 }
 
-/// The query the open commands list filters by: the word after a draft's `/`, or what the
-/// commands menu's search field holds.
 pub fn slash_query(host: &dyn SlashHost) -> Option<String> {
     host.slash_suggest().state.commands().map(|l| l.query.clone())
 }
 
-/// Every `/` command, as Desktop lists them (`composer/model.ts:261-291`): the server's, then
-/// the app's in Desktop's order ([`ORDER`]), each with its description only (none for
-/// `/new` and `/terminal`) and its keys.
 pub fn slash_list(host: &dyn SlashHost) -> Vec<Item> {
     let server_key = host.slash_server_key();
     let dir = host.slash_directory();
@@ -332,9 +276,6 @@ pub fn slash_list(host: &dyn SlashHost) -> Vec<Item> {
     server.chain(own).collect()
 }
 
-/// The commands the query finds by name or title, best first, as Desktop's `commandList`
-/// filters them (`editor/interaction.ts:336-340`: fuzzysort over `trigger` and `title`); all
-/// of them, in order, for no query.
 pub fn slash_items(host: &dyn SlashHost) -> Vec<Item> {
     let Some(query) = slash_query(host) else { return Vec::new() };
     let list = slash_list(host);
@@ -342,9 +283,6 @@ pub fn slash_items(host: &dyn SlashHost) -> Vec<Item> {
         return list;
     }
     let mut cache = host.slash().projection.borrow_mut();
-    // Each key on its own row (`2 * i` the name, `2 * i + 1` the title), so a fuzzy match never
-    // runs from one into the other (`co` isn't in "mcp" then "Toggle MCPs"), and a command
-    // ranks by its better key, as fuzzysort's `keys` do.
     if cache.as_ref().is_none_or(|(last, _)| *last != list) {
         let mut arena = opencode_search::SearchArena::default();
         for row in &list {
@@ -368,9 +306,6 @@ pub fn slash_active(host: &dyn SlashHost) -> Option<String> {
     host.slash_suggest().state.commands().and_then(|l| l.active.id()).map(str::to_owned)
 }
 
-/// A picked command (`onSuggestionSelect`, then `draft.setText`): an app command that takes
-/// no words clears the draft, unless it came from the commands menu, and runs; any other
-/// fills in `/name `, before the draft's words when the menu picked it.
 pub fn pick_command(host: &mut dyn SlashHost, id: &str, menu: bool, tx: &mut Tx) {
     let Some(item) = slash_list(host).into_iter().find(|c| c.id == id) else { return };
     if let Some(command) = item.builtin.filter(|_| !item.args) {
@@ -395,8 +330,6 @@ pub fn pick_command(host: &mut dyn SlashHost, id: &str, menu: bool, tx: &mut Tx)
     composer.insert(&text);
 }
 
-/// A sent `/name` naming an app command and no server one runs it, and the draft clears; a
-/// command that takes words runs with the rest (`parseClientSlashCommand`).
 pub fn run_slash(host: &mut dyn SlashHost, text: &str, tx: &mut Tx) -> bool {
     let Some((name, words)) = parse_slash(text.trim()) else { return false };
     let server_key = host.slash_server_key();
@@ -423,9 +356,6 @@ pub fn run_slash(host: &mut dyn SlashHost, text: &str, tx: &mut Tx) -> bool {
     true
 }
 
-/// Takes in fetched commands and prefetches `/api/command?location[directory]=…` whenever the
-/// composer enters a directory or `/` opens, so both the popover and pasted/submitted `/commands`
-/// dispatch accurately (`packages/client/src/solid/data.ts:1522-1540, 2541-2544`).
 pub fn poll_commands(host: &mut dyn SlashHost, tx: &mut Tx) -> bool {
     let mut changed = false;
     let active_server = host.slash_server_key();
@@ -490,7 +420,6 @@ pub fn poll_commands(host: &mut dyn SlashHost, tx: &mut Tx) -> bool {
     changed
 }
 
-/// A `/name args` draft naming a known command: the name and the arguments.
 pub fn slash_command(host: &dyn SlashHost, text: &str) -> Option<(String, String)> {
     let (name, args) = parse_slash(text)?;
     let server_key = host.slash_server_key();
@@ -514,7 +443,6 @@ fn prepare_commands_view(host: &dyn SlashHost, width: f32, boundary: Option<f32>
             label: format!("/{}", c.name),
             lead: None,
             description: c.description.clone(),
-            // A chord's strokes read with a space between them ("Ctrl+K Ctrl+C").
             trail: (!c.keys.is_empty()).then(|| c.keys.iter().map(|chord| opencode_ui::keymap::caps(*chord).join("+")).collect::<Vec<_>>().join(" ")),
         })
         .collect();
@@ -531,13 +459,10 @@ fn prepare_commands_view(host: &dyn SlashHost, width: f32, boundary: Option<f32>
     Some((spec, rows, active, has_search))
 }
 
-/// The `/` popover over the composer: each command's `/name`, its description, and its keys
-/// in words at the end (`editor.tsx:1400-1402`: `keybind.join("+")`, muted).
 pub fn commands_view<H: SlashHost + SuggestionsHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> Option<El> {
     s.slash_suggest().state.commands()?;
     let width = cx.layout_size("composer").map_or(0.0, |[w, _]| w);
     let (mut spec, rows, active, has_search) = prepare_commands_view(s, width, boundary(cx))?;
-    // The commands menu searches in a field of its own, its placeholder the slash (`editor.tsx:201-211`).
     if has_search {
         spec.search = Some(suggest_search::<H>(p, &s.slash_suggest().search, spec.label, "/"));
     }

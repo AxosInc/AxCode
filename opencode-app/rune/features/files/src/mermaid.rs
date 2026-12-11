@@ -1,5 +1,3 @@
-//! The .mmd and .mermaid stage. Index the immutable drawing's actual text rather than node
-//! syntax, comments, accessibility descriptions or temporary hover duplicates.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -94,8 +92,6 @@ fn scroll_key(sid: &str, path: &str) -> String {
     format!("file-diagram-{sid}-{path}-scroll")
 }
 
-/// One prepared diagram per session, only for the pane last drawn. Do not retain an index for
-/// every source tab or parse a known unsupported drawing again on every frame.
 #[derive(Default)]
 pub(crate) struct Stage(RefCell<Option<Layout>>);
 

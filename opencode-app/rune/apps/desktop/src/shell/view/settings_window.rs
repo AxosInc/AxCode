@@ -1,6 +1,3 @@
-//! Dedicated popped-out Settings window shell (`packages/app/src/shell/shell.tsx`
-//! `SettingsWindowShell`, `opencode#67759`): custom drag titlebar on macOS (42 pt, centred label)
-//! and Windows / Rune-framed Linux (44 pt, start-aligned label), above the raised Settings surface.
 
 use opencode_i18n::t;
 use rune::{Cx, El, TextStyle, col, row, text};
@@ -9,18 +6,14 @@ use crate::App;
 use crate::palette::{Elevate as _, pal};
 use super::{chrome, titlebar_height};
 
-/// `settingsMacTitlebarHeight` (`shell.tsx:45`).
 const MAC_TITLEBAR_H: f32 = 42.0;
 
-/// Title text: 13 px medium, compact line-height 16 px (`shell.tsx:120`).
 const TITLE: TextStyle = TextStyle::new(13.0, 500.0).lh(16.0);
 
-/// Localized OS window title for the popped-out Settings window (`shell.tsx:99`).
 pub(crate) fn window_title() -> String {
     format!("{} \u{00b7} OpenCode", t!("sidebar.settings"))
 }
 
-/// Dedicated Settings window layout (`SettingsWindowShell`).
 pub(super) fn shell(s: &App, cx: &mut Cx<App>) -> El {
     let p = pal(s.dark(cx));
     cx.time_scale(crate::knobs::time_scale(s));

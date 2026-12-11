@@ -1,13 +1,6 @@
-//! The Add server and Edit server form (Desktop's `servers/connect/machine.ts`, the dialog's
-//! surface): a pairing link or an address and password, and an optional name, checked against the
-//! server before it's saved. `Submitting` carries the attempt its results must match; `Closed`
-//! keeps the draft so the dialog shows its values as it goes, and ignores every later event, so
-//! the form closes at most once. Desktop has no camera, so the scanner never shows.
 
 use crate::pairing;
 
-/// A backstop for a check that never answers: above the slowest real path (redeeming a link, then
-/// two 30 s health checks).
 pub const CONNECT_TIMEOUT_MS: u64 = 75_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,7 +17,6 @@ pub enum Field {
     Password,
 }
 
-/// The saved server an edit started from, as it is now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Original {
     pub url: String,
@@ -52,19 +44,16 @@ pub enum Error {
     LinkInvalid,
     LinkLegacy,
     AddressInvalid,
-    /// Already worded: why the link didn't redeem.
     Redeem(String),
     ConnectionFailed,
 }
 
-/// Where a server lives.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Http {
     pub url: String,
     pub password: Option<String>,
 }
 
-/// A saved server.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Saved {
     pub http: Http,
@@ -74,7 +63,6 @@ pub struct Saved {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Save {
     Add(Saved),
-    /// The edit moved the server to another address.
     Replace { original: String, server: Saved },
 }
 
@@ -101,15 +89,12 @@ pub enum Event {
     SubmitSucceeded { attempt: u64, http: Http },
     SubmitFailed { attempt: u64, error: Error },
     SubmitTimedOut { attempt: u64 },
-    /// The edited server as the list has it now; None once it's removed.
     OriginalSynced(Option<Original>),
     Disposed,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Effect {
-    /// Redeem the link, then check the server: the edited address first, since the token works on
-    /// every address of its server.
     ConnectLink { attempt: u64, link: String, preferred: Option<String> },
     ConnectHttp { attempt: u64, http: Http },
     TimerStart { attempt: u64 },
@@ -120,7 +105,6 @@ pub enum Effect {
 
 impl State {
     pub fn new(target: Target) -> State {
-        // A signed-out server needs a new pairing link; otherwise editing starts from its address.
         let (method, draft) = match &target {
             Target::Add => (Method::Link, Draft::default()),
             Target::Edit(o) => (
@@ -190,8 +174,6 @@ impl State {
         }
     }
 
-    /// Where the form points: a pasted pairing link wins, in either field; else the address and
-    /// password.
     fn submit(&mut self) -> Vec<Effect> {
         let value = if self.method == Method::Link { self.draft.link.clone() } else { self.draft.url.clone() };
         let attempt = self.attempt + 1;
@@ -213,7 +195,6 @@ impl State {
                 self.status = Status::Editing { error: Some(Error::LinkInvalid) };
                 return Vec::new();
             };
-            // A server address typed here belongs to the password form.
             self.method = Method::Password;
             self.draft.link.clear();
             self.draft.url = address;
@@ -226,7 +207,6 @@ impl State {
         };
         let password = Some(self.draft.password.clone()).filter(|p| !p.is_empty());
         let name = Some(self.draft.name.trim().to_owned()).filter(|n| !n.is_empty());
-        // Nothing changed: close, unless the server rejects these credentials, so saving checks them.
         if let Some(o) = &original
             && !o.unauthorized
             && url == o.url
@@ -257,7 +237,6 @@ impl State {
 
     fn synced(&mut self, original: Option<Original>) -> Vec<Effect> {
         let Target::Edit(current) = &self.target else { return Vec::new() };
-        // The edited server was removed elsewhere: there is nothing left to save to.
         let Some(original) = original else {
             let submitting = matches!(self.status, Status::Submitting { .. });
             self.status = Status::Closed;
@@ -272,7 +251,6 @@ impl State {
     }
 }
 
-/// What the dialog shows (`selectServerConnectView`).
 pub struct View {
     pub busy: bool,
     pub disabled: bool,

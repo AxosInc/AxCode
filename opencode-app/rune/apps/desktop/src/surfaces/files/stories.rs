@@ -1,4 +1,3 @@
-//! Storybook stages (`⌘⇧D`) for `Files/Pane` and `Files/Quick open (⌘P)`.
 
 use rune::{El, Play, TextEdit};
 

@@ -1,7 +1,3 @@
-//! Pictures for markdown in replies, as Desktop reads them: an image's file through the server
-//! (`readLocalImage`: a relative path in the session's directory, an absolute one in its own),
-//! a web image and an external link's favicon (`markdown.tsx`'s `markExternalLinkFavicons`)
-//! from the web. Each is fetched once on a worker thread and decoded by Rune's image cache.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
@@ -13,21 +9,14 @@ use rune::{Image, ImageCache, Pixels, Waker};
 
 use super::cache::{FAVICON_MAX_PT, MD_MAX_PT, dimensions, display_scale, live_weight, load_thumb, md_effective_pt, scaled_weight};
 
-/// Maximum decoded CPU pixel bytes kept in `MdStore`.
 pub(super) const MD_PIXEL_BUDGET: usize = 32 << 20;
-/// Tighter decoded pixel budget kept when resting (leaves room for active viewport markdown images).
 pub(super) const MD_REST_PIXEL_BUDGET: usize = 24 << 20;
-/// Maximum encoded bytes kept in `MdStore` across `Decoding` and `Held` slots.
 pub(super) const MD_BYTES_BUDGET: usize = 24 << 20;
-/// Maximum simultaneous markdown image fetch+decode worker tasks (bounds peak RAM).
 const MAX_READERS: usize = 4;
 
-/// Reads a file through the server: `(directory, path)` to its bytes.
 pub type FileFetch = Arc<dyn Fn(&str, &str) -> Result<Vec<u8>, String> + Send + Sync>;
-/// Fetches a URL from the web.
 pub type WebFetch = Arc<dyn Fn(&str) -> Result<Vec<u8>, String> + Send + Sync>;
 
-/// What a source is fetched from.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Source {
     File { directory: String, path: String },
@@ -49,41 +38,29 @@ fn source_mime(source: &Source) -> &'static str {
     }
 }
 
-/// Where a source's picture is.
 enum Slot {
     Fetching,
-    /// The decoding/decoded scaled picture and its encoded bytes (kept intact so lightbox/copy/drag
-    /// always work; current-frame entries are protected from eviction).
     Decoding { image: Image, bytes: Arc<[u8]>, size: Option<[u32; 2]>, weight: usize, last_used: u64, last_frame: u64 },
-    /// Its encoded bytes only: let go of its decoded CPU pixels (`rest` / LRU).
-    /// The next ask decodes them again, with no fetch.
     Held { bytes: Arc<[u8]>, size: Option<[u32; 2]>, last_used: u64 },
     Failed(String),
 }
 
-/// Where a site's favicon stands (`site-icon.tsx`'s `loading | loaded | failed`).
 pub enum SiteIcon {
     Loading,
     Loaded(Pixels),
     Failed,
 }
 
-/// Where pictures are fetched from: the live server's file reads and the web.
 #[derive(Clone)]
 struct Fetches {
     files: FileFetch,
     web: WebFetch,
 }
 
-/// Whether markdown can fetch pictures yet. A window draws a restored session from its saved
-/// copy before it connects, so images wait for the host's waker and fetches; the worker starts
-/// with the first image asked for, and a new fetch (a reconnect, another server) or waker
-/// starts a new one, the old one finishing what it was asked first.
 type ReadWork = (Source, f32, f32);
 type ReadPool = Arc<Mutex<(VecDeque<ReadWork>, usize)>>;
 
 enum Enqueue {
-    /// Fetcher has no waker or fetch callback yet; leave slot absent so it retries once wired.
     Unready,
     Queued,
     Failed,
@@ -104,7 +81,6 @@ impl Default for Fetcher {
 enum FetcherEvent {
     Waker(Waker),
     Fetch(Fetches),
-    /// An image asked for a fetch.
     Start(ReadPool),
 }
 
@@ -133,8 +109,6 @@ struct Landed {
 
 type FetchedEntry = (Source, Result<Landed, String>);
 
-/// The pictures markdown in replies shows, shared by every reply's view (`Rc`, so a view's
-/// closures can hold it).
 #[derive(Default)]
 pub struct MdStore {
     fetcher: RefCell<Fetcher>,
@@ -142,15 +116,11 @@ pub struct MdStore {
     tick: Cell<u64>,
     frame: Cell<u64>,
     slots: RefCell<HashMap<Source, Slot>>,
-    /// What the readers fetched, already decoding (or a failure), waiting for the view.
     fetched: Arc<Mutex<Vec<FetchedEntry>>>,
-    /// A fetch or decode finished since the host last polled: the view must run again.
     landed: Arc<AtomicBool>,
-    /// Counts fetches and decodes that finished, for the rows that draw pictures to rebuild.
     version: Arc<AtomicU64>,
 }
 
-/// Image extensions Desktop reads (`runtime/server/image.ts`).
 const IMAGE_TYPES: [&str; 9] = ["png", "jpeg", "jpg", "gif", "webp", "svg", "avif", "bmp", "ico"];
 
 impl MdStore {
@@ -159,16 +129,12 @@ impl MdStore {
         self.changed();
     }
 
-    /// Where files and web pictures come from (the live server, the web); without them every
-    /// image shows its alt text and every link its globe. Pictures that failed are asked for
-    /// again, as the new server may have them.
     pub fn set_fetch(&self, files: FileFetch, web: WebFetch) {
         self.send(FetcherEvent::Fetch(Fetches { files, web }));
         self.slots.borrow_mut().retain(|_, slot| !matches!(slot, Slot::Failed(_)));
         self.changed();
     }
 
-    /// Rows that showed alt text while pictures couldn't be fetched build again.
     fn changed(&self) {
         self.version.fetch_add(1, Ordering::AcqRel);
         self.landed.store(true, Ordering::Release);
@@ -179,12 +145,10 @@ impl MdStore {
         *fetcher = step(std::mem::take(&mut *fetcher), event);
     }
 
-    /// Changes whenever a picture lands or decodes: a memoized row that draws pictures keys on it.
     pub fn version(&self) -> u64 {
         self.version.load(Ordering::Acquire)
     }
 
-    /// Whether a picture landed since the last call; the host's `poll` returns it.
     pub fn poll(&self) -> bool {
         self.landed.swap(false, Ordering::AcqRel)
     }
@@ -200,20 +164,15 @@ impl MdStore {
         self.frame.set(next);
     }
 
-    /// The picture for markdown image `src` in a reply of a session in `directory`, once it is
-    /// fetching or decoding; `None` when there is none to show (an unknown type, a failed read).
     pub fn image(&self, directory: Option<&str>, src: &str) -> Option<Image> {
         self.get(image_source(directory, src)?, MD_MAX_PT)
     }
 
-    /// Full-resolution image decoded on demand for the lightbox viewer without entering the
-    /// markdown thumbnail LRU cache.
     pub(super) fn image_full(&self, directory: Option<&str>, src: &str) -> Option<Image> {
         let bytes = self.bytes(directory, src)?;
         Some(self.cache()?.load(bytes))
     }
 
-    /// Header natural dimensions of markdown image `src`, if known.
     pub(super) fn natural_size(&self, directory: Option<&str>, src: &str) -> Option<[u32; 2]> {
         match self.slots.borrow().get(&image_source(directory, src)?)? {
             Slot::Decoding { size, .. } | Slot::Held { size, .. } => *size,
@@ -238,7 +197,6 @@ impl MdStore {
         }
     }
 
-    /// Markdown image `src`'s encoded bytes, once they've landed.
     pub fn bytes(&self, directory: Option<&str>, src: &str) -> Option<Arc<[u8]>> {
         match self.slots.borrow().get(&image_source(directory, src)?)? {
             Slot::Decoding { bytes, .. } | Slot::Held { bytes, .. } => Some(bytes.clone()),
@@ -246,18 +204,12 @@ impl MdStore {
         }
     }
 
-    /// The favicon to draw before a link to `url`, once it has decoded: Google's favicon
-    /// service for a public host, as Desktop asks; `None` for GitHub (its mark), private and
-    /// local hosts, and until it loads.
     pub fn favicon(&self, url: &str) -> Option<Pixels> {
         let host = favicon_host(url)?;
         let image = self.get(Source::Web(format!("https://www.google.com/s2/favicons?domain={}&sz=32", encode(&host))), FAVICON_MAX_PT)?;
         (image.is_ready() && image.error().is_none() && image.size().is_some_and(|[w, _]| w > 0)).then(|| image.pixels().clone())
     }
 
-    /// Site `host`'s own favicon, as the Sources experiment's site icons ask the site for it
-    /// (`site-icon.tsx`: `https://<host>/favicon.ico`), and where it stands. A favicon that failed
-    /// stays failed until the fetches change, so later tiles of its host show the letter at once.
     pub fn site_icon(&self, host: &str) -> SiteIcon {
         let source = Source::Web(format!("https://{host}/favicon.ico"));
         let image = self.get(source.clone(), FAVICON_MAX_PT);
@@ -266,7 +218,6 @@ impl MdStore {
         }
         match image {
             Some(image) if image.is_ready() => match (image.error(), image.size()) {
-                // As Desktop checks `naturalWidth > 0`.
                 (None, Some([w, h])) if w > 0 && h > 0 => SiteIcon::Loaded(image.pixels().clone()),
                 _ => SiteIcon::Failed,
             },
@@ -307,7 +258,6 @@ impl MdStore {
         None
     }
 
-    /// Drops all decoded CPU pixels, keeping encoded bytes within `MD_BYTES_BUDGET`.
     pub fn rest(&self) {
         self.land();
         for slot in self.slots.borrow_mut().values_mut() {
@@ -323,8 +273,6 @@ impl MdStore {
         self.trim_pinned(pixel_budget, bytes_budget, None);
     }
 
-    /// Enforces LRU budgets on decoded CPU pixels and retained encoded bytes, never evicting
-    /// `pin` or entries touched in the current render frame.
     fn trim_pinned(&self, pixel_budget: usize, bytes_budget: usize, pin: Option<&Source>) {
         let mut slots = self.slots.borrow_mut();
         let mut pixels: usize = slots
@@ -375,7 +323,6 @@ impl MdStore {
         }
     }
 
-    /// Takes what the readers fetched: each picture already decoding.
     fn land(&self) {
         let fetched = std::mem::take(&mut *self.fetched.lock().unwrap_or_else(|e| e.into_inner()));
         if fetched.is_empty() {
@@ -411,8 +358,6 @@ impl MdStore {
         self.cache.borrow().clone()
     }
 
-    /// Queues `source` into a bounded worker pool (`MAX_READERS` concurrent fetches/decodes) so
-    /// replies with dozens of markdown images never spike RAM with unbounded parallel reads.
     fn enqueue(&self, source: Source, max_pt: f32, scale: f32) -> Enqueue {
         let state = match &*self.fetcher.borrow() {
             Fetcher::Running { fetch, waker, pool } => Some((fetch.clone(), waker.clone(), Some(pool.clone()))),
@@ -498,9 +443,6 @@ impl MdStore {
     }
 }
 
-/// What image `src` reads: a public web URL as is; a verified local path (or `file:` URL)
-/// through the server, in its own directory when absolute, else in the session's. Refuses raw
-/// UNC/device paths and non-public web URLs before enqueuing any zero-click fetch.
 fn image_source(directory: Option<&str>, src: &str) -> Option<Source> {
     let raw = src.trim();
     if raw.is_empty() || browser_policy::is_raw_unc_href(raw) {
@@ -522,7 +464,6 @@ fn image_source(directory: Option<&str>, src: &str) -> Option<Source> {
                 return None;
             }
             let path = format!("/{path}");
-            // `file:///C:/x` names a drive.
             if path.len() > 3 && path.as_bytes()[2] == b':' { path[1..].to_owned() } else { path }
         }
         None => value,
@@ -547,8 +488,6 @@ fn image_source(directory: Option<&str>, src: &str) -> Option<Source> {
     Some(Source::File { directory: directory?.to_owned(), path })
 }
 
-/// The host to ask a favicon for: a public name, not GitHub's (it keeps its mark), nor a
-/// reserved, local, credentialed, or private one (`publicFaviconHost`, `privateFaviconSuffix`).
 fn favicon_host(url: &str) -> Option<String> {
     if !browser_policy::is_public_http_url(url) {
         return None;
@@ -569,7 +508,6 @@ fn favicon_host(url: &str) -> Option<String> {
         && (2..=63).contains(&tld.len())
         && tld.chars().all(|c| c.is_ascii_lowercase())
         && labels.iter().all(|l| !l.is_empty() && l.len() <= 63 && !l.starts_with('-') && !l.ends_with('-') && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'));
-    // Desktop asks with the URL's host, port included.
     public.then(|| authority.to_ascii_lowercase())
 }
 
@@ -594,17 +532,12 @@ fn decode(s: &str) -> Option<String> {
     String::from_utf8(out).ok().filter(|p| !p.chars().any(char::is_control) && !p.starts_with("//"))
 }
 
-/// What a reply's markdown needs to show pictures: the store and the session's directory.
 #[derive(Clone)]
 pub struct MdMedia {
     pub store: Rc<MdStore>,
     pub directory: Option<Rc<str>>,
-    /// The image the viewer shows now (its matched id), so its place in the reply holds empty
-    /// while it flies.
     pub viewing: Option<String>,
     pub flight: rune::Spring,
-    /// The message the markdown is, whose items follow an image's in its right-click menu.
     pub message: Option<Rc<str>>,
-    /// Where the markdown shows (its row's key), which scopes its images' shared-element ids.
     pub scope: Option<Rc<str>>,
 }

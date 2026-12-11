@@ -1,5 +1,3 @@
-//! Native status view shown in `ui.officePages` / `ui.officeSheet` while the standalone
-//! `opencode-office-engine` downloads, verifies, starts, or reports a retryable fault.
 
 use opencode_ui::palette::Pal;
 use rune::{El, TextStyle, Tx, col, el, row, text};
@@ -10,7 +8,6 @@ const TITLE: TextStyle = TextStyle::new(13.0, 500.0).lh(20.0);
 const SUBTITLE: TextStyle = TextStyle::new(12.0, 400.0).lh(18.0);
 const BUTTON: TextStyle = TextStyle::new(12.0, 500.0).lh(18.0);
 
-/// Renders the lazy office engine status (download progress bar, verifying, starting, or fault + Retry).
 pub fn view<H: 'static>(p: &Pal, status: &EngineStatus) -> El {
     let mut body = col().key("office-engine-status").role("status").w_full().grow(1.0).min_h(0.0).padding(24.0).gap(12.0).center().fill(p.layer1);
 

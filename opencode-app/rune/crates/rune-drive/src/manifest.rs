@@ -1,25 +1,18 @@
-//! The drive manifest `OPENCODE_DRIVE` names: `$DRIVE_REGISTRY_DIR/<name>.json`.
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use serde_json::Value;
 
-/// Where the UI endpoint listens and how the app is drawn.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Manifest {
-    /// The UI endpoint's loopback address (`endpoints.ui`).
     pub ui: SocketAddr,
-    /// The viewport in points (`viewport.cols` by `viewport.rows`), 1280 by 800 when absent.
     pub size: (f32, f32),
-    /// Device pixels per point (`display.scale`), 2 when absent.
     pub scale: f32,
-    /// The system appearance (`display.theme`, `dark` or `light`), dark when absent.
     pub dark: bool,
 }
 
 impl Manifest {
-    /// The manifest `OPENCODE_DRIVE` names, or `None` when it is unset or empty.
     pub fn from_env() -> Option<Result<Manifest, String>> {
         let name = std::env::var_os("OPENCODE_DRIVE").and_then(|name| name.into_string().ok()).filter(|name| !name.is_empty())?;
         Some(resolve(&name))
@@ -69,7 +62,6 @@ fn decode(contents: &str) -> Result<Manifest, String> {
     })
 }
 
-/// `ws://127.0.0.1:<port>` only.
 fn endpoint(value: &str) -> Option<SocketAddr> {
     let port = value.strip_prefix("ws://127.0.0.1:")?.trim_end_matches('/');
     port.parse::<u16>().ok().map(|port| SocketAddr::from(([127, 0, 0, 1], port)))

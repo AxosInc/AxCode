@@ -1,7 +1,3 @@
-//! The terminal as a side panel (Desktop's terminal plugin, `renderer.tsx`): one tab per
-//! terminal of the session in the side region's shared strip, grouped so the view stays mounted
-//! between them; key and IME dispatch to the terminal that has the keyboard, and the server's
-//! `pty.*` events.
 
 use opencode_kit::persistent_pty::parse_persistent_pty_info;
 use opencode_ui::keymap::Bind;
@@ -14,11 +10,8 @@ use crate::{
     rename,
 };
 
-/// Every terminal tab's key starts so: `terminal:{pty id}`.
 pub const PLUGIN: &str = "terminal";
 
-/// A terminal's label (`TerminalTabLabel`): Desktop's prompt glyph, then its title, at most 160
-/// wide; a double-click on the title or the label's own menu renames it in a field over it.
 pub fn tab_label<H: TerminalSurfaceHost + 'static>(
     s: &H,
     p: &Pal,
@@ -36,14 +29,10 @@ pub fn tab_label<H: TerminalSurfaceHost + 'static>(
         .center_y()
         .min_w(0.0)
         .on_secondary_press(move |s: &mut H, press: PointerPress, tx: &mut Tx| rename::menu(s, &menu_id, press, tx))
-        // At the strip's narrowest the glyph gives way with the title, each by its share of
-        // their width, as Desktop's `<Icon>` and `truncate` span shrink in their flex row: a
-        // 72-wide tab shows a dot and "C…".
         .child(icon(&grid::TERMINAL_ICON, 16.0).shrink().min_w(0.0).color(if active { p.icon } else { p.icon_muted }))
         .child(
             text(title.to_owned())
                 .key("terminal-tab-title")
-                // `terminal-tab-title` is tabular too (`tabs.css:313`).
                 .font(TAB_UI)
                 .color(if active { p.text } else { p.muted })
                 .truncate()
@@ -51,14 +40,11 @@ pub fn tab_label<H: TerminalSurfaceHost + 'static>(
                 .shrink()
                 .opacity(if field.is_some() { 0.0 } else { 1.0 })
                 .on_double_press_tx(move |s: &mut H, tx: &mut Tx| rename::start(s, &rename_id, rename::Source::Pointer, tx))
-                // The title takes the press for its double-click, so it carries the tab's drag too:
-                // the whole tab drags, as Desktop's does.
                 .on_drag(move |s: &mut H, d: &mut Drag, tx: &mut Tx| s.side_tab_gesture(&drag_key, &drag_title, true, shown, d, tx)),
         )
         .children(field)
 }
 
-/// Terminal `id` of session `sid` filling a pane `size` big, at `scale` device pixels a point.
 pub fn surface<H: TerminalSurfaceHost + 'static>(
     s: &H,
     p: &Pal,
@@ -74,7 +60,6 @@ pub fn surface<H: TerminalSurfaceHost + 'static>(
     grid::render_terminal_pane(s, p, &ws_key, Some(id), size, scale, focused && !s.is_composer_focused(), shown)
 }
 
-/// A selected terminal tab selects its terminal, and takes the keyboard unless restored.
 pub fn on_focus(host: &mut dyn TerminalSurfaceHost, session_id: &str, tab_id: &str, restored: bool) {
     let wk = ops::terminal_workspace_key_for_session(host, session_id);
     persist::ensure_terminal_workspace_hydrated(host, &wk);
@@ -99,20 +84,14 @@ pub fn poll_panel(host: &mut dyn TerminalSurfaceHost, tx: &mut Tx) -> bool {
 }
 
 pub fn key_terminal(host: &mut dyn TerminalSurfaceHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    // The terminal has the keys only while keyboard focus is on its viewport (which a click, a
-    // toggle or Tab puts there): anywhere else, Tab, F6 and typing are that control's, so the
-    // keyboard is never trapped in the shell.
     if tx.focused() != Some(grid::SCREEN_KEY) {
         return false;
     }
     let Some((wk, id)) = terminal_focus(host) else { return false };
     host.speech_terminal_key(&wk, &id);
 
-    // ⌘W closes the terminal (Desktop's scoped `terminal.close`); the strip's tab keys stay the strip's.
     if Bind::TabClose.matches_tx(ev, tx) {
         host.close_side_tab(&panel_key(&id), tx);
-        // The keyboard stays somewhere: on the terminal the pane shows next, else back in the
-        // prompt, as Desktop's composer takes focus when its terminal closes.
         let h: &dyn TerminalSurfaceHost = &*host;
         match terminal_focus(h).filter(|(_, next)| h.side_tab_visible(&panel_key(next))) {
             Some(_) => tx.focus(grid::SCREEN_KEY, tx.focus_visible()),
@@ -171,8 +150,6 @@ pub fn ime_terminal(host: &mut dyn TerminalSurfaceHost, ime: &Ime) -> bool {
     consumed
 }
 
-/// The terminal that has the keyboard: the one the focused pane shows, while that pane is on
-/// screen and the composer isn't focused.
 pub fn terminal_focus(host: &dyn TerminalSurfaceHost) -> Option<(String, String)> {
     if !host.is_side_focused() || host.is_composer_focused() {
         return None;
@@ -183,20 +160,14 @@ pub fn terminal_focus(host: &dyn TerminalSurfaceHost) -> Option<(String, String)
     Some((ops::terminal_workspace_key_for_session(host, sid), id.to_owned()))
 }
 
-/// A terminal asked for (a toggle, a new tab, a plugin's open) before the server listed its
-/// session (`ops::waits_for_folder`). It's done once the session is listed, while the page
-/// still shows that session; the newest ask replaces an older one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Asked {
     Toggle { session: String },
     Create { session: String, pane: Option<PaneTarget> },
     Open { session: String, new_tab: bool },
-    /// A terminal when the session has none (the narrow window's Terminal view).
     First { session: String },
 }
 
-/// Does the terminal asked for while its session wasn't listed, now that it is; forgets it
-/// when the page moved to another session.
 pub fn poll_asked(host: &mut dyn TerminalSurfaceHost, tx: &mut Tx) -> bool {
     let Some(asked) = host.terminal().asked.clone() else { return false };
     let (Asked::Toggle { session } | Asked::Create { session, .. } | Asked::Open { session, .. } | Asked::First { session }) = &asked;
@@ -217,8 +188,6 @@ pub fn poll_asked(host: &mut dyn TerminalSurfaceHost, tx: &mut Tx) -> bool {
     true
 }
 
-/// Starts the routed session's first terminal when it has none and this window may (the narrow
-/// window's Terminal view); with its terminals still being listed, once they are.
 pub fn first_terminal(host: &mut dyn TerminalSurfaceHost, tx: &mut Tx) {
     let Some(sid) = host.active_session_id().map(str::to_owned) else { return };
     let wk = ops::terminal_workspace_key_for_session(host, &sid);
@@ -235,8 +204,6 @@ pub fn first_terminal(host: &mut dyn TerminalSurfaceHost, tx: &mut Tx) {
     }
 }
 
-/// Starts a terminal in the routed session and opens its tab, in `pane` or beside its other
-/// terminals (Desktop's `create`).
 pub fn create_terminal_tab(host: &mut dyn TerminalSurfaceHost, pane: Option<PaneTarget>, tx: &mut Tx) {
     let Some(sid) = host.active_session_id().map(str::to_owned) else { return };
     if ops::waits_for_folder(host, &sid) {
@@ -245,12 +212,10 @@ pub fn create_terminal_tab(host: &mut dyn TerminalSurfaceHost, pane: Option<Pane
     }
     let wk = ops::terminal_workspace_key_for_session(host, &sid);
     persist::ensure_terminal_workspace_hydrated(host, &wk);
-    // Its number comes from the terminals it has: asked again when the server has listed them.
     if calls::listing(host, &wk) {
         host.terminal_mut().asked = Some(Asked::Create { session: sid, pane });
         return;
     }
-    // On a live server its tab shows when the server has started it (`calls::After::Pane`).
     let after = calls::After::Pane { session: sid.clone(), pane };
     let Some(id) = ops::new_terminal_in(host, &wk, after) else { return };
     let key = panel_key(&id);
@@ -258,8 +223,6 @@ pub fn create_terminal_tab(host: &mut dyn TerminalSurfaceHost, pane: Option<Pane
     ops::focus_terminal_surface(host);
 }
 
-/// `terminal.toggle` (⌃`): a new terminal when the session has none; its active terminal's
-/// pane hides while that tab shows; otherwise the tab opens and shows.
 pub fn toggle_terminal(host: &mut dyn TerminalSurfaceHost, tx: &mut Tx) {
     let Some(sid) = host.active_session_id().map(str::to_owned) else { return };
     if ops::waits_for_folder(host, &sid) {
@@ -268,7 +231,6 @@ pub fn toggle_terminal(host: &mut dyn TerminalSurfaceHost, tx: &mut Tx) {
     }
     let wk = ops::terminal_workspace_key_for_session(host, &sid);
     persist::ensure_terminal_workspace_hydrated(host, &wk);
-    // Whether it has a terminal to show isn't known yet: asked again when the server has listed them.
     if calls::listing(host, &wk) {
         host.terminal_mut().asked = Some(Asked::Toggle { session: sid });
         return;
@@ -290,11 +252,9 @@ pub fn toggle_terminal(host: &mut dyn TerminalSurfaceHost, tx: &mut Tx) {
     ops::focus_terminal_surface(host);
 }
 
-/// Handles server SSE `persistent-pty.*`, `pty.exited`, and `pty.updated` events (`packages/schema/src/pty.ts`).
 pub fn apply_pty_event(host: &mut dyn TerminalSurfaceHost, ty: &str, data: &Value) -> bool {
     let terminal = if data["terminal"].is_object() { &data["terminal"] } else { &data["properties"]["terminal"] };
     match ty {
-        // Another client's terminal joins the session's strip at the end.
         "persistent-pty.added" => {
             let Some(info) = parse_persistent_pty_info(terminal) else { return false };
             let wk = ops::terminal_workspace_key_for_session(host, &info.session_id);
@@ -391,7 +351,6 @@ pub(crate) fn remove_exited_pty(host: &mut dyn TerminalSurfaceHost, pty_id: &str
         }
     }
 
-    // An exited terminal's tab leaves the strip with the panel's listing (it's transient).
     if removed {
         persist::queue_terminal_save(host);
     }

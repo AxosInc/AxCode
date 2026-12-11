@@ -1,16 +1,9 @@
-//! The document behind a CSV or TSV preview. Drawing and Find must read the same decoded
-//! cells: a quote escaped as `""` is one visible character, not two hits in the file source.
-//! Mirrors `gui-plugins/src/file/artifact.ts::parseDelimited`. The first retained row is the
-//! header; empty lines are omitted, but a row of empty fields separated by a delimiter is real.
 
 use std::ops::Range;
 
-const ROW_LIMIT: usize = 1_000; // Includes the header, as in official.
-// Rows virtualize vertically. Until columns virtualize too, leave very wide sheets in the
-// source viewer instead of building thousands of off-screen cells for a single visible row.
+const ROW_LIMIT: usize = 1_000;
 const COLUMN_LIMIT: usize = 128;
 
-/// The scroll key is scoped to both the session and the open file, never the basename alone.
 pub fn scroll_key(sid: &str, path: &str) -> String {
     format!("file-table-{sid}-{path}-scroll")
 }
@@ -23,16 +16,11 @@ pub fn cell_key(row: usize, column: usize) -> String {
     format!("tc-{row}-{column}")
 }
 
-/// Sparse rows in document order. Empty trailing cells in shorter rows need no storage.
-/// All offsets refer to the decoded UTF-8 buffer, never to the original CSV markup.
 pub struct Table {
     text: String,
     cells: Vec<Range<usize>>,
     rows: Vec<Range<usize>>,
-    /// Intrinsic column widths in character units, capped at the upstream 40ch. Calculated
-    /// when the read lands, not when scrolling or when a search result changes.
     widths: Vec<u8>,
-    /// One SEARCH slab row per displayed cell, including embedded newlines in that cell.
     slab: opencode_search::SlabFind,
     pub columns: usize,
     pub total_rows: usize,
@@ -104,7 +92,6 @@ impl Table {
                 field_has_text = false;
                 continue;
             }
-            // Past the display limit keep just the parser state and count, not the cell text.
             if table.total_rows < ROW_LIMIT {
                 table.text.push(ch);
             }
@@ -159,7 +146,6 @@ impl Table {
         (at < cells.end).then_some(at)
     }
 
-    /// Drawing, tooltips and copying use the full cell value rather than the ellipsized text.
     pub fn cell(&self, row: usize, column: usize) -> Option<&str> {
         let range = self.rows.get(row)?;
         let at = range.start.checked_add(column)?;
@@ -169,8 +155,6 @@ impl Table {
         Some(&self.text[self.cells[at].clone()])
     }
 
-    /// SEARCH's unit is a visible cell. Matches cannot cross from one cell to the next, even
-    /// though the backing text happens to be contiguous. Coordinates survive scrolling.
     pub fn labels(&self) -> impl Iterator<Item = ((usize, usize), &str)> {
         self.rows.iter().enumerate().flat_map(move |(row, cells)| {
             cells.clone().enumerate().map(move |(column, at)| ((row, column), &self.text[self.cells[at].clone()]))

@@ -1,9 +1,3 @@
-//! Explicit per-session `experimental.browser` v4 attachment state machine
-//! (`packages/gui-plugins/src/browser/{machine,pane-machine,model}.ts`, `#63500` `PRE-08`).
-//!
-//! All attachment phases, backoff timers, in-flight command tracking, and `PRE-08` retries on
-//! `plugin.updated` / `server.connected` flow through [`AttachMachine::step`], which returns
-//! [`AttachEffect`]s for the caller to execute.
 
 use std::collections::{BTreeSet, VecDeque};
 use std::time::Duration;
@@ -15,150 +9,89 @@ use super::types::{
     STREAM_CAPABILITY, new_connection_id,
 };
 
-/// Hard cap on concurrent in-flight commands per attached session.
 pub const MAX_IN_FLIGHT_COMMANDS: usize = 16;
-/// Bounded ring of completed/cancelled `requestID`s rejected on replay.
 const MAX_RECENT_REQUESTS: usize = 256;
-/// Minimum interval before an SSE-triggered retry (`plugin.updated` / `session.moved`) runs again.
 const MIN_EVENT_RETRY_INTERVAL: Duration = Duration::from_millis(1_000);
-/// How often, and for how long, the plugin list is asked while a Location the server has only
-/// just started loads its plugins (`pane.ts`, opencode#65720): ten seconds outlasts a server
-/// that starts every open project at once, as after an update.
 const PLUGINS_POLL: Duration = Duration::from_millis(100);
 const PLUGINS_WAIT: Duration = Duration::from_secs(10);
 
-/// Where the wait for a Location's plugins stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PluginsPoll {
-    /// The plugin list was asked for; its answer is on its way.
     Asked,
-    /// It listed no plugin; it is asked again at `next_at`.
     Waiting { next_at: Instant },
 }
 
-/// Why a session is blocked from automatic re-attach until an explicit wake event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BlockReason {
-    /// Another desktop window replaced this attachment (`output: "replaced"`), until the person
-    /// comes to the session here again or no desktop holds it.
     Replaced,
-    /// Server reported `SessionNotFoundError`; wait for `session.created` or session refresh.
     Missing,
-    /// Remote server without engine-enforced proxy isolation (`Ready.remote_proxy == false`).
     RemoteUnproxied,
 }
 
-/// Explicit lifecycle state of one session's `experimental.browser` v4 attachment.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum AttachState {
     #[default]
     Idle,
-    /// Held `POST /api/rpc/experimental.browser/attach` is in flight waiting for SSE `attached` v4.
     Connecting {
         attempt: u64,
         connection_id: String,
         failures: u32,
         deadline: Instant,
-        /// True if `PluginUpdated` arrived while this attempt was already in flight, so an
-        /// immediately following `AttachOutcome::Unavailable` retries right away instead of
-        /// missing the `PRE-08` wake signal.
         plugin_updated: bool,
-        /// True for the attach that follows the wait for the Location's plugins
-        /// (`AttachState::Loading`): a server that still refuses has no browser.
         after_load: bool,
     },
-    /// The server refused a first attach with `rpc.unavailable`. A Location it has only just
-    /// started lists no plugin until its plugins have loaded, the browser's among them, so the
-    /// plugin list is asked until it names one, for at most ten seconds; then one more attach
-    /// decides (`pane.ts`, opencode#65720). Still connecting, as far as anything else can tell.
     Loading {
         attempt: u64,
         failures: u32,
         until: Instant,
         poll: PluginsPoll,
     },
-    /// Server completed permission grant and emitted `attached` v4; commands and state sync run.
     Attached {
         attempt: u64,
         connection_id: String,
         capabilities: Vec<String>,
-        /// True once a prewarmed binary WebSocket stream owns this attachment's liveness
-        /// (`packages/gui-plugins/src/browser/pane.ts:460-465`).
         stream_active: bool,
         in_flight: BTreeSet<String>,
         recent: VecDeque<String>,
         published_hash: Option<u64>,
     },
-    /// Transient disconnect or timeout; waiting until `next_at` to retry.
     Backoff {
         attempt: u64,
         failures: u32,
         next_at: Instant,
     },
-    /// Server returned `rpc.unavailable` (browser plugin not loaded/enabled yet; `PRE-08` `#63500`).
-    /// Retries immediately on `PluginUpdated` or `ServerConnected`.
     Unavailable,
-    /// Server lacks `experimental.browser` v4 (`404`/`405`/`501`/`rpc.not_found`/incompatible v).
-    /// Keeps `rune_mcp` fallback active; re-probed on `ServerConnected` or `PluginUpdated`.
     Unsupported,
-    /// Blocked until an explicit wake (`SessionCreated`, `Take`, `Released`, or engine capability update).
     Blocked { reason: BlockReason },
-    /// Final disposed state for a closed/deleted session.
     Closed,
 }
 
-/// Events fed into [`AttachMachine::step`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AttachEvent {
-    /// Session is active/open and eligible to attach (local or proxied remote).
     EnsureAttached,
-    /// Remote server cannot safely attach because the running engine lacks `remote_proxy`.
     RequireRemoteProxy,
-    /// SSE stream opened or reconnected (`server.connected`, `#63500`).
     ServerConnected,
-    /// Server emitted `plugin.updated` (`#63500` `PRE-08`): re-probe `Unavailable`/`Unsupported`.
     PluginUpdated,
-    /// Server emitted an SSE `rpc.experimental.browser.control` frame.
     Control { frame: ControlFrame },
-    /// Held `attach` HTTP request ended with `outcome`.
     AttachEnded { attempt: u64, outcome: AttachOutcome },
-    /// Prewarmed binary WebSocket stream connected and now owns attachment liveness (`pane.ts:460`).
     StreamActivated { attempt: u64 },
-    /// Liveness-owning binary WebSocket stream ended (`pane.ts:472`, `network.ts:154-165`).
     StreamEnded { attempt: u64, replaced: bool, reason: String },
-    /// The plugin list asked for by `AttachEffect::ListPlugins` answered: `any` when it names a
-    /// plugin (a failed request names none).
     PluginsListed { attempt: u64, any: bool },
-    /// A timer tick at `now` (`Connecting` deadline or `Backoff` expiry).
     Tick,
-    /// One command completed or was cancelled locally.
     CommandFinished { request_id: String },
-    /// Local tab inventory hash changed; publish if attached and hash differs.
     StateChanged { hash: u64 },
-    /// Server finished creating a previously missing session (`session.created`).
     SessionCreated,
-    /// Session moved directory (`session.moved`): tear down and re-attach under the new location.
     SessionMoved,
-    /// The person came to the session in this window (its route, a prompt, opening its browser),
-    /// so one another window took comes back here (`machine.ts` `session.wake` with `takes`,
-    /// opencode#65969). Focus, a press, a key and an agent's edges are no such event: taking
-    /// the session would fail the commands an agent has in flight in the window that holds it.
     Take,
-    /// No desktop holds the session's browser any more: the window that took it let it go
-    /// (`machine.ts` `session.released`).
     Released,
-    /// Session deleted or window disposed.
     Dispose,
 }
 
-/// Side effects returned by [`AttachMachine::step`] for the driver to execute.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AttachEffect {
     StartAttach { attempt: u64, connection_id: String },
-    /// Ask the session's Location for its plugins and answer with `AttachEvent::PluginsListed`.
     ListPlugins { attempt: u64 },
     AbortAttach { attempt: u64 },
-    /// Activates negotiated tunnel transport (`tunnel.ws.v1` prewarm or legacy) on `attached`.
     ActivateTunnel { attempt: u64, connection_id: String, capabilities: Vec<String> },
     SendState { connection_id: String },
     FetchCommand { connection_id: String, request_id: String },
@@ -168,16 +101,12 @@ pub enum AttachEffect {
     SetMcpSuppressed { suppressed: bool },
 }
 
-/// Explicit per-session `experimental.browser` v4 attachment state machine.
 #[derive(Clone, Debug, Default)]
 pub struct AttachMachine {
     pub state: AttachState,
     next_attempt: u64,
     last_attach_at: Option<Instant>,
     rapid_retries: u32,
-    /// True once this session has attached on a modern server; keeps local `rune_mcp` `browser_*`
-    /// suppressed across transient `Backoff`/`Connecting` reconnects until `Unsupported` or
-    /// `Unavailable` proves the server no longer serves `experimental.browser`.
     ever_attached: bool,
 }
 
@@ -190,13 +119,6 @@ impl AttachMachine {
         matches!(self.state, AttachState::Attached { .. })
     }
 
-    /// Whether local `rune_mcp` `browser_*` / `browser_cdp` tools must stay suppressed for this
-    /// session: true while attached (`Attached`), held by another desktop window
-    /// (`Blocked::Replaced`), or in short transient reconnect (`Connecting`/`Loading`/`Backoff`
-    /// after a prior attach with `failures <= 2`). Unattached sessions (`Idle`, cold
-    /// `Connecting`/`Loading`/`Backoff`, `Unsupported`, `Unavailable`, `Blocked::Missing`,
-    /// `Closed`) return `false` so they fall back to legacy `browser_*` instead of getting zero
-    /// browser tools.
     pub fn suppresses_local_mcp(&self) -> bool {
         match self.state {
             AttachState::Attached { .. }
@@ -218,13 +140,10 @@ impl AttachMachine {
         matches!(self.state, AttachState::Connecting { .. })
     }
 
-    /// True once `experimental.browser` v4 is live and `rune_mcp` should suppress `browser_*`.
     pub fn should_suppress_mcp(&self) -> bool {
         self.is_attached()
     }
 
-    /// True when the prompt gate has nothing left to wait for (already attached, in backoff, or
-    /// will not attach; matches official `packages/gui-plugins/src/browser/machine.ts:507-509`).
     pub fn prompt_gate_settled(&self) -> bool {
         matches!(
             self.state,
@@ -302,8 +221,6 @@ impl AttachMachine {
                 _ => Vec::new(),
             },
             AttachEvent::ServerConnected => match &self.state {
-                // Re-attach if SSE just (re)connected while still awaiting the `attached` frame
-                // or while parked in Idle/Unavailable/Unsupported/Backoff (`#63500` PRE-08).
                 AttachState::Idle
                 | AttachState::Connecting { .. }
                 | AttachState::Loading { .. }
@@ -313,8 +230,6 @@ impl AttachMachine {
                 _ => Vec::new(),
             },
             AttachEvent::PluginUpdated => match &mut self.state {
-                // PRE-08 (#63500): retry when server plugins finish loading, throttled so repeated
-                // `plugin.updated` SSE events cannot spin at 0 ms.
                 AttachState::Connecting { plugin_updated, .. } => {
                     *plugin_updated = true;
                     Vec::new()
@@ -331,15 +246,11 @@ impl AttachMachine {
                 }
                 _ => Vec::new(),
             },
-            // Only these lift `Replaced`: the other window may be long closed, and a block
-            // nothing lifts leaves the session without a browser for as long as the app runs.
             AttachEvent::Take | AttachEvent::Released => match &self.state {
                 AttachState::Blocked { reason: BlockReason::Replaced } => self.start_attach(now),
                 _ => Vec::new(),
             },
             AttachEvent::SessionMoved => match &self.state {
-                // Keep RemoteUnproxied / Replaced / Missing sticky across session moves so a
-                // remote server cannot break fail-closed blocking via SSE `session.moved`.
                 AttachState::Blocked { .. } => Vec::new(),
                 _ => self.start_attach_throttled(now),
             },
@@ -410,8 +321,6 @@ impl AttachMachine {
         self.start_attach_as(now, failures, false)
     }
 
-    /// The plugin list answered while the Location's plugins load (`AttachState::Loading`): once
-    /// it names a plugin, or the wait is over, one more attach decides; else it is asked again.
     fn handle_plugins_listed(&mut self, attempt: u64, any: bool, now: Instant) -> Vec<AttachEffect> {
         let AttachState::Loading { attempt: cur, failures, until, poll } = &mut self.state else {
             return Vec::new();
@@ -526,9 +435,6 @@ impl AttachMachine {
         now: Instant,
         from_stream: bool,
     ) -> Vec<AttachEffect> {
-        // Once a prewarmed binary WebSocket owns attachment liveness, a reverse-proxy idle
-        // timeout or drop on the silent HTTP attach request must not tear down the attachment:
-        // the WebSocket's own outcome (`StreamEnded`) governs it (`pane.ts:460-465`).
         if !from_stream
             && matches!(
                 &self.state,
@@ -547,7 +453,6 @@ impl AttachMachine {
             }
             _ => (false, false, 0, false, Vec::new()),
         };
-        // A first refusal while connecting: the Location may still be loading its plugins.
         let first_refusal = matches!(self.state, AttachState::Connecting { after_load: false, .. });
         if !matches_attempt {
             return Vec::new();
@@ -565,14 +470,9 @@ impl AttachMachine {
                 }
             }
             AttachOutcome::Unavailable if saw_plugin_update => {
-                // `plugin.updated` arrived while this cold attach was in flight (`PRE-08`):
-                // retry via throttled path so repeated rapid events cannot spin at 0 ms.
                 effects.extend(self.start_attach_throttled(now));
                 return effects;
             }
-            // A Location still loading its plugins has no browser RPC to call yet, so only one
-            // that lists its plugins and still refuses has no browser (`pane.ts`, opencode#65720).
-            // An attachment the server accepted and then dropped stays dropped.
             AttachOutcome::Unavailable if first_refusal => {
                 self.state = AttachState::Loading {
                     attempt,
@@ -601,8 +501,6 @@ impl AttachMachine {
                 }
             }
             AttachOutcome::Closed | AttachOutcome::Transport(_) => {
-                // Keep `ever_attached` sticky across transient Backoff/Connecting so reconnect
-                // glitches never re-advertise raw `browser_cdp` on a modern server.
                 let failures = prev_failures.saturating_add(1);
                 let delay = backoff_delay(failures);
                 let next_at = now + delay;

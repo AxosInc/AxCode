@@ -1,5 +1,3 @@
-//! Session revert and fork operations on [`Server`] (`packages/app/src/session/{revert,fork}.ts`,
-//! `packages/app/src/composer/submit.ts`).
 
 use std::time::Duration;
 
@@ -9,14 +7,10 @@ use crate::client::{Prompt, Server, encode_component, export_filename};
 use crate::model::{self, Delivery, ModelRef, Pending, SessionInfo};
 use crate::wire_error::{WireError, WireKind};
 
-/// `REVERT_TIMEOUT_MS = 30_000` (`packages/app/src/session/revert.ts`).
 const REVERT_TIMEOUT: Duration = Duration::from_secs(30);
-/// `FORK_TIMEOUT_MS = 30_000` (`packages/app/src/session/fork.ts`).
 const FORK_TIMEOUT: Duration = Duration::from_secs(30);
 
 impl Server {
-    /// Runs `command` in the session's directory; the server reports it as `shell.*` events.
-    /// Blocks until the command finishes (`packages/app/src/composer/submit.ts`), with no 15 s cap.
     pub fn shell(&self, session: &str, id: Option<&str>, command: &str) -> Result<(), WireError> {
         let mut body = serde_json::json!({ "command": command });
         if let Some(id) = id {
@@ -25,79 +19,59 @@ impl Server {
         self.write_raw("POST", &format!("/api/session/{session}/shell"), Some(body.to_string().into_bytes()), None).map(|_| ())
     }
 
-    /// `session.update` with a title: the body is `{"title": …}` and nothing else.
-    /// An empty title asks the server to regenerate the title with a model call (90 s timeout,
-    /// `packages/app/src/session/commands/regenerate-title-machine.ts:4`).
     pub fn rename_session(&self, session: &str, title: &str) -> Result<(), WireError> {
         let timeout = if title.is_empty() { Duration::from_secs(90) } else { Duration::from_secs(15) };
         self.write_within("PATCH", &format!("/api/session/{session}"), Some(serde_json::json!({ "title": title })), timeout).map(|_| ())
     }
 
-    /// `worktree.remove`: deletes the worktree `directory` of `project`, waiting up to 60 s when
-    /// non-forced (`WORKSPACE_DELETE_TIMEOUT_MS`) or 120 s when forced (`WORKSPACE_REMOVE_TIMEOUT_MS`).
     pub fn remove_worktree_force(&self, project: &str, directory: &str, force: bool) -> Result<(), WireError> {
         let body = serde_json::json!({ "projectID": project, "directory": directory, "force": force });
         let timeout = Duration::from_secs(if force { 120 } else { 60 });
         self.write_within("DELETE", "/api/worktree", Some(body), timeout).map(|_| ())
     }
 
-    /// Marks `session` read up to `idle` (`POST /api/session/:id/view`, Desktop's `session.view`).
     pub fn view(&self, session: &str, idle: i64) -> Result<(), WireError> {
         self.write("POST", &format!("/api/session/{session}/view"), Some(serde_json::json!({ "idle": idle }))).map(|_| ())
     }
 
-    /// Replaces `session`'s metadata (`PATCH /api/session/:id` with `{ metadata }`).
     pub fn set_metadata(&self, session: &str, metadata: Value) -> Result<(), WireError> {
         self.write("PATCH", &format!("/api/session/{session}"), Some(serde_json::json!({ "metadata": metadata }))).map(|_| ())
     }
 
-    /// Archives `session` (`PATCH /api/session/:id` with `{ archived: true }`, Desktop's `session.update`).
     pub fn archive(&self, session: &str) -> Result<(), WireError> {
         self.write("PATCH", &format!("/api/session/{session}"), Some(serde_json::json!({ "archived": true }))).map(|_| ())
     }
 
-    /// Brings `session` back from the archive (`PATCH /api/session/:id` with `{ archived: false }`).
     pub fn unarchive(&self, session: &str) -> Result<(), WireError> {
         self.write("PATCH", &format!("/api/session/{session}"), Some(serde_json::json!({ "archived": false }))).map(|_| ())
     }
 
-    /// Waits for `session`'s active run to settle (`POST /api/experimental/session/:id/wait`).
     pub fn wait(&self, session: &str) -> Result<(), WireError> {
         self.write_within("POST", &format!("/api/experimental/session/{session}/wait"), None, REVERT_TIMEOUT).map(|_| ())
     }
 
-    /// Moves `session` to `directory` (`POST /api/session/:id/move`), waiting up to 30 s
-    /// (Desktop's `WORKSPACE_MOVE_TIMEOUT_MS`).
     pub fn move_session(&self, session: &str, directory: &str) -> Result<(), WireError> {
         self.write_within("POST", &format!("/api/session/{session}/move"), Some(serde_json::json!({ "directory": directory })), Duration::from_secs(30)).map(|_| ())
     }
 
-    /// Stages a revert at `message` (`POST /api/session/:id/revert/stage`).
     pub fn revert_stage(&self, session: &str, message: &str) -> Result<Value, WireError> {
         self.write_within("POST", &format!("/api/session/{session}/revert/stage"), Some(serde_json::json!({ "messageID": message })), REVERT_TIMEOUT)
     }
 
-    /// Desktop's rewind sequence: `interrupt`, `wait`, then `revert/stage` at `message`.
     pub fn revert_to(&self, session: &str, message: &str) -> Result<Value, WireError> {
         self.interrupt(session)?;
         self.wait(session)?;
         self.revert_stage(session, message)
     }
 
-    /// Clears a staged revert (`DELETE /api/session/:id/revert`), restoring reverted messages.
     pub fn revert_clear(&self, session: &str) -> Result<(), WireError> {
         self.write_within("DELETE", &format!("/api/session/{session}/revert"), None, REVERT_TIMEOUT).map(|_| ())
     }
 
-    /// Commits a staged revert (`POST /api/session/:id/revert/commit`).
     pub fn revert_commit(&self, session: &str) -> Result<(), WireError> {
         self.write_within("POST", &format!("/api/session/{session}/revert/commit"), None, REVERT_TIMEOUT).map(|_| ())
     }
 
-    /// Desktop's take-back of an unanswered prompt after Stop (`session/revert.ts:293-304`): `wait`,
-    /// since the interrupt is acknowledged before the run settles and staging a busy session
-    /// fails; `revert/stage` at `message` with `files: false`, since the model called no tool
-    /// and any file that changed meanwhile is the user's own edit; then `revert/commit`.
     pub fn take_back(&self, session: &str, message: &str) -> Result<(), WireError> {
         self.wait(session)?;
         let stage = serde_json::json!({ "messageID": message, "files": false });
@@ -105,8 +79,6 @@ impl Server {
         self.revert_commit(session)
     }
 
-    /// Pre-work for sending `prompt` from a staged revert (`composer/submit.ts`): switches agent,
-    /// commits the staged revert, and switches model synchronously on the session lane.
     pub(crate) fn prepare_from_revert(&self, session: &str, prompt: &Prompt) -> Result<(), WireError> {
         if prompt.delivery != Some(Delivery::Queue)
             && let Some(agent) = &prompt.agent
@@ -122,8 +94,6 @@ impl Server {
         Ok(())
     }
 
-    /// Sends `prompt` from a staged revert (`composer/submit.ts`): switches agent, commits the
-    /// staged revert, switches model, then sends the prompt or command.
     pub fn send_from_revert(&self, session: &str, prompt: &Prompt) -> Result<Option<String>, WireError> {
         self.prepare_from_revert(session, prompt)?;
         if prompt.command.is_some() {
@@ -134,9 +104,6 @@ impl Server {
         Ok(v["data"]["id"].as_str().map(str::to_owned))
     }
 
-    /// `session.compact` (`packages/app/src/session/commands/use-session-commands.tsx:256-261`,
-    /// `packages/client/src/solid/data.ts:1948-1972`): switches to the selected composer `model`
-    /// first when present, then asks the server to summarize the session with client-minted `id`.
     pub fn compact(&self, session: &str, id: &str, model: Option<&ModelRef>) -> Result<(), WireError> {
         if let Some(m) = model {
             self.switch_model(session, m)?;
@@ -149,11 +116,6 @@ impl Server {
         self.write("POST", &format!("/api/session/{session}/compact"), Some(body)).map(|_| ())
     }
 
-    /// What Desktop's Export saves: `{ info, messages }`, the messages oldest first in pages of
-    /// 200, with the file name it gives it. Shrinks page `limit` (`200 -> 50 -> 10 -> 1`, raising
-    /// the single-message inline budget to `SINGLE_MESSAGE_INLINE_LIMIT` at `limit == 1`) when a
-    /// screenshot-heavy page exceeds `MESSAGE_INLINE_LIMIT` (32 MiB), without sending
-    /// `X-OpenCode-Capabilities: experimental-media-uri` so exports stay self-contained.
     pub fn export_session(&self, session: &str) -> Result<(String, String), WireError> {
         let v = self.get_json(&format!("/api/session/{session}"), None, Duration::from_secs(60)).map(|(v, _)| v)?;
         let info = v.get("data").unwrap_or(&v).clone();
@@ -162,7 +124,6 @@ impl Server {
         loop {
             let mut page_limit: usize = 200;
             let (path, mut page) = loop {
-                // A cursor carries its order; the server refuses both together.
                 let path = match &cursor {
                     Some(c) => format!("/api/session/{session}/message?limit={page_limit}&cursor={}", encode_component(c)),
                     None => format!("/api/session/{session}/message?limit={page_limit}&order=asc"),
@@ -194,7 +155,6 @@ impl Server {
         Ok((name, json))
     }
 
-    /// Forks `session` before `before` (`POST /api/session/:id/fork`).
     pub fn fork_session(&self, session: &str, before: Option<&str>) -> Result<SessionInfo, WireError> {
         let body = match before {
             Some(id) => serde_json::json!({ "before": id }),
@@ -206,18 +166,12 @@ impl Server {
         if info.id.is_empty() { Err(WireError::new("POST", &path, WireKind::Shape("no session in the reply".into()))) } else { Ok(info) }
     }
 
-    /// Replies to structured form `form` in `session` (`POST /api/session/:id/form/:form/reply`).
-    /// For global MCP elicitations (`session == "global"`), attaches `x-opencode-directory`
-    /// with percent-encoded `directory` (`packages/client/src/solid/data.ts:2320-2352`).
     pub fn reply_form_in(&self, session: &str, form: &str, answer: Value, directory: Option<&str>) -> Result<(), WireError> {
         let path = format!("/api/session/{session}/form/{form}/reply");
         let body = serde_json::json!({ "answer": answer }).to_string().into_bytes();
         self.write_form("POST", &path, Some(&body), session, directory)
     }
 
-    /// Cancels structured form `form` in `session` (`DELETE /api/session/:id/form/:form`).
-    /// For global MCP elicitations (`session == "global"`), attaches `x-opencode-directory`
-    /// (`packages/client/src/solid/data.ts:2320-2352`).
     pub fn cancel_form_in(&self, session: &str, form: &str, directory: Option<&str>) -> Result<(), WireError> {
         let path = format!("/api/session/{session}/form/{form}");
         self.write_form("DELETE", &path, None, session, directory)
@@ -239,8 +193,6 @@ impl Server {
         answer.json(method, path).map(|_| ())
     }
 
-    /// Open global forms (such as MCP elicitations with `sessionID == "global"`) for `directory`
-    /// (`GET /api/form?location[directory]=…`, `packages/client/src/solid/data.ts:2320-2352`).
     pub fn pending_global_forms(&self, directory: Option<&str>) -> Result<Vec<Pending>, WireError> {
         let path = format!("/api/form{}", crate::integration::location_query(directory));
         let v = self.get(&path)?;
@@ -269,4 +221,3 @@ impl Server {
             .collect())
     }
 }
-

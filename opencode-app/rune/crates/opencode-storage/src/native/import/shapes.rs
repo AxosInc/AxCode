@@ -1,7 +1,3 @@
-//! Every file shape Rune kept before the database, and the rows each becomes. Each mapping is
-//! lossless: a file the rows can't give back exactly (checked by rebuilding it from them) is also
-//! kept verbatim under `state("rune.legacy", <file>)`, as are the shared files whose keys several
-//! derived rows mix (`tabs.json`, `ui.json`, `servers.json`, `home.json`).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -13,11 +9,9 @@ use serde_json::{Map, Value, json};
 use super::ImportConfig;
 use crate::model::{OutboxRow, WindowFrame};
 
-/// One row to import (`INSERT … ON CONFLICT DO NOTHING`: an existing row wins).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Row {
     State { name: String, key: String, value: String },
-    /// Decoded text; long strings become chunks as it's written.
     Doc { key: String, value: String },
     Window { id: String, frame: WindowFrame },
     Plugin { id: String, enabled: bool },
@@ -25,19 +19,16 @@ pub enum Row {
     Outbox(Box<OutboxRow>),
 }
 
-/// The files a set of rows came from: removable together, once every row verified.
 #[derive(Debug, Default)]
 pub struct Source {
     pub paths: Vec<PathBuf>,
     pub rows: Vec<Row>,
-    /// Attachment bytes the rows reference, by id.
     pub blobs: Vec<(String, Vec<u8>)>,
 }
 
 #[derive(Debug, Default)]
 pub struct Plan {
     pub sources: Vec<Source>,
-    /// Files that couldn't be read or parsed: never imported, never removed.
     pub unreadable: Vec<PathBuf>,
 }
 
@@ -49,7 +40,6 @@ impl Plan {
 
 const SHARED: [&str; 6] = ["opencode.settings.dat", "tabs.json", "ui.json", "servers.json", "home.json", "opencode.global.dat"];
 
-/// Plain files: `(file, namespace, key)`, the whole file as the value.
 const PLAIN: [(&str, &str, &str); 7] = [
     ("model-prefs.json", "opencode.global.dat", "model"),
     ("settings-models.json", "opencode.global.dat", "settings-v2.models.providers"),
@@ -60,8 +50,6 @@ const PLAIN: [(&str, &str, &str); 7] = [
     ("storybook.json", "rune.dev", "storybook"),
 ];
 
-/// The legacy files in `dir` (one directory read, plus `plugins-state\` and the updater's
-/// markers when present). Empty means nothing to import.
 pub fn scan(cfg: &ImportConfig) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = std::fs::read_dir(&cfg.dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file() && is_legacy_name(p)).collect();
     found.extend(std::fs::read_dir(cfg.dir.join("plugins-state")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")));
@@ -72,7 +60,6 @@ pub fn scan(cfg: &ImportConfig) -> Vec<PathBuf> {
     found
 }
 
-/// Which group a legacy file belongs to.
 pub fn group_of(cfg: &ImportConfig, p: &Path) -> Option<super::ImportGroup> {
     use super::ImportGroup as G;
     if p.parent().and_then(Path::file_name).is_some_and(|d| d == "plugins-state") {
@@ -108,7 +95,6 @@ struct Read {
     value: Value,
 }
 
-/// Builds every row from `files`.
 pub fn plan(cfg: &ImportConfig, files: &[PathBuf]) -> Plan {
     let mut plan = Plan::default();
     let mut read: BTreeMap<String, Read> = BTreeMap::new();
@@ -131,7 +117,6 @@ pub fn plan(cfg: &ImportConfig, files: &[PathBuf]) -> Plan {
             None => plan.unreadable.push(path.clone()),
         }
     }
-    // The windows an older build's per-window outbox journal may be named after.
     let mut windows: Vec<String> = read.keys().filter_map(|n| n.strip_prefix("opencode.window.")?.strip_suffix(".dat").map(str::to_owned)).collect();
     if let Some(s) = read.get(SHARED[0]) {
         windows.extend(s.value["windowIds"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_owned)));
@@ -187,9 +172,6 @@ fn one(r: &Read, row: Row) -> Source {
     Source { paths: vec![r.path.clone()], rows: vec![row], blobs: Vec::new() }
 }
 
-/// The files every window shared: the window list, the app-wide keys (MS-1's
-/// `migration::global`, with `home.json`'s selection, collapsed and hidden servers), and, for a
-/// profile from before windows had files, its first window (`migration::window`, `first`).
 fn shared(cfg: &ImportConfig, read: &mut BTreeMap<String, Read>) -> Source {
     let mut take = |n: &str| read.remove(n);
     let (settings, tabs, ui, servers, home, global_dat) = (take(SHARED[0]), take(SHARED[1]), take(SHARED[2]), take(SHARED[3]), take(SHARED[4]), take(SHARED[5]));
@@ -228,8 +210,6 @@ fn shared(cfg: &ImportConfig, read: &mut BTreeMap<String, Read>) -> Source {
     }
     let first_has_tabs = [tabs_v, ui_v].into_iter().flatten().any(|v| v.as_object().is_some_and(|m| m.keys().any(|k| opencode_servers::migration::is_server_url(k))));
     if !has_ids && first_has_tabs {
-        // A profile from before windows had files: its first window takes the shared lists. The
-        // id comes from the files, so a second run makes the same window, not another.
         let id = format!("legacy-{}", &crate::chunk::blob_id(format!("{}\n{}", tabs.as_ref().map_or("", |r| &r.raw), ui.as_ref().map_or("", |r| &r.raw)).as_bytes())[..12]);
         let doc = window::migrate(&window::Legacy { file: None, first: true, tabs_json: tabs_v, ui_json: ui_v }, &cfg.context);
         source.rows.extend(window_rows(&crate::window_namespace(&id), &doc));
@@ -242,7 +222,6 @@ fn file_name(p: &Path) -> String {
     p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// A window's document as rows: one `state` row per key, and each draft its own document.
 fn window_rows(ns: &str, doc: &Value) -> Vec<Row> {
     let mut rows = Vec::new();
     for (k, v) in doc.as_object().into_iter().flatten() {
@@ -258,8 +237,6 @@ fn window_rows(ns: &str, doc: &Value) -> Vec<Row> {
     rows
 }
 
-/// `opencode.window.<id>.dat`: migrated once from the per-server shape (MS-1's
-/// `migration::window`), then split.
 fn window_file(cfg: &ImportConfig, name: &str, r: &Read) -> Source {
     let ns = name.to_owned();
     let doc = if window::is_legacy(Some(&r.value)) { window::migrate(&window::Legacy { file: Some(&r.value), first: false, tabs_json: None, ui_json: None }, &cfg.context) } else { r.value.clone() };
@@ -291,8 +268,6 @@ fn open_in(r: &Read) -> Source {
     }
 }
 
-/// `plugins-state.json`: the disabled plugins become `plugin` rows, the trusted libraries
-/// `plugin_trust` rows.
 fn plugins_state(r: &Read) -> Source {
     let mut source = paths_of(r);
     let disabled: Vec<String> = r.value["disabled"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_owned)).collect();
@@ -319,8 +294,6 @@ fn plugins_state(r: &Read) -> Source {
     source
 }
 
-/// `terminals.json` (`{ server: { directory: workspace } }`): one row per workspace, keyed
-/// `workspace:<server>:<base64url(directory)>`.
 fn terminals(r: &Read) -> Source {
     let mut source = paths_of(r);
     let mut rebuilt = Map::new();
@@ -341,7 +314,6 @@ pub fn terminal_key(server: &str, dir: &str) -> String {
     format!("workspace:{server}:{}", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(dir))
 }
 
-/// `plugins-state/<id>.json`: each plugin store value (JSON text) its own row in `plugin.<id>`.
 fn plugin_store(path: &Path) -> Option<Source> {
     let raw = std::fs::read_to_string(path).ok()?;
     let value: Value = serde_json::from_str(&raw).ok()?;
@@ -360,7 +332,6 @@ fn plugin_store(path: &Path) -> Option<Source> {
     Some(source)
 }
 
-/// The updater's `ready` (the staged version) and `rollout-bucket` markers.
 fn marker(path: &Path) -> Option<Source> {
     let raw = std::fs::read_to_string(path).ok()?;
     let text = raw.trim();

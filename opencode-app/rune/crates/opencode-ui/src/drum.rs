@@ -1,12 +1,3 @@
-//! Linear-masked vertical word drum: new text rises from below, old text exits through the
-//! top, both at 100% opacity, softened strictly by a tight `clip_fade_linear` window whose
-//! vertical ramps live in `WORD_PAD` (3 pt above and below the line box) and whose trailing
-//! horizontal ramp lives in `EDGE_X` (12 pt trailing padding).
-//!
-//! Width springs directly to the new text's width on the same frame the reel starts rolling
-//! (`SLIDE` + `width_leads`). The reel runs on an interruptible `Live<[f32; 2]>` track so
-//! server-driven updates animate smoothly even on `Commit::Unprompted` and carry velocity when
-//! interrupted mid-flight.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -74,15 +65,11 @@ thread_local! {
     static DRUMS: RefCell<Store> = RefCell::new(Store::default());
 }
 
-/// True when `old` and `new` share a non-empty prefix relation (e.g. `" file"` <-> `" files"`,
-/// `" search"` <-> `" searches"`, `"a.rs"` -> `"a.rs, b.rs"`) so the face updates in place
-/// and the trailing edge uncovers/covers the added letters instead of rolling the whole word.
 fn prefix_related(old: &str, new: &str) -> bool {
     let (a, b) = (old.trim(), new.trim());
     !a.is_empty() && !b.is_empty() && (a.starts_with(b) || b.starts_with(a))
 }
 
-/// Linear-masked vertical word drum builder.
 type FaceFn<'a> = &'a dyn Fn(&str, bool) -> El;
 
 pub struct Drum<'a> {
@@ -114,40 +101,31 @@ impl<'a> Drum<'a> {
         }
     }
 
-    /// Leading gap (points) inside the cell that opens and closes smoothly with the drum
-    /// (e.g. `8.0` for a heading beside "Thinking").
     pub fn lead(mut self, px: f32) -> Self {
         self.lead = px.max(0.0);
         self
     }
 
-    /// Optional delay (seconds) before the reel starts rolling (e.g. `HEADING_STAGGER`).
     pub fn delay(mut self, secs: f32) -> Self {
         self.delay = secs.max(0.0);
         self
     }
 
-    /// When true, prefix-related changes (`"file"` -> `"files"`) update the current face in
-    /// place so only the slot width glides and the trailing linear edge uncovers the new letters.
     pub fn extend(mut self, on: bool) -> Self {
         self.extend = on;
         self
     }
 
-    /// Allow the drum slot to shrink below its natural text width (e.g. long thought headings
-    /// that truncate with a trailing fade when the row is narrow).
     pub fn shrink(mut self, on: bool) -> Self {
         self.shrink = on;
         self
     }
 
-    /// Land changes immediately with no roll (Reduce Motion).
     pub fn reduced(mut self, on: bool) -> Self {
         self.reduced = on;
         self
     }
 
-    /// Custom face renderer `|words, is_current| -> El` (e.g. shimmering status labels).
     pub fn face(mut self, f: &'a dyn Fn(&str, bool) -> El) -> Self {
         self.face = Some(f);
         self
@@ -162,9 +140,6 @@ impl<'a> Drum<'a> {
             rune::text::measure(&self.text, &[], self.font, None).0
         };
         let content_w = if self.text.is_empty() { 0.0 } else { self.lead + text_w };
-        // Rune uses border-box sizing: include pl(1) + pr(EDGE_X) in the box width so
-        // ml(-1) + mr(-EDGE_X) yield an exact layout advance of `content_w` and the trailing
-        // linear fade ramp sits 100% outside settled text.
         let slot_w = content_w + 1.0 + EDGE_X;
 
         let (faces, target, base, reel) = DRUMS.with(|cell| {
@@ -186,7 +161,6 @@ impl<'a> Drum<'a> {
                 let _ = next.reel.snap([0.0, 0.0]);
             } else if next.text != self.text {
                 if self.extend && prefix_related(&next.text, &self.text) {
-                    // Prefix-related change: update current face in place, width glides smoothly.
                     next.text = self.text.clone();
                     if let Some(last) = next.faces.iter_mut().find(|(p, _)| *p == next.target) {
                         last.1 = self.text.clone();
@@ -194,7 +168,6 @@ impl<'a> Drum<'a> {
                         next.faces.push((next.target, self.text.clone()));
                     }
                 } else {
-                    // Replace in place: roll vertically up through the linear mask.
                     next.target += 1;
                     next.text = self.text.clone();
                     next.faces.push((next.target, self.text.clone()));

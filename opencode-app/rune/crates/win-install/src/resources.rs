@@ -1,14 +1,6 @@
-//! The resources a Windows executable carries, for build scripts: its icon (Explorer, the
-//! taskbar, Alt+Tab, a pinned shortcut), its version information (Properties › Details, the
-//! uninstall entry's size and version) and its manifest (common controls 6 for task dialogs,
-//! `asInvoker`, so Windows never guesses a setup wants an administrator).
-//!
-//! Call [`embed`] from `build.rs` when `CARGO_CFG_TARGET_OS` is `windows`; it compiles with the
-//! Windows SDK's `rc.exe`.
 
 use std::path::Path;
 
-/// What one executable embeds.
 pub struct Resources<'a> {
     icon: &'a Path,
     manifest: &'a Path,
@@ -19,13 +11,10 @@ pub struct Resources<'a> {
 }
 
 impl<'a> Resources<'a> {
-    /// `icon` is an `.ico` holding every size the shell asks for; `manifest` the application
-    /// manifest; `file_name` the executable's name; `version` the build's version string.
     pub fn new(icon: &'a Path, manifest: &'a Path, file_name: &'a str, version: &'a str) -> Self {
         Resources { icon, manifest, description: "", product: "", file_name, version }
     }
 
-    /// The file's description (Task Manager's name for it) and the product it belongs to.
     pub fn names(mut self, description: &'a str, product: &'a str) -> Self {
         self.description = description;
         self.product = product;
@@ -33,7 +22,6 @@ impl<'a> Resources<'a> {
     }
 }
 
-/// Compiles the resources into the executable being built.
 pub fn embed(r: &Resources) -> Result<(), String> {
     println!("cargo:rerun-if-changed={}", r.icon.display());
     println!("cargo:rerun-if-changed={}", r.manifest.display());
@@ -43,15 +31,6 @@ pub fn embed(r: &Resources) -> Result<(), String> {
     res.compile().map_err(|e| format!("windows resources: {e}"))
 }
 
-/// Compiles the icon and version information (Properties > Details) into the library being built;
-/// Windows reads the application manifest from the exe.
-///
-/// The icon is the windows': a window's icons load from the module its window code is linked
-/// into (`rune::set_app_icon_resource`: winit's `Icon::from_resource` passes that module's own
-/// handle to `LoadImageW`), which is the library when the app is one. The exe's icon alone leaves
-/// every window without one: the taskbar then draws the exe's icon, and Alt+Tab, which asks only
-/// the window, the system's default program icon. `icon` is the exe's `.ico`, under the same
-/// resource id (1).
 pub fn embed_library(icon: &Path, file_name: &str, version_text: &str, description: &str, product: &str) -> Result<(), String> {
     println!("cargo:rerun-if-changed={}", icon.display());
     let mut res = winresource::WindowsResource::new();
@@ -74,8 +53,6 @@ fn version(res: &mut winresource::WindowsResource, file_name: &str, version: &st
         .set_version_info(winresource::VersionInfo::PRODUCTVERSION, packed);
 }
 
-/// `major.minor.patch.build` packed for `VS_FIXEDFILEINFO`: `1.2.3` is 1.2.3.0, and a preview's
-/// trailing number is its build (`0.0.0-dev-42` is 0.0.0.42, `0.0.0-pr-12-7` is 0.0.0.7).
 pub fn pack(version: &str) -> u64 {
     let (core, pre) = version.split_once('-').unwrap_or((version, ""));
     let mut parts = core.split('.').map(|p| p.parse::<u16>().unwrap_or(0));

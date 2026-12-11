@@ -1,4 +1,3 @@
-//! Virtualized single-file viewer [`CodeViewer`], sharing [`CodeLook`] and syntax highlighting with [`DiffViewer`](crate::DiffViewer).
 
 use std::ops::Range;
 use std::rc::Rc;
@@ -46,13 +45,11 @@ impl<S: 'static> CodeViewer<S> {
         }
     }
 
-    /// Line comments on the file (`enableLineSelection`, `enableGutterUtility`, annotations).
     pub fn notes(mut self, notes: Rc<dyn LineNotes<S>>) -> Self {
         self.notes = Some(notes);
         self
     }
 
-    /// Optional view/row build instrumentation hooks.
     pub fn trace(mut self, hooks: TraceHooks) -> Self {
         self.trace = Some(hooks);
         self
@@ -81,9 +78,6 @@ impl<S: 'static> CodeViewer<S> {
         let count = st.line_count();
         let key_get = self.get.clone();
         let inner = Rc::new(Inner { look, pal: *p, v: self });
-        // Pierre's file starts at its first line (`--diffs-gap-block: 0`, session-ui
-        // `pierre/index.ts:329`), and Desktop's file tab leaves 160 px of the panel under the last
-        // (`gui-plugins/src/file/view.tsx:480`, `pb-40`).
         let bar = crate::scroll_bar(p);
         let pad_r = crate::scroll_gutter(&bar, &scroll_key, &format!("{scroll_key}/rows"));
         let mut list = col()
@@ -133,7 +127,6 @@ fn non_text_view(st: &CodeDocState, look: &CodeLook, p: &Pal, root_key: &str) ->
                 .center()
                 .child(text(opencode_i18n::t!("rune.file.loading")).font(look.label).color(look.muted)),
         ),
-        // A read that failed says so, and why, rather than "not found" (`files::FilePayload::Failed`).
         Content::Failed { what, why } => Some(
             col()
                 .key(root_key.to_owned())
@@ -190,7 +183,6 @@ fn wrap_scroll(root_key: String, scroll_key: String, wrap: bool, p: &Pal, bar: r
         .min_h(0.0)
         .scroll(ScrollSpec { stick_bottom: false });
     let scroll = if wrap { scroll } else { scroll.scroll_xy().scroll_edge_fade(EDGE_FADE) }.child(list).scroll_bar_styled(bar);
-    // The rows on `background-stronger`, the panel's own background under them.
     col().key(root_key).w_full().grow(1.0).min_h(0.0).fill(p.bg_base).child(scroll)
 }
 
@@ -202,8 +194,6 @@ fn row_matches_hash(st: &CodeDocState, n: u32) -> u64 {
 }
 
 fn gutter_base(l: &CodeLook, st: &CodeDocState, n: u32, fill: Color, num_color: Color) -> El {
-    // Pierre's number cell, as a diff's: 2ch in, at least 3ch, 1ch after
-    // (`--opencode-diffs-number-inset`, session-ui `pierre/index.ts:270-272`).
     let mut gutter = row()
         .key("gutter")
         .w(l.number_w(st.digits()))
@@ -213,7 +203,6 @@ fn gutter_base(l: &CodeLook, st: &CodeDocState, n: u32, fill: Color, num_color: 
         .justify_end()
         .items_start()
         .child(text(n.to_string()).font(l.mono).color(num_color));
-    // Unwrapped, the numbers hold to the left edge over the code scrolling under them.
     if !st.wrap() {
         gutter = gutter.fill(fill).sticky_left(0.0);
     }
@@ -248,18 +237,11 @@ struct Inner<S> {
 }
 
 impl<S: 'static> Inner<S> {
-    /// Line `n` as the keyboard and a screen reader meet it: the view's one Tab stop is the
-    /// cursor's line, Up and Down move it (`CodeDocState::line_key`), each line says its number
-    /// and its code, and Return or C opens a comment on it, as the `+` does under the pointer.
-    /// No ring in the viewer (`packages/session-ui/src/components/file.css`): the keyboard's line
-    /// shows as the pointer's does, by its fill.
     fn line_stop(&self, st: &CodeDocState, n: u32, cursor: bool, el: El) -> El {
         let label = opencode_i18n::t!("rune.a11y.diff.line", line = n, code = st.line(n).unwrap_or("").trim());
         let get_mut = self.v.get_mut.clone();
         let notes = self.v.notes.clone();
         let path = st.path().to_owned();
-        // File viewer takes focus on click for keyboard scroll/commenting and draws no ring,
-        // without being a Tab stop (`packages/session-ui/src/components/file.tsx:904`, `opencode#65785`).
         let _ = cursor;
         el.focusable(true)
             .tab_index(-1)
@@ -275,9 +257,6 @@ impl<S: 'static> Inner<S> {
                     return true;
                 }
                 let st = get_mut(s);
-                // A line focused by a press is not the cursor's line yet, so it is not the viewer's
-                // Tab stop: Tab would leave from the old cursor line's place (Shift+Tab from a
-                // pressed line 2 landed on line 1). The cursor comes here first, then the key again.
                 if ev.key == rune::Key::Tab && st.cursor != n {
                     st.cursor = n;
                     tx.send_key(ev.clone());
@@ -308,14 +287,10 @@ impl<S: 'static> Inner<S> {
         {
             (t.row)(&format!("{}-scroll", self.v.key), n);
         }
-        // A commented line shows as selected (`[data-comment-selected]`, session-ui
-        // `pierre/index.ts:180-196`).
-        // Rows build as they lay out, from the state then: the comments are read here.
         let notes_version = self.v.notes.as_ref().map_or(0, |notes| notes.version(s, st.path()));
         let commented = self.v.notes.as_ref().is_some_and(|notes| notes.commented(s, st.path(), Side::New, n));
         let selected = st.selection().is_some_and(|sel| sel.contains(n)) || commented;
         let quiet = self.v.notes.as_ref().is_some_and(|notes| notes.plus_quiet(s));
-        // Find lights rows by what each holds, so a key rebuilds only rows whose matches moved.
         let matches = row_matches_hash(st, n);
         let lid = st.line_id(n);
         let hl_hash = st.highlight_hash(n);
@@ -437,7 +412,6 @@ impl<S: 'static> Inner<S> {
             .fill(fill)
             .role("listitem")
             .child(gutter)
-            // The pointer's click, not a control: the keyboard selects and comments by the line's row.
             .child(code_col);
         if let Some(notes) = self.v.notes.as_ref().filter(|_| !quiet) {
             let notes = notes.clone();
@@ -446,8 +420,6 @@ impl<S: 'static> Inner<S> {
                 notes.plus(s, &path, None, n, tx);
             }));
         }
-        // A selected line keeps its fill under the pointer, as session-ui sets it outright; and
-        // a line redrawn under a still pointer has lost its hover until it moves.
         if selected || quiet {
             return line;
         }
@@ -455,7 +427,6 @@ impl<S: 'static> Inner<S> {
     }
 }
 
-/// A file view's selected lines as a comment's (a file's lines have no side).
 fn file_range(sel: FileLineSelection) -> LineRange {
     LineRange { start: sel.start, end: sel.end, side: None, end_side: None }
 }

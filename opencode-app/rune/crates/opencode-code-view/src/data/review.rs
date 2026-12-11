@@ -1,5 +1,3 @@
-//! Review panel data model: server & fixture diff loading, off-main-thread patch parsing,
-//! depth-first directory-first path sorting (`review/kinds.ts`), and file filtering.
 
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
@@ -10,7 +8,6 @@ use rune_kit::diff::{DiffMode, FileDiff, FileStatus, parse};
 use rune_kit::{FileNode, FileTree, TreeModel};
 use serde_json::Value;
 
-/// A diff's file path as the folder's: the one `normalize_path`, owned by `opencode-search`.
 pub use opencode_search::file_rank::normalize_path;
 
 use crate::{DiffDocState, ExpandMode, PreparedDiffDoc};
@@ -40,7 +37,6 @@ impl ChangeMode {
         }
     }
 
-    /// The contract's name for it (`DiffSource`).
     pub fn name(self) -> &'static str {
         match self {
             Self::Git => "git",
@@ -59,7 +55,6 @@ impl ChangeMode {
     }
 }
 
-/// Percent-encodes a query parameter value or path segment (RFC 3986 unreserved characters kept).
 pub fn encode_uri_component(s: &str) -> String {
     s.bytes()
         .map(|b| match b {
@@ -75,8 +70,6 @@ pub struct ReviewFileMeta {
     pub status: FileStatus,
     pub additions: u32,
     pub deletions: u32,
-    /// Its place in the server's list, the order the narrow Changes view keeps (`mobile.tsx`
-    /// passes `review.diffs()` unsorted; only the wide tree sorts).
     pub listed: usize,
 }
 
@@ -117,15 +110,12 @@ pub struct FetchedDiffs {
     pub server_base: String,
     pub mode: ChangeMode,
     pub revision: u64,
-    /// The prepared diff state, or why it couldn't be read.
     pub changes: Result<PreparedReview, WireError>,
     pub branch_current: Option<String>,
     pub branch_default: Option<String>,
     pub no_git: bool,
 }
 
-/// The counted rows and the previewable files are different sets: Git returns one `dir/` row
-/// for an untracked folder, not every file below it (`review/model.ts`, `untracked: "folders"`).
 pub struct ChangeList {
     pub files: Vec<FileDiff>,
     pub meta: Vec<ReviewFileMeta>,
@@ -152,7 +142,6 @@ impl ChangeList {
 }
 
 
-/// Depth-first file order with directories before sibling files (`review/kinds.ts::sortReviewPaths`).
 pub fn sort_review_paths(paths: &[String]) -> Vec<String> {
     #[derive(Clone)]
     struct Node {
@@ -224,7 +213,6 @@ pub fn filter_review_files(paths: &[String], query: &str) -> Vec<String> {
         .collect()
 }
 
-/// Parses one `FileDiff.Info` JSON entry from `/api/vcs/diff` or `/api/session/:id/diff`.
 pub fn parse_diff_entry(v: &Value) -> Option<FileDiff> {
     let raw_file = v["file"].as_str()?;
     let file = normalize_path(raw_file);
@@ -248,8 +236,6 @@ pub fn parse_diff_entry(v: &Value) -> Option<FileDiff> {
         let full = format!("--- {old_hdr}\n+++ {new_hdr}\n{patch}");
         parse(&full).into_iter().next()
     } else {
-        // Any file header rune-kit reads: git's, or the `Index:` and `===` lines jsdiff writes
-        // before its `---`/`+++` (the server's hg and capped patches, a tool's edit).
         parse(patch).into_iter().next()
     };
 
@@ -283,13 +269,8 @@ pub fn parse_diff_entry(v: &Value) -> Option<FileDiff> {
     Some(FileDiff::between(old_p, new_p, "", ""))
 }
 
-/// Unchanged lines kept around each change when a whole-file patch folds, as Desktop's review
-/// splits one (`hunkContext` in session-ui's `session-diff.ts`).
 const REVIEW_CONTEXT: u32 = 4;
 
-/// Whether the patch comes from a producer that writes full context (a git header, or jsdiff's
-/// `---`/`+++` lines ending in a tab), so a single hunk from its first line is the whole file:
-/// Desktop's `completePatch` test.
 fn full_context_header(patch: &str) -> bool {
     let header = patch.find("\n@@ ").map_or(patch, |i| &patch[..i]);
     let tabbed = |l: &str, p: &str| l.starts_with(p) && l.trim_end_matches('\r').ends_with('\t');
@@ -341,7 +322,6 @@ pub fn parse_diff_list(v: &Value) -> (Vec<FileDiff>, Vec<ReviewFileMeta>) {
     (files, metas)
 }
 
-/// The changed files' paths in the order the server listed them (newest change first).
 pub fn listed_paths(v: &Value) -> Vec<String> {
     let items = v["data"].as_array().or_else(|| v.as_array()).map_or(&[][..], Vec::as_slice);
     items
@@ -352,8 +332,6 @@ pub fn listed_paths(v: &Value) -> Vec<String> {
         .collect()
 }
 
-/// Builds the change tree with every folder open except those in `collapsed`, so a refetch keeps
-/// the folders the user closed (`collapsed_folders` of the old tree).
 pub fn build_change_tree(
     metas: &[ReviewFileMeta],
     collapsed: &HashSet<String>,
@@ -371,7 +349,6 @@ pub fn build_change_tree(
     tree
 }
 
-/// Inserts untracked folder placeholders into `tree` and re-sorts folders before sibling files.
 pub fn insert_folder_nodes<'a, T>(
     tree: &mut TreeModel<FileNode<T>>,
     folders: impl IntoIterator<Item = &'a str>,
@@ -413,7 +390,6 @@ pub fn collapsed_folders<T>(tree: &TreeModel<T>) -> HashSet<String> {
     out
 }
 
-/// Prepares inline single-file diffs off the UI thread for each open narrow-review path.
 pub fn prepare_narrow_paths(paths: &[String], files: &[FileDiff]) -> Vec<(String, PreparedDiffDoc)> {
     paths
         .iter()
@@ -426,9 +402,6 @@ pub fn prepare_narrow_paths(paths: &[String], files: &[FileDiff]) -> Vec<(String
         .collect()
 }
 
-/// Reads branch metadata and provider presence for `directory` (`/api/vcs`), independent of
-/// `/api/vcs/diff` so review diffs never wait on VCS metadata (`packages/client/src/solid/data.ts:1596`,
-/// `packages/gui-plugins/src/review/model.ts:183, 241-253`).
 pub fn fetch_live_vcs(server: &Server, directory: &str) -> Option<FetchedVcs> {
     if directory.is_empty() {
         return None;
@@ -446,10 +419,6 @@ pub fn fetch_live_vcs(server: &Server, directory: &str) -> Option<FetchedVcs> {
     let provider = vcs_val["data"]["provider"]
         .as_str()
         .or_else(|| vcs_val["provider"].as_str());
-    // Before the server's first read of the repository `/api/vcs` has neither: the project list
-    // or resolved `/api/location` `project.vcs` says whether the folder (including a cold Git
-    // worktree outside `project.canonical`) has version control
-    // (`packages/gui-plugins/src/review/model.ts:229-231`).
     let known_vcs = opencode_kit::project::directory_vcs(directory).or_else(|| {
         if provider.is_some() || branch_current.is_some() {
             return Some(true);
@@ -474,11 +443,8 @@ pub fn fetch_live_vcs(server: &Server, directory: &str) -> Option<FetchedVcs> {
     Some(FetchedVcs { branch_current, branch_default, lacks_provider })
 }
 
-/// Matches `REVIEW_DIFF_TIMEOUT_MS = 30_000` (`packages/gui-plugins/src/review/model.ts`).
 const REVIEW_DIFF_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Fetches and prepares only the diff list (`/api/vcs/diff` or `/api/session/:id/diff`),
-/// without blocking on `/api/vcs`.
 pub fn fetch_live_diff_only(server: &Server, spec: ReviewFetchSpec) -> FetchedDiffs {
     let loc = format!("location%5Bdirectory%5D={}", encode_uri_component(&spec.directory));
     let raw_diff = match spec.mode {
@@ -534,8 +500,6 @@ pub fn fetch_live_diff_only(server: &Server, spec: ReviewFetchSpec) -> FetchedDi
     }
 }
 
-/// Fetches `/api/vcs` and `/api/vcs/diff` concurrently on native targets (sequentially on wasm32)
-/// and combines them into one [`FetchedDiffs`].
 pub fn fetch_live_diffs(server: &Server, spec: ReviewFetchSpec) -> FetchedDiffs {
     #[cfg(not(target_arch = "wasm32"))]
     let (vcs, mut diff) = std::thread::scope(|scope| {
@@ -554,8 +518,6 @@ pub fn fetch_live_diffs(server: &Server, spec: ReviewFetchSpec) -> FetchedDiffs 
     };
 
     if let Some(vcs) = vcs {
-        // The location may acquire its VCS provider between these two reads. A working-tree
-        // listing with real changes must not be obscured by an earlier no-provider result.
         diff.no_git = vcs.lacks_provider && diff.changes.as_ref().is_ok_and(|p| p.count == 0);
         diff.branch_current = vcs.branch_current;
         diff.branch_default = vcs.branch_default;
@@ -584,8 +546,6 @@ pub fn fetch_live_file_text(server: &Server, directory: &str, path: &str) -> Opt
     String::from_utf8(bytes).ok()
 }
 
-/// A fixture's changes for mode: the parsed files, their facts, the paths as listed, the
-/// branches, and the fixture's file texts.
 #[allow(clippy::type_complexity)]
 pub fn load_fixture_diffs(
     fixture: &Value,

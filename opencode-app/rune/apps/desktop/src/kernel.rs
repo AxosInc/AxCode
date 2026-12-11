@@ -1,7 +1,3 @@
-//! Shell kernel assembly: wires extracted feature crates into `opencode_kernel::Kernel<App>`.
-//!
-//! New Rust features register here via `Feature::register` instead of adding fields to `App` or
-//! editing central dispatch chains in `lib.rs`, `tick.rs`, `shell/input/keys.rs`, or `shell/view/mod.rs`.
 
 use opencode_kernel::{
     AppEnv, AppFeedback, AppOverlays, EscapeLayer, Kernel, KernelBuilder, OverlayEntry,
@@ -87,7 +83,6 @@ impl AppOverlays for App {
     }
 }
 
-/// Builds a window's kernel with all decoupled features and core surfaces registered.
 pub fn build() -> Kernel<App> {
     let mut b = KernelBuilder::new();
     b.add_stages(crate::tick::stage::ALL);
@@ -180,8 +175,6 @@ pub fn build() -> Kernel<App> {
                 crate::popup::view(s, p)
             })
             .above("overlay.tab_preview")
-            // Visually below `plugin.popover` (PLUGIN_TOP), runs first in `key_band::POPUP` so an
-            // open context/dropdown menu takes Escape and navigation keys before every other overlay.
             .with_key(crate::popup::key),
     );
     b.register_overlay(
@@ -191,7 +184,6 @@ pub fn build() -> Kernel<App> {
                 crate::status_toast::view(s, p).into_iter().collect()
             }),
     );
-    // `KeySequenceHint` (`key-sequence.tsx`): the chord in progress, at the window's foot.
     b.register_overlay(
         OverlayRegistration::<App>::new("overlay.key_sequence")
             .with_render(crate::overlays::layer::TOAST, |s, cx| {
@@ -207,8 +199,6 @@ pub fn build() -> Kernel<App> {
                 crate::view::move_recovery::view(s, p, cx)
             })
             .with_key(crate::view::move_recovery::key)
-            // Visually above `connect`/`mcp` in ELEVATED_DIALOG, kept after `mcp` in MODAL keys
-            // to preserve existing key order (mutually exclusive in practice; swallows all keys while open).
             .after_key(crate::mcp::OVERLAY_ID)
             .with_dismiss(crate::view::move_recovery::keep),
     );
@@ -287,9 +277,6 @@ pub fn build() -> Kernel<App> {
     kernel
 }
 
-/// Core shell and subsystem lifecycle polls registered into declared [`crate::tick::stage`]
-/// barriers with explicit `after` dependencies so execution order never depends on feature
-/// registration order.
 fn register_core_systems(b: &mut KernelBuilder<App>) {
     use crate::tick::stage;
 
@@ -309,8 +296,6 @@ fn register_core_systems(b: &mut KernelBuilder<App>) {
         }
     });
 
-    // ── Phase 1: Ingest ──────────────────────────────────────────────────────────────────────────
-    // Another window changed the session data this one shows.
     b.schedule(stage::INGEST_HYDRATE, "windows.peer.behind", |s, _, _| {
         crate::windows::peer::behind(s)
     });
@@ -323,16 +308,13 @@ fn register_core_systems(b: &mut KernelBuilder<App>) {
         false
     });
 
-    // The servers the window isn't checked out on: their launches, replies and streams.
     b.schedule(stage::INGEST_SERVERS, "servers.runtime", |s, _, tx| {
         crate::servers::runtime::poll(s, tx)
     });
-    // Known: `servers.runtime::sync` creates controllers before `servers.health` calls `runtime::reported`.
     b.schedule(stage::INGEST_SERVERS, "servers.health", |s, _, tx| {
         crate::servers::health::poll(s, tx)
     })
     .after("servers.runtime");
-    // Precaution: `launch.poll` mutates `source`, `tabs`, `route`, `sessions`, `projects`, and `transcripts`.
     b.schedule(stage::INGEST_SERVERS, "launch.poll", |s, _, tx| {
         crate::launch::poll(s, tx)
     })
@@ -341,14 +323,12 @@ fn register_core_systems(b: &mut KernelBuilder<App>) {
         crate::launch::poll(s, tx);
         false
     });
-    // Known: `launch.trace` observes `rune::marks` emitted by `launch.poll`.
     b.schedule(stage::INGEST_SERVERS, "launch.trace", |_, _, tx| {
         crate::launch::trace::poll(tx);
         false
     })
     .after("launch.poll");
 
-    // A project's image the icon worker found (or lost): the tiles that read the icons draw again.
     b.schedule(stage::INGEST_LOCAL, "appearance.icons", |s, _, _| {
         if rune::Tracked::untracked(&s.appearance_state.icons).take_found() {
             rune::Tracked::touch(&s.appearance_state.icons);
@@ -360,7 +340,6 @@ fn register_core_systems(b: &mut KernelBuilder<App>) {
     b.schedule(stage::INGEST_LOCAL, "glitch.poll", |s, _, tx| {
         crate::glitch::poll(s, tx)
     });
-    // Precaution: `egg.poll` reads `reduced_motion`, which `appearance.poll` updates.
     b.schedule(stage::INGEST_LOCAL, "appearance.poll", |s, _, _| {
         crate::appearance::poll(s)
     })
@@ -369,7 +348,6 @@ fn register_core_systems(b: &mut KernelBuilder<App>) {
         crate::text_rendering::poll(s, tx);
         false
     });
-    // Precaution: `updater.poll` reads `I18N` via `t!("common.requestFailed")` before locale changes.
     let language_poll = b.schedule(stage::INGEST_LOCAL, "language.poll", |s, _, tx| {
         crate::language::poll(s, tx)
     });
@@ -377,13 +355,11 @@ fn register_core_systems(b: &mut KernelBuilder<App>) {
     language_poll.after("updater.poll");
     #[cfg(target_arch = "wasm32")]
     let _ = language_poll;
-    // Precaution: `export_logs.poll` formats completion/failure toasts via `I18N`.
     b.schedule(stage::INGEST_LOCAL, "export_logs.poll", |s, _, _| {
         crate::export_logs::poll(s)
     })
     .after("language.poll");
 
-    // Precaution: `notifications.poll` can change `route` or answer `pending`/`requests` read by `speech.poll`.
     let speech_poll = b.schedule(stage::INGEST_DISPATCH, "speech.poll", |s, _, tx| {
         crate::speech::poll(s, tx)
     });
@@ -391,8 +367,6 @@ fn register_core_systems(b: &mut KernelBuilder<App>) {
     speech_poll.after("notifications.poll");
     #[cfg(target_arch = "wasm32")]
     let _ = speech_poll;
-    // Known: requires `launch.poll` (`INGEST_SERVERS`) for `Source::Live { writes: Some(_) }`;
-    // precaution: mutates `settings_open`, `route`, `tabs`, `projects`, and `composer.focused`.
     b.register_overlay(
         OverlayRegistration::<App>::new(crate::deep_links::DEEP_LINK_OVERLAY_ID)
             .with_render(crate::overlays::layer::ACTION_DIALOG, |s, cx| {
@@ -422,7 +396,6 @@ fn register_core_systems(b: &mut KernelBuilder<App>) {
         s.poll_pages(tx);
         false
     });
-    // Precaution: both `session_pages.poll` and `app.output_errors` push toasts via `App::toast`.
     b.schedule(stage::INGEST_PAGES, "app.output_errors", |s, _, _| {
         let mut changed = false;
         while let Some(why) = s
@@ -439,12 +412,10 @@ fn register_core_systems(b: &mut KernelBuilder<App>) {
         changed
     })
     .after("session_pages.poll");
-    // Known: `session_pages.poll` updates `pages.first_read_done` and calls `context_window_landed`.
     b.schedule(stage::INGEST_PAGES, "context_window.poll", |s, _, _| {
         s.poll_context_window()
     })
     .after("session_pages.poll");
-    // Precaution: `jobs.poll` executes arbitrary `Apply` closures that can touch any `App` state.
     b.schedule(stage::INGEST_PAGES, "jobs.poll", |s, _, tx| s.poll_jobs(tx))
         .after_all(if cfg!(target_arch = "wasm32") {
             &["context_window.poll", "inbox.outbox"]
@@ -463,12 +434,10 @@ fn register_core_systems(b: &mut KernelBuilder<App>) {
             false
         },
     );
-    // Known: `tick.submit` commits staged reverts and mutates `composer`/`inboxes`/`transcripts`/`route`.
     b.schedule(stage::INGEST_STREAM, "tick.submit", |s, _, tx| {
         crate::tick::poll_submit(s, tx)
     })
     .after("history.jump");
-    // Known: reads the idle marks `tick.stream` brings and the `route` `tick.submit` may change.
     b.schedule(stage::INGEST_STREAM, "session_viewed.poll", |s, _, tx| {
         crate::session_viewed::poll(s, tx)
     })
@@ -478,7 +447,6 @@ fn register_core_systems(b: &mut KernelBuilder<App>) {
         false
     });
 
-    // ── Phase 2: Derive ──────────────────────────────────────────────────────────────────────────
     b.schedule(stage::DERIVE_TIMELINE, "working.sync", |s, _, tx| {
         let changed = crate::working::sync(s, tx);
         if changed && let Some(sid) = s.active_session_id().map(str::to_owned) {
@@ -493,10 +461,8 @@ fn register_core_systems(b: &mut KernelBuilder<App>) {
         }
         false
     });
-    // Known: `subagents.shells::followed` reads `expanded` before `disclosure.poll` drops closed folds.
     b.schedule(stage::DERIVE_TIMELINE, "disclosure.poll", crate::disclosure::poll)
         .after("subagents.shells");
-    // Known: `projection.rs` reads `expanded` updated by `disclosure.poll`.
     b.schedule(stage::DERIVE_TIMELINE, "timeline.projection", |s, _, tx| {
         session_view::timeline::projection_poll(s, tx)
     })
@@ -516,7 +482,6 @@ fn register_core_systems(b: &mut KernelBuilder<App>) {
     b.schedule(stage::DERIVE_TIMELINE, "timeline.images", |s, now, tx| {
         session_view::images::poll(s, now, tx)
     });
-    // An equation finished rendering: this window's rows that drew it build again.
     b.schedule(stage::DERIVE_TIMELINE, "timeline.math", |s, _, _| session_view::poll_math(s));
     b.schedule(stage::DERIVE_TIMELINE, "model_picker.hover", |s, now, tx| {
         crate::model_picker::hover::poll(s, now, tx)
@@ -525,23 +490,17 @@ fn register_core_systems(b: &mut KernelBuilder<App>) {
         crate::background::poll(s, tx)
     });
 
-    // ── Phase 3: React ───────────────────────────────────────────────────────────────────────────
-    // Precaution: `browser.poll` fires `Browser.Picked` into plugins; run after review/files/terminal.
     #[cfg(not(target_arch = "wasm32"))]
     b.schedule(stage::REACT_PANELS, "browser.poll", |s, _, tx| {
         crate::plugin_host::native::browser::poll(s, tx)
     })
     .after_all(&["review.poll", "files.poll", "terminal.poll"]);
-    // Known: `plugin_watched_stamp` hashes `review::REVIEW` and `workspace_panes.browser` and `browser.poll`
-    // completes CDP promises / fires `Browser.Picked` before plugin VMs poll.
     #[cfg(not(target_arch = "wasm32"))]
     b.schedule(stage::REACT_PANELS, "plugin_host.poll", |s, _, tx| s.poll_plugins(tx))
         .after("browser.poll");
     #[cfg(target_arch = "wasm32")]
     b.schedule(stage::REACT_PANELS, "plugin_host.poll", |s, _, tx| s.poll_plugins(tx))
         .after_all(&["review.poll", "files.poll", "terminal.poll"]);
-    // Precaution: `plugin_host.poll` and `workspace_tools.rune_mcp` (`tools::execute`) can mutate
-    // `source`/session state before turn diffs start.
     b.schedule(stage::REACT_PANELS, "turn_diffs.poll", |s, _, _| {
         s.poll_turn_diffs()
     })
@@ -550,7 +509,6 @@ fn register_core_systems(b: &mut KernelBuilder<App>) {
     b.schedule(stage::REACT_STATUS, "reconnect.poll", |s, _, tx| {
         crate::reconnect::poll(s, tx)
     });
-    // Known: `reconnect.poll` calls `session_state::reconnected` mutating `services.session_states`.
     b.schedule(stage::REACT_STATUS, "session_state.poll", |s, _, tx| {
         crate::session_state::poll(s, tx)
     })
@@ -559,9 +517,6 @@ fn register_core_systems(b: &mut KernelBuilder<App>) {
         crate::session_state::poll(s, tx);
         false
     });
-    // Known: `tips.poll` can push a toast polled here, and closing an undo-delete toast calls
-    // `undo::toast_closed` -> `send_delete` before `REACT_SHELL`; precaution: `session_state.poll`
-    // reads `sessions` before an undo-delete toast commits.
     b.schedule(stage::REACT_STATUS, "status_toast.poll", |s, now, tx| {
         crate::status_toast::poll(s, now, tx)
     })
@@ -570,13 +525,11 @@ fn register_core_systems(b: &mut KernelBuilder<App>) {
     b.schedule(stage::REACT_SHELL, "layout_state.poll", |s, now, tx| {
         crate::layout_state::poll(s, now, tx)
     });
-    // Known/precaution: reads `tab_layout()` and `narrow` settled by `layout_state.poll` -> `narrow.poll`.
     b.schedule(stage::REACT_SHELL, "inbox_model.poll", |s, now, tx| {
         crate::inbox_model::poll(s, now, tx)
     })
     .after("narrow.poll")
     .per_server(crate::inbox_model::poll_branches);
-    // Known: reads `narrow()` and `tab_layout()` settled by `layout_state.poll` -> `narrow.poll`.
     b.schedule(stage::REACT_SHELL, "tab_preview.poll", |s, now, tx| {
         crate::view::tab_preview::poll(s, now, tx)
     })
@@ -587,7 +540,6 @@ fn register_core_systems(b: &mut KernelBuilder<App>) {
     b.schedule(stage::REACT_SHELL, "auto_tab_groups.poll", |s, _, _| {
         crate::tabs::auto_groups::poll(s)
     });
-    // Known: reads `tab_layout()` and `settings_open()` settled by `layout_state.poll` -> `narrow.poll`.
     b.schedule(stage::REACT_SHELL, "session_status.poll", |s, now, tx| {
         crate::session_status::poll(s, now, tx)
     })
@@ -597,9 +549,6 @@ fn register_core_systems(b: &mut KernelBuilder<App>) {
         false
     });
 
-    // ── Phase 4: Persist ─────────────────────────────────────────────────────────────────────────
-    // Known: `restore.persist` runs `hydrate_restore` mutating `tabs`/`route`/`window` before
-    // window, taskbar, and jump-list persistence.
     b.schedule(stage::PERSIST_FLUSH, "windows.persist", |s, _, _| {
         if !s.persists() {
             return false;
@@ -610,8 +559,6 @@ fn register_core_systems(b: &mut KernelBuilder<App>) {
         s.poll_window();
         s.poll_taskbar();
         crate::jump_list::poll(s);
-        // A window with its own id saves its frame itself (`windows`), as AppKit's one autosave
-        // name can't tell windows apart.
         #[cfg(not(target_arch = "wasm32"))]
         if !*s.appearance_state.framed && s.window.id.is_empty() {
             *s.appearance_state.framed = rune_mac::remember_frame("OpenCodeRuneMain");

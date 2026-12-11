@@ -1,10 +1,6 @@
-//! A cell's text without a heap allocation for nearly every cell ([`Grapheme`]).
 
 use std::sync::Arc;
 
-/// The grapheme cluster a cell shows: up to 15 bytes of UTF-8 inline (every scalar value, and
-/// most combining and emoji sequences), a longer one (a family emoji, stacked marks) shared.
-/// Extracting a full 200x60 screen allocated a `String` for each of its 12,000 cells.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub enum Grapheme {
     Inline { len: u8, bytes: [u8; 15] },
@@ -21,7 +17,6 @@ impl Grapheme {
         }
     }
 
-    /// The cluster of `chars`, as libghostty-vt hands a cell's codepoints over.
     pub fn from_chars(chars: impl IntoIterator<Item = char>) -> Grapheme {
         let mut bytes = [0u8; 15];
         let mut len = 0usize;

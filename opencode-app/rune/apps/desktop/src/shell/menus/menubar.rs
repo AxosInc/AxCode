@@ -1,11 +1,3 @@
-//! The native menu bar (macOS), as Desktop builds it from `DESKTOP_MENU` (`desktop-menu.ts`,
-//! `native/menu.ts`): the app menu's plugin items after About (the Updater's Check for Updates), then Settings, Reload
-//! Webview and Export Logs; File; Edit's Delete among the standard items; View; Go; and Help.
-//! Rune's standard Edit and Window items and the app menu's About, Hide and Quit stay AppKit's.
-//! An item a command binds shows the keys the command has now, so a change in Settings >
-//! Shortcuts reaches the menu bar at once; the app's first frame puts the saved changes there
-//! too. A language switch rebuilds it the same way, retitling these items and, through Rune's
-//! labels (`language::label`), its menus and standard Edit items.
 
 use std::sync::Mutex;
 
@@ -18,7 +10,6 @@ use crate::keymap::Bind;
 
 static HANDLES: Mutex<Vec<AppHandle<App>>> = Mutex::new(Vec::new());
 
-/// `item` with `bind`'s first chord as its key equivalent, none while the command is unbound.
 pub fn keyed(item: MenuItem<App>, bind: Bind) -> MenuItem<App> {
     match bind.shortcut() {
         Some(keys) => item.key_equivalent(keys),
@@ -26,7 +17,6 @@ pub fn keyed(item: MenuItem<App>, bind: Bind) -> MenuItem<App> {
     }
 }
 
-/// `keyed` for a built-in plugin's command.
 fn keyed_plugin(item: MenuItem<App>, bind: crate::keymap::PluginBind) -> MenuItem<App> {
     match bind.shortcut() {
         Some(keys) => item.key_equivalent(keys),
@@ -34,8 +24,6 @@ fn keyed_plugin(item: MenuItem<App>, bind: crate::keymap::PluginBind) -> MenuIte
     }
 }
 
-/// `keyed`, but showing Desktop's accelerator `chord` while the command still answers to it
-/// (New Session's ⌘N, where the command's first chord is ⌘T).
 fn keyed_as(item: MenuItem<App>, bind: Bind, chord: &str) -> MenuItem<App> {
     let wanted = chord.parse::<rune::Chord>().ok().map(|c| c.to_string());
     if bind.keybind().chords().iter().any(|c| Some(c.to_string()) == wanted)
@@ -46,7 +34,6 @@ fn keyed_as(item: MenuItem<App>, bind: Bind, chord: &str) -> MenuItem<App> {
     keyed(item, bind)
 }
 
-/// `item` with Desktop's fixed accelerator `keys`, for an action no command binds.
 fn fixed(item: MenuItem<App>, keys: &str) -> MenuItem<App> {
     match keys.parse() {
         Ok(keys) => item.key_equivalent(keys),
@@ -77,10 +64,6 @@ fn items_in(app: Option<&App>) -> Vec<MenuItem<App>> {
     .collect()
 }
 
-/// The app menu after About: plugin items with `after` omitted or `"about"` (the Updater's Check
-/// for Updates, Desktop's `MenubarItem { menu: "app", after: "about" }`), then Settings, Reload
-/// Webview, Restart, and Export Logs, followed by any remaining app-menu plugin items whose
-/// `after` targets one of those built-in items.
 fn app(
     app_plugins: &[&crate::plugin_host::contrib::MenubarEntry],
     all_plugins: &[crate::plugin_host::contrib::MenubarEntry],
@@ -201,10 +184,6 @@ fn native_submenu_title(menu: &str) -> Option<&'static str> {
     }
 }
 
-/// New Window and Close Window take ⇧⌘N and ⇧⌘W before the window sees them, as Electron's
-/// menu accelerators do (no command binds them on macOS; Close Tab's ⌘W would take ⇧⌘W).
-/// Close Tab is Safari's: ⌘W goes to the window first (a focused panel's tab closes), and comes
-/// ahead of the Window menu's Close, so it never closes the last window.
 fn file() -> Vec<MenuItem<App>> {
     vec![
         keyed_as(MenuItem::new(t!("desktop.menu.newSession"), |s: &mut App, tx: &mut Tx| run(s, Act::NewSession, tx)).id("File/NewSession").menu("File"), Bind::TabNew, "mod+n").keys_first(),
@@ -212,18 +191,14 @@ fn file() -> Vec<MenuItem<App>> {
         MenuItem::separator().menu("File"),
         keyed(MenuItem::new(t!("command.tab.close"), |s: &mut App, tx: &mut Tx| run(s, Act::CloseTab, tx)).id("File/CloseTab").menu("File"), Bind::TabClose).keys_first(),
         fixed(MenuItem::new(t!("desktop.menu.closeWindow"), |s: &mut App, tx: &mut Tx| run(s, Act::CloseWindow, tx)).id("File/CloseWindow").menu("File"), "mod+shift+w"),
-        // AppKit's Close All, behind Close Window while Option is held, as official Desktop's File menu has it.
         fixed(MenuItem::new(t!("rune.menu.file.closeAll"), |s: &mut App, tx: &mut Tx| run(s, Act::CloseAll, tx)).id("File/CloseAll").menu("File").alternate(), "mod+alt+shift+w"),
     ]
 }
 
-/// Delete, between the standard Paste and Select All; it sends the focused field Delete.
 fn edit() -> Vec<MenuItem<App>> {
     vec![MenuItem::new(t!("desktop.menu.delete"), |s: &mut App, tx: &mut Tx| run(s, Act::Edit(EditKey::Delete), tx)).id("Edit/Delete").menu("Edit").after("paste:")]
 }
 
-/// Reload, Toggle Developer Tools and Toggle Full Screen take the keys Electron's roles give
-/// them; Developer Tools are Rune's knobs.
 fn view() -> Vec<MenuItem<App>> {
     vec![
         keyed(MenuItem::new(t!("desktop.menu.toggleSidebar"), |s: &mut App, tx: &mut Tx| run(s, Act::ToggleSidebar, tx)).id("View/ToggleSidebar").menu("View"), Bind::Sidebar).keys_first(),
@@ -240,7 +215,6 @@ fn view() -> Vec<MenuItem<App>> {
     ]
 }
 
-/// After Back and Forward (`history::menu_items`).
 fn go() -> Vec<MenuItem<App>> {
     vec![
         MenuItem::separator().menu("Go"),
@@ -267,25 +241,18 @@ fn help() -> Vec<MenuItem<App>> {
     ]
 }
 
-/// Every window is an App with these items; the key window's are on the menu bar (Rune), and
-/// they act in that window.
 pub fn install(app: rune::App<App>) -> rune::App<App> {
     let app = items_in(None).into_iter().fold(app, |a, i| a.menu_item(i));
     HANDLES.lock().unwrap_or_else(|e| e.into_inner()).push(app.handle());
     app
 }
 
-/// Puts the commands' current keys, the language's words, and live plugin `enabled` state in
-/// every window's items, so the next window to take focus brings them too; a closed window's App
-/// answers `NotRunning` and keeps nothing. Off macOS, where the menu is drawn in the window from
-/// the keymap each time it opens, Rune has no native menu and this does nothing.
 pub fn refresh_in(app: Option<&App>) {
     for handle in HANDLES.lock().unwrap_or_else(|e| e.into_inner()).iter() {
         handle.set_menu(items_in(app)).ok();
     }
 }
 
-/// Same as [`refresh_in`] without an active `&App` (using cached dynamic plugin `enabled` state).
 pub fn refresh() {
     refresh_in(None);
 }

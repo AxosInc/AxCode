@@ -1,5 +1,3 @@
-//! New navigation Tabs mode (side and top tabs with pins and manual groups from
-//! `navigation.groups`, `packages/app/src/shell/navigation/tabs.tsx`, `opencode#67793`).
 
 use std::collections::HashSet;
 
@@ -17,7 +15,6 @@ use crate::App;
 
 const GROUP_HEAD: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0);
 
-/// Visible tab UIDs in exact rendered order (pins, then manual groups' tabs, then ungrouped tabs).
 pub fn visible_uids(s: &App) -> Vec<String> {
     let mut out = pins::visible_uids(s);
     let nav = super::state(s);
@@ -55,7 +52,6 @@ pub fn visible_uids(s: &App) -> Vec<String> {
     out
 }
 
-/// Side tabs with pinned area, manual groups, and ungrouped open tabs.
 pub fn vertical(s: &App, p: &Pal) -> El {
     let nav = super::state(s);
     let doc = &nav.groups.doc;
@@ -142,7 +138,6 @@ pub fn vertical(s: &App, p: &Pal) -> El {
     opencode_ui::scroller::scroller("nav-tabs-scroll").hidden(col().w_full().grow(1.0).shrink().min_h(0.0), body)
 }
 
-/// Ordered horizontal tab indices + divider breaks for New navigation top-tabs mode.
 pub fn horizontal_strip_indices(s: &App, p: &Pal) -> (Vec<usize>, tab_strip::Sections) {
     let doc = &super::state(s).groups.doc;
     let group_ids: HashSet<&str> = doc.groups.iter().map(|g| g.id.as_str()).collect();

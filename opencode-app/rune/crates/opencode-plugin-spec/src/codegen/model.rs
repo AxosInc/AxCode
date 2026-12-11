@@ -1,4 +1,3 @@
-//! contract.json as data. Type strings use the canonical contract DSL; [`super::sig`] reads them.
 
 use serde::Deserialize;
 
@@ -65,15 +64,10 @@ pub struct EnumValue {
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum TypeKind {
-    /// The semantic token union, filled from `tokens`.
     Tokens,
-    /// A nominal type the host owns; plugin code sees no structure.
     Opaque,
-    /// `type Name = <type>`.
     Alias,
-    /// Plain data: fields only.
     Record,
-    /// A host object: fields, methods and signals.
     Object,
 }
 
@@ -88,7 +82,6 @@ pub struct TypeDef {
     pub generics: Option<String>,
     #[serde(default)]
     pub rust: bool,
-    /// The official Desktop plugin API's name for the same thing.
     pub official: Option<String>,
     #[serde(default)]
     pub extends: Vec<String>,
@@ -125,12 +118,9 @@ pub struct Member {
     pub name: String,
     pub kind: MemberKind,
     pub doc: String,
-    /// A field's type.
     #[serde(rename = "type")]
     pub ty: Option<String>,
-    /// A method's or function's `(params) -> returns`, without `this`/`self`.
     pub sig: Option<String>,
-    /// A signal's payload types, comma-separated; `()` for none.
     pub payload: Option<String>,
     pub generics: Option<String>,
     #[serde(default)]
@@ -233,7 +223,6 @@ pub struct Manifest {
 #[serde(deny_unknown_fields)]
 pub struct ManifestField {
     pub name: String,
-    /// `string`, `string[]`, `enum`, `enum[]` or `table[]`.
     #[serde(rename = "type")]
     pub ty: String,
     pub doc: String,
@@ -257,7 +246,6 @@ impl Contract {
         self.enums.iter().find(|e| e.name == name)
     }
 
-    /// A record's fields with its `extends` records' fields first, flattened.
     pub fn fields_of(&self, ty: &TypeDef) -> Vec<Field> {
         ty.extends
             .iter()

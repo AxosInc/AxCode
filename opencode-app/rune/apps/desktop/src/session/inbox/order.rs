@@ -1,8 +1,3 @@
-//! The inbox's rows in order, owned and kept while what they're read from holds: Dax's model
-//! (`inbox_model`: `App::inbox_sections`, Recent ranked by the session list's times) read once
-//! per change, not on every poll and every view. The view builds only the rows in sight
-//! (`view::inbox`, a virtual list): each row is its server and session, and its card reads the
-//! rest live (`App::inbox_entry_of`).
 
 use std::cell::RefCell;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -15,17 +10,12 @@ use rune::Tracked;
 use crate::App;
 use crate::inbox_model::{Entry, RECENT_LIMIT, Sections};
 
-/// Which of the inbox's groups a row is in, in the order they show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Group {
-    /// The open session when no group shows it: unheaded, first.
     Current,
     Needs,
-    /// The pinned sessions, then the settled ones, under the Recent header (`opencode#66494`).
     Recent,
-    /// The shelf below the list, or a group in it (`workingPlacement`).
     Working,
-    /// Under a header that folds, shut at first.
     Archived,
 }
 
@@ -33,7 +23,6 @@ impl Group {
     pub const ALL: [Group; 5] = [Group::Current, Group::Needs, Group::Recent, Group::Working, Group::Archived];
 }
 
-/// Which of the list's folds are open (`recentExpanded`, `workingExpanded`, `archivedExpanded`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Folds {
     pub recent: bool,
@@ -47,44 +36,30 @@ impl From<crate::restore::InboxUi> for Folds {
     }
 }
 
-/// One row: its session, on its server.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shown {
     pub server: ServerKey,
     pub id: String,
     pub directory: String,
     pub working: bool,
-    /// Its card's key (`ib-` and `Entry::key`), made once per reading.
     pub key: String,
 }
 
 impl Shown {
-    /// The row's navigation key (`Entry::key`), without the `ib-` card prefix.
     pub fn uid(&self) -> &str {
         self.key.strip_prefix("ib-").unwrap_or(&self.key)
     }
 }
 
-/// The rows, grouped in order, and what shows around them.
 #[derive(Debug, Default, PartialEq)]
 pub struct Order {
     pub rows: Vec<Shown>,
-    /// Where each group's rows are in `rows`, in [`Group::ALL`]'s order.
     pub groups: [Range<usize>; 5],
-    /// How many of Recent's rows are pinned: they lead it, whatever Show more says.
     pub pinned: usize,
-    /// Recent has more than it shows shut.
     pub more: bool,
-    /// The open session's place in `rows`, in Recent or Archived: a fold that hides it (Recent
-    /// shut shows its pins and its first [`RECENT_LIMIT`]) shows it as the current row.
     pub open: Option<usize>,
-    /// The selected working session's place in `rows`, if any: kept visible in the collapsed
-    /// Working section so the open session never drops out of the list (`opencode#66500`).
     pub selected_working: Option<usize>,
-    /// The selected archived session's place in `rows`, if any: kept visible in the collapsed
-    /// Archived section instead of lifting it to the top (`packages/app/src/shell/titlebar/inbox.tsx:188-196`, `opencode#67280`).
     pub selected_archived: Option<usize>,
-    /// Which reading this is: a new one has a new number.
     pub generation: u64,
 }
 
@@ -93,14 +68,11 @@ impl Order {
         &self.rows[self.groups[g as usize].clone()]
     }
 
-    /// The places in `rows` group `g` shows under `folds`.
     pub fn shows(&self, g: Group, folds: Folds) -> Vec<usize> {
         let range = self.groups[g as usize].clone();
         match g {
             Group::Recent if !folds.recent => range.take(self.pinned + RECENT_LIMIT).collect(),
-            // Collapsed Working still shows the selected session (`inbox.tsx:176-184`, `opencode#66500`).
             Group::Working if !folds.working => self.selected_working.into_iter().collect(),
-            // Collapsed Archived still shows the selected session (`inbox.tsx:188-196`, `opencode#67280`).
             Group::Archived if !folds.archived => self.selected_archived.into_iter().collect(),
             Group::Current => {
                 let folded = |at: &usize| !self.shows(Group::Recent, folds).contains(at) && !self.shows(Group::Archived, folds).contains(at);
@@ -110,8 +82,6 @@ impl Order {
         }
     }
 
-    /// Visible inbox row UIDs (drafts followed by each shown group's `Entry::key`) in exact
-    /// top-to-bottom display order, matching `view::inbox::items` and the Working shelf.
     pub fn visible_uids(&self, ui: crate::restore::InboxUi, drafts: &[String]) -> Vec<String> {
         let folds = Folds::from(ui);
         let mut out = Vec::with_capacity(drafts.len() + self.rows.len());
@@ -135,7 +105,6 @@ impl Order {
         out
     }
 
-    /// Nothing to list, Working included.
     pub fn is_empty(&self) -> bool {
         self.rows.is_empty()
     }
@@ -148,7 +117,6 @@ impl Order {
             rows.extend(entries.iter().map(shown));
             groups[g] = start..rows.len();
         }
-        // Read with Recent and Archived open: shut, the open session they hide stands first, unheaded.
         let open = [(Group::Recent, &sections.recent), (Group::Archived, &sections.archived)]
             .into_iter()
             .find_map(|(g, entries)| entries.iter().position(|e| app.inbox_selected(e)).map(|k| groups[g as usize].start + k));
@@ -167,9 +135,6 @@ impl Order {
     }
 }
 
-/// The row to open after `key` leaves the inbox: the nearest available one below it in `keys`
-/// (the list as it showed before the row left), or the nearest one above when nothing below is
-/// left (`packages/app/src/shell/titlebar/inbox-successor.ts`, `opencode#66558`).
 pub fn inbox_successor(keys: &[String], key: &str, available: impl Fn(&str) -> bool) -> Option<String> {
     let index = keys.iter().position(|k| k == key)?;
     keys[index + 1..]
@@ -187,15 +152,11 @@ thread_local! {
     static GENERATION: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// The order last read, and what it was read from.
 
 #[derive(Default)]
 pub struct Kept(RefCell<Option<(u64, Rc<Order>)>>);
 
 impl App {
-    /// Snapshots the inbox's visible row order while the open session is non-archived and visible,
-    /// so archiving or deleting it opens the row below it rather than falling back to tab order
-    /// (`packages/app/src/shell/titlebar/inbox.tsx:212-248`, `opencode#66558`).
     pub(crate) fn record_inbox_shown(&mut self) {
         if self.tab_layout() != crate::layout_state::TabLayout::Inbox {
             return;
@@ -220,8 +181,6 @@ impl App {
         self.sidebar_inbox.focus.note_order(card_order);
     }
 
-    /// Picks the inbox successor row after `gone` (sessions on `server`) left the list
-    /// (`inbox.tsx:226-248`, `opencode#66558`).
     pub(crate) fn pick_inbox_successor(&self, server: &ServerKey, gone: &[String]) -> Option<String> {
         if self.tab_layout() != crate::layout_state::TabLayout::Inbox {
             return None;
@@ -240,10 +199,6 @@ impl App {
         })
     }
 
-    /// Handles server-pushed `session.archived` / `session.deleted` removals in Inbox layout:
-    /// if the removed session is currently open, opens its inbox successor before dropping its tab
-    /// (`packages/app/src/shell/tabs/tabs.tsx:739-810`, `inbox.tsx:226-248`, `opencode#66558`).
-    /// Returns `true` when this handler took over navigation for the removed session.
     pub(crate) fn on_server_inbox_removed(&mut self, server: &ServerKey, id: &str, deleted: &[String], archived: bool, tx: &mut rune::Tx) -> bool {
         if self.tab_layout() != crate::layout_state::TabLayout::Inbox {
             return false;
@@ -282,8 +237,6 @@ impl App {
         false
     }
 
-    /// The inbox's rows in order (`inbox_sections`), read again only when something they're read
-    /// from changed.
     pub fn inbox_order(&self) -> Rc<Order> {
         let key = self.inbox_order_key();
         if let Some((k, order)) = &*self.sidebar_inbox.order.0.borrow()
@@ -296,10 +249,6 @@ impl App {
         order
     }
 
-    /// Everything `inbox_sections` reads: the app's versions of what's tracked, and of the
-    /// inbox's own state what a row's place depends on (another server's rows, the requests'
-    /// ages, the archived list). The tick and the laid-out height move it every second while
-    /// something works, so the inbox's state isn't read by version.
     fn inbox_order_key(&self) -> u64 {
         let mut h = DefaultHasher::new();
         (
@@ -322,7 +271,6 @@ impl App {
         crate::servers::runtime::active(self).hash(&mut h);
         crate::servers::runtime::version().hash(&mut h);
         let inbox = &*self.sidebar_inbox;
-        // The requests' ages, whatever order the map keeps them in.
         inbox.asked.len().hash(&mut h);
         inbox.asked.iter().fold(0u64, |acc, kv| {
             let mut one = DefaultHasher::new();

@@ -1,15 +1,3 @@
-//! Extension lifecycle, DNR filter-startup gate, anchored OSR popup state machine, and
-//! invisible engine restart-and-restore for [`crate::BrowserHost`].
-//!
-//! Mirrors upstream `packages/gui-plugins/src/browser/profile/{filter-startup.ts,extension-api/popup.ts}`:
-//! - Opening the browser pane or an `about:blank` / preview / isolated tab never waits for
-//!   extensions (`0 ms` hold).
-//! - When a DNR filter extension (`declarativeNetRequest` / `declarativeNetRequestWithHostAccess`)
-//!   is active on startup, local `http(s)` navigations hold (with the pane already painted and
-//!   cancellable via Stop or replacement navigation) until `EngineMsg::ExtensionFiltersReady`
-//!   arrives or the 5 s advisory ceiling elapses.
-//! - Anchored popups follow Chrome's `[25..800]×[25..600]` bounds, RTL mirroring, and toolbar
-//!   floor clamping so a popup never covers the app's own chrome.
 
 use std::collections::{HashSet, VecDeque};
 use std::sync::PoisonError;
@@ -22,7 +10,6 @@ use crate::client::BrowserHost;
 use crate::frame::{self, TabSurface};
 use crate::protocol::{EngineMsg, ExtensionActionSnapshot, HostMsg, PointerBtn, pack_mods};
 
-/// Verified `(id, sha256, directory)` tuple passed on `--extension` when spawning the engine.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StartupExtensionSpec {
     pub id: String,
@@ -43,16 +30,13 @@ impl From<browser_extensions::VerifiedStartupSpec> for StartupExtensionSpec {
     }
 }
 
-/// Chrome's minimum and maximum extension popup dimensions in CSS points (`popup.ts:5-7`).
 pub const POPUP_MIN_W: u32 = 25;
 pub const POPUP_MIN_H: u32 = 25;
 pub const POPUP_MAX_W: u32 = 800;
 pub const POPUP_MAX_H: u32 = 600;
 
-/// Shared advisory budget for DNR filter startup readiness (`filter-startup.ts:8`).
 pub const FILTER_READY_DEADLINE: Duration = Duration::from_secs(5);
 
-/// Anchor rectangle in window content points (`popup.ts:16-21`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PopupAnchor {
     pub x: f32,
@@ -61,7 +45,6 @@ pub struct PopupAnchor {
     pub height: f32,
 }
 
-/// Where an extension popup belongs inside the window's content (`popup.ts:16-21`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PopupPlacement {
     pub anchor: PopupAnchor,
@@ -70,7 +53,6 @@ pub struct PopupPlacement {
     pub rtl: bool,
 }
 
-/// Resolved pixel-aligned popup rect in window content points (`popup.ts:32-47`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PopupRect {
     pub x: i32,
@@ -79,8 +61,6 @@ pub struct PopupRect {
     pub height: u32,
 }
 
-/// Computes clamped popup bounds within window `content` (`popup.ts:32-47`).
-/// Never lets a popup overlap above `anchor.bottom` or `page_top` (the app's own toolbar/bars).
 pub fn popup_bounds(
     placement: PopupPlacement,
     size: (u32, u32),
@@ -112,7 +92,6 @@ fn whole_i(value: i32, low: i32, high: i32) -> i32 {
     value.clamp(low, high.max(low))
 }
 
-/// Explicit state machine for the one-at-a-time anchored extension popup.
 #[derive(Clone, Debug, Default)]
 pub enum PopupState {
     #[default]
@@ -133,7 +112,6 @@ pub enum PopupState {
     },
 }
 
-/// View of a currently open extension popup for desktop rendering.
 pub struct OpenExtensionPopup<'a> {
     pub ext_id: &'a str,
     pub tab_id: u64,
@@ -142,19 +120,13 @@ pub struct OpenExtensionPopup<'a> {
     pub about_tab: Option<u64>,
 }
 
-/// Explicit state machine holding local `http(s)` navigations until startup DNR filters are ready
-/// (`filter-startup.ts`).
 #[derive(Clone, Debug, Default)]
 pub enum FilterGateState {
     #[default]
     Ready,
-    /// Engine with DNR filter extensions is starting; hold `http(s)` navigations without ticking
-    /// the 5 s filter deadline until `EngineMsg::Ready` arrives.
     PendingReady {
         held: Vec<(u64, String)>,
     },
-    /// Engine is `Ready`; hold `http(s)` navigations until `EngineMsg::ExtensionFiltersReady` or
-    /// `deadline` (5 s advisory ceiling).
     Waiting {
         deadline: Instant,
         held: Vec<(u64, String)>,
@@ -210,8 +182,6 @@ impl FilterGateState {
         }
     }
 
-    /// Holds `url` for `tab_id` if this gate is waiting and `url` is an `http(s)` navigation.
-    /// Returns `true` when held (caller must NOT send `HostMsg::Navigate` yet).
     pub fn maybe_hold(&mut self, tab_id: u64, url: &str) -> bool {
         let held = match self {
             Self::Ready => return false,
@@ -228,16 +198,12 @@ impl FilterGateState {
         true
     }
 
-    /// Drops any held navigation for `tab_id` (user pressed Stop, closed the tab, or navigated
-    /// to a non-HTTP URL).
     pub fn cancel_tab(&mut self, tab_id: u64) {
         if let Self::PendingReady { held } | Self::Waiting { held, .. } = self {
             held.retain(|(id, _)| *id != tab_id);
         }
     }
 
-    /// Releases all held navigations immediately (engine reported `ExtensionFiltersReady` or
-    /// the 5 s advisory ceiling elapsed).
     pub fn release(&mut self) -> Vec<(u64, String)> {
         match std::mem::replace(self, Self::Ready) {
             Self::Ready => Vec::new(),
@@ -245,7 +211,6 @@ impl FilterGateState {
         }
     }
 
-    /// Advances the advisory deadline; returns released `(tab_id, url)` pairs if it expired.
     pub fn tick(&mut self, now: Instant) -> Vec<(u64, String)> {
         if let Self::Waiting { deadline, .. } = self
             && now >= *deadline
@@ -256,8 +221,6 @@ impl FilterGateState {
     }
 }
 
-/// Extension-initiated `chrome.tabs.create` / `runtime.openOptionsPage` request waiting for the
-/// desktop app to open a managed pane tab.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExtensionOpenRequest {
     pub request_id: u64,
@@ -266,27 +229,22 @@ pub struct ExtensionOpenRequest {
     pub active: bool,
 }
 
-/// Runtime result of an `UninstallExtension` or `ReloadExtension` command.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ExtensionLifecycleEvent {
     Uninstalled { ext_id: String, ok: bool, error: Option<String> },
     Reloaded { ext_id: String, ok: bool, error: Option<String> },
 }
 
-/// Extension `chrome.notifications` OS delivery request queued for the desktop app.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ExtensionNotificationOp {
     Show { ext_id: String, ext_name: String, notif_id: String, body: String },
     Clear { ext_id: String, notif_id: String },
 }
 
-/// Extension state owned by [`BrowserHost`].
 #[derive(Default)]
 pub(crate) struct BrowserExtensionsState {
     pub startup_specs: Vec<StartupExtensionSpec>,
     pub startup_has_filters: bool,
-    /// IDs passed on `--extension` when the currently running engine spawned (eligible for
-    /// zero-restart `ReloadExtension` after a runtime disable).
     pub launched_ext_ids: HashSet<String>,
     pub actions: Vec<ExtensionActionSnapshot>,
     pub popup: PopupState,
@@ -311,20 +269,14 @@ pub(crate) fn is_http_url(url: &str) -> bool {
 }
 
 impl BrowserHost {
-    /// Whether the running engine was started with extensions (`--extension`): it then keeps its
-    /// pages' `Page.*` DevTools events to itself (the engine's `cdp_ledger`).
     pub fn extensions_active(&self) -> bool {
         !self.extensions.launched_ext_ids.is_empty()
     }
 
-    /// Whether the connected engine advertises MV3 extension support (`Ready.extensions`).
     pub fn engine_extensions(&self) -> bool {
         self.caps.extensions()
     }
 
-    /// Sets the verified `--extension <id>:<sha256>:<dir>` list passed on future engine spawns.
-    /// `has_filters` is true when at least one verified extension declares `declarativeNetRequest`.
-    /// Returns `true` only when the startup spec list or filter flag actually changed (idempotent).
     pub fn set_startup_extensions(&mut self, specs: Vec<StartupExtensionSpec>, has_filters: bool) -> bool {
         if self.extensions.startup_specs == specs && self.extensions.startup_has_filters == has_filters {
             return false;
@@ -354,8 +306,6 @@ impl BrowserHost {
         }
     }
 
-    /// Whether `url` is a `chrome-extension://<id>/...` page belonging to a currently configured
-    /// or loaded extension.
     pub(crate) fn is_loaded_extension_url(&self, url: &str) -> bool {
         let t = url.trim();
         if t.len() <= 19 || !t.as_bytes()[..19].eq_ignore_ascii_case(b"chrome-extension://") {
@@ -372,7 +322,6 @@ impl BrowserHost {
             || self.extensions.startup_specs.iter().any(|s| s.id == host)
     }
 
-    /// Opens an options or extension page tab for a user click (never isolated, never agent-driven).
     pub fn open_extension_page_tab(&mut self, raw_url: &str) -> u64 {
         self.open_tab_full(
             raw_url,
@@ -385,18 +334,14 @@ impl BrowserHost {
         )
     }
 
-    /// Live toolbar action snapshots for loaded extensions.
     pub fn extension_actions(&self) -> &[ExtensionActionSnapshot] {
         &self.extensions.actions
     }
 
-    /// Whether a DNR filter readiness gate is currently holding `http(s)` navigations.
     pub fn waiting_for_filters(&self) -> bool {
         self.extensions.filter_gate.is_waiting()
     }
 
-    /// Ticks the 5 s DNR filter-readiness advisory ceiling and flushes held `http(s)` navigations
-    /// when it expires; returns `(changed, next_wake)`.
     pub fn tick_extensions(&mut self, now: Instant) -> (bool, Option<Instant>) {
         let released = self.extensions.filter_gate.tick(now);
         let changed = !released.is_empty();
@@ -406,12 +351,10 @@ impl BrowserHost {
         (changed, self.extensions.filter_gate.deadline())
     }
 
-    /// User clicked extension `ext_id` in the toolbar puzzle menu (`popup.ts:75`).
     pub fn click_extension(&mut self, ext_id: &str, placement: PopupPlacement, about_tab: Option<u64>) {
         if !self.engine_extensions() {
             return;
         }
-        // Clicking the already-open popup's extension toggles it closed.
         if let PopupState::Open { ext_id: open_id, .. } = &self.extensions.popup
             && open_id == ext_id
         {
@@ -427,7 +370,6 @@ impl BrowserHost {
         self.send(HostMsg::ClickExtension { ext_id: ext_id.to_owned() });
     }
 
-    /// Closes any open anchored extension popup and releases its OSR browser & surface.
     pub fn close_extension_popup(&mut self) -> bool {
         let was_focused = self.extensions.popup_focused;
         self.extensions.popup_focused = false;
@@ -450,7 +392,6 @@ impl BrowserHost {
         }
     }
 
-    /// Closes any open anchored extension popup if its backing tab matches `tab_id`.
     pub(crate) fn close_popup_if_tab(&mut self, tab_id: u64) -> bool {
         if let PopupState::Open { tab_id: open_id, .. } = &self.extensions.popup
             && *open_id == tab_id
@@ -489,7 +430,6 @@ impl BrowserHost {
         }
     }
 
-    /// Closes any open extension popup when the host window resizes (`popup.ts:55`).
     pub fn observe_window_size(&mut self, width: f32, height: f32) -> bool {
         if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
             return false;
@@ -504,7 +444,6 @@ impl BrowserHost {
         false
     }
 
-    /// Active anchored extension popup for layout/rendering, if one is open.
     pub fn extension_popup(&self) -> Option<OpenExtensionPopup<'_>> {
         match &self.extensions.popup {
             PopupState::Open { ext_id, tab_id, placement, size, about_tab, .. } => Some(OpenExtensionPopup {
@@ -518,7 +457,6 @@ impl BrowserHost {
         }
     }
 
-    /// Disables/uninstalls a running extension with zero engine restart.
     pub fn disable_extension_live(&mut self, ext_id: &str) {
         if let PopupState::Open { ext_id: open_id, .. } | PopupState::AwaitingUrl { ext_id: open_id, .. } =
             &self.extensions.popup
@@ -531,9 +469,6 @@ impl BrowserHost {
         }
     }
 
-    /// Attempts zero-restart runtime re-enable of an extension that was already exempted at engine
-    /// startup. Returns `false` if a brand-new install or unexempted extension requires
-    /// [`Self::restart_engine_for_extensions`].
     pub fn reenable_extension_live(&mut self, ext_id: &str) -> bool {
         if !self.is_connected() || !self.engine_extensions() {
             return false;
@@ -545,9 +480,6 @@ impl BrowserHost {
         true
     }
 
-    /// Cleanly restarts the sidecar engine with the updated `startup_extensions`, transparently
-    /// restoring every open tab (`url`, `file_roots`, `device`, `isolated`, `allow_extension_pages`,
-    /// `focused_tab`) without dropping any tab from the user's strip.
     pub fn restart_engine_for_extensions(&mut self) {
         self.close_extension_popup();
         self.extensions.actions.clear();
@@ -562,7 +494,6 @@ impl BrowserHost {
         }
     }
 
-    /// Opens a managed pane tab answering an `EngineMsg::ExtensionOpenTab` request.
     pub fn answer_extension_open_tab(&mut self, request_id: u64, raw_url: &str, file_roots: Vec<String>) -> u64 {
         self.open_tab_full(
             raw_url,
@@ -575,7 +506,6 @@ impl BrowserHost {
         )
     }
 
-    /// Refuses an `EngineMsg::ExtensionOpenTab` request cleanly.
     pub fn cancel_extension_open_tab(&mut self, request_id: u64) {
         self.send(HostMsg::CancelExtensionOpenTab { request_id });
     }
@@ -623,8 +553,6 @@ impl BrowserHost {
         }
     }
 
-    /// Renders the open anchored extension popup's OSR surface (`[25..800]×[25..600]`) with
-    /// pointer, wheel, and keyboard forwarding (Escape dismisses the popup).
     pub fn popup_surface_el<S: 'static>(
         &self,
         key: impl Into<String>,
@@ -805,7 +733,6 @@ impl BrowserHost {
                     }
                     _ => (PopupPlacement::default(), self.focused_tab_id()),
                 };
-                // Only allow opening a page of `ext_id`'s own `chrome-extension://<ext_id>/` origin.
                 let prefix = format!("chrome-extension://{ext_id}/");
                 if !url.starts_with(&prefix) {
                     return true;
@@ -869,7 +796,6 @@ impl BrowserHost {
                 false
             }
             EngineMsg::ExtensionOpenTab { request_id, ext_id, url, active } => {
-                // Bound pending extension tab-open requests (`review-rd274.md` binding condition).
                 if self.extensions.open_requests.len() >= 16 {
                     self.send(HostMsg::CancelExtensionOpenTab { request_id });
                     return false;

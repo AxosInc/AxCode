@@ -1,4 +1,3 @@
-//! Deterministic receipts: two timed-out sends, then a failed first and an admitted second.
 use rune::{Play, TextEdit};
 use opencode_kit::model::Message;
 use crate::{App, Route, prompt_history::Entry};
@@ -26,7 +25,6 @@ pub(crate) fn setup(s: &mut App) {
 pub(crate) fn confirmed(s: &mut App) {
     let Route::Session { id: sid, .. } = (*s.route).clone() else { return };
     s.judge_sends_by_page(&sid, &[Message::User { id: SECOND.into(), text: "Let's start with the ideas first.".into() }]);
-    // The timed-out first is unconfirmed until its receipt check: the server never got it.
     s.step_send(FIRST, super::machine::Event::Checked(super::machine::Found::Missing));
     *s.toast = Default::default();
 }
@@ -42,8 +40,6 @@ flaky cases go away. Then end on the numbers: cold start, the first frame, and m
 of streaming, each beside last month's build so the improvement is obvious without explaining it.\n\n\
 And keep each slide to one idea, with the code it came from a click away rather than pasted in.";
 
-/// Kit's report: a long steer folded to Read more, still waiting on a receipt, with another
-/// steer queued under it in the same run.
 pub(crate) fn queued_long(s: &mut App) {
     crate::scenes::busy_scene(s);
     s.settings.fold_user = true;
@@ -67,7 +63,6 @@ fn offline(s:&mut App) {
     s.unsent.note(sent); s.show_outbox();
 }
 
-/// A completed reply followed by a local prompt that has not reached the server.
 fn waiting(s: &mut App) {
     crate::open_scene(s);
     s.finish_stream();

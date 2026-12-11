@@ -1,6 +1,3 @@
-//! Preview grant registry, CSPRNG origin minting, display URL translation, bounded initiator
-//! cache, off-IO-thread local worker pool, and async remote/artifact proxy coordination for
-//! `oc-preview://` tabs.
 
 pub mod context;
 pub mod handle_path;
@@ -24,16 +21,10 @@ use crate::wire::{ContextKind, EngineMsg, PreviewKindTag, PreviewSpec};
 use handle_path::RootPin;
 use io_pool::PreviewIoPool;
 
-/// Maximum pending initiator entries remembered per grant (strictly bounded in both map and queue).
 const MAX_INITIATOR_CACHE: usize = 4096;
-/// Maximum unread buffered bytes per in-flight remote/artifact proxy request (hard safety cap
-/// above the host's 1 MiB byte-credit window).
 const MAX_PROXY_QUEUE_BYTES: usize = 2 * 1024 * 1024;
-/// Batch threshold for returning consumed preview bytes as `EngineMsg::PreviewCredit`.
 pub const PREVIEW_CREDIT_BATCH_BYTES: usize = 256 * 1024;
-/// Maximum concurrent in-flight remote/artifact proxy requests per preview tab.
 const MAX_PROXIES_PER_TAB: usize = 16;
-/// Maximum concurrent in-flight remote/artifact proxy requests engine-wide.
 const MAX_PROXIES_GLOBAL: usize = 64;
 
 #[derive(Clone, Debug)]
@@ -71,21 +62,16 @@ impl PreviewKind {
     }
 }
 
-/// One live preview tab's isolated grant. Revoked synchronously when the tab closes or navigates
-/// away; every local open and async remote/artifact response re-checks `is_revoked()`.
 pub struct PreviewGrant {
     pub tab_id: u64,
     pub grant_host: String,
     pub kind: PreviewKind,
     revoked: AtomicBool,
-    /// Becomes `true` ONLY after `on_request_context_initialized` has applied & verified lockdown prefs.
     ready: AtomicBool,
     entry_taken: AtomicBool,
     notified_denied: AtomicBool,
-    /// Count of in-flight + queued `PreviewIoPool` tasks owned by this grant (capped at `MAX_GRANT_IO_JOBS`).
     in_flight_io: AtomicUsize,
     last_display: Mutex<String>,
-    /// Strictly bounded request-id -> initiator map (populated only for allowed same-grant requests).
     initiators: Mutex<InitiatorCache>,
 }
 
@@ -180,8 +166,6 @@ impl PreviewGrant {
         matches!(self.kind, PreviewKind::Artifact { .. })
     }
 
-    /// Canonical `ContextPool` scope key matching WS-1 `#288` (`Preview { workspace, grant }`,
-    /// `Artifact { artifact_id }`). Every tab gets a disjoint context keyed with its unique grant.
     pub fn context_kind(&self) -> ContextKind {
         match &self.kind {
             PreviewKind::Local { pin, .. } => ContextKind::Preview {
@@ -202,8 +186,6 @@ impl PreviewGrant {
         self.revoked.store(true, Ordering::Release);
     }
 
-    /// Consumes the one-shot entry token allowing `.well-known/index.html` to load itself once
-    /// without opening sibling dotfiles (`workspace-pages.ts:61-66`).
     pub fn take_entry(&self) -> bool {
         !self.entry_taken.swap(true, Ordering::AcqRel)
     }
@@ -235,8 +217,6 @@ impl PreviewGrant {
         self.last_display.lock().unwrap().clone()
     }
 
-    /// Pure read-only translation of an internal `oc-preview://<grant_host>/...` URL into its
-    /// clean display URL, or `None` if it fails scope/grant validation.
     pub fn compute_display_url(&self, raw_url: &str) -> Option<String> {
         if self.is_revoked() {
             return None;
@@ -267,16 +247,12 @@ impl PreviewGrant {
         Some(out)
     }
 
-    /// Translates an internal `oc-preview://<grant_host>/...` URL into its clean display URL
-    /// (`file:///...`, `workspace://...`, or `artifact://...`) and caches it as `last_display`.
-    /// Never returns `oc-preview://`.
     pub fn display_url(&self, raw_url: &str) -> Option<String> {
         let out = self.compute_display_url(raw_url)?;
         *self.last_display.lock().unwrap() = out.clone();
         Some(out)
     }
 
-    /// Whether a main-frame navigation to `raw_url` is allowed to stay inside this preview tab.
     pub fn allows_main_navigation(&self, raw_url: &str) -> bool {
         if self.is_revoked() {
             return false;
@@ -287,10 +263,6 @@ impl PreviewGrant {
         self.compute_display_url(raw_url).is_some()
     }
 
-    /// Whether a subframe inside this preview tab may navigate to `raw_url`.
-    /// Artifacts allow only `about:blank` or same-grant `oc-preview://` (no `data:`/`blob:`);
-    /// workspace previews allow `about:blank`, `about:srcdoc`, same-origin `blob:`, and same-grant
-    /// `oc-preview://` (never `data:` subframes).
     pub fn allows_subframe_navigation(&self, raw_url: &str) -> bool {
         if self.is_revoked() {
             return false;
@@ -312,9 +284,6 @@ impl PreviewGrant {
         self.compute_display_url(t).is_some()
     }
 
-    /// Sanitizes any URL reported by CEF (`on_address_change`, `on_load_error`, context menu, JS
-    /// dialogs) so the internal random `oc-preview://<uuid>` origin (and the pre-init deferred
-    /// `about:blank` placeholder) never escapes into `TabSnapshot` or overwrites the display URL.
     pub fn sanitize_reported_url(&self, raw_url: &str) -> String {
         if let Some(display) = self.display_url(raw_url) {
             return display;
@@ -337,18 +306,13 @@ impl PreviewGrant {
     }
 }
 
-/// Shared state between an in-flight async `ProxyResourceHandler` (CEF IO thread) and the
-/// engine main thread receiving `HostMsg::PreviewResponse*` frames.
 pub struct PendingProxy {
     pub req_id: u64,
     pub tab_id: u64,
     pub grant: Arc<PreviewGrant>,
     pub out_tx: Output,
     pub head_only: bool,
-    /// For `PreviewKind::Remote`, verified workspace-relative path used to derive MIME strictly
-    /// from extension (never trusting server-supplied `Content-Type`). `None` for artifacts.
     pub remote_rel: Option<String>,
-    /// Canonical single-range header requested for this fetch (`None` for artifacts / non-ranged).
     pub requested_range: Option<String>,
     pub state: Mutex<ProxyStreamState>,
 }
@@ -362,17 +326,12 @@ pub struct ProxyStreamState {
     pub mime: String,
     pub charset: Option<String>,
     pub content_length: Option<u64>,
-    /// Expected upstream body length (equals `total` when slicing a ranged `200` into `206`).
     pub upstream_length: Option<u64>,
     pub total_size: Option<u64>,
     pub content_range: Option<String>,
-    /// Verified starting byte offset of a `206 Partial Content` response.
     pub range_start: Option<u64>,
-    /// Whether `skip()` already acknowledged the initial `206` starting offset.
     pub skipped_initial: bool,
-    /// Leading body bytes still to discard for a `200 OK` response sliced to a requested range.
     pub skip_remaining: u64,
-    /// Exact remaining bytes to deliver after `skip_remaining` reaches 0 when slicing a ranged `200`.
     pub remaining_to_deliver: Option<u64>,
     pub open_callback: Option<Callback>,
     pub chunks: VecDeque<Vec<u8>>,
@@ -478,8 +437,6 @@ impl PendingProxy {
         }
     }
 
-    /// Applies response headers; returns `true` if the proxy failed before `open()` and can be
-    /// removed from `PreviewRegistry::proxies` immediately.
     pub fn deliver_head(
         &self,
         ok: bool,
@@ -506,14 +463,10 @@ impl PendingProxy {
                 let mut skip_remaining = 0u64;
                 let mut remaining_to_deliver: Option<u64> = None;
                 let (valid_status, total_size, range_start) = if is_artifact {
-                    // Upstream `serve.ts:25`: artifacts require strictly 200 OK.
                     (status == 200, content_length, None)
                 } else {
                     match status {
                         200 if self.requested_range.is_some() => {
-                            // Server ignored `Range:` and answered `200 OK`: slice it into a
-                            // spec-compliant `206` (or `416`) so CEF's `StreamReaderURLLoader`
-                            // receives exact requested bytes and never trailing/offset-0 bytes.
                             match content_length {
                                 Some(total) if total <= max_bytes => {
                                     match parse_range(self.requested_range.as_deref(), total) {
@@ -565,7 +518,6 @@ impl PendingProxy {
                 st.head_ok = ok && valid_status && !over_cap;
                 st.status = eff_status;
                 if let Some(rel) = &self.remote_rel {
-                    // Remote workspace files derive MIME strictly from extension (`serve.ts:78`).
                     let (ext_mime, ext_cs) = mime_for_path(rel);
                     st.mime = ext_mime.to_owned();
                     st.charset = ext_cs.map(str::to_owned);
@@ -611,7 +563,6 @@ impl PendingProxy {
         failed_early
     }
 
-    /// Appends a chunk; returns `true` if the proxy overflowed/canceled and should be removed.
     pub fn deliver_chunk(&self, bytes: Vec<u8>) -> bool {
         if bytes.is_empty() {
             return false;
@@ -633,8 +584,6 @@ impl PendingProxy {
             st.total_received = st.total_received.saturating_add(raw_len as u64);
             let exceeds_len = st.upstream_length.is_some_and(|cl| st.total_received > cl);
             let exceeds_cap = st.total_received > self.grant.kind.max_bytes();
-            // Discard any leading skipped bytes (and trailing bytes past the requested range end)
-            // when slicing a ranged `200 OK` response into `206 Partial Content`.
             let mut slice = bytes.as_slice();
             if st.skip_remaining > 0 {
                 let drop_n = (slice.len() as u64).min(st.skip_remaining) as usize;
@@ -677,8 +626,6 @@ impl PendingProxy {
                 }
             } else if let Some(wait) = st.waiting_read.take() {
                 let n = slice.len().min(wait.max_len);
-                // SAFETY: CEF guarantees `data_out` remains valid until `wait.callback.cont` runs
-                // or `cancel()` returns; `cancel()` acquires `self.state` first.
                 unsafe {
                     std::ptr::copy_nonoverlapping(slice.as_ptr(), wait.data_out as *mut u8, n);
                 }
@@ -755,7 +702,6 @@ impl PendingProxy {
     }
 }
 
-/// Engine-wide preview grant, bounded local I/O pool, & async proxy fetch registry.
 pub struct PreviewRegistry {
     next_req_id: AtomicU64,
     proxies: Mutex<HashMap<u64, Arc<PendingProxy>>>,
@@ -775,8 +721,6 @@ impl PreviewRegistry {
         &self.io
     }
 
-    /// Creates a new isolated grant from `spec`, pinning the local workspace root immediately.
-    /// Returns `(grant, internal_oc_preview_url, initial_display_url)`.
     pub fn create_grant(
         &self,
         tab_id: u64,
@@ -967,7 +911,6 @@ impl PreviewRegistry {
     }
 }
 
-/// Generates a CSPRNG UUIDv4 grant hostname (122 random bits). Fails closed if OS CSPRNG fails.
 fn random_grant_host() -> Result<String, &'static str> {
     let mut bytes = [0u8; 16];
     fill_os_random(&mut bytes)?;

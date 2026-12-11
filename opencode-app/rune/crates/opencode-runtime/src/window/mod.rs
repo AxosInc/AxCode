@@ -1,4 +1,3 @@
-//! Pure headless window lifecycle and placement state machines.
 
 pub mod life;
 pub mod placement;

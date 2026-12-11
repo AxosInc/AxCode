@@ -1,5 +1,3 @@
-//! The Customize sidebar's grouping, ordering and filtering (`shell/titlebar/sidebar-view.ts`):
-//! pure, over rows the view gathers from the open tabs and the server's sessions.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -15,7 +13,6 @@ pub fn status_of(mark: Option<crate::TabStatus>) -> Status {
     }
 }
 
-/// What the view needs (`SidebarViewState`).
 pub struct ViewState<'a> {
     pub grouping: Grouping,
     pub ordering: Ordering,
@@ -24,7 +21,6 @@ pub struct ViewState<'a> {
     pub collapsed: &'a BTreeMap<String, bool>,
 }
 
-/// One row (`SidebarRow`): an open tab, a recent session or a subagent.
 #[derive(Clone, Debug)]
 pub struct Row {
     pub key: String,
@@ -36,7 +32,6 @@ pub struct Row {
     pub status: Status,
     pub updated: i64,
     pub created: i64,
-    /// Position in the saved tab order, for open rows.
     pub order: usize,
 }
 
@@ -47,25 +42,19 @@ pub enum Kind {
     Server,
 }
 
-/// A group (`SidebarGroup`). `rows` are indices into the rows the view was built from.
 #[derive(Clone, Debug)]
 pub struct Group {
     pub key: String,
     pub kind: Kind,
-    /// The project id, "other", the server key, or "all".
     pub id: String,
-    /// The server of a server group, or of a project group nested in one.
     pub server: Option<String>,
     pub collapsed: bool,
-    /// Open top-level rows in the group, nested groups included.
     pub open: usize,
-    /// Leaf groups: sorted rows, subagents right after their parent. Server → Project parents: none.
     pub rows: Vec<usize>,
     pub spans_servers: bool,
     pub children: Option<Vec<Group>>,
 }
 
-/// `sidebarView`: the groups `rows` fall in under `state`.
 pub fn view(rows: &[Row], state: &ViewState) -> Vec<Group> {
     let kept = kept_rows(rows, state);
     let keys: HashSet<&str> = kept.iter().map(|&i| rows[i].key.as_str()).collect();
@@ -180,7 +169,6 @@ fn build(rows: &[Row], top: &[usize], with_children: &dyn Fn(usize) -> Vec<usize
     }
 }
 
-/// Rows by server, in first-row order (`Map.groupBy`).
 fn by_server(rows: &[Row], top: &[usize]) -> Vec<(String, Vec<usize>)> {
     let mut out: Vec<(String, Vec<usize>)> = vec![];
     for &i in top {
@@ -192,7 +180,6 @@ fn by_server(rows: &[Row], top: &[usize]) -> Vec<(String, Vec<usize>)> {
     out
 }
 
-/// Project buckets in first-row order, rows without a project in a trailing "other" bucket.
 fn project_buckets(rows: &[Row], top: &[usize], prefix: &str, server: Option<&str>) -> Vec<Bucket> {
     let mut out: Vec<(Option<String>, Vec<usize>)> = vec![];
     for &i in top {

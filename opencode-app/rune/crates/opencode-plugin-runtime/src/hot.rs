@@ -1,7 +1,3 @@
-//! Save-to-reload: a watcher over every PsychoScript plugin folder (`.js`, `.toml`, `.json`,
-//! `.svg`). Its thread rereads the files a save changed and validates/compiles the modules among
-//! them off the UI thread; meanwhile the UI thread builds the next VM's base (`Script::prewarm`),
-//! and the poll after the compile only swaps the VM.
 
 #![forbid(unsafe_code)]
 
@@ -23,19 +19,15 @@ use crate::catalogs::Catalogs;
 use crate::machines::HotEvent;
 use crate::sources::{self, Origin};
 
-/// A plugin compiled off the UI thread, ready to swap in.
 pub struct Prepared {
     pub sources: Sources,
     pub compiled: Compiled,
     pub compile: Duration,
-    /// Its message catalogs, read off the UI thread too.
     pub catalogs: Catalogs,
-    /// The files it was compiled from, and their SHA-256 (what a trust OK is for).
     pub files: Vec<(String, String)>,
     pub hash: String,
 }
 
-/// What the watcher's thread saw, in order: a save, then what compiling it gave.
 #[cfg(not(target_arch = "wasm32"))]
 type Ready = Arc<Mutex<Vec<(usize, HotEvent)>>>;
 
@@ -49,7 +41,6 @@ pub struct Watcher {
 }
 
 impl Watcher {
-    /// Watches `dirs` (plugin index, folder) for `.js`, `.toml`, `.json`, and `.svg` saves.
     pub fn spawn(dirs: Vec<(usize, PathBuf)>, waker: Option<rune::Waker>) -> Option<Watcher> {
         #[cfg(target_arch = "wasm32")]
         {
@@ -96,7 +87,6 @@ impl Watcher {
         }
     }
 
-    /// What the watcher's thread saw since the last call.
     pub fn take(&self) -> Vec<(usize, HotEvent)> {
         #[cfg(target_arch = "wasm32")]
         {
@@ -112,9 +102,6 @@ impl Watcher {
     }
 }
 
-/// The watcher's thread: one save is several file events (an editor truncates, writes,
-/// renames), so it waits until the folder is quiet for a moment, rereads the files those events
-/// named, and compiles once, unless the files read as they did at the last compile.
 #[cfg(not(target_arch = "wasm32"))]
 fn compile_saves(
     folders: &[(usize, PathBuf)],
@@ -126,8 +113,6 @@ fn compile_saves(
         .iter()
         .map(|(i, dir)| (*i, sources::read_files(dir).into_iter().collect()))
         .collect();
-    // What each folder compiled to last, so a save recompiles only the modules it changed. The
-    // first compile happens here, before any save.
     let mut last: HashMap<usize, (String, Compiled)> = folders
         .iter()
         .filter_map(|(i, dir)| {
@@ -184,8 +169,6 @@ fn compile_saves(
     }
 }
 
-/// Compiles plugin folder `dir`'s window half from its `files`, reusing `previous`'s compiled
-/// modules for the files that didn't change.
 #[cfg(not(target_arch = "wasm32"))]
 fn compile_folder(
     dir: &std::path::Path,
@@ -217,8 +200,6 @@ fn compile_folder(
     })
 }
 
-/// Brings plugin folder `dir`'s `files` up to date with what happened to `paths`: a file read
-/// again or gone, or, for a folder, the whole plugin read again.
 #[cfg(not(target_arch = "wasm32"))]
 fn reread(dir: &std::path::Path, files: &mut BTreeMap<String, String>, paths: &[&PathBuf]) {
     for path in paths {
@@ -236,7 +217,6 @@ fn reread(dir: &std::path::Path, files: &mut BTreeMap<String, String>, paths: &[
     }
 }
 
-/// Compiles `files` into a [`Prepared`] plugin half using `build_sources` and `catalogs`.
 pub fn prepare_files(
     files: Vec<(String, String)>,
     catalogs: Catalogs,
@@ -255,8 +235,6 @@ pub fn prepare_files(
     })
 }
 
-/// Reads plugin `m`'s files again (a folder's from the disk: call it off the app's thread) and
-/// compiles its window half.
 pub fn prepare(origin: &Origin, m: &opencode_plugin_spec::Manifest) -> Result<Prepared, String> {
     let files = origin
         .dir()

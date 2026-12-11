@@ -1,23 +1,14 @@
-//! Our installer's receipt, `<root>\install.json`: `{"app","artifact","channel","method":"direct","root"}`
-//! (`anomalyco/release` `docs/protocol.md`, "Install methods"). The app updates itself only when
-//! its install carries it; any other copy (a zip run in place, a package manager's) only links to
-//! the setup. The setup writes it, and the updater carries it into each version it swaps in.
 
 use std::path::Path;
 
 use super::registry;
 use super::scheme::same_path;
 
-/// The receipt's file name in the install root.
 pub const RECEIPT: &str = "install.json";
-/// The release this install follows: `https://anoma.ly/release/opencode/desktop-rune/dev.json`
-/// (`features/updater/src/protocol.rs` `APP_NAME`, `ARTIFACT_NAME`; `feed.rs` `CHANNEL`).
 const APP: &str = "opencode";
 const ARTIFACT: &str = "desktop-rune";
-// OpenCode Infinite publishes one channel, `latest` (`features/updater/src/feed.rs` `CHANNEL`).
 const CHANNEL: &str = "latest";
 
-/// Writes the receipt for the install at `root`.
 pub fn write_receipt(root: &Path) -> Result<(), String> {
     let receipt = serde_json::json!({ "app": APP, "artifact": ARTIFACT, "channel": CHANNEL, "method": "direct", "root": root.to_string_lossy() });
     let path = root.join(RECEIPT);
@@ -28,8 +19,6 @@ pub fn write_receipt(root: &Path) -> Result<(), String> {
     })
 }
 
-/// Whether `root` carries our receipt, naming this app, artifact and channel, the direct method
-/// and `root` itself.
 pub fn has_receipt(root: &Path) -> bool {
     let Ok(bytes) = std::fs::read(root.join(RECEIPT)) else { return false };
     let Ok(receipt) = serde_json::from_slice::<serde_json::Value>(&bytes) else { return false };
@@ -41,8 +30,6 @@ pub fn has_receipt(root: &Path) -> bool {
         && field("root").is_some_and(|r| same_path(Path::new(r), root))
 }
 
-/// Whether the setup installed `root`: an Apps & features entry of the app names it. Installs
-/// from setups before the receipt have one, so the updater writes their receipt.
 pub fn installed_by_setup(root: &Path) -> bool {
     registry::entry_at(root)
 }

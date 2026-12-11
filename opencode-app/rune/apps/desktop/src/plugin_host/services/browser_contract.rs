@@ -1,27 +1,3 @@
-//! Narrow `"browser"` contract for third-party plugins, matching official
-//! `packages/plugin/src/gui/browser.ts:1-60` and `packages/gui-plugins/src/browser/{renderer.tsx,model.ts,pane.ts}`
-//! at `db2d889c0e24daf7b34c8dede641fb01fcd02c00`.
-//!
-//! Exposes ONLY:
-//! - `attached(session) -> boolean`
-//! - `canOpen(session, path?) -> boolean`
-//! - `open(session, url)`
-//! - `openFile(session, path)`
-//! - `experimental.open(session, url) -> ExperimentalBrowserTab` (opaque per-consumer handle)
-//! - `experimental.close(id) -> boolean`
-//!
-//! Security boundary:
-//! - Never exposes raw `BrowserTab` handles, DevTools/CDP, `ReadFileAsync`, `SiteCookiesAsync`,
-//!   or raw `oc-preview://` minting.
-//! - Only window halves get it, and only while the built-in browser plugin runs in a wide window
-//!   (`browser.ts:56`, `model.ts:731-732`); every call is for the routed session on the window's
-//!   server (`model.ts:755`).
-//! - Each consumer plugin VM owns its own isolated `ExperimentalBrowserTab` handles (`btab_<uuid>`),
-//!   bound to its window's half: revoked on that half's reload/unload or window close, on tab
-//!   close, and on the first input or navigation the person sends the tab or an agent's touch
-//!   (`pane.ts:846,1076,1113,1245`, `plugin-tabs.ts:5-26`).
-//! - Opens are bounded: `OPEN_BURST` a second per VM, `MAX_LIVE_TABS` live tabs per plugin.
-//! - Inactive (`State() == "pending"`, `Get() == null`) on web (`wasm32`) or when the browser is off.
 
 use std::rc::Rc;
 
@@ -50,21 +26,17 @@ mod native {
     use crate::surfaces::browser::preview::PreviewTarget;
 
     const MAX_HANDLES_PER_VM: usize = 64;
-    /// Live tabs one plugin may have opened in a window at once (`open`, `openFile` and `experimental.open`).
     const MAX_LIVE_TABS: usize = 16;
-    /// Opens one VM may start per `OPEN_WINDOW`.
     const OPEN_BURST: usize = 4;
     const OPEN_WINDOW: Duration = Duration::from_secs(1);
 
     struct OwnedPluginTab {
         plugin_id: String,
         vm_id: u64,
-        /// The owning half's token: one plugin in one window. Dead once that window closes.
         half: Weak<()>,
         session_id: String,
         driver_name: String,
         host_tab_id: Option<u64>,
-        /// The tab's `user_takeovers` when it opened; any change since is the person's takeover.
         takeovers: u64,
     }
 
@@ -79,7 +51,6 @@ mod native {
             .unwrap_or(false)
     }
 
-    /// Forgets the handles of `half`'s VMs other than `keep_vm`; other windows' halves keep theirs.
     pub(super) fn revoke_half(half: &Rc<()>, keep_vm: Option<u64>) {
         OWNED_TABS.with_borrow_mut(|tabs| {
             tabs.retain(|_, t| {
@@ -109,7 +80,6 @@ mod native {
         Preview { display_url: String, spec: browser_pane::PreviewSpec },
     }
 
-    /// A `SessionRef`: its id, and its server when the caller named one (`key` is `server\nid`).
     struct SessionArg {
         id: String,
         server: Option<String>,
@@ -141,8 +111,6 @@ mod native {
         (!id.is_empty()).then_some(SessionArg { id, server })
     }
 
-    /// The caller may act only on the routed session, on the window's server, while the built-in
-    /// browser runs in a wide window, and from a tool call only for that call's own session.
     fn routed_session(ctx: &HostCtx<'_>, app: &App, arg: &SessionArg) -> bool {
         if !app.browser_plugin_ready() || app.active_session_id() != Some(arg.id.as_str()) {
             return false;
@@ -160,8 +128,6 @@ mod native {
             && arg.server.as_deref().is_none_or(|s| s == super::super::session::server_id(active))
     }
 
-    /// Refuses an open past `OPEN_BURST` a second for this VM or `MAX_LIVE_TABS` live tabs for this plugin.
-    /// Opens admitted but not yet run count toward the cap: they run a turn later (`app.later`).
     fn admit_open(app: &App, vm_id: u64, driver: &browser_pane::TabDriver) -> JsResult<PendingOpen> {
         let live = app
             .workspace_panes
@@ -195,7 +161,6 @@ mod native {
         Ok(PendingOpen(driver.clone()))
     }
 
-    /// An admitted open until it runs, or its window drops it unrun: either way it settles.
     struct PendingOpen(browser_pane::TabDriver);
 
     impl Drop for PendingOpen {
@@ -215,7 +180,6 @@ mod native {
         });
     }
 
-    /// The plugin still holds tab `host_id`: same session, still its driver, no takeover since.
     fn still_owned(
         app: &App,
         host_id: u64,
@@ -420,7 +384,6 @@ mod native {
                     let (sid, pid) = (arg.id, pid.clone());
                     app.later(Box::new(move |s, tx| {
                         drop(pending);
-                        // The plugin reloaded or stopped, or the person routed elsewhere, before this ran.
                         let running = s.plugins.list.iter().any(|p| {
                             *p.half.id == *pid
                                 && p.script().is_some_and(|sc| sc.vm_id() == Some(vm_id))
@@ -534,19 +497,15 @@ mod native {
                 return Ok(Val::bool(false));
             };
             let Some(host_id) = host_id else {
-                // Closed before `app.later` ran; removing the entry cancels the pending open.
                 OWNED_TABS.with_borrow_mut(|tabs| tabs.remove(&handle));
                 return Ok(Val::bool(true));
             };
             let driver = browser_pane::TabDriver::plugin(&driver_name);
             let ok = with_app("Contracts.browser.experimental.close", |app| {
-                // The person's input or navigation, or an agent's touch, ended this plugin's right.
                 if !still_owned(app, host_id, &sid, &driver, takeovers) {
                     OWNED_TABS.with_borrow_mut(|tabs| tabs.remove(&handle));
                     return Ok(false);
                 }
-                // A tab waiting on the person (a page dialog, "Leave site?", a sign-in, a permission)
-                // is theirs to answer; the handle stays.
                 if app
                     .workspace_panes
                     .browser
@@ -556,9 +515,6 @@ mod native {
                 {
                     return Ok(false);
                 }
-                // No takeover since the tab opened means the person never gave this page input, so it
-                // holds none of their work, and Chromium shows no "Leave site?" to a page without a
-                // user activation: closing now is what official's `leave()` answers for such a page.
                 OWNED_TABS.with_borrow_mut(|tabs| tabs.remove(&handle));
                 app.later(Box::new(move |s, tx| {
                     let waiting = s
@@ -594,7 +550,6 @@ pub fn available() -> bool {
     }
 }
 
-/// Forgets the handles of `half`'s VMs other than `keep_vm` (its reload, stop or window close).
 pub fn revoke_half(half: &Rc<()>, keep_vm: Option<u64>) {
     #[cfg(not(target_arch = "wasm32"))]
     native::revoke_half(half, keep_vm);
@@ -604,8 +559,6 @@ pub fn revoke_half(half: &Rc<()>, keep_vm: Option<u64>) {
     }
 }
 
-/// Revokes this window's `ExperimentalBrowserTab` handles for `host_id` (tab close or address-bar
-/// takeover, `packages/plugin/src/gui/browser.ts:43`); other takeovers fail `close`'s own check.
 pub fn revoke_tab(app: &crate::App, host_id: u64) {
     #[cfg(not(target_arch = "wasm32"))]
     native::revoke_tab(app, host_id);
@@ -615,14 +568,12 @@ pub fn revoke_tab(app: &crate::App, host_id: u64) {
     }
 }
 
-/// Builds a `Contracts.Use("browser")` handle object (`State`, `Generation`, `Get`, `Changed`).
 pub fn use_handle(
     ctx: &mut HostCtx<'_>,
     vmx: &Rc<Vmx>,
     make_signal: impl Fn(&mut HostCtx<'_>, &str) -> JsResult<Val>,
 ) -> JsResult<Val> {
     let o = ctx.new_object(4);
-    // Pane tabs belong to a window: an app half (`app.js`) never gets the contract.
     let window = vmx.half.kind == crate::plugin_host::plugin::Kind::Window;
     method(ctx, o, "State", move |ctx, _| {
         cx::read(Dep::Browser);

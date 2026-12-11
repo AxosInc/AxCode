@@ -1,14 +1,9 @@
-//! The location dialog's steps, as Desktop's machine runs them (`new-session/location/machine.ts`):
-//! Projects, Other projects and a project's worktrees, each entered from another step that it
-//! returns to intact (`history`), with the row that was lit there. A worktree step the dialog
-//! opened on (`direct`) closes on Escape (`machine.ts:167-168`).
 
 use opencode_kit::servers::ServerKey;
 use rune::machine::Effects;
 
 use super::StepMode;
 
-/// A step to return to, with its query and the row lit on it (`LocationHistoryItem`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Frame {
     pub mode: StepMode,
@@ -17,17 +12,11 @@ pub(crate) struct Frame {
 }
 
 pub(crate) enum Event {
-    /// → on a Git project, or its chevron (`drilled`), on `server` (None: the window's).
     Drilled { project: String, server: Option<ServerKey>, active: Option<String> },
-    /// Add project with several servers: which server (`chosen` with `add`, `choosesServer`).
     Servers { active: Option<String> },
-    /// Other projects, chosen (`chosen` with an `other` entry).
     Others { active: Option<String> },
     BranchChosen(String),
-    /// The step's title, or a key that steps back (`back`).
     Back,
-    /// A key in the field (`key.down`): `forward` and `backward` are → and ← as the reading
-    /// direction has them.
     Key(KeyDown),
 }
 
@@ -48,26 +37,21 @@ pub(crate) enum Pressed {
     Other,
 }
 
-/// What the lit row is, for the keys that act on it.
 pub(crate) enum Lit {
     Project { id: String, server: Option<ServerKey>, key: String, drillable: bool },
     Other,
-    /// Add project, while it asks which server.
     Add,
     Row,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Effect {
-    /// Light `active` (or the first row) and keep the keys in the field (`focus`).
     Focus(Option<String>),
-    /// The new step's field starts on `query`, the caret at its end.
     Query(String),
     CreateFrom { project: String, server: Option<ServerKey>, directory: String, branch: String },
     Close,
 }
 
-/// The dialog's step machine. Returns the effects and whether the key was the dialog's.
 pub(crate) fn step(mode: &mut StepMode, query: &str, history: &mut Vec<Frame>, event: Event) -> (Effects<Effect>, bool) {
     match event {
         Event::Drilled { project, server, active } => {
@@ -80,7 +64,6 @@ pub(crate) fn step(mode: &mut StepMode, query: &str, history: &mut Vec<Frame>, e
             let StepMode::Branches { project, server, directory, .. } = &*mode else { return (Effects::none(), false) };
             (Effects::one(Effect::CreateFrom { project: project.clone(), server: server.clone(), directory: directory.clone(), branch }), true)
         }
-        // Picking a server again from the server step keeps its search and the way back.
         Event::Servers { active } => {
             if *mode == StepMode::Servers {
                 return (Effects::none(), false);
@@ -119,7 +102,6 @@ fn key(mode: &mut StepMode, query: &str, history: &mut Vec<Frame>, k: KeyDown) -
     (Effects::none(), false)
 }
 
-/// Leaves this step for `next`, remembering it and its lit row to come back to.
 fn enter(mode: &mut StepMode, query: &str, history: &mut Vec<Frame>, active: Option<String>, next: StepMode) -> Effects<Effect> {
     let from = std::mem::replace(mode, next);
     history.push(Frame { mode: from, query: query.to_owned(), active });

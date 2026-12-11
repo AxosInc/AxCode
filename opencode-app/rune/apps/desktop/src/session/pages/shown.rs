@@ -1,12 +1,5 @@
-//! A window that shows a session nothing is reading, and the loading row's Retry (`session_pages.poll`).
 
 impl crate::App {
-    /// A window that shows a session with no messages and nothing reading them (a window restored
-    /// or imported whose open never ran) reads them now, as a click on its tab does. Its loading
-    /// row then ends in the messages or a stated error with Retry, never in a spinner that lasts.
-    /// Once per session while it stays shown: the row's Retry asks again (`retry_open`). The
-    /// session's mark goes when the route leaves it or its messages land, so coming back to it, or
-    /// its pages being evicted, reads it again instead of leaving the page without messages.
     pub(super) fn read_shown_session(&mut self, tx: &mut rune::Tx) -> bool {
         crate::launch::saved::page_tab::left(self);
         let shown = match &*self.route {
@@ -29,7 +22,6 @@ impl crate::App {
         true
     }
 
-    /// The loading row's Retry: the session's messages are read again.
     pub fn retry_open(&mut self, id: &str, tx: &mut rune::Tx) {
         *self.opening = None;
         self.launch.shown_read = None;

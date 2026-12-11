@@ -1,12 +1,3 @@
-//! Confined `files.upload` and `files.drop` executors for `experimental.browser` v4.
-//!
-//! Security boundary:
-//! - Accepts ONLY server-supplied `command.files` bytes (`<= 8` files, `<= 5 MiB` total). Never
-//!   reads arbitrary host filesystem paths named in tool arguments.
-//! - Writes staged bytes strictly under `<profile>/opencode-page-uploads/<host_tab_id>/<file_id>/`
-//!   with an ownership marker (`.opencode-page-uploads`) and Windows reserved-name sanitization.
-//! - Engine re-verifies every path canonically before calling `DOM.setFileInputFiles` or
-//!   `Input.dispatchDragEvent`.
 
 use std::path::{Path, PathBuf};
 
@@ -21,7 +12,6 @@ use crate::App;
 const UPLOADS_DIR: &str = "opencode-page-uploads";
 const UPLOADS_MARKER: &str = ".opencode-page-uploads";
 const MAX_UPLOAD_FILES: usize = 8;
-/// Staged files one tab keeps at once, and their bytes.
 const MAX_TAB_UPLOAD_FILES: usize = 64;
 const MAX_TAB_UPLOAD_BYTES: u64 = 64 * 1024 * 1024;
 
@@ -172,7 +162,6 @@ pub(super) fn step_upload(
     }
 }
 
-/// Removes `<profile>/opencode-page-uploads/<host_id>` only when the ownership marker is present.
 pub(in super::super) fn cleanup_tab_uploads(app: &App, host_id: u64) {
     let Some(profile_dir) = app.workspace_panes.browser.host.uploads_profile_dir() else { return };
     let root = profile_dir.join(UPLOADS_DIR);
@@ -196,8 +185,6 @@ fn stage_files(profile_dir: &Path, host_id: u64, files: &[WireFile]) -> Result<V
     std::fs::write(root.join(UPLOADS_MARKER), b"")
         .map_err(|e| format!("Could not mark upload staging dir: {e}"))?;
 
-    // Staged files stay while the page may still submit them (until the tab closes), so a tab
-    // gets a bounded number: a further upload is refused, never one the page holds deleted.
     let tab_dir = root.join(host_id.to_string());
     let (slots, bytes) = std::fs::read_dir(&tab_dir).map_or((0, 0u64), |dir| {
         dir.flatten()
@@ -214,7 +201,6 @@ fn stage_files(profile_dir: &Path, host_id: u64, files: &[WireFile]) -> Result<V
         }
         decoded.push((file, bytes));
     }
-    // The bytes this upload adds count too, so a tab never holds more than the cap.
     if slots + files.len() > MAX_TAB_UPLOAD_FILES || bytes + total_bytes as u64 > MAX_TAB_UPLOAD_BYTES {
         return Err(format!(
             "This tab already holds {slots} uploaded files; at most {MAX_TAB_UPLOAD_FILES} (64 MiB) stay staged per tab. Open the page in a new tab to upload more; closing this tab frees its files."

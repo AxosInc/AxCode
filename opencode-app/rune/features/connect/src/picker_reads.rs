@@ -1,10 +1,3 @@
-//! The composer's and Connect/Settings' per-location catalogs: `/api/provider`, `/api/config`,
-//! `/api/model`, `/api/agent`, and `/api/integration` scoped by `?location[directory]=…` (matching
-//! `packages/client/src/solid/data.ts:1067,1460-1528,1572-1588` and
-//! `packages/app/src/providers/models/selection.tsx:324-336`). Boot populates the server-default
-//! slot (`""`) as initial fallback until the active directory's read lands. Refresh on the
-//! stream's new handshake, not by replaying the launch (which also restores tabs and sessions).
-//! Each list and location recovers alone.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -18,15 +11,10 @@ use serde_json::Value;
 
 use crate::{ConnectHost, ConnectJob, ConnectReply, ConnectRequest};
 
-/// Trailing debounce window for SSE `*.updated` bursts (seconds; matches official `settleMs` in
-/// `packages/client/src/solid/data.ts:346-356`).
 const SETTLE_SECS: f64 = 0.25;
-/// Minimum interval between SSE-triggered refetches for the same catalog list (seconds).
 const MIN_GAP_SECS: f64 = 1.0;
-/// Maximum number of per-directory slots kept per catalog per server.
 const MAX_LOCATIONS: usize = 32;
 
-/// One of the catalogs read per server/location.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PickerList {
     Providers,
@@ -37,9 +25,7 @@ pub enum PickerList {
 }
 
 impl PickerList {
-    /// The four composer picker catalogs hydrated on boot and directory entry.
     pub const ALL: [Self; 4] = [Self::Providers, Self::Config, Self::Models, Self::Agents];
-    /// All catalogs polled for debounced SSE ticks and refreshed on reconnect.
     const POLL_ALL: [Self; 5] = [Self::Providers, Self::Config, Self::Models, Self::Agents, Self::Integrations];
 
     fn idx(self) -> usize {
@@ -94,8 +80,6 @@ fn dir_eq(a: &str, b: &str) -> bool {
     same_path(trim_path(a), trim_path(b))
 }
 
-/// Syncs a landed `/api/provider` or `/api/integration` reply into `Catalogs` for `(server, dir)`
-/// only, without wiping other cached folder entries.
 fn sync_catalogs_slot(host: &mut dyn ConnectHost, list: PickerList, dir: &str, value: &Value) {
     let server = host.server_key();
     let dir = (!dir.is_empty()).then_some(dir);
@@ -118,20 +102,13 @@ fn sync_catalogs_slot(host: &mut dyn ConnectHost, list: PickerList, dir: &str, v
     }
 }
 
-/// Per-location fetch state for a single catalog (`/api/{provider,config,model,agent,integration}`).
 #[derive(Clone, Debug, Default)]
 enum CatalogSlot {
-    /// Not yet loaded for this location, or invalidated and waiting to be read.
     #[default]
     Idle,
-    /// Waiting for an SSE `*.updated` burst to settle before sending a GET; preserves the
-    /// last known list so the picker does not flicker empty while waiting.
     Debouncing { due: f64, list: Option<Value>, rev: u64 },
-    /// A GET is in flight for this location; preserves the last known list while reloading.
     Loading { attempt: Attempt, list: Option<Value>, rev: u64 },
-    /// Loaded and fresh for this location.
     Loaded { list: Value, rev: u64 },
-    /// Retries exhausted (or 4xx); retries on invalidation, reconnect, or opening the picker.
     Failed { list: Option<Value>, rev: u64 },
 }
 
@@ -163,16 +140,12 @@ struct ProjectedCatalog {
     rev: u64,
 }
 
-/// Server-scoped per-location catalog cache and fetch state machine.
 #[derive(Default)]
 struct LocationCatalog {
     seq: Seq,
     rev: u64,
-    /// Keyed by directory path (`""` = server default location).
     slots: HashMap<String, CatalogSlot>,
-    /// Last SSE-triggered send timestamp per directory, for `MIN_GAP_SECS` throttling.
     last_sent: HashMap<String, f64>,
-    /// Which slot/revision is currently projected onto the host's picker state.
     projected: Option<ProjectedCatalog>,
 }
 
@@ -422,9 +395,6 @@ fn step_catalog(state: &mut LocationCatalog, event: CatalogEvent<'_>) -> Effects
     effects
 }
 
-/// Per-list, per-location generation & coalescing state for catalog reads. Each catalog
-/// (`Providers`, `Config`, `Models`, `Agents`, `Integrations`) tracks workspace directories
-/// independently so refreshing one list or directory never drops another's in-flight reply.
 #[derive(Default)]
 pub struct PickerReads {
     catalogs: [LocationCatalog; 5],
@@ -440,7 +410,6 @@ impl PickerReads {
     }
 }
 
-/// Retry schedule for one picker catalog read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PickerRead {
     Fresh,
@@ -464,8 +433,6 @@ impl PickerRead {
     }
 }
 
-/// Projects the active directory's resolved list for `list` (falling back to server default `""`)
-/// onto the host's picker state when it differs from what was last projected.
 fn project_list(host: &mut dyn ConnectHost, list: PickerList) -> bool {
     if list == PickerList::Integrations {
         return false;
@@ -511,8 +478,6 @@ fn run_effects(host: &mut dyn ConnectHost, list: PickerList, effects: Effects<Ca
     changed
 }
 
-/// Applies the launch read's `[providers, config, models, agents]` replies to each catalog's
-/// server-default (`""`) fallback slot and schedules retries for any list that didn't arrive.
 pub fn first(host: &mut dyn ConnectHost, replies: [Option<Value>; 4]) {
     for (list, reply) in PickerList::ALL.into_iter().zip(replies) {
         if list == PickerList::Providers
@@ -525,8 +490,6 @@ pub fn first(host: &mut dyn ConnectHost, replies: [Option<Value>; 4]) {
     }
 }
 
-/// Refreshes all catalogs against the active server immediately (reconnect / one-shot empty-model
-/// boot), including the active directory's location-scoped reads.
 pub fn refresh(host: &mut dyn ConnectHost) {
     let active_dir = host.agent_directory();
     for list in PickerList::POLL_ALL {
@@ -538,10 +501,6 @@ pub fn refresh(host: &mut dyn ConnectHost) {
     }
 }
 
-/// Handles an SSE `*.updated` / `credential.*` event: invalidates unaffected cached directories
-/// for `loc` (`None` = locationless global update) and schedules a debounced refetch for the
-/// active or default location when affected (`packages/client/src/solid/data.ts:346-356,1460-1528`).
-/// Arms `tx.wake_after(...)` when provided so an idle window wakes up to fire the debounced GET.
 pub fn on_updated(
     host: &mut dyn ConnectHost,
     list: PickerList,
@@ -573,7 +532,6 @@ pub fn on_updated(
     armed
 }
 
-/// Convenience wrapper for `agent.updated` SSE events.
 pub fn on_agent_updated(
     host: &mut dyn ConnectHost,
     loc: Option<&str>,
@@ -584,25 +542,18 @@ pub fn on_agent_updated(
     on_updated(host, PickerList::Agents, loc, server_dir, now, tx)
 }
 
-/// Ensures the active composer directory's location-scoped providers, config, models, and agents
-/// are loaded and projected onto the host's picker state. Runs on the active server in `poll_jobs`.
 pub fn sync_active(host: &mut dyn ConnectHost, tx: &mut Tx) -> bool {
     ensure_active(host, &PickerList::ALL, false, tx)
 }
 
-/// Ensures only the active composer directory's agents are loaded and projected.
 pub fn sync_active_agents(host: &mut dyn ConnectHost, tx: &mut Tx) -> bool {
     ensure_active(host, &[PickerList::Agents], false, tx)
 }
 
-/// Like [`sync_active_agents`], optionally retrying a `Failed` location (used when opening the
-/// agent picker or cycling agents).
 pub fn ensure_active_agents(host: &mut dyn ConnectHost, force_retry: bool, tx: &mut Tx) -> bool {
     ensure_active(host, &[PickerList::Agents], force_retry, tx)
 }
 
-/// Ensures each catalog in `lists` is loaded and projected for the active composer directory,
-/// optionally retrying `Failed` slots when `force_retry` is true.
 pub fn ensure_active(host: &mut dyn ConnectHost, lists: &[PickerList], force_retry: bool, tx: &mut Tx) -> bool {
     if !host.server_connected() {
         return false;
@@ -639,15 +590,12 @@ pub fn ensure_active(host: &mut dyn ConnectHost, lists: &[PickerList], force_ret
     changed
 }
 
-/// Records a catalog returned by a location-scoped catalog sync (`catalog::apply_read`) into
-/// `dir`'s slot and projects onto the picker only if `dir` is the active (or fallback) location.
 pub(crate) fn seed(host: &mut dyn ConnectHost, list: PickerList, dir: Option<&str>, reply: &Value) {
     let slot = dir.unwrap_or_default();
     let effects = step_catalog(host.picker_reads_mut().catalog_mut(list), CatalogEvent::Seed { dir: slot, reply });
     run_effects(host, list, effects, None);
 }
 
-/// Dispatches any coalesced catalog reads whose deadline has elapsed and schedules the next wake.
 pub fn poll(host: &mut dyn ConnectHost, now: f64, tx: &mut Tx) {
     for list in PickerList::POLL_ALL {
         let effects = step_catalog(host.picker_reads_mut().catalog_mut(list), CatalogEvent::Tick { now });

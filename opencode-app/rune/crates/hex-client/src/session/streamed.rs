@@ -1,7 +1,3 @@
-//! A Windows Hex from before its capture API: the app records the default microphone (`mic.rs`)
-//! and pushes it to one of Hex's live streams every 100 ms. Hex's events give the words so far
-//! while it listens; the stop keeps the microphone open for `TAIL`, pushes the rest, and waits
-//! for Hex's final text.
 
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
@@ -10,11 +6,8 @@ use super::{Cmd, Heard, Problem, TAIL};
 use crate::mic::Mic;
 use crate::{BACKLOG_FULL, Hex, NO_ENGINE, NO_MODEL, Stream, StreamEvent};
 
-/// How often the recording goes to Hex.
 const PUSH_EVERY: Duration = Duration::from_millis(100);
-/// How long a Hex that's just started has to load its model.
 const WARM_UP: Duration = Duration::from_secs(30);
-/// A quiet stream's heartbeat; Hex ends one that hears nothing for 10 s.
 const BEAT: Duration = Duration::from_secs(3);
 
 pub(super) fn run(hex: &Hex, cmds: &Receiver<Cmd>, warming: bool, heard: &mut dyn FnMut(Heard)) {
@@ -57,9 +50,6 @@ pub(super) fn run(hex: &Hex, cmds: &Receiver<Cmd>, warming: bool, heard: &mut dy
     });
 }
 
-/// Starts the stream. A Hex this dictation started (`warming`) serves its API before its
-/// listener has loaded the model, so it's asked again until it's ready. None when the app
-/// cancelled meanwhile; the recording so far stays in the microphone.
 fn create(hex: &Hex, cmds: &Receiver<Cmd>, warming: bool) -> Option<Result<Stream, String>> {
     let since = Instant::now();
     loop {
@@ -75,25 +65,20 @@ fn create(hex: &Hex, cmds: &Receiver<Cmd>, warming: bool) -> Option<Result<Strea
     }
 }
 
-/// The stream's events on their own thread, as they come.
 fn follow(hex: &Hex, stream: &Stream) -> Receiver<StreamEvent> {
     let (tx, rx) = mpsc::channel();
-    // Without events the words still come from the finish; only the partials are missed.
     if let Ok(events) = hex.stream_events(stream) {
         std::thread::spawn(move || events.take_while(|e| tx.send(e.clone()).is_ok()).for_each(drop));
     }
     rx
 }
 
-/// Recorded samples not yet with Hex, and when Hex last heard from the app.
 struct Feed {
     pending: Vec<f32>,
     beat: Instant,
 }
 
 impl Feed {
-    /// Pushes what's pending, or a heartbeat when there's nothing. A full backlog keeps the
-    /// samples for the next try.
     fn send(&mut self, hex: &Hex, stream: &Stream) -> Result<(), Problem> {
         let sent = if self.pending.is_empty() {
             if self.beat.elapsed() < BEAT {
@@ -115,7 +100,6 @@ impl Feed {
     }
 }
 
-/// Pushes the rest and waits for the whole text, asking again while Hex is still busy.
 fn finish(hex: &Hex, stream: &Stream, feed: &mut Feed) -> Result<String, Problem> {
     for _ in 0..20 {
         if feed.pending.is_empty() {
@@ -136,7 +120,6 @@ fn finish(hex: &Hex, stream: &Stream, feed: &mut Feed) -> Result<String, Problem
     Err(Problem::of("Hex took too long to transcribe"))
 }
 
-/// The words so far: the finished windows, then the one Hex is hearing.
 #[derive(Default)]
 struct Live {
     segments: Vec<String>,
@@ -144,7 +127,6 @@ struct Live {
 }
 
 impl Live {
-    /// What an event changes, if anything; Hex's error ends the dictation.
     fn hear(&mut self, e: StreamEvent) -> Result<Option<Heard>, Problem> {
         let (stable, tentative) = match e {
             StreamEvent::Partial { stable, tentative, .. } => (self.joined(&stable), tentative),
@@ -170,7 +152,6 @@ impl Live {
     }
 }
 
-/// The app's words for the code a stream ended with (Hex's `docs/streams.md`).
 fn ended(code: &str, message: &str) -> String {
     match code {
         "stream-ended" | "stream-not-found" | "lease-expired" => "Hex stopped listening".into(),

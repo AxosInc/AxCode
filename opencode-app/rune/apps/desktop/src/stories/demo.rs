@@ -1,8 +1,3 @@
-//! Demo mode: a scripted agent turn that plays in the real app from the fixture, the same every
-//! time, with nothing sent anywhere (`--scene demo`; `demo_script.rs` is the story).
-//!
-//! ⌥⌘R plays it again from the start and ⌥⌘P pauses or resumes it. A pause holds the script's
-//! events and stops the app's clock of record, so running times stand still too.
 
 use rune::{Key, KeyEvent, Mods, Tx};
 use serde_json::Value;
@@ -15,24 +10,18 @@ use crate::{App, Route};
 
 #[derive(Default)]
 pub struct Demo {
-    /// Which play this is; each one's sessions and messages have their own ids.
     run: u32,
-    /// While paused: the app's ms clock when it paused, and the held events, each as seconds
-    /// after the pause.
     paused: Option<(i64, Vec<demo_script::Event>)>,
 }
 
-/// `--scene demo`: the run never reads or writes Kit's server (`App::load`).
 pub fn requested() -> bool {
     crate::arg("--scene").as_deref() == Some("demo")
 }
 
-/// The scene: a fresh session in the fixture's first project, and the script queued from now.
 pub fn start(s: &mut App) {
     if !matches!(*s.source, crate::Source::Fixture) {
         return;
     }
-    // A send in the fixture answers with its canned reply; the script is the reply here.
     s.fixture_run.fixture["reply"] = Value::Array(Vec::new());
     s.fixture_run.fixture["stream"]["played"] = true.into();
     s.fixture_run.demo.run += 1;
@@ -63,7 +52,6 @@ pub fn start(s: &mut App) {
     s.wake_at_playback();
 }
 
-/// Drops the earlier play: its sessions, tab, inbox, question and queued events.
 fn clear(s: &mut App) {
     let mine = |id: &str| id.starts_with("ses_demo");
     s.fixture_run.playback.clear();
@@ -75,7 +63,6 @@ fn clear(s: &mut App) {
     s.pending.retain(|p| !mine(p.session()));
 }
 
-/// One of the script's own events (`demo.*`), in the frame it's due.
 pub fn apply(s: &mut App, ty: &str, data: &Value, tx: &mut Tx) {
     match ty {
         "demo.type" => {
@@ -109,7 +96,6 @@ pub fn apply(s: &mut App, ty: &str, data: &Value, tx: &mut Tx) {
     }
 }
 
-/// ⌥⌘R replays from the start, ⌥⌘P pauses or resumes; only once the demo has played.
 pub fn key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     use crate::keymap::Bind;
     if s.fixture_run.demo.run == 0 {
@@ -144,7 +130,6 @@ fn toggle_pause(s: &mut App) {
     }
 }
 
-/// Each frame while paused, the app's ms clock stays where the pause stopped it.
 pub fn poll(s: &mut App) {
     if let Some((at, _)) = s.fixture_run.demo.paused {
         *s.fixture_run.base_ms = at - (*s.clock * 1000.0) as i64;
@@ -153,4 +138,3 @@ pub fn poll(s: &mut App) {
 }
 
 rune_register::register!(crate::stories::scenes::SCENE_LIST: crate::stories::scenes::Scene = [("demo", start)]);
-

@@ -1,6 +1,3 @@
-//! What `ui.browserSurface` draws: a page's frames, and until the engine runs, the engine's
-//! state in their place (its first-use download, the download's progress, why it failed, or
-//! that this build has none).
 
 use browser_pane::{Distrust, ENGINE_DOWNLOAD_MB, EngineStatus, Fault, Net};
 use rune::{Anim, El, Spring, Tx, col, el, icon, row, text};
@@ -14,8 +11,6 @@ use crate::view::{UI_MED, UI_SMALL};
 
 const INSTANT: Anim = Anim::INSTANT;
 
-/// Neutral button opening `tab_id`'s requested web URL in the OS default browser when one exists
-/// and passes `external_url_allowed_for_tab`.
 fn open_external_btn(s: &App, p: &Pal, tab_id: u64) -> Option<El> {
     s.browser_tab_external_url(tab_id)?;
     let label = opencode_i18n::t!("plugin.browser.external.open");
@@ -36,20 +31,15 @@ fn open_external_btn(s: &App, p: &Pal, tab_id: u64) -> Option<El> {
     )
 }
 
-/// The address "Open in system browser" opens, in text: the views without an engine hide the
-/// address bar, and the button must not open something the person can't see.
 fn requested_url(s: &App, p: &Pal, tab_id: u64) -> Option<El> {
     let url = s.browser_tab_external_url(tab_id)?;
     Some(text(url).key("browser-requested-url").font(UI_SMALL).color(p.text).wrap().align(rune::Align::Center).max_w(360.0))
 }
 
-/// Page `tab_id`'s surface, `scale` device pixels a point, or the engine's state while it can't
-/// show pages; `None` when the engine is ready and the page isn't open.
 pub fn surface(s: &App, p: &Pal, tab_id: u64, scale: f32) -> Option<El> {
     let ext_btn = open_external_btn(s, p, tab_id);
     Some(match s.workspace_panes.browser.host.status() {
         EngineStatus::Unsupported => unsupported(p, requested_url(s, p, tab_id), ext_btn),
-        // The background download, when the pane opens on it, shows here and goes on.
         EngineStatus::Downloading { downloaded_bytes, total_bytes } => {
             let frac = total_bytes.filter(|&t| t > 0).map_or(0.25, |t| (downloaded_bytes as f32 / t as f32).clamp(0.03, 1.0));
             progress(p, opencode_i18n::t!("rune.browser.engine.downloading"), Some((downloaded_bytes, total_bytes)), frac, ext_btn)
@@ -146,8 +136,6 @@ pub fn surface(s: &App, p: &Pal, tab_id: u64, scale: f32) -> Option<El> {
                         .child(card)
                 });
             let comment_overlay = super::comment::view(s, p, tab.id);
-            // `embeds.View`: the page on the pane's base background, with top prompt/popup bars
-            // above the page and any comment/note overlay, page modal, or extension popup overlaid.
             let page_stack = col()
                 .key("browser-page-stack")
                 .grow(1.0)
@@ -178,7 +166,6 @@ pub fn surface(s: &App, p: &Pal, tab_id: u64, scale: f32) -> Option<El> {
     })
 }
 
-/// What failed, why, and what to do, in the app's language.
 pub fn fault_text(fault: &Fault) -> String {
     use opencode_i18n::t;
     let mb = |b: &u64| b.div_ceil(1_000_000);
@@ -213,8 +200,6 @@ pub fn fault_text(fault: &Fault) -> String {
     }
 }
 
-/// The engine download's progress: a label, the megabytes so far (rolling) when known, and a bar
-/// filled to `frac`.
 fn progress(p: &Pal, label: &str, bytes: Option<(u64, Option<u64>)>, frac: f32, ext_btn: Option<El>) -> El {
     let bar_w = 240.0;
     let odometer = bytes.map(|(downloaded_bytes, total_bytes)| {
@@ -246,7 +231,6 @@ fn progress(p: &Pal, label: &str, bytes: Option<(u64, Option<u64>)>, frac: f32, 
         .children(ext_btn.map(|b| b.mt(4.0)))
 }
 
-/// This build has no browser engine for its platform: no address bar, nothing to download.
 fn unsupported(p: &Pal, url: Option<El>, ext_btn: Option<El>) -> El {
     col()
         .key("browser-unsupported")

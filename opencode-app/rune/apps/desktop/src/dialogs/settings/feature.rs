@@ -1,5 +1,3 @@
-//! Desktop `App` entrypoints and kernel [`Feature`] registration for Settings (commands,
-//! overlays, and per-frame polling).
 
 use super::{SETTINGS_PAGES, SETTINGS_SCREEN};
 use opencode_feature_settings::{
@@ -24,7 +22,6 @@ impl App {
         self.kernel.slots.get_mut(&SETTINGS_SCREEN).set_open(open);
     }
 
-    /// Effective theme id painted this frame: active theme-picker live preview when open, else saved theme.
     pub fn effective_theme_id(&self) -> &str {
         if self.settings_open()
             && let Some(id) = self.kernel.slots.try_get(&SETTINGS_PAGES).and_then(|p| p.theme_picker.preview_id())
@@ -89,7 +86,6 @@ impl App {
         self.set_zoom(dir);
     }
 
-    /// Sets the window's zoom to `level` (Appearance › Zoom), clamped as the zoom keys clamp it.
     pub fn set_zoom_level(&mut self, level: f32) {
         *self.zoom = level.clamp(crate::shortcuts::ZOOM_MIN, crate::shortcuts::ZOOM_MAX);
         self.gestures.zoom_pinch.leveled();
@@ -101,7 +97,6 @@ impl App {
         }
     }
 
-    /// Whether Settings can be popped out into its own window from this window (`opencode#67759`).
     pub fn can_pop_out_settings(&self) -> bool {
         #[cfg(target_arch = "wasm32")]
         {
@@ -113,8 +108,6 @@ impl App {
         }
     }
 
-    /// Opens (or focuses and navigates) Settings in a dedicated window and closes inline Settings
-    /// here if it was open (`surface.popOut()`, `opencode#67759`).
     pub fn pop_out_settings(&mut self, tx: &mut Tx) -> bool {
         if !self.can_pop_out_settings() {
             return false;
@@ -139,13 +132,11 @@ impl App {
         opened
     }
 
-    /// Initializes a freshly opened dedicated Settings window at `(page, server)`.
     pub(crate) fn open_settings_window_target(&mut self, page: pages::Page, server: opencode_kit::servers::ServerKey) {
         self.kernel.slots.get_mut(&SETTINGS_PAGES).server.key = server;
         self.open_settings_at(page);
     }
 
-    /// Navigates an already-open dedicated Settings window to `(page, server)`.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn navigate_settings_window(&mut self, page: pages::Page, server: opencode_kit::servers::ServerKey, tx: &mut Tx) {
         self.kernel.slots.get_mut(&SETTINGS_PAGES).server.key = server;
@@ -172,7 +163,6 @@ impl App {
     }
 }
 
-/// Kernel feature registration for the Settings screen, overlays, and per-frame poll.
 pub struct SettingsFeature;
 
 impl Feature<App> for SettingsFeature {
@@ -204,7 +194,6 @@ impl Feature<App> for SettingsFeature {
             )
             .when(|s: &App| s.can_pop_out_settings()),
         );
-        // Flips Text rendering from the palette, to compare renderers on the same screen.
         builder.add_command(CommandEntry::<App>::from_key(
             "text-rendering.cycle",
             opencode_i18n::key!("rune.textRendering.cycle"),
@@ -244,8 +233,6 @@ impl Feature<App> for SettingsFeature {
         );
         builder.register_overlay(
             OverlayRegistration::<App>::new(OVERLAY_ID)
-                // Full-page Settings renders inside `shell`'s main panel (not as an overlay), so its
-                // key handler runs last in `key_band::LOW`, after both switchers.
                 .with_key_in(crate::overlays::key_band::LOW, |s, ev, tx| s.settings_key(ev, tx))
                 .with_dismiss(|s, tx| back_to_app(s, tx)),
         );
@@ -286,7 +273,6 @@ impl Feature<App> for SettingsFeature {
         builder.schedule(stage::REACT_STATUS, "settings.project", |s, _, tx| pages::project::poll(s, tx));
         builder.schedule(stage::REACT_STATUS, "settings.about", |s, now, tx| pages::about::poll(s, now, tx));
         builder.schedule(stage::REACT_STATUS, "settings.theme_picker", |s, now, tx| pages::theme_picker::poll(s, now, tx));
-        // Precaution: shares `SETTINGS_PAGES.project` with `settings.project`.
         builder.schedule(stage::REACT_STATUS, "settings.projects", |s, _, _| pages::projects::poll(s)).after("settings.project");
     }
 }

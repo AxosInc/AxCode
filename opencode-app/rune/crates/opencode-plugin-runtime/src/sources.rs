@@ -1,5 +1,3 @@
-//! Plugin source origins, manifest validation, folder walking, content hashing, and PsychoScript
-//! `Sources` assembly.
 
 #![forbid(unsafe_code)]
 
@@ -11,7 +9,6 @@ use sha2::{Digest, Sha256};
 
 use crate::catalogs::Catalogs;
 
-/// Where a plugin comes from, highest first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Tier {
     Dev,
@@ -21,8 +18,6 @@ pub enum Tier {
 }
 
 impl Tier {
-    /// Whether it waits for the user's OK before it first runs: anything that isn't shipped with
-    /// the app or named on the command line.
     pub fn needs_trust(self) -> bool {
         matches!(self, Self::Override | Self::User)
     }
@@ -37,29 +32,22 @@ impl Tier {
     }
 }
 
-/// One embedded built-in plugin record `(plugin_id, files, catalog_table)`.
 pub type BuiltinEntry<'a> = (&'a str, &'a [(&'a str, &'a str)], &'static [u8]);
 
-/// A plugin's files: a folder, or the copy built into the binary.
 #[derive(Clone, Debug)]
 pub enum Origin {
-    /// A folder, with its files as they were read: what runs, and what a trust OK was for.
     Dir { dir: PathBuf, files: Arc<[(String, String)]> },
-    /// Its files (no `locales/`) and its catalogs' table.
     Embedded(&'static [(&'static str, &'static str)], &'static [u8]),
 }
 
-/// A plugin folder, or why it doesn't read as one.
 pub struct Found {
     pub manifest: Manifest,
     pub origin: Origin,
     pub tier: Tier,
     pub error: Option<String>,
-    /// The SHA-256 of its files, when it asks for trust.
     pub hash: Option<String>,
 }
 
-/// Reads and checks a manifest against the contract this host implements.
 pub fn parse(src: &str) -> Result<Manifest, String> {
     let m: Manifest = toml_edit::de::from_str(src).map_err(|e| e.message().to_owned())?;
     let id_ok = !m.id.is_empty()
@@ -88,7 +76,6 @@ pub fn parse(src: &str) -> Result<Manifest, String> {
     Ok(m)
 }
 
-/// Reads an embedded built-in plugin entry `(files, catalog_table)` into a [`Found`] descriptor.
 pub fn read_embedded(
     files: &'static [(&'static str, &'static str)],
     catalogs: &'static [u8],
@@ -112,7 +99,6 @@ pub fn read_embedded(
     })
 }
 
-/// Scans `dir` for plugin folders (or a single plugin folder when `tier == Tier::Dev`).
 pub fn scan(tier: Tier, dir: &Path) -> Vec<Found> {
     if tier == Tier::Dev && dir.join("plugin.toml").is_file() {
         return read(tier, dir).into_iter().collect();
@@ -129,7 +115,6 @@ pub fn scan(tier: Tier, dir: &Path) -> Vec<Found> {
     dirs.iter().filter_map(|d| read(tier, d)).collect()
 }
 
-/// Reads a single plugin folder `dir` at `tier`.
 pub fn read(tier: Tier, dir: &Path) -> Option<Found> {
     let files = read_files(dir);
     let src = files
@@ -162,7 +147,6 @@ pub fn read(tier: Tier, dir: &Path) -> Option<Found> {
     })
 }
 
-/// Message `key` of built-in `plugin_id` in `lang` from `builtins`, falling back to English.
 pub fn builtin_message(
     builtins: &[BuiltinEntry<'_>],
     plugin_id: &str,
@@ -191,7 +175,6 @@ fn unreachable_manifest() -> Manifest {
 }
 
 impl Origin {
-    /// Assembles [`rune_psychoscript::Sources`] for the half starting at `entry` (default `init.js`).
     pub fn scripts(
         &self,
         files: &[(String, String)],
@@ -201,8 +184,6 @@ impl Origin {
         script_sources(files, folder, entry)
     }
 
-    /// Every file, by its path relative to the plugin folder: a folder's as they were read, never
-    /// read again.
     pub fn files(&self) -> Vec<(String, String)> {
         match self {
             Origin::Embedded(files, _) => files
@@ -220,8 +201,6 @@ impl Origin {
         }
     }
 
-    /// Its message catalogs: a built-in's table as it lies in the binary; a folder's from its
-    /// `files`, each language parsed the first time a string is read in it.
     pub fn catalogs(&self, files: &[(String, String)]) -> Catalogs {
         match self {
             Origin::Embedded(_, table) => Catalogs::Table(table),
@@ -229,15 +208,12 @@ impl Origin {
         }
     }
 
-    /// Where the plugin is, for people: its folder, or "Built into the app".
     pub fn describe(&self) -> String {
         self.dir()
             .map_or_else(|| "Built into the app".to_owned(), |d| d.display().to_string())
     }
 }
 
-/// Plugin folder `dir`'s files, by their path relative to it, sorted. Reads the disk: never on the
-/// app's thread.
 pub fn read_files(dir: &Path) -> Vec<(String, String)> {
     let mut out = Vec::new();
     walk(dir, dir, &mut out);
@@ -265,7 +241,6 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, String)>) {
     }
 }
 
-/// `path` under plugin folder `root`, `/`-separated.
 pub fn relative(root: &Path, path: &Path) -> Option<String> {
     let rel: Vec<String> = path
         .strip_prefix(root)
@@ -276,9 +251,6 @@ pub fn relative(root: &Path, path: &Path) -> Option<String> {
     Some(rel.join("/"))
 }
 
-/// Whether a plugin runs from the file at `rel`: its manifest, JS modules (`.js`), JSON data
-/// and `locales/*.json` catalogs (plus `locales/fill/*.json`, see [`Catalogs`]), and `icons/*.svg`
-/// icons, outside hidden folders.
 pub fn kept(rel: &str) -> bool {
     let mut parts: Vec<&str> = rel.split('/').collect();
     let Some(name) = parts.pop() else {
@@ -294,8 +266,6 @@ pub fn kept(rel: &str) -> bool {
         || under("icons", ".svg")
 }
 
-/// Sanitizes and interns plugin `plugin`'s `icons/<name>.svg` files as its icons, replacing any
-/// prior set for `plugin`. Returns rejected `(name, reason)` pairs for console diagnostics.
 pub fn intern_icons(plugin: &str, files: &[(String, String)]) -> Vec<(String, String)> {
     let entries: Vec<(&str, &str)> = files
         .iter()
@@ -307,7 +277,6 @@ pub fn intern_icons(plugin: &str, files: &[(String, String)]) -> Vec<(String, St
     crate::icons::replace_plugin(plugin, &entries)
 }
 
-/// The script sources of the half that starts at `entry` (defaults to `init.js` when empty).
 pub fn script_sources(
     files: &[(String, String)],
     folder: &str,
@@ -328,7 +297,6 @@ pub fn script_sources(
         .entry(entry)
 }
 
-/// The SHA-256 of every file the plugin runs from: what trusting it means.
 pub fn content_hash(files: &[(String, String)]) -> String {
     let mut h = Sha256::new();
     for (path, text) in files {

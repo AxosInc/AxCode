@@ -1,4 +1,3 @@
-//! Sidecar inbox polling and `EngineMsg` dispatch for [`BrowserHost`].
 
 use std::sync::PoisonError;
 
@@ -9,9 +8,6 @@ use crate::protocol::{EngineMsg, HostMsg};
 use super::{BrowserHost, CdpEvent, MAX_QUEUED_CDP_EVENTS, MAX_TAB_FILES};
 
 impl BrowserHost {
-    /// Processes incoming messages from the sidecar; returns `true` only when visible UI metadata changed.
-    /// Whether poll would find nothing to do: no message, no download to connect for, the
-    /// status as last polled. Reads only, so a caller that polls every frame writes nothing.
     pub fn quiet(&self) -> bool {
         if let Ok(msg) = self.inbox_rx.try_recv() {
             self.held.borrow_mut().push_back(msg);
@@ -81,8 +77,6 @@ impl BrowserHost {
                         self.send(HostMsg::SetShareSignIns { enabled: true });
                     }
                     self.on_extensions_ready(extensions);
-                    // A new engine starts with an empty downloads folder and numbers its files
-                    // from 1 again: the last one's files are gone. Held prompts replay if live.
                     self.download_save_requests.clear();
                     let now = rune::time::Instant::now();
                     for t in &mut self.tabs {
@@ -101,7 +95,6 @@ impl BrowserHost {
                         );
                     }
                     rune::marks::mark("browser.engine.ready");
-                    // Before any page loads, so the first draws in the app's scheme.
                     match self.color_scheme.load(std::sync::atomic::Ordering::Relaxed) {
                         0 => {}
                         s => self.send(HostMsg::SetColorScheme { dark: s == 2 }),
@@ -111,8 +104,6 @@ impl BrowserHost {
                         self.send(HostMsg::SetFrameRate { fps });
                     }
 
-                    // Tabs opened before it: their size and device emulation again
-                    // (a reconnect forgets them; `notes/for-dax.md` §0).
                     let tabs_to_sync: Vec<_> = self
                         .tabs
                         .iter_mut()
@@ -277,15 +268,11 @@ impl BrowserHost {
                 EngineMsg::Download { tab_id, mut file } => {
                     file.name = crate::policy::sanitize_download_name(&file.name);
                     if let Some(t) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
-                        // Never expose human-tab downloads in `BrowserTab.files` (defense in depth
-                        // for older engines before `DownloadSaveRequest`).
                         if !t.prompts.agent_driven {
                             continue;
                         }
                         match t.files.iter().position(|f| f.id == file.id) {
                             Some(known) => t.files[known] = file,
-                            // The engine keeps at most MAX_TAB_FILES a tab; the list holds those and
-                            // one more place for the latest it refused, which the pane names.
                             None if t.files.len() <= MAX_TAB_FILES => t.files.push(file),
                             None => {
                                 if let Some(last) = t.files.last_mut() {
@@ -395,7 +382,6 @@ impl BrowserHost {
                     self.cdp_events.push_back(CdpEvent { tab_id, method, params, session_id });
                     changed = true;
                 }
-                // The socket reader delivers frames directly to the tab's retained Rune surface.
                 EngineMsg::SharedFrame { .. } | EngineMsg::CpuFrame { .. } | EngineMsg::DmabufPool { .. } | EngineMsg::DmabufFrame { .. } => {}
                 other => {
                     changed |= self.handle_extension_msg(other);
@@ -413,8 +399,6 @@ impl BrowserHost {
                 self.shared.lock().unwrap_or_else(PoisonError::into_inner).step(EngineEvent::Shutdown);
             }
         }
-        // An idle engine exited right as a new tab opened (before it could confirm it), or a
-        // download finished while a tab waited for it: requeue unconfirmed tabs and reconnect.
         if !self.is_connected() && self.status() == EngineStatus::Installed && self.has_engine_tabs() {
             self.requeue_tabs();
             self.ensure_connected();
@@ -448,8 +432,6 @@ impl BrowserHost {
         changed
     }
 
-    /// Stops pending/loading spinners and waking residency once the engine is unavailable or
-    /// failed so tabs never stay stuck in `loading = true` and `quiet()` settles cleanly.
     fn clear_pending_on_engine_failure(&mut self) {
         let now = rune::time::Instant::now();
         for (tab_id, url) in std::mem::take(&mut self.pending_opens) {
@@ -471,17 +453,14 @@ impl BrowserHost {
         }
     }
 
-    /// Whether the connected engine supports `SetVisibleTabs` and `SetTabUnthrottled`.
     pub fn engine_tab_lifecycle(&self) -> bool {
         self.caps.tab_lifecycle()
     }
 
-    /// Currently tracked visible browser tab ids (read-only fast path for callers behind `Tracked`).
     pub fn visible_tabs(&self) -> &[u64] {
         &self.visible_tabs
     }
 
-    /// Drops Linux dmabuf buffers held by the rx thread while a tab hides (preserving tombstone).
     pub(crate) fn forget_dmabuf_pool(&self, tab_id: u64) {
         #[cfg(all(feature = "engine", target_os = "linux"))]
         {
@@ -493,7 +472,6 @@ impl BrowserHost {
         let _ = tab_id;
     }
 
-    /// Drops Linux dmabuf buffers and tombstone when a tab closes permanently.
     pub(crate) fn close_dmabuf_pool(&self, tab_id: u64) {
         #[cfg(all(feature = "engine", target_os = "linux"))]
         {
@@ -505,8 +483,6 @@ impl BrowserHost {
         let _ = tab_id;
     }
 
-    /// Replays `SetTabUnthrottled` and `SetVisibleTabs` after a `CloseTab`+`OpenTab` context switch
-    /// (`reopen_tab_as_web` / `reopen_tab_as_preview`) so visibility and RPC holds survive reopen.
     pub(crate) fn replay_tab_lifecycle(&self, tab_id: u64) {
         if !self.is_connected() || !self.caps.tab_lifecycle() {
             return;
@@ -519,9 +495,6 @@ impl BrowserHost {
         }
     }
 
-    /// Updates the exact set of visible browser pane tabs (deduplicated; no-op if unchanged).
-    /// Clears desktop-side retained surfaces (and Linux dmabuf pools) only when the engine
-    /// supports `Ready.tab_lifecycle` and the hiding tab is not held awake by an RPC hold.
     pub fn set_visible_tabs(&mut self, ids: &[u64]) {
         let mut next = Vec::with_capacity(ids.len());
         for &id in ids {
@@ -555,9 +528,6 @@ impl BrowserHost {
         }
     }
 
-    /// Sets or clears the explicit agent RPC unthrottle hold on `tab_id` (deduplicated per tab,
-    /// gated on `Ready.tab_lifecycle`). When a hidden tab releases its hold, clears its retained
-    /// surface and Linux dmabuf pool as well.
     pub fn set_tab_unthrottled(&mut self, tab_id: u64, active: bool) {
         let changed = if active {
             self.unthrottled_tabs.insert(tab_id)

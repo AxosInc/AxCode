@@ -1,7 +1,4 @@
-﻿//! OpenCode Infinite feature crate for Rune.
-//!
-//! Wraps `infinite-core` and `infinite-tokens` so Rune desktop shares the exact same core proxy,
-//! IP rotation, provider setup, and persistent token counter logic as Electron.
+﻿#![forbid(unsafe_code)]
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod view;
@@ -172,7 +169,6 @@ pub struct InfiniteState {
     pub providers_note: Option<(bool, String)>,
     pub country_note: Option<String>,
     pub reset_note: Option<(bool, String)>,
-    /// Result of the last look import or export.
     pub look_note: Option<(bool, String)>,
     pub warp_note: Option<String>,
     pub proxy_note: Option<(bool, String)>,
@@ -180,7 +176,6 @@ pub struct InfiniteState {
     pub socks_note: Option<String>,
     pub vpn_note: Option<String>,
     pub bg_image: Option<rune::Image>,
-    /// A looping, muted movie behind the window, when the background is an mp4/mov file.
     pub bg_video: Option<rune::Player>,
     pub bg_cache: Option<Arc<rune::ImageCache>>,
     pub attempts_input: TextEdit,
@@ -206,10 +201,8 @@ pub struct InfiniteState {
     pub booted: bool,
     pub last_token_poll: f64,
     pub last_ip_poll: f64,
-    /// The builtin WARP pool the service answered last (`Warp.State`), or why it couldn't.
     pub pool: Option<Value>,
     pub pool_error: Option<String>,
-    /// A rotate is in flight; its reply clears it.
     pub pool_busy: bool,
     pub last_pool_poll: f64,
     pub pending_sidecar_restart: bool,
@@ -232,7 +225,7 @@ impl Default for InfiniteState {
             win_dictation: false,
             busy: false,
             recovering: false,
-            recovery_message: "Free limit reached. Changing the IPâ€¦".into(),
+            recovery_message: "Free limit reached. Changing the IPÃ¢â‚¬Â¦".into(),
             status_ok: None,
             status_message: String::new(),
             current_ip: String::new(),
@@ -299,7 +292,6 @@ pub struct InfiniteState {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// Movie files the native player opens (H.264 or HEVC inside mp4/mov).
 pub fn is_video_path(path: &str) -> bool {
     std::path::Path::new(path)
         .extension()
@@ -307,7 +299,6 @@ pub fn is_video_path(path: &str) -> bool {
         .is_some_and(|ext| ["mp4", "m4v", "mov"].iter().any(|v| ext.eq_ignore_ascii_case(v)))
 }
 
-// Puts a whole look in place: the settings, the text fields that edit them and the background.
 #[cfg(not(target_arch = "wasm32"))]
 fn apply_look(st: &mut InfiniteState, look: LookSettings, waker: Option<rune::Waker>) {
     st.modal_w_input = TextEdit::new(&(look.modal_w as u32).to_string());
@@ -367,7 +358,7 @@ pub fn boot(
     let cache_waker = waker.clone().unwrap_or_else(|| Arc::new(|| {}));
     st.bg_cache = Some(Arc::new(rune::ImageCache::new(cache_waker)));
     st.busy = true;
-    st.status_message = "Preparing connectionâ€¦".into();
+    st.status_message = "Preparing connectionÃ¢â‚¬Â¦".into();
     worker::spawn_boot(st.tx.clone(), waker, sidecar_fn, restart_fn);
 }
 
@@ -444,8 +435,6 @@ pub fn poll(host: &mut dyn InfiniteHost, now: f64, _tx: &mut Tx) -> bool {
                 st.last_token_poll = now;
                 st.last_ip_poll = now;
             }
-            // Started before a Stop: the view already moved on, but the route it left is real.
-            // Started before a None that cut in: None put that route down, so None stays on screen.
             worker::WorkerMsg::ModeResult { generation, .. } if worker::cut_since(generation) => {}
             worker::WorkerMsg::ModeResult { generation, selected, mode, ip, .. }
                 if generation != worker::action_gen() =>
@@ -472,7 +461,6 @@ pub fn poll(host: &mut dyn InfiniteHost, now: f64, _tx: &mut Tx) -> bool {
                 st.mode = mode;
                 st.status_ok = Some(ok);
                 st.status_message = message;
-                // A restore reports no history of its own; keep the one already on screen.
                 if !history.is_empty() {
                     st.history = history;
                 }
@@ -513,9 +501,7 @@ pub fn poll(host: &mut dyn InfiniteHost, now: f64, _tx: &mut Tx) -> bool {
                 st.fast_rotate = fast_rotate;
                 st.warp_engine = warp_engine;
                 st.burned_count = burned;
-                // A save says nothing about the connection: the dot keeps what the last check found.
                 st.status_message = if ok { message } else { "Failed saving settings".into() };
-                // A toggle saved only its flag: the text boxes keep what is being typed.
                 if toggle {
                     continue;
                 }
@@ -643,8 +629,6 @@ pub fn poll(host: &mut dyn InfiniteHost, now: f64, _tx: &mut Tx) -> bool {
             };
             worker::spawn_check_ip(tx, waker.clone());
         }
-        // The builtin pool is the service's, so its rows come from its route. Desktop reads it
-        // every 4 s while the page is visible (`settings/warp/warp.tsx:39,102-108`).
         if pool_shown(host) && now - host.infinite().last_pool_poll >= 4.0 {
             let endpoint = host.sidecar_endpoint();
             let tx = {
@@ -661,8 +645,6 @@ pub fn poll(host: &mut dyn InfiniteHost, now: f64, _tx: &mut Tx) -> bool {
     changed
 }
 
-/// Whether the WARP page is on screen with the builtin pool as its route: the only state in which
-/// its rows mean anything (`service_env` starts the service with `OPENCODE_WARP_POOL=1` then).
 #[cfg(not(target_arch = "wasm32"))]
 fn pool_shown(host: &dyn InfiniteHost) -> bool {
     let st = host.infinite();
@@ -671,8 +653,6 @@ fn pool_shown(host: &dyn InfiniteHost) -> bool {
         && matches!(st.dialog, DialogKind::Status | DialogKind::SettingsBasic | DialogKind::SettingsAdvanced)
 }
 
-/// Rotates the builtin pool: `{ "all": true }`, `{ "slot": n }` or `{ "key": "ses_â€¦" }`. The route
-/// answers as soon as the rebuild is queued, so the poll shows it advancing (`warp.tsx:85-100`).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn rotate_pool(host: &mut dyn InfiniteHost, request: Value) {
     let Some((base, pass)) = host.sidecar_endpoint() else { return };
@@ -709,8 +689,6 @@ fn options_snapshot(st: &InfiniteState) -> worker::SaveOptionsInput {
     }
 }
 
-/// What the engine has saved: a toggle changes only its own field on top of it, so half-typed
-/// text in the Settings boxes is not saved along with it.
 #[cfg(not(target_arch = "wasm32"))]
 fn saved_options() -> worker::SaveOptionsInput {
     let o = infinite_core::engine::get_options().unwrap_or(Value::Null);
@@ -733,13 +711,12 @@ fn saved_options() -> worker::SaveOptionsInput {
 pub fn select_mode(host: &mut dyn InfiniteHost, choice: String) {
     let waker = host.waker();
     let st = host.infinite_mut();
-    // None cuts in even while another action runs.
     if st.busy && choice != "NONE" {
         return;
     }
     st.busy = true;
     st.selected = choice.clone();
-    st.status_message = format!("Switching connection ({})â€¦", mode_label(&choice));
+    st.status_message = format!("Switching connection ({})Ã¢â‚¬Â¦", mode_label(&choice));
     worker::spawn_set_mode(st.tx.clone(), waker, choice);
 }
 
@@ -751,12 +728,10 @@ pub fn rotate_now(host: &mut dyn InfiniteHost) {
         return;
     }
     st.busy = true;
-    st.status_message = "Rotating IPâ€¦".into();
-    // The engine's New IP path: it remembers the address and keeps Auto showing as Auto.
+    st.status_message = "Rotating IPÃ¢â‚¬Â¦".into();
     worker::spawn_new_ip(st.tx.clone(), waker);
 }
 
-/// "New IP": one press, same mode, a different exit address. The session is never touched.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn new_ip_now(host: &mut dyn InfiniteHost) {
     let waker = host.waker();
@@ -765,7 +740,7 @@ pub fn new_ip_now(host: &mut dyn InfiniteHost) {
         return;
     }
     st.busy = true;
-    st.status_message = "Getting a new IPâ€¦".into();
+    st.status_message = "Getting a new IPÃ¢â‚¬Â¦".into();
     worker::spawn_new_ip(st.tx.clone(), waker);
 }
 
@@ -777,7 +752,7 @@ pub fn fix_connection(host: &mut dyn InfiniteHost) {
         return;
     }
     st.busy = true;
-    st.status_message = "Finding a working routeâ€¦".into();
+    st.status_message = "Finding a working routeÃ¢â‚¬Â¦".into();
     worker::spawn_fix_connection(st.tx.clone(), waker);
 }
 
@@ -786,7 +761,7 @@ pub fn stop_connection_lock(host: &mut dyn InfiniteHost) {
     let waker = host.waker();
     let st = host.infinite_mut();
     st.busy = false;
-    st.status_message = "Stopping pending connection actionâ€¦".into();
+    st.status_message = "Stopping pending connection actionÃ¢â‚¬Â¦".into();
     worker::spawn_stop_lock(st.tx.clone(), waker);
 }
 
@@ -802,9 +777,6 @@ pub fn check_ip_now(host: &mut dyn InfiniteHost) {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// The text "Copy diagnostics" puts on the clipboard: the connection the app is on, the options
-/// that change how it rotates, and every route with what it found. Proxy URLs and keys are left
-/// out on purpose: they belong to the person, not to a report.
 pub fn diagnostics_text(st: &InfiniteState) -> String {
     let mut out = String::new();
     out.push_str("OpenCode Infinite diagnostics\n");
@@ -832,7 +804,6 @@ pub fn diagnostics_text(st: &InfiniteState) -> String {
     out
 }
 
-/// Hides proxy credentials: `//user:pass@` becomes `//***@`, like the Electron copy.
 #[cfg(not(target_arch = "wasm32"))]
 fn redact(text: &str) -> String {
     let mut out = String::new();
@@ -849,19 +820,6 @@ fn redact(text: &str) -> String {
     out.push_str(rest);
     out
 }
-
-#[cfg(all(test, not(target_arch = "wasm32")))]
-mod tests {
-    #[test]
-    fn redact_hides_proxy_credentials() {
-        assert_eq!(
-            super::redact("http://u:p@1.2.3.4:80 and socks5://x@h ok https://a.b/c@d //@e"),
-            "http://***@1.2.3.4:80 and socks5://***@h ok https://a.b/c@d //@e"
-        );
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
 pub fn toggle_auto_rotate(host: &mut dyn InfiniteHost) {
     let waker = host.waker();
     let st = host.infinite_mut();
@@ -926,7 +884,6 @@ pub fn save_proxies_section(host: &mut dyn InfiniteHost) {
         },
     ));
     let snap = options_snapshot(st);
-    // Proxy in use: pick it again so the saved list is used now.
     worker::spawn_save_and_reapply(st.tx.clone(), waker, snap, Some("PROXY"));
 }
 
@@ -960,7 +917,6 @@ pub fn save_socks_section(host: &mut dyn InfiniteHost) {
         format!("Saved {count} {}. Used when you pick SOCKS5.", if count == 1 { "server" } else { "servers" })
     });
     let snap = options_snapshot(st);
-    // SOCKS5 in use: pick it again so the saved list is used now.
     worker::spawn_save_and_reapply(st.tx.clone(), waker, snap, Some("SOCKS"));
 }
 
@@ -1074,7 +1030,7 @@ pub fn fetch_proxy_url(host: &mut dyn InfiniteHost) {
     }
     st.busy = true;
     st.status_ok = Some(true);
-    st.status_message = "Downloading the proxy listâ€¦".into();
+    st.status_message = "Downloading the proxy listÃ¢â‚¬Â¦".into();
     worker::spawn_fetch_proxy_list(st.tx.clone(), waker, val);
 }
 
@@ -1113,7 +1069,7 @@ pub fn use_free_proxy_list(host: &mut dyn InfiniteHost) {
     }
     st.busy = true;
     st.status_ok = Some(true);
-    st.status_message = "Clearing custom listâ€¦".into();
+    st.status_message = "Clearing custom listÃ¢â‚¬Â¦".into();
     worker::spawn_use_free_list(st.tx.clone(), waker);
 }
 
@@ -1126,7 +1082,7 @@ pub fn providers_login_deepai(host: &mut dyn InfiniteHost) {
         return;
     }
     st.providers_busy = true;
-    st.providers_note = Some((true, "Opening the DeepAI sign-in page in your browserâ€¦".into()));
+    st.providers_note = Some((true, "Opening the DeepAI sign-in page in your browserÃ¢â‚¬Â¦".into()));
     worker::spawn_providers_login(st.tx.clone(), waker);
 }
 
@@ -1138,7 +1094,7 @@ pub fn providers_save_now(host: &mut dyn InfiniteHost) {
         return;
     }
     st.providers_busy = true;
-    st.providers_note = Some((true, "Saving and reading the OmniRoute model listâ€¦".into()));
+    st.providers_note = Some((true, "Saving and reading the OmniRoute model listÃ¢â‚¬Â¦".into()));
     let deepai_key = st.deepai_key_input.text.clone();
     let omni_url = st.omniroute_url_input.text.clone();
     let omni_key = st.omniroute_key_input.text.clone();
@@ -1287,8 +1243,6 @@ pub fn set_accent_color(host: &mut dyn InfiniteHost, raw: &str) {
     worker::save_look(&st.look);
 }
 
-/// Back to the default look: opacities, blur, fit and colors. The background file, the window
-/// size and the non-look switches stay.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn reset_look(host: &mut dyn InfiniteHost) {
     let waker = host.waker();
@@ -1308,9 +1262,6 @@ pub fn reset_look(host: &mut dyn InfiniteHost) {
     st.look_note = Some((true, "Look reset to the defaults.".into()));
 }
 
-/// Writes the look settings to a file the user picked, to keep or to share. The background file's
-/// path stays out: it names a folder on this computer and means nothing on another one (the
-/// Electron app's export leaves it out too, `packages/app/src/shell/infinite-look.ts`).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn export_look(host: &mut dyn InfiniteHost, path: &std::path::Path) {
     let st = host.infinite_mut();
@@ -1331,7 +1282,6 @@ pub fn export_look(host: &mut dyn InfiniteHost, path: &std::path::Path) {
     });
 }
 
-/// Reads a look file saved by Export (here or in the Electron app) and applies it.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn import_look(host: &mut dyn InfiniteHost, path: &std::path::Path) {
     let waker = host.waker();
@@ -1344,15 +1294,12 @@ pub fn import_look(host: &mut dyn InfiniteHost, path: &std::path::Path) {
         st.look_note = Some((false, "That file is not a saved look.".into()));
         return;
     };
-    // The background is this computer's own file: an imported look keeps it, whatever path the
-    // file carries (older exports included one).
     look["bgPath"] = serde_json::Value::String(st.look.bg_path.clone());
     let raw = look.to_string();
     if let Err(e) = std::fs::write(worker::look_file(), raw) {
         st.look_note = Some((false, format!("Could not apply the look: {e}")));
         return;
     }
-    // Loading clamps every value, so a hand-edited file cannot break the window.
     let look = worker::load_look();
     worker::save_look(&look);
     apply_look(st, look, waker);

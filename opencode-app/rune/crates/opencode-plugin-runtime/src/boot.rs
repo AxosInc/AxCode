@@ -1,12 +1,8 @@
-//! Explicit state machine for staged plugin host startup (`Boot`, `Folders`, `Doze`) and
-//! manifest platform/channel filtering.
 
 use opencode_plugin_spec::{Channel, Manifest, Platform};
 
 use crate::sources::Found;
 
-/// The plugin folders (`--plugin-dir`, overrides, installed plugins) of a window: not read yet,
-/// being read on a worker, or in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Folders {
     #[default]
@@ -15,8 +11,6 @@ pub enum Folders {
     Read,
 }
 
-/// Whether the built-ins queued in `later` that have a record of this build still owe their
-/// after-frame doze (`doze_owed`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Doze {
     #[default]
@@ -24,19 +18,13 @@ pub enum Doze {
     Owed,
 }
 
-/// Where a window's plugin host boot stands: unstarted, or started with its folder scan, deferred
-/// built-ins, and one-shot after-frame doze latch.
 #[derive(Default)]
 pub enum Boot {
     #[default]
     Unstarted,
     Started {
-        /// Where reading the plugin folders stands.
         folders: Folders,
-        /// Built-ins this launch's first screen doesn't show, started after its first frame.
         later: Vec<Found>,
-        /// The boot record knows the built-ins' records, and those of `later` that have one
-        /// haven't gone to sleep yet (`doze_owed`).
         doze: Doze,
     },
 }
@@ -126,7 +114,6 @@ impl Boot {
     }
 }
 
-/// Whether `m` targets this operating system and release `channel`.
 pub fn runs_here(m: &Manifest, channel: Channel) -> bool {
     let here = if cfg!(target_os = "windows") {
         Platform::Windows

@@ -1,7 +1,3 @@
-//! The remote folder picker's reads: a server's directories through `/api/fs`, for a server
-//! whose files aren't this computer's (WSL, SSH, another machine), where the native folder
-//! dialog can't reach (`workspaces/selection/domain.ts:404-417`, `picker.tsx:29-76`). Blocking,
-//! so off the app's thread only.
 
 use std::time::Duration;
 
@@ -9,7 +5,6 @@ use serde_json::Value;
 
 use super::probe::{HttpBase, RequestError, get_json};
 
-/// What an entry is (`FileSystemEntry.type`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
     File,
@@ -25,7 +20,6 @@ impl Kind {
     }
 }
 
-/// One entry, with its absolute path on the server (`listPickerDirectory`'s items).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Entry {
     pub name: String,
@@ -33,24 +27,19 @@ pub struct Entry {
     pub absolute: String,
 }
 
-/// A listing and the directory the server resolved its location to.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Listing {
     pub location: String,
     pub entries: Vec<Entry>,
 }
 
-/// How long one listing may take before the picker gives up on it.
 pub const LIST_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// `GET /api/fs/list` (`client.file.list`): `path`'s entries, relative to `location` (the
-/// server's own directory when None).
 pub fn list(http: &HttpBase, location: Option<&str>, path: Option<&str>, timeout: Duration) -> Result<Listing, RequestError> {
     let query = [location.map(|d| ("location%5Bdirectory%5D", d)), path.map(|p| ("path", p))];
     listing(get_json(http, &with_query("/api/fs/list", &query), timeout)?)
 }
 
-/// `GET /api/fs/find` (`client.file.find`): entries matching `query` under `location`.
 pub fn find(http: &HttpBase, location: Option<&str>, query: &str, kind: Option<Kind>, limit: Option<u32>, timeout: Duration) -> Result<Listing, RequestError> {
     let limit = limit.map(|l| l.to_string());
     let params = [location.map(|d| ("location%5Bdirectory%5D", d)), Some(("query", query)), kind.map(|k| ("type", k.name())), limit.as_deref().map(|l| ("limit", l))];
@@ -62,7 +51,6 @@ fn with_query(path: &str, params: &[Option<(&str, &str)>]) -> String {
     if q.is_empty() { path.to_owned() } else { format!("{path}?{}", q.join("&")) }
 }
 
-/// `{ location: { directory }, data: [{ path, type }] }`, each path made absolute.
 fn listing(v: Value) -> Result<Listing, RequestError> {
     let location = v["location"]["directory"].as_str().ok_or_else(|| RequestError::Body("no location".into()))?.to_owned();
     let entries = v["data"]
@@ -82,15 +70,12 @@ fn listing(v: Value) -> Result<Listing, RequestError> {
     Ok(Listing { location, entries })
 }
 
-/// `pickerAbsolutePath` (`domain.ts:77-82`): `input` as is when rooted, else under `current`,
-/// with `.` and `..` resolved and forward slashes.
 pub fn absolute_path(input: &str, current: &str) -> String {
     let value = normalize_drive(input);
     let absolute = if root(&value).is_empty() { join(current, &value) } else { value };
     canonical(&absolute)
 }
 
-/// `canonicalPickerPath` (`domain.ts:88-107`).
 pub fn canonical(path: &str) -> String {
     let value = normalize_drive(path);
     let root = root(&value);
@@ -107,8 +92,6 @@ pub fn canonical(path: &str) -> String {
     join(&root, &out.join("/"))
 }
 
-/// `normalizePickerPath` (`domain.ts:278-284`): forward slashes, runs of them collapsed except a
-/// UNC path's leading pair.
 fn normalize(input: &str) -> String {
     let value = input.replace('\\', "/");
     let collapse = |s: &str| {
@@ -126,7 +109,6 @@ fn normalize(input: &str) -> String {
     collapse(&value)
 }
 
-/// `normalizePickerDrive` (`domain.ts:286-292`): a bare drive gets its root slash.
 fn normalize_drive(input: &str) -> String {
     let value = normalize(input);
     if is_drive(&value) { format!("{value}/") } else { value }
@@ -137,7 +119,6 @@ fn is_drive(v: &str) -> bool {
     b.len() == 2 && b[0].is_ascii_alphabetic() && b[1] == b':'
 }
 
-/// `trimPickerPath` (`domain.ts:294-300`).
 fn trim(input: &str) -> String {
     let value = normalize_drive(input);
     let b = value.as_bytes();
@@ -147,7 +128,6 @@ fn trim(input: &str) -> String {
     value.trim_end_matches('/').to_owned()
 }
 
-/// `joinPickerPath` (`domain.ts:302-313`).
 fn join(base: &str, relative: &str) -> String {
     let root = trim(base);
     let path = trim(relative);
@@ -161,7 +141,6 @@ fn join(base: &str, relative: &str) -> String {
     if root.ends_with('/') { format!("{root}{path}") } else { format!("{root}/{path}") }
 }
 
-/// `pickerRoot` (`domain.ts:315-330`): `//server/share`, `/`, `C:/`, or none.
 fn root(input: &str) -> String {
     let value = normalize_drive(input);
     if let Some(rest) = value.strip_prefix("//") {

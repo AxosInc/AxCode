@@ -1,8 +1,3 @@
-//! Brick Breaker (Desktop's `new-session/brick-breaker.tsx` `mountGame`): the lodger curls into
-//! the ball, the pins are the bricks, and the composer shrinks into the paddle. Like Arkanoid, the
-//! ball waits on the paddle until it is served with a click or Space. The physics steps on the
-//! frame's own time, clamped to 1/240-1/30 s, with substeps short enough that the ball can't
-//! tunnel through a pin, as Desktop's does: a 240 Hz display plays at the same speed as 60 Hz.
 
 pub mod machine;
 
@@ -14,7 +9,6 @@ use super::pins::Pins;
 use super::rng::Rng;
 use super::sound::Cue;
 
-/// A box in panel points with its corner radius.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Box {
     pub x: f64,
@@ -57,22 +51,16 @@ struct BallState {
     curl: f64,
 }
 
-/// What the game asks of the page around it, besides drawing.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Ask {
-    /// A sound, its random numbers drawn (`sound::ask`).
     Sound(super::sound::Sound),
-    /// The composer and the tip fade out for the game (true), or back in at its end.
     Composer(bool),
-    /// The pointer hides over the panel while the paddle is in play.
     Cursor(bool),
-    /// The game has finished its exit: unmount (`onDone`).
     Done,
 }
 
 pub struct Game {
     pub state: State,
-    /// The panel's size and the arena's walls, in panel points.
     pub w: f64,
     pub h: f64,
     pub l: f64,
@@ -87,23 +75,16 @@ pub struct Game {
     start_composer: Box,
     start_from: Box,
     composer: Box,
-    /// The paddle as drawn (rounded as Desktop writes it to the DOM) and its tilt in degrees.
     pub drawn: Box,
     pub drawn_tilt: f64,
-    /// The paddle's fill moving from the composer's surface to `icon-muted` and back (0 to 1),
-    /// and its opacity.
     pub paint: Tween,
     pub opacity: Tween,
-    /// The HUD is showing (it fades on its own 300 ms transition).
     pub hud: bool,
     pub spares: u8,
-    /// The last serve's random draw, for a replay to repeat it.
     pub serve: f64,
 }
 
 impl Game {
-    /// Mounts the game at `now` (`mountGame`): the ball where the lodger is, the paddle over the
-    /// composer. `logo` is the wordmark box, in panel points.
     pub fn new(now: f64, w: f64, h: f64, logo: Option<[f64; 4]>, composer: Box, ball: [f64; 2]) -> Game {
         let mut g = Game {
             state: State::new(now),
@@ -133,9 +114,6 @@ impl Game {
         g
     }
 
-    /// The arena is exactly as wide as the wordmark, like Arkanoid's tall, narrow playfield. Walls
-    /// sit on the wordmark's outer pin edges, at the board's whole-point pitch and rounded origin,
-    /// so the ball can only reach the top by breaking through.
     pub fn layout(&mut self, w: f64, h: f64, logo: Option<[f64; 4]>, composer: Box) {
         self.w = w;
         self.h = h;
@@ -162,8 +140,6 @@ impl Game {
         Box { x: self.pad.x - self.pad.w / 2.0, y: self.pad.y, w: self.pad.w, h: self.pad.h, r: self.pad.h / 2.0 }
     }
 
-    /// One frame. Crosses any phase threshold first, then animates the one phase the frame is
-    /// in: a phase entered while animating (a miss, the last brick) starts animating next frame.
     pub fn frame(&mut self, now: f64, pins: &mut Pins, lodger: &mut Lodger, s: &mut Sender, rng: &mut Rng, asks: &mut Vec<Ask>) {
         let dt = (now - self.last).clamp(1.0 / 240.0, 1.0 / 30.0);
         self.last = now;
@@ -195,7 +171,6 @@ impl Game {
         }
     }
 
-    /// What happens once as the game moves from one phase, or landing, to the next.
     #[allow(clippy::too_many_arguments)]
     fn changed(&mut self, prev: State, now: f64, pins: &mut Pins, lodger: &mut Lodger, s: &mut Sender, rng: &mut Rng, asks: &mut Vec<Ask>) {
         let next = self.state;
@@ -244,8 +219,6 @@ impl Game {
         self.draw(b, self.pad.tilt);
     }
 
-    /// The composer's content fades, then its box springs down and narrows into the paddle while
-    /// the ball rides on top.
     fn enter(&mut self, t: f64, lodger: &Lodger) {
         let u = seg(t, 0.1, timing::ENTER);
         let e = spring(u);
@@ -262,8 +235,6 @@ impl Game {
         self.b.x = lerp(self.start_ball[0], bx, k);
         self.b.y = lerp(self.start_ball[1], by - r, k) - (std::f64::consts::PI * k).sin() * 28.0;
         self.b.curl = lerp(0.85, 1.0, k);
-        // Once it has shrunk enough to read as a paddle, it takes on the colour of the pins it is
-        // about to break.
         if t >= 0.3 {
             self.paint.set(1.0, self.last, 0.36, super::ease::EASE_OUT);
         }
@@ -272,7 +243,6 @@ impl Game {
         }
     }
 
-    /// The ball waits on the paddle like Arkanoid's; after a miss it drops back onto it first.
     fn serve(&mut self, drop: f64, lodger: &Lodger) {
         let r = lodger.ball_radius();
         self.b.x = self.pad.x;
@@ -283,7 +253,6 @@ impl Game {
     }
 
     fn launch(&mut self, now: f64, rng: &mut Rng, asks: &mut Vec<Ask>) {
-        // Serve away from the side the paddle is moving toward, up and to the right when still.
         let lean = if self.pad.v.abs() > 40.0 { self.pad.v.signum() } else { 1.0 };
         self.serve = rng.next();
         let a = lean * (0.32 + self.serve * 0.12);
@@ -298,7 +267,6 @@ impl Game {
     #[allow(clippy::too_many_arguments)]
     fn play(&mut self, dt: f64, now: f64, pins: &mut Pins, lodger: &mut Lodger, s: &mut Sender, rng: &mut Rng, asks: &mut Vec<Ask>) {
         let r = lodger.ball_radius();
-        // Substeps keep the ball from tunnelling through a pin between frames at high speed.
         let steps = ((self.rally.speed * dt) / (r * 0.35)).ceil().max(1.0) as usize;
         let sdt = dt / steps as f64;
         for _ in 0..steps {
@@ -322,7 +290,6 @@ impl Game {
             }
             let (pad, b) = (self.pad, self.b);
             if b.vy > 0.0 && b.y + r >= pad.y && b.y - r < pad.y + pad.h && (b.x - pad.x).abs() <= pad.w / 2.0 + r * 0.6 {
-                // Classic paddle control: where the ball lands sets its angle, up to 60 degrees from vertical.
                 let off = ((b.x - pad.x) / (pad.w / 2.0)).clamp(-1.0, 1.0);
                 let a = off * (std::f64::consts::PI / 3.0) + (pad.v / 6000.0).clamp(-0.15, 0.15);
                 self.rally.hits += 1;
@@ -335,7 +302,6 @@ impl Game {
                 self.bump(std::f64::consts::FRAC_PI_2, 0.34, now);
                 asks.extend(super::sound::ask(Cue::Paddle { x: self.b.x, width: self.w }, now).map(Ask::Sound));
             }
-            // Each hit carves a round bite out of the wordmark rather than a single pin.
             let b = self.b;
             if let Some(hit) = pins.collide(b.x, b.y, r, r * 0.55, b.vx, b.vy, now, rng) {
                 let side = hit.nx.abs() > hit.ny.abs();
@@ -354,7 +320,6 @@ impl Game {
                     return self.dispatch(Event::Cleared { now }, now, pins, lodger, s, rng, asks);
                 }
             }
-            // A nearly flat rally never comes back down, so keep at least a quarter of the speed vertical.
             let min = self.rally.speed * 0.25;
             let b = &mut self.b;
             if b.vy.abs() < min {
@@ -379,7 +344,6 @@ impl Game {
         asks.extend(super::sound::ask(Cue::Sweep { duration: 0.9, reverse: kind != Exit::Win }, now).map(Ask::Sound));
     }
 
-    /// The paddle grows back into the composer, then the composer's content fades in over it.
     fn exit(&mut self, t: f64, now: f64, asks: &mut Vec<Ask>) {
         let e = ease_in_out(seg(t, 0.15, 0.75));
         let (from, to) = (self.start_from, self.start_composer);
@@ -416,25 +380,20 @@ impl Game {
         }, now);
     }
 
-    /// The paddle's box as Desktop writes it: size to a tenth of a point, position to a tenth,
-    /// tilt to a hundredth of a degree.
     fn draw(&mut self, b: Box, tilt: f64) {
         self.drawn = Box { x: (b.x * 10.0).round() / 10.0, y: (b.y * 10.0).round() / 10.0, w: (b.w * 10.0).round() / 10.0, h: (b.h * 10.0).round() / 10.0, r: b.r };
         self.drawn_tilt = (tilt * 100.0).round() / 100.0;
     }
 
-    /// The score as the HUD shows it, five digits.
     pub fn score_text(&self) -> String {
         format!("{:05}", self.score)
     }
 
-    // Input.
 
     pub fn pointer_move(&mut self, x: f64) {
         self.pad.target = x;
     }
 
-    /// A left press anywhere on the panel serves.
     #[allow(clippy::too_many_arguments)]
     pub fn press(&mut self, now: f64, pins: &mut Pins, lodger: &mut Lodger, s: &mut Sender, rng: &mut Rng, asks: &mut Vec<Ask>) -> bool {
         if !machine::accepts_input(self.state) {
@@ -444,8 +403,6 @@ impl Game {
         true
     }
 
-    /// A key, down or up: arrows and A/D move, Space and Up serve, Escape quits. False when the
-    /// game doesn't take it.
     #[allow(clippy::too_many_arguments)]
     pub fn key(&mut self, key: GameKey, down: bool, now: f64, pins: &mut Pins, lodger: &mut Lodger, s: &mut Sender, rng: &mut Rng, asks: &mut Vec<Ask>) -> bool {
         if !machine::accepts_input(self.state) {
@@ -461,12 +418,10 @@ impl Game {
         true
     }
 
-    /// The window lost focus: held keys let go.
     pub fn blur(&mut self) {
         self.keys = [false; 2];
     }
 
-    /// The game unmounts.
     pub fn dispose(&mut self) {
         self.state = machine::step(self.state, Event::Dispose);
     }
@@ -504,12 +459,10 @@ fn ease_in_out(t: f64) -> f64 {
     if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 }
 }
 
-/// An underdamped spring that settles by t = 1, overshooting about 9% on the way.
 fn spring(t: f64) -> f64 {
     if t >= 1.0 { 1.0 } else { 1.0 - (-7.0 * t).exp() * (9.0 * t).cos() }
 }
 
-/// `Math.sign`.
 fn js_sign(v: f64) -> f64 {
     if v > 0.0 { 1.0 } else if v < 0.0 { -1.0 } else { v }
 }

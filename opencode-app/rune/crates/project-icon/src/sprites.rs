@@ -1,6 +1,3 @@
-//! The rest of the Pixel family: critters, monsters, loot and invaders, two more pixel fonts, and
-//! dithered landscapes, blends and grain. Each draws one colour per device pixel on a grid of whole
-//! device pixels, so edges stay sharp at 1× and 2×; only the tile's rounded corners are smoothed.
 
 use crate::Palette;
 use crate::pixels::Buf;
@@ -10,7 +7,6 @@ use crate::styles::{Look, RADIUS, Rgb, Style, hash, lerp, mix, rgb, round_box, s
 const BLACK: Rgb = [0.0; 3];
 const WHITE: Rgb = [1.0; 3];
 
-/// PICO-8's sixteen colours.
 const PICO: [(u8, u8, u8); 16] = [
     (0, 0, 0),
     (29, 43, 83),
@@ -29,9 +25,7 @@ const PICO: [(u8, u8, u8); 16] = [
     (255, 119, 168),
     (255, 204, 170),
 ];
-/// NES colours bright enough for an item: red, pink, blue, green, purple, teal, gold.
 const NES: [(u8, u8, u8); 7] = [(248, 56, 0), (248, 88, 152), (0, 120, 248), (0, 168, 0), (104, 68, 252), (0, 136, 136), (248, 184, 0)];
-/// The Game Boy's four greens, darkest first.
 const DMG: [(u8, u8, u8); 4] = [(15, 56, 15), (48, 98, 48), (139, 172, 15), (155, 188, 15)];
 
 fn pico(i: usize) -> Rgb {
@@ -82,14 +76,11 @@ impl Seed {
         self.bits(k) & 1 == 1
     }
 
-    /// A pale tile in light mode and a deep one in dark, tinted by `c`.
     fn ground(&self, c: Rgb) -> Rgb {
         if self.dark { lerp(c, BLACK, 0.8) } else { lerp(c, WHITE, 0.82) }
     }
 }
 
-/// `nx` by `ny` cells, each a whole number of device pixels, filling at most `fill` of the tile,
-/// centred.
 #[derive(Clone, Copy)]
 struct Grid {
     cell: i32,
@@ -114,7 +105,6 @@ const ACCENT: u8 = 3;
 const SHINE: u8 = 4;
 const EXTRA: u8 = 7;
 
-/// A sprite: an index into its colours per cell, 0 for the ground.
 struct Map {
     w: i32,
     h: i32,
@@ -126,7 +116,6 @@ impl Map {
         Map { w, h, cells: vec![0; (w * h) as usize] }
     }
 
-    /// Rows of `.` (ground), `k` ink, `b` body, `a` accent, `w` shine, `l` light, `d` shade and `s`.
     fn parse(rows: &[&str]) -> Map {
         let mut m = Map::new(rows[0].len() as i32, rows.len() as i32);
         for (y, row) in rows.iter().enumerate() {
@@ -148,7 +137,6 @@ impl Map {
         }
     }
 
-    /// The cell `d` from the middle on both sides of row `y` (an even width has two middle cells).
     fn pair(&mut self, y: i32, d: i32, c: u8) {
         let left = (self.w - 1) / 2 - d;
         self.set(left, y, c);
@@ -162,7 +150,6 @@ impl Map {
         self
     }
 
-    /// Inks the ground beside the sprite (not diagonally), so it reads on any ground.
     fn outline(self) -> Map {
         let solid = |x: i32, y: i32| !matches!(self.get(x, y), 0 | INK);
         let mut out = Map { w: self.w, h: self.h, cells: self.cells.clone() };
@@ -189,7 +176,6 @@ fn sprite(map: Map, g: Grid, colors: [Rgb; 8], ground: impl Fn(i32, i32) -> Rgb 
     })
 }
 
-/// The ordered-dither threshold at `(x, y)` in a `2^bits`-square Bayer matrix, 0–1.
 fn bayer(x: i32, y: i32, bits: u32) -> f32 {
     let (a, b) = (x ^ y, y);
     let mut v = 0;
@@ -218,7 +204,6 @@ pub(crate) fn draw(p: &Palette, seed: &str, variant: usize, look: &Look, px: u32
             let [d0, d1, d2, d3] = DMG.map(tone);
             let g = Grid::new(n, 12, 12, 0.92);
             let colors = [BLACK, d0, d1, d2, d3, d3, d0, d2];
-            // The ground fades from the lightest green to the next near the bottom, in the sprite's pixels.
             sprite(critter(&k), g, colors, move |ix, iy| {
                 let (x, y) = g.at(ix, iy);
                 let t = ((iy as f32 / n as f32 - 0.6) / 0.4).clamp(0.0, 1.0);
@@ -265,7 +250,6 @@ pub(crate) fn draw(p: &Palette, seed: &str, variant: usize, look: &Look, px: u32
             let rows = font(seed.chars().find(|c| c.is_alphanumeric()).unwrap_or('?'));
             let mut m = Map::new(8, 9);
             for (y, row) in rows.iter().enumerate() {
-                // Each lit cell also lights the one to its right: a bold 6×7 letter.
                 let bold = row << 1 | row;
                 for x in 0..6 {
                     if bold >> (5 - x) & 1 == 1 {
@@ -363,7 +347,6 @@ pub(crate) fn draw(p: &Palette, seed: &str, variant: usize, look: &Look, px: u32
                 let (u, v) = ((ix as f32 + (s % 4) as f32 / 4.0 + 0.125) / pxf, (iy as f32 + (s / 4) as f32 / 4.0 + 0.125) / pxf);
                 cover += (round_box(u - 0.5, v - 0.5, 0.5, RADIUS) <= 0.0) as u32;
             }
-            // A one-pixel edge, so a pale tile holds its shape on a pale sidebar.
             let (u, v) = ((ix as f32 + 0.5) / pxf, (iy as f32 + 0.5) / pxf);
             if round_box(u - 0.5, v - 0.5, 0.5, RADIUS) > -1.0 / pxf {
                 col = if k.dark { lerp(col, WHITE, 0.12) } else { col.map(|c| c * 0.78) };
@@ -375,10 +358,7 @@ pub(crate) fn draw(p: &Palette, seed: &str, variant: usize, look: &Look, px: u32
     buf.to_rgba8()
 }
 
-/// A mirrored critter on a 12×12 grid: a body, ears, antennae or a sprout, eyes, a mouth, cheeks,
-/// arms and feet, all from the seed, outlined in ink.
 fn critter(k: &Seed) -> Map {
-    // Half-widths from the body's top row down; every body ends on row 9.
     const BODIES: [&[i32]; 5] = [&[2, 3, 4, 4, 4, 3], &[3, 4, 4, 4, 4, 4], &[2, 3, 3, 3, 3, 3, 2], &[2, 2, 3, 4, 4, 3], &[2, 3, 4, 4, 4, 4, 3]];
     let body = BODIES[k.pick(1, BODIES.len())];
     let top = 10 - body.len() as i32;
@@ -473,7 +453,6 @@ fn critter(k: &Seed) -> Map {
     m.outline()
 }
 
-/// A mushroom, ghost, slime or robot, in PICO-8 colours.
 fn monster(k: &Seed) -> (Map, [Rgb; 8]) {
     const MUSHROOM: [&str; 12] = [
         "............",
@@ -545,7 +524,6 @@ fn monster(k: &Seed) -> (Map, [Rgb; 8]) {
         _ => [6, 12, 9][k.pick(21, 3)],
     });
     if kind == 0 {
-        // Each pair of spots shows or not; the middle one always does.
         for y in 2..4 {
             for x in 0..6 {
                 if map.get(x, y) == SHINE && !k.coin(22 + (y * 6 + x) as u64) {
@@ -563,7 +541,6 @@ fn monster(k: &Seed) -> (Map, [Rgb; 8]) {
     (map.outline(), colors)
 }
 
-/// A potion, gem, heart or sword, in NES colours.
 fn loot(k: &Seed) -> (Map, [Rgb; 8]) {
     const POTION: [&str; 12] = [
         "............",
@@ -639,8 +616,6 @@ fn loot(k: &Seed) -> (Map, [Rgb; 8]) {
     (map.outline(), colors)
 }
 
-/// A mirrored space invader, 11×8: a core, a head, maybe antennae, shoulders and arms, two eyes
-/// and seeded legs.
 fn invader(k: &Seed) -> Map {
     let mut m = Map::new(11, 8);
     for y in 2..=5 {
@@ -682,7 +657,6 @@ fn invader(k: &Seed) -> Map {
     m
 }
 
-/// The first letters of the first two words, or the first two letters of one word.
 fn initials(seed: &str) -> [char; 2] {
     let words: Vec<&str> = seed.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
     let mut chars: Vec<char> = if words.len() >= 2 { words.iter().filter_map(|w| w.chars().next()).collect() } else { seed.chars().filter(|c| c.is_alphanumeric()).collect() };
@@ -690,7 +664,6 @@ fn initials(seed: &str) -> [char; 2] {
     [chars[0], chars[1]]
 }
 
-/// A 3×5 bitmap glyph: five rows, the high bit of three on the left.
 fn font3(c: char) -> [u8; 5] {
     match c.to_ascii_uppercase() {
         'A' => [0b010, 0b101, 0b111, 0b101, 0b101],

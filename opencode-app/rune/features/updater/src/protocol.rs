@@ -1,19 +1,13 @@
-//! Anomaly Release protocol v1 (`https://anoma.ly/release`) manifest parser and update decision
-//! rules. Versions are display text and never ordered:
-//! an install updates whenever the channel's current release differs from the running build.
 
 use serde_json::Value;
 
 #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
-// OpenCode Infinite: the fork's own feed. `script/publish-rune-manifest.ts` writes
-// `release/opencode/desktop-rune/latest.json` at the repository root on every Rune release.
 pub const DEFAULT_SERVICE_URL: &str = "https://gitlab.com/jekooo/opencode-infinite/-/raw/main/release";
 pub const APP_NAME: &str = "opencode";
 pub const ARTIFACT_NAME: &str = "desktop-rune";
 pub const TARGET_MACOS_ARM64: &str = "macos-arm64";
 pub const PATCH_FORMAT_OCPATCH_V1: &str = "ocpatch-v1";
 
-/// Archive format of an update target.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ArchiveFormat {
     Zip,
@@ -40,14 +34,6 @@ pub struct Target {
 }
 
 impl Target {
-    /// Selects a supported binary delta patch for the currently installed build.
-    ///
-    /// Prefers an exact `from_sha256` match when the installed archive digest is recorded; if no
-    /// patch matches by SHA-256 (fresh DMG/setup install without `rune.installedRelease`, or
-    /// transitioning from a legacy `.zip` install to a `-zst` target), falls back to matching
-    /// `from_version`. Safety never depends on this hint: every patched file is SHA-256 verified
-    /// and the reconstructed bundle passes full OS code-signature and version verification,
-    /// falling back to the full archive on any mismatch.
     #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
     pub fn select_patch(&self, installed_sha256: Option<&str>, running_version: &str) -> Option<&Patch> {
         let eligible = |p: &&Patch| p.format == PATCH_FORMAT_OCPATCH_V1 && p.size > 0 && p.size < self.size;
@@ -69,12 +55,7 @@ pub struct Release {
     pub rollout_percent: u8,
     pub required: bool,
     pub target: Option<Target>,
-    /// Secondary target for the same release (e.g. legacy `.zip` alongside `.tar.zst`) used for
-    /// runtime fallback if the primary target fails to download, unpack, or verify.
     pub fallback: Option<Target>,
-    /// SHA-256 digests of fallback targets for the same release (e.g. legacy `.zip` alongside
-    /// `.tar.zst`) so an install already running this release from another archive format is
-    /// recognized as up to date.
     pub alternate_sha256s: Vec<String>,
 }
 
@@ -95,8 +76,6 @@ pub enum Decision {
     Install { version: String, target: Target, fallback: Option<Target> },
 }
 
-/// OpenCode Infinite: the release page of `version` (its notes, the downloads and `SHA256SUMS`).
-/// `None` for a version that isn't plain `[0-9A-Za-z.-]`, so a manifest can't steer the link.
 #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
 pub fn release_page(version: &str) -> Option<String> {
     let plain = !version.is_empty() && version.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-');
@@ -107,8 +86,6 @@ pub fn manifest_url(service_base: &str, channel: &str) -> String {
     format!("{}/{APP_NAME}/{ARTIFACT_NAME}/{channel}.json", service_base.trim_end_matches('/'))
 }
 
-/// Resolves a manifest target URL (typically `/release/<app>/files/<sha256>/<name>`) against the
-/// origin of `manifest_url`, refusing non-HTTPS URLs (except loopback `http://` in debug builds).
 pub fn resolve_target_url(manifest_url: &str, target_url: &str) -> Result<String, String> {
     if !super::feed::allowed_update_url(manifest_url) {
         return Err(format!("refusing insecure manifest URL: {manifest_url}"));
@@ -150,9 +127,6 @@ pub fn parse_manifest(text: &str, manifest_url: &str, target_name: &str) -> Resu
     parse_manifest_targets(text, manifest_url, &[target_name])
 }
 
-/// Parses a release manifest, selecting the first target present from `preferred_targets` (in
-/// priority order) and recording the SHA-256 of any remaining present candidates in
-/// `Release::alternate_sha256s`.
 pub fn parse_manifest_targets(text: &str, manifest_url: &str, preferred_targets: &[&str]) -> Result<Manifest, String> {
     let v: Value = serde_json::from_str(text).map_err(|e| format!("malformed manifest JSON: {e}"))?;
     if v.get("schema").and_then(Value::as_u64) != Some(1) {
@@ -231,8 +205,6 @@ fn is_sha256_hex(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-/// Parses optional `patches` entries leniently so unknown future formats or malformed patch
-/// metadata never prevent a valid full-archive update.
 fn parse_patches(value: Option<&Value>, manifest_url: &str, target_sha256: &str) -> Vec<Patch> {
     let Some(items) = value.and_then(Value::as_array) else {
         return Vec::new();

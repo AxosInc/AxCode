@@ -1,4 +1,3 @@
-//! Desktop host adapter for `opencode-feature-subagents` (`features/subagents`).
 
 pub use opencode_feature_subagents::*;
 
@@ -15,8 +14,6 @@ use crate::keymap::Bind;
 use crate::{App, Source};
 
 pub(crate) static SHELLS: Slot<Shells> = Slot::new();
-/// Whole-second elapsed-time clock for the open activity panel, isolated from [`SHELLS`] so
-/// 1-second ticks dirty only the open activity overlay, never the timeline or capsule (`ours.md` §3.2).
 pub(crate) static ACTIVITY_CLOCK: Slot<i64> = Slot::new();
 
 impl SubagentsHost for App {
@@ -73,7 +70,6 @@ impl SubagentsHost for App {
         let m = if !info.model.id.is_empty() {
             info.model.clone()
         } else {
-            // Fall back to the last assistant message's model (`region.tsx:565-568`).
             let t = rune::Tracked::untracked(&self.transcripts).get(id)?;
             t.messages.iter().rev().find_map(|msg| match msg {
                 opencode_kit::model::Message::Assistant(a) => a.model.as_ref().filter(|m| !m.id.is_empty()).cloned(),
@@ -161,48 +157,38 @@ impl SubagentsHost for App {
 }
 
 impl App {
-    /// Whether `id` is `ancestor` or a session below it.
     pub fn descends(&self, id: &str, ancestor: &str) -> bool {
         descends(self, id, ancestor)
     }
 
-    /// Whether `id` or anything below it is running.
     pub fn subtree_running(&self, id: &str) -> bool {
         subtree_running(self, id)
     }
 
-    /// The sessions running below `id`, oldest first.
     pub fn running_subagents(&self, id: &str) -> Vec<Running> {
         running_subagents(self, id)
     }
 
-    /// Opens a subagent's session from its parent's timeline.
     pub fn open_child(&mut self, parent: &str, child: &str, title: &str, agent: &str, tx: &mut Tx) {
         open_child(self, parent, child, title, agent, tx);
     }
 
-    /// The open session is a subagent's, with the session that started it known.
     pub fn has_parent(&self) -> bool {
         has_parent(self)
     }
 
-    /// Navigates from a subagent's session back to the session that started it.
     pub fn open_parent(&mut self, tx: &mut Tx) -> bool {
         open_parent(self, tx)
     }
 
-    /// The open page's session when it's a subagent's.
     pub fn subagent_page(&self) -> Option<&SessionInfo> {
         reply::subagent_page(self)
     }
 
-    /// The write that sends `prompt` to `session`.
     pub fn send_write(&self, session: &str, prompt: Prompt) -> Write {
         reply::send_write(self, session, prompt)
     }
 
-    /// One more prompt in a stopped child's own history picks its run up where it ended
-    /// (`packages/app/src/session/requests/model.ts:39,238`).
     pub fn resume_subagent(&mut self, child: &str) {
         const CONTINUE_PROMPT: &str = "Continue where you left off.";
         let prompt = Prompt { text: CONTINUE_PROMPT.to_owned(), ..Default::default() };
@@ -210,12 +196,10 @@ impl App {
         self.write(write);
     }
 
-    /// The subagents below `id` that stopped without a result.
     pub fn stopped_subagents(&self, id: &str) -> Vec<&SessionInfo> {
         stopped_subagents(self, id)
     }
 
-    /// One more prompt in each stopped child of `id` (`continueStopped`).
     pub fn continue_stopped(&mut self, id: &str) {
         let stopped: Vec<String> = self.stopped_subagents(id).into_iter().map(|i| i.id.clone()).collect();
         for child in stopped {
@@ -224,7 +208,6 @@ impl App {
     }
 }
 
-/// Kernel feature registration for subagents activity and background shells polling.
 pub struct SubagentsFeature;
 
 impl Feature<App> for SubagentsFeature {
@@ -233,7 +216,6 @@ impl Feature<App> for SubagentsFeature {
     }
 
     fn register(&self, builder: &mut KernelBuilder<App>) {
-        // Neither has a `/name` in Desktop (`use-session-commands.tsx:476-482`, `session-identity-header.tsx`).
         builder.add_command(
             CommandEntry::<App>::from_key(
                 "background",
@@ -246,7 +228,6 @@ impl Feature<App> for SubagentsFeature {
             .bind_id(Bind::Background.id())
             .when(|s| s.active_session_id().is_some_and(|id| !crate::background::blocking(s, id).is_empty())),
         );
-        // No `/name` and no keybind, as Desktop's (`use-session-commands.tsx:593`).
         builder.add_command(
             CommandEntry::<App>::from_key(
                 "continueAgents",
@@ -327,7 +308,6 @@ impl Feature<App> for SubagentsFeature {
 }
 
 mod stories {
-    //! A finished subagent's page: its timeline, and the composer that answers it.
 
     use rune::Tx;
 
@@ -335,7 +315,6 @@ mod stories {
     use crate::stories::{Story, Trigger};
     use crate::{App, Route};
 
-    /// The fixture's finished reviewer, opened from its parent.
     pub fn open_child(s: &mut App) {
         crate::scenes::open_scene(s);
         s.finish_stream();
@@ -351,8 +330,6 @@ mod stories {
         }
     }
 
-    /// Side tabs with the open session's subagent running and two more tabs working, so the
-    /// sidebar's spinners, the subagent capsule's and the card's sit on one screen.
     fn busy_glyphs(s: &mut App) {
         crate::scenes::open_scene(s);
         s.finish_stream();

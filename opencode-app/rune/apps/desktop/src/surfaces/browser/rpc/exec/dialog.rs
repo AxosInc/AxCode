@@ -1,6 +1,3 @@
-//! JavaScript dialog (`alert`, `confirm`, `prompt`, `beforeunload`) executor for
-//! `experimental.browser` v4 using WS-1 `#268`'s `DialogGate` (`BrowserHost::answer_dialog`)
-//! with a legacy CDP fallback when `Ready.prompts == false`.
 
 use browser_pane::DialogKind;
 use opencode_kit::browser_rpc::{Command, Outcome, failure_code};
@@ -37,8 +34,6 @@ fn start_dialog(att: &mut SessionAttachment, app: &mut App, cmd: &Command) -> St
     if let Err(o) = check_page_guards(app, host_id, "dialog") {
         return StepOutcome::Done(o);
     }
-    // The agent acting on a tab takes it over, a dialog included (official `pane.ts` `acquire`):
-    // passkeys, file choosers and permissions are restricted from here on.
     app.workspace_panes.browser.host.set_agent_driven(host_id, true);
     let action = cmd.action.get("action").and_then(Value::as_str).unwrap_or("get");
     let prompt_text = cmd.action.get("promptText").and_then(Value::as_str).unwrap_or("");
@@ -63,7 +58,6 @@ fn start_dialog(att: &mut SessionAttachment, app: &mut App, cmd: &Command) -> St
         }
     };
     if engine_prompts {
-        // Atomic first-answer-wins on UI thread via WS-1 `#268` DialogGate::answer.
         let open_id = app
             .workspace_panes
             .browser

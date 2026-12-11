@@ -1,6 +1,3 @@
-//! CDP session attachment, service worker / extension page shim injection, SW restart handling,
-//! default-world & off-origin binding enforcement, bounded probe/timeout handling, and
-//! deterministic Chromium `tabId` probing.
 
 #![forbid(unsafe_code)]
 
@@ -63,9 +60,6 @@ impl ExtensionHost {
                 if let Some(sid) = session_id
                     && let Some(req_id) = params.get("requestId").and_then(Value::as_str)
                 {
-                    // Any request matching our `file://*` / `blob:file://*` Fetch patterns from
-                    // an extension service worker, offscreen document, or extension page fails
-                    // closed immediately (`review-rd274.md` §2).
                     let _ = self.send_cdp(
                         "Fetch.failRequest",
                         json!({ "requestId": req_id, "errorReason": "BlockedByClient" }),
@@ -87,8 +81,6 @@ impl ExtensionHost {
                                 sess.url = url.to_owned();
                                 false
                             } else {
-                                // Main frame left `chrome-extension://<ext_id>/` (or an initially
-                                // blank target turned out to be a web/isolated tab): detach NOW.
                                 true
                             }
                         }
@@ -204,7 +196,6 @@ impl ExtensionHost {
                         SessionKind::FileGuardOnly => {
                             let mut cmds = vec![auto_attach_cmd(self.alloc_setup_id(&sid), &sid)];
                             if is_iframe {
-                                // Re-apply iframe API lockdown on crash reload (READER-7 #592 R2).
                                 cmds.push(json!({ "id": self.alloc_setup_id(&sid), "sessionId": sid, "method": "Page.enable", "params": {} }));
                                 cmds.push(json!({
                                     "id": self.alloc_setup_id(&sid),
@@ -233,8 +224,6 @@ impl ExtensionHost {
                             cmds
                         }
                     };
-                    // `Runtime.runIfWaitingForDebugger` is deferred until BOTH `fetch_id` AND every
-                    // setup command in `batch` reply cleanly (READER-7 #592 R1).
                     self.pipe.send_batch(&batch);
                 }
             }
@@ -263,12 +252,6 @@ impl ExtensionHost {
                     && payload_str.len() <= MAX_BINDING_PAYLOAD_BYTES
                     && let Ok(payload) = serde_json::from_str::<Value>(payload_str)
                 {
-                    // Defense-in-depth (`review-rd274.md` §3):
-                    // 1. Require tracked `executionContextId` origin == `chrome-extension://<ext_id>`.
-                    // 2. For pages/popups, strictly require `isDefault == true && type == "default"`
-                    //    (rejecting content-script isolated worlds) AND main frame match.
-                    // 3. Drop invalid sub-frame / isolated-world calls without detaching the parent
-                    //    extension page (prevents a web iframe inside an extension page from DoS-ing it).
                     let ctx_id = params.get("executionContextId").and_then(Value::as_i64);
                     let check = (|| -> Option<(bool, bool)> {
                         let sess = self.sessions.get(&sid)?;
@@ -395,8 +378,6 @@ impl ExtensionHost {
             && !removed.target_id.is_empty()
             && let Some(dups) = self.deferred_dup_sw_detaches.remove(&removed.target_id)
         {
-            // Primary SW detached before `Fetch.enable` confirmed: detach any queued duplicate
-            // sessions WITHOUT sending `Runtime.runIfWaitingForDebugger` (fail closed).
             for (dup_sid, _) in dups {
                 let _ = self.send_cdp("Target.detachFromTarget", json!({ "sessionId": dup_sid }), None);
             }
@@ -473,9 +454,6 @@ impl ExtensionHost {
             return effects;
         }
         if let Some((sid, should_resume)) = self.pending_fetch_resume.remove(&id) {
-            // Fail closed if `Fetch.enable` OR any earlier setup command returned an error:
-            // NEVER resume an unguarded target (`review-rd274.md` Round-3 §1, #592 R1), and
-            // hold resume until `ext.loaded == true` (READER-7 F2).
             if msg.get("error").is_some() {
                 if let Some(sess) = self.sessions.get_mut(&sid) {
                     sess.setup_failed = true;
@@ -498,10 +476,6 @@ impl ExtensionHost {
         if let Some(expected_id) = self.pending_startup_loads.remove(&id) {
             let ok = msg.get("error").is_none();
             let loaded_id = msg.pointer("/result/id").and_then(Value::as_str).unwrap_or("");
-            // Post-load fail-closed verification: confirm Chromium actually cleared
-            // `Extension::ALLOW_FILE_ACCESS` (`creation_flags & 4 == 0` and
-            // `newAllowFileAccess == false`) AND granted zero permissions outside
-            // `ALLOWED_CHROMIUM_PERMS` under `<loaded_id>` (`review-rd274.md` Round-3 §1a).
             let file_access_revoked =
                 ok && loaded_id == expected_id && crate::context::verify_extension_file_access_disabled(loaded_id);
             if file_access_revoked {
@@ -763,18 +737,10 @@ impl ExtensionHost {
         let target_id = tinfo.get("targetId").and_then(Value::as_str).unwrap_or("").to_owned();
         let url = tinfo.get("url").and_then(Value::as_str).unwrap_or("");
 
-        // 1. Extension service worker: match strictly by verified extension ID.
         if ttype == "service_worker"
             && let Some(ext_id) = extension_id_from_url(url)
             && self.extensions.contains_key(ext_id)
         {
-            // Never attach a second concurrent CDP session to the same service-worker target
-            // (e.g. from a child page's `Target.setAutoAttach` when the browser target already
-            // attached it), which causes competing `Debugger`/`Runtime.evaluate` races.
-            // Until BOTH the primary session's `Fetch.enable` confirms (`fetch_confirmed == true`)
-            // AND post-load `verify_extension_file_access_disabled` passes (`ext.loaded == true`),
-            // hold this duplicate quiet (never resuming it); if either fails or never confirms,
-            // the worker stays paused forever (fail closed).
             if !target_id.is_empty()
                 && let Some(primary_fetch_confirmed) = self
                     .sessions
@@ -824,8 +790,6 @@ impl ExtensionHost {
             if waiting {
                 let fetch_id = self.alloc_id();
                 self.pending_fetch_resume.insert(fetch_id, (sid.to_owned(), true));
-                // Track every pre-resume setup command + `Fetch.enable` so resume fires strictly
-                // after all confirm cleanly (fail-closed on any setup error, READER-7 #592 R1).
                 let batch = vec![
                     json!({ "id": self.alloc_setup_id(sid), "sessionId": sid, "method": "Runtime.enable", "params": {} }),
                     auto_attach_cmd(self.alloc_setup_id(sid), sid),
@@ -834,7 +798,6 @@ impl ExtensionHost {
                     json!({ "id": self.alloc_setup_id(sid), "sessionId": sid, "method": "EventBreakpoints.setInstrumentationBreakpoint", "params": { "eventName": "scriptFirstStatement" } }),
                     fetch_enable_cmd(fetch_id, sid),
                 ];
-                // Resume happens strictly in `handle_cdp_reply` after all setup commands + `fetch_id` confirm.
                 self.pipe.send_batch(&batch);
             } else {
                 let fetch_id = self.alloc_id();
@@ -859,10 +822,6 @@ impl ExtensionHost {
             return effects;
         }
 
-        // Extension dedicated/shared workers (including `blob:chrome-extension://<id>/...` workers)
-        // and extension iframes: attach ONLY `Target.setAutoAttach` + `Fetch.enable`
-        // (never install `__ocExtCall` or `shim.js`), and await `Fetch.enable`'s reply before
-        // resuming (`review-rd274.md` Round-2 §1a-c & Round-3 §1).
         if matches!(ttype, "worker" | "shared_worker" | "iframe")
             && let Some(ext_id) = super::manifest::extension_id_from_target_url(url)
             && self.extensions.contains_key(ext_id)
@@ -893,8 +852,6 @@ impl ExtensionHost {
             self.pending_fetch_resume.insert(fetch_id, (sid.to_owned(), waiting));
             let mut batch = vec![auto_attach_cmd(self.alloc_setup_id(sid), sid)];
             if ttype == "iframe" {
-                // Neutralize native `chrome.tabs`/`windows`/etc. inside extension iframes while
-                // keeping `chrome.runtime` native (never installs `__ocExtCall`, READER-12 C2).
                 batch.push(json!({ "id": self.alloc_setup_id(sid), "sessionId": sid, "method": "Page.enable", "params": {} }));
                 batch.push(json!({
                     "id": self.alloc_setup_id(sid),
@@ -908,14 +865,11 @@ impl ExtensionHost {
             return effects;
         }
 
-        // Never attach shims to iframes, dedicated/shared workers, or non-page targets;
-        // include MV2 `background_page` so it is never detached unshimmed (READER-12 #441).
         let is_page_like = matches!(ttype, "page" | "other" | "background_page");
         let ext_target = if is_page_like
             && let Some(ext_id) = super::manifest::extension_id_from_target_url(url)
             && self.extensions.contains_key(ext_id)
         {
-            // Identity match: also consume any matching queued expected target so it is never stranded.
             let kind = self.consume_expected_for_ext(ext_id, url).unwrap_or_else(|| {
                 if url.ends_with("/manifest.json") && self.seed_session_id.is_none() {
                     SessionKind::SeedProbe
@@ -985,14 +939,10 @@ impl ExtensionHost {
                 }
             }
             batch.push(fetch_enable_cmd(fetch_id, sid));
-            // Resume happens strictly in `handle_cdp_reply` after all setup commands + `fetch_id` confirm.
             self.pipe.send_batch(&batch);
             return effects;
         }
 
-        // Regular web tabs, isolated tabs, iframes, site workers: resume & detach immediately.
-        // Consume one matching queued `WebTab`/`IsolatedTab` when a page-like non-empty web tab
-        // attaches so stale web expectations never desync a later pre-commit extension page.
         if is_page_like
             && !url.is_empty()
             && url != "about:blank"
@@ -1032,7 +982,6 @@ impl ExtensionHost {
                 let Some(name) = payload.get("name").and_then(Value::as_str) else {
                     return effects;
                 };
-                // Exact allow-list of supported events (prevents unbounded `subscribers` OOM).
                 if !rpc::is_supported_event(name) {
                     return effects;
                 }
@@ -1064,8 +1013,6 @@ impl ExtensionHost {
                         && let Some(ref version) = ext_version
                     {
                         self.sw_wake.record_sw_listener(&sess_ext_id, version, name, true);
-                        // Atomically drain and deliver any queued wake events for this event
-                        // strictly once to the woken service worker session.
                         for (ev_name, ev_args) in self.sw_wake.take_matching(&sess_ext_id, name) {
                             let msg = json!({ "kind": "event", "name": ev_name, "args": ev_args });
                             self.push_to_session(sid, &msg);
@@ -1118,9 +1065,6 @@ impl ExtensionHost {
                 }
             }
             "self_tab" => {
-                // Binding an extension page's own Chromium tab ID (`tabs.ts:345-349`); strictly
-                // restricted to `ExtensionPage` sessions and re-validated against `visible_tabs` +
-                // `extension_id_from_url == ext_id` in `rpc.rs` so no page can forge another tab.
                 if let Some(cid_i64) = payload.get("id").and_then(Value::as_i64)
                     && cid_i64 > 0
                     && cid_i64 < (i32::MAX - 1024) as i64
@@ -1131,8 +1075,6 @@ impl ExtensionHost {
                 }
             }
             "tab_seen" => {
-                // Scoped strictly to `sess_ext_id` and bounded around `seed_session_id` so one
-                // extension can never poison another extension's tab IDs (`review-rd294.md` #6).
                 if let (Some(cid_i64), Some(url)) = (
                     payload.get("id").and_then(Value::as_i64),
                     payload.get("url").and_then(Value::as_str),
@@ -1143,7 +1085,6 @@ impl ExtensionHost {
                 }
             }
             "probe_tabs_reply" => {
-                // Strictly require matching `ext_id`, `probe_id`, AND `sid` against `probe_in_flight`.
                 let probe_id = payload.get("probeId").and_then(Value::as_i64);
                 let matched = self
                     .probe_in_flight
@@ -1231,8 +1172,6 @@ impl ExtensionHost {
         if !self.has_unbound_visible_tab_for(ext_id) {
             return;
         }
-        // Strictly probe using a shimmed session belonging to `ext_id` itself so a low-privilege
-        // extension can never supply or poison another extension's `chromium_tab_id` map.
         let Some(sid) = self
             .sessions
             .iter()
@@ -1246,7 +1185,6 @@ impl ExtensionHost {
         else {
             return;
         };
-        // Bounded candidate window (<= 49 IDs, saturating arithmetic — zero overflow / OOM).
         let base = self.ext_last_known_session_id.get(ext_id).copied().unwrap_or(0).max(seed);
         let lo = base.saturating_sub(16).max(1);
         let hi = base.saturating_add(32);
@@ -1302,8 +1240,6 @@ impl ExtensionHost {
                 *last_known = (*last_known).max(cid);
             }
         }
-        // Only fall back to positional matching when there is unambiguously a single remaining
-        // unbound visible tab and a single remaining candidate ID.
         let remaining_unbound: Vec<u64> = self
             .tabs
             .iter()
@@ -1374,9 +1310,6 @@ impl ExtensionHost {
         if should_resume {
             let _ = self.send_cdp("Runtime.runIfWaitingForDebugger", json!({}), Some(sid));
         }
-        // Now that BOTH `Fetch.enable` + `scriptFirstStatement` AND post-load verification
-        // (`ext.loaded == true`) have confirmed, safely release and detach any duplicate SW
-        // sessions held for this target so Chromium's waitForDebugger throttle never deadlocks.
         if let Some(tid) = sw_tid
             && let Some(dups) = self.deferred_dup_sw_detaches.remove(&tid)
         {

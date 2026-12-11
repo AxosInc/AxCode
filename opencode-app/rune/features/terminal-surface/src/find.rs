@@ -1,8 +1,3 @@
-//! Finding text in a terminal's screen and scrollback: Ctrl+F (⌘F), or Ctrl+Shift+F while a
-//! program runs full screen (it keeps Ctrl+F: vim and less page with it). The bar looks like the
-//! session's Find bar and sits at the pane's top right; the worker runs libghostty-vt's
-//! own search (`crates/terminal/src/find.rs`), so it follows output as it arrives. Enter goes to
-//! the next older match, Shift+Enter to the newer one, Escape closes. Desktop's terminal has none.
 
 use rune::{El, Key, KeyEvent, TextEdit, TextStyle, Transition, Tx, icon, row, text};
 use rune_theme_opencode::icons as ic;
@@ -14,8 +9,6 @@ use crate::{TerminalSurfaceHost, TerminalTab, ops};
 
 const COUNT: TextStyle = TextStyle::new(11.0, 440.0).lh(16.0).features("\"tnum\"");
 
-/// Opens terminal `tid`'s find bar with the keyboard in it, holding the selection as its query
-/// when there's a short one.
 pub fn open(host: &mut dyn TerminalSurfaceHost, wk: &str, tid: &str) {
     let Some(t) = ops::terminal_tab_mut(host, wk, tid) else { return };
     let mut field = t.find.take().unwrap_or_default();
@@ -57,7 +50,6 @@ fn key(host: &mut dyn TerminalSurfaceHost, wk: &str, tid: &str, ev: &KeyEvent, t
         }
         Key::Enter | Key::Down | Key::Up if !m.alt && !m.cmd && !m.ctrl => {
             tx.instant();
-            // Older output is up the screen: Enter and Down go there, as from a prompt.
             t.session.find_step(!(m.shift || ev.key == Key::Up));
             true
         }
@@ -65,7 +57,6 @@ fn key(host: &mut dyn TerminalSurfaceHost, wk: &str, tid: &str, ev: &KeyEvent, t
     }
 }
 
-/// The bar over terminal `tab`, while it's open.
 pub fn bar<H: TerminalSurfaceHost + 'static>(
     p: &Pal,
     wk: &str,

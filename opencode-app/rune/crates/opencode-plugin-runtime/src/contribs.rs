@@ -1,5 +1,3 @@
-//! Contract contribution types, spec decoder, withdrawal helpers, and `@axcode/plugin` VM
-//! module bootstrap shared across Rune plugin hosts.
 
 #![forbid(unsafe_code)]
 
@@ -12,36 +10,28 @@ use rune_psychoscript::{Data, Host, JsError, JsFn, JsObj, JsResult};
 use serde::de::DeserializeOwned;
 
 thread_local! {
-    /// Set by wrapped `Slot` render functions when a JS callback returns `null` or `undefined`.
     static LAST_SLOT_RETURNED_NIL: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Clears and returns whether the last `Slot` render call returned `null` / `undefined`.
 pub fn take_last_slot_returned_nil() -> bool {
     LAST_SLOT_RETURNED_NIL.replace(false)
 }
 
-/// Which half of a plugin.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Window,
     App,
 }
 
-/// What a half holds of a process-wide service, let go when the half goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Held {
-    /// A `Power.KeepAwake` lock.
     Power(u64),
-    /// An `Askpass.Listen` endpoint.
     Askpass(u64),
 }
 
-/// One contribution: its decoded spec, the functions it handed over, and its interned key.
 pub struct Contrib<S> {
     pub spec: S,
     pub fns: BTreeMap<&'static str, JsFn>,
-    /// `<plugin>.<id>`, interned: how the app's lists name it.
     pub key: &'static str,
 }
 
@@ -51,7 +41,6 @@ impl<S> Contrib<S> {
     }
 }
 
-/// What a setup contributed, by kind.
 #[derive(Default)]
 pub struct Contribs {
     pub commands: Vec<Contrib<spec::CommandSpec>>,
@@ -75,7 +64,6 @@ pub struct Contribs {
     pub windows: Vec<Contrib<spec::WindowSpec>>,
 }
 
-/// Which half may add contribution `kind` (the contract's `halves`).
 pub fn allowed(kind: ContributionKind, half: Kind) -> bool {
     use ContributionKind as K;
     match kind {
@@ -86,8 +74,6 @@ pub fn allowed(kind: ContributionKind, half: Kind) -> bool {
 }
 
 impl Contribs {
-    /// Decodes `obj` as contribution `kind` (calling `warn` on unknown keys), keeps its callbacks,
-    /// and replaces any earlier contribution with the same `key`.
     pub fn add(
         &mut self,
         ctx: &mut HostCtx<'_>,
@@ -137,7 +123,6 @@ impl Contribs {
         }
     }
 
-    /// Takes contribution `kind`/`id` out (`Contribution.Withdraw`). True when it was there.
     pub fn withdraw(&mut self, kind: ContributionKind, id: &str) -> bool {
         use ContributionKind as K;
         fn drop_id<S>(list: &mut Vec<Contrib<S>>, id: &str, of: impl Fn(&S) -> &str) -> bool {
@@ -169,8 +154,6 @@ impl Contribs {
     }
 }
 
-/// Decodes `obj` as `S` (calling `warn` per unknown key), keeps its functions, and replaces any
-/// earlier contribution with the same key.
 fn push<S: DeserializeOwned + Record>(
     ctx: &mut HostCtx<'_>,
     list: &mut Vec<Contrib<S>>,
@@ -188,8 +171,6 @@ fn push<S: DeserializeOwned + Record>(
         .decode()
         .map_err(|e| JsError::runtime(format!("{}: {e}", S::NAME)))?;
     let mut fns = BTreeMap::new();
-    // A key that takes a value or a function (`enabled`) keeps only a function here; its value
-    // decoded into the spec.
     for &name in S::CALLBACKS {
         let k = ctx.key(name);
         if let Some(v) = ctx.obj_get(obj, k)
@@ -235,8 +216,6 @@ return (function(hot, contract) {
 });
 "#;
 
-/// Registers `@axcode/plugin`, `@axcode/ui`, and the per-VM async bridge in `host`'s VM,
-/// returning the pinned hot-state object shared with `ctx.BindHotState`.
 pub fn register_modules(host: &mut Host<'_>) -> JsResult<JsObj> {
     crate::js::init_async_bridge(host)?;
     let (hot_obj, plugin_val) = {
@@ -256,7 +235,6 @@ pub fn register_modules(host: &mut Host<'_>) -> JsResult<JsObj> {
     Ok(hot_obj)
 }
 
-/// Checks that `module` returned from a plugin entrypoint matches `kind` (`defineWindow` / `defineApp`).
 pub fn verify_module_half(ctx: &mut HostCtx<'_>, module: Val, kind: Kind) -> JsResult<()> {
     let want = if kind == Kind::Window { "window" } else { "app" };
     let key = ctx.key("__half");

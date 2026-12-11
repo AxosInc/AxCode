@@ -1,24 +1,9 @@
-//! Prompt marks for the shells that don't send them, when the user turns them on per shell
-//! (Settings > General > "Mark commands in ..."): the shell starts with a script on its command
-//! line that adds OSC 133 marks (prompt, command, how it ended) and reports its folder. Nothing
-//! is written to the user's profile or startup files. Nushell marks its commands itself.
-//!
-//! | Shell | How the script gets in | Marks |
-//! | --- | --- | --- |
-//! | PowerShell 7, Windows PowerShell | `-NoExit -EncodedCommand <script>` | prompt, command, exit status, folder |
-//! | cmd | `/S /K prompt ...`, around the user's own `PROMPT` | prompt and folder: cmd has no hook before a command, nor its exit status |
-//! | Git Bash | `--init-file <file>` (which runs `~/.bashrc` first) | prompt, command, exit status, folder |
-//! | WSL | `wsl.exe -e sh -c` running bash with `--init-file`, as a login shell; another login shell starts as it would | the same |
-//!
-//! Bash reads its script from a file, so Git Bash and WSL get marks only from a server on this
-//! computer, where the app writes it (its data folder, `shell-integration/bash.sh`).
 
 use std::path::{Path, PathBuf};
 
 const PWSH: &str = include_str!("integration/pwsh.ps1");
 const BASH: &str = include_str!("integration/bash.sh");
 
-/// A shell the user can turn marks on for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shell {
     Pwsh,
@@ -31,7 +16,6 @@ pub enum Shell {
 impl Shell {
     pub const ALL: [Shell; 5] = [Shell::Pwsh, Shell::PowerShell, Shell::Cmd, Shell::GitBash, Shell::Wsl];
 
-    /// Its id in the settings (`terminal.marks`).
     pub fn id(self) -> &'static str {
         match self {
             Shell::Pwsh => "pwsh",
@@ -42,7 +26,6 @@ impl Shell {
         }
     }
 
-    /// Its row's key in Settings.
     pub fn setting_key(self) -> &'static str {
         match self {
             Shell::Pwsh => "terminal-marks-pwsh",
@@ -53,7 +36,6 @@ impl Shell {
         }
     }
 
-    /// Its product name, the same in every language.
     pub fn label(self) -> &'static str {
         match self {
             Shell::Pwsh => "PowerShell 7",
@@ -64,14 +46,10 @@ impl Shell {
         }
     }
 
-    /// Whether its script is a file the server has to read (bash), so only a server on this
-    /// computer can start it with marks.
     pub fn reads_a_file(self) -> bool {
         matches!(self, Shell::GitBash | Shell::Wsl)
     }
 
-    /// The shell `program` (a path or a name, as the server or a plugin gives it) is. Windows'
-    /// own `bash.exe` (in System32) starts WSL; any other bash on Windows is Git Bash's.
     pub fn of(program: &str) -> Option<Shell> {
         let file = program.rsplit(['\\', '/']).next().unwrap_or(program).to_ascii_lowercase();
         let stem = file.strip_suffix(".exe").unwrap_or(&file);
@@ -87,15 +65,12 @@ impl Shell {
     }
 }
 
-/// The command and arguments that start `program` (shell `shell`) with its marks; `None` when
-/// its script is a file and there's no folder to write it to.
 pub fn launch(shell: Shell, program: &str, files: Option<&Path>) -> Option<(String, Vec<String>)> {
     match shell {
         Shell::Pwsh | Shell::PowerShell => {
             let utf16: Vec<u8> = PWSH.encode_utf16().flat_map(u16::to_le_bytes).collect();
             Some((program.to_owned(), vec!["-NoExit".into(), "-EncodedCommand".into(), base64(&utf16)]))
         }
-        // `PROMPT` is the user's prompt (cmd sets `$P$G` when there's none), kept between the marks.
         Shell::Cmd => Some((
             program.to_owned(),
             vec![
@@ -110,7 +85,6 @@ pub fn launch(shell: Shell, program: &str, files: Option<&Path>) -> Option<(Stri
         }
         Shell::Wsl => {
             let file = script_file(files?)?.to_string_lossy().replace('\\', "/");
-            // `wsl.exe` runs the user's login shell; when that's bash, the same bash with the script.
             let wsl = if program.to_ascii_lowercase().ends_with("bash.exe") { "wsl.exe".to_owned() } else { program.to_owned() };
             let sh = format!(
                 "s=$(getent passwd \"$(id -un)\" | cut -d: -f7); case \"$s\" in */bash) OC_LOGIN=1 exec bash --init-file \"$(wslpath -u '{file}')\" ;; *) exec \"${{s:-sh}}\" -l ;; esac"
@@ -120,8 +94,6 @@ pub fn launch(shell: Shell, program: &str, files: Option<&Path>) -> Option<(Stri
     }
 }
 
-/// `WSLENV` with `COLORTERM` added, so a WSL shell started from a terminal sees the colours the
-/// terminal offers; Windows passes only `TERM` across by itself.
 pub fn wslenv(current: &str) -> String {
     let has = current.split(':').any(|v| v.split('/').next() == Some("COLORTERM"));
     match (has, current.is_empty()) {
@@ -131,8 +103,6 @@ pub fn wslenv(current: &str) -> String {
     }
 }
 
-/// The bash script in `dir`, written when it's missing or different (with LF line ends, which
-/// bash needs).
 fn script_file(dir: &Path) -> Option<PathBuf> {
     let file = dir.join("bash.sh");
     let body = BASH.replace('\r', "");

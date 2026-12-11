@@ -1,9 +1,3 @@
-//! Desktop host adapter for `opencode-feature-updater` (`features/updater`).
-//!
-//! Keeps `build_channel`, `build_version`, and `build_commit` (including the `.rdata`
-//! `OPENCODE_RUNE_BUILD_STAMP` provenance record) inside `apps/desktop` so release
-//! verification reads the desktop crate's own build environment. On `wasm32`, the native
-//! self-updater crate is omitted and the plugin `Updater` service reports no updater.
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use opencode_feature_updater::{
@@ -36,7 +30,6 @@ fn state_to_data(view: StateView) -> Data {
     Data::Map(fields.into_iter().filter(|(_, v)| *v != Data::Nil).map(|(k, v)| (k.to_owned(), v)).collect())
 }
 
-/// Where the updater stands, as the `UpdaterState` plugin record (`Data::Nil` when unavailable).
 pub fn state_data(s: &App) -> Data {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -49,7 +42,6 @@ pub fn state_data(s: &App) -> Data {
     }
 }
 
-/// `Updater:CheckAsync()`: checks now and completes `done` with the `UpdaterState` record.
 pub fn check_async(s: &App, done: Completer) {
     #[cfg(not(target_arch = "wasm32"))]
     opencode_feature_updater::check_with(s, move |view| {
@@ -69,8 +61,6 @@ pub fn check_async(s: &App, done: Completer) {
     }
 }
 
-/// `Updater:InstallAsync()`: restarts into the ready version or opens a required download;
-/// completes `done` with `Data::Nil` on hand-off or an error string.
 pub fn install_async(s: &App, done: Completer) {
     #[cfg(not(target_arch = "wasm32"))]
     opencode_feature_updater::install_with(s, move |err| {
@@ -98,8 +88,6 @@ impl Drop for DialogGuard {
     }
 }
 
-/// Checks for updates from the app menu on non-beta channels and reports the outcome in a native
-/// OS dialog, matching official (`packages/gui-plugins/src/updater/main.ts:69-128`).
 pub fn check_with_dialog(s: &mut App) {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -190,9 +178,6 @@ thread_local! {
     static INSTALL_ON_QUIT_STORE_VER: std::cell::Cell<u64> = const { std::cell::Cell::new(u64::MAX) };
 }
 
-/// Syncs `plugin.updater` / `installOnQuit` (`{"enabled": bool}`, default `false`) into
-/// `opencode_feature_updater::set_install_on_quit` whenever the store version changes
-/// (`packages/gui-plugins/src/updater/main.ts:33-68`, `opencode#66501`).
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn sync_install_on_quit_pref() {
     let ver = crate::plugin_host::services::store::store_version("updater", "installOnQuit");
@@ -214,7 +199,6 @@ pub(crate) fn sync_install_on_quit_pref() {
     opencode_feature_updater::set_install_on_quit(enabled);
 }
 
-/// Starts the update service after the first frame when this build updates itself.
 pub fn start_if_packaged(s: &mut App) {
     #[cfg(not(target_arch = "wasm32"))]
     opencode_feature_updater::start_if_packaged(s);
@@ -222,7 +206,6 @@ pub fn start_if_packaged(s: &mut App) {
     let _ = s;
 }
 
-/// Reactive revision of the updater service (`0` on `wasm32`, where no updater runs).
 pub(crate) fn revision(s: &App) -> u64 {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -235,7 +218,6 @@ pub(crate) fn revision(s: &App) -> u64 {
     }
 }
 
-/// Untracked revision of the updater service for stamp hashing (`0` on `wasm32`).
 pub(crate) fn revision_untracked(s: &App) -> u64 {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -248,7 +230,6 @@ pub(crate) fn revision_untracked(s: &App) -> u64 {
     }
 }
 
-/// Running version shown in Settings › About (bundle version once reported, else build version).
 pub(crate) fn display_version(s: &App) -> String {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -269,8 +250,6 @@ pub(crate) fn display_version(s: &App) -> String {
 #[cfg(windows)]
 pub mod apply {
     pub fn run_if_asked() {
-        // The helper is the new version's own executable (a hard link to it): what it reads of
-        // itself while it waits for the old version to exit is in memory when it starts the new one.
         if std::env::args().nth(1).as_deref() == Some("--apply-update") {
             crate::launch::image_pages::warm();
         }
@@ -285,7 +264,6 @@ pub fn build_channel() -> &'static str {
     }
 }
 
-/// This build's version: `OPENCODE_RUNE_VERSION` when the build set it, else the crate's.
 pub fn build_version() -> &'static str {
     match option_env!("OPENCODE_RUNE_VERSION") {
         Some(v) if !v.is_empty() => v,
@@ -293,14 +271,11 @@ pub fn build_version() -> &'static str {
     }
 }
 
-/// The commit this build was made from (`build.rs`), when known. Kept in `.rdata` as
-/// `{"sha":"<commit>"}` for binary provenance checks.
 pub fn build_commit() -> Option<&'static str> {
     std::hint::black_box(option_env!("OPENCODE_RUNE_BUILD_STAMP"));
     option_env!("OPENCODE_RUNE_COMMIT").filter(|c| !c.is_empty())
 }
 
-/// Configures the extracted updater crate with desktop's provenance and updates path.
 pub fn init() {
     #[cfg(not(target_arch = "wasm32"))]
     opencode_feature_updater::configure(UpdaterConfig {
@@ -331,7 +306,6 @@ impl UpdaterHost for App {
     }
 }
 
-/// Kernel feature registration for the self-updater.
 #[cfg(not(target_arch = "wasm32"))]
 pub struct UpdaterFeature;
 

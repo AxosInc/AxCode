@@ -1,7 +1,3 @@
-//! Project and location parsing (`/api/project`, `/api/location`).
-//!
-//! `Project` keeps its five fields so existing callers construct it unchanged; a project's extra
-//! worktree directories (`sandboxes`) live alongside it by project id, like `user_files`.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -11,8 +7,6 @@ use serde_json::Value;
 
 use crate::model::{Project, ProjectIcon};
 
-/// What `GET /api/location` resolves a folder to: the folder itself, and the project it belongs
-/// to (`project.id`, its checkout `project.directory`, and `project.canonical`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LocationInfo {
     pub directory: String,
@@ -36,17 +30,14 @@ fn sandbox_store() -> &'static Mutex<HashMap<String, Vec<String>>> {
     STORE.get_or_init(Default::default)
 }
 
-/// Monotonic version bumped whenever [`set_project_sandboxes`] changes a project's worktree list.
 pub fn project_sandboxes_version() -> u64 {
     SANDBOX_VERSION.load(Ordering::Acquire)
 }
 
-/// Non-canonical worktree directories the server reported on project `id` (`sandboxes`).
 pub fn project_sandboxes(id: &str) -> Vec<String> {
     sandbox_store().lock().unwrap_or_else(PoisonError::into_inner).get(id).cloned().unwrap_or_default()
 }
 
-/// Records the non-canonical worktree directories for project `id`.
 pub fn set_project_sandboxes(id: &str, sandboxes: Vec<String>) {
     if id.is_empty() {
         return;
@@ -75,8 +66,6 @@ pub fn set_project_sandboxes(id: &str, sandboxes: Vec<String>) {
     }
 }
 
-/// Ensures `sandbox` is recorded for project `id` immediately when a new worktree is created,
-/// before the asynchronous worktree list refresh settles.
 pub fn add_project_sandbox(id: &str, sandbox: String) {
     if id.is_empty() || sandbox.is_empty() {
         return;
@@ -108,13 +97,10 @@ fn git_store() -> &'static Mutex<HashMap<String, bool>> {
     STORE.get_or_init(Default::default)
 }
 
-/// Whether the server reported project `id` as a Git checkout (`vcs: "git"`): it can have
-/// worktrees, and a new one can be made.
 pub fn project_git(id: &str) -> bool {
     git_store().lock().unwrap_or_else(PoisonError::into_inner).get(id).copied().unwrap_or(false)
 }
 
-/// The directories of `GET /api/worktree?projectID=`, other than the project's own `root`.
 pub fn parse_worktrees(v: &Value, root: &str) -> Vec<String> {
     let items = v.get("data").unwrap_or(v).as_array().cloned().unwrap_or_default();
     let mut dirs: Vec<String> = Vec::new();
@@ -126,9 +112,6 @@ pub fn parse_worktrees(v: &Value, root: &str) -> Vec<String> {
     dirs
 }
 
-/// The worktrees of a `GET /api/worktree` reply that OpenCode made (those with a `strategy`), the
-/// project's own checkout left out: what Settings > Worktrees lists (`managedWorkspaceDirectories`,
-/// `app/src/workspaces/paths.ts`).
 pub fn parse_managed_worktrees(v: &Value, root: &str) -> Vec<String> {
     let items = v.get("data").unwrap_or(v).as_array().cloned().unwrap_or_default();
     let mut dirs: Vec<String> = Vec::new();
@@ -140,7 +123,6 @@ pub fn parse_managed_worktrees(v: &Value, root: &str) -> Vec<String> {
     dirs
 }
 
-/// Parses one `Location.PublicInfo` reply from `GET /api/location`.
 pub fn parse_location(v: &Value) -> Option<LocationInfo> {
     let v = v.get("data").unwrap_or(v);
     let directory = str_of(&v["directory"]);
@@ -165,8 +147,6 @@ pub fn parse_location(v: &Value) -> Option<LocationInfo> {
     })
 }
 
-/// What a project's settings edit (Settings › Projects › a project): its name as given (empty
-/// when it goes by its folder's) and its worktree startup script (`commands.start`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ProjectMeta {
     pub name: String,
@@ -178,7 +158,6 @@ fn meta_store() -> &'static Mutex<HashMap<String, ProjectMeta>> {
     STORE.get_or_init(Default::default)
 }
 
-/// Project `id`'s name as given and startup script, as the server last reported them.
 pub fn project_meta(id: &str) -> ProjectMeta {
     meta_store().lock().unwrap_or_else(PoisonError::into_inner).get(id).cloned().unwrap_or_default()
 }
@@ -197,7 +176,6 @@ fn project_vcs(id: &str) -> Option<bool> {
     project_vcs_store().lock().unwrap_or_else(PoisonError::into_inner).get(id).copied()
 }
 
-/// Records whether `directory` belongs to a version-controlled project.
 pub fn record_directory_vcs(directory: &str, has_vcs: bool) {
     if directory.is_empty() {
         return;
@@ -205,11 +183,6 @@ pub fn record_directory_vcs(directory: &str, has_vcs: bool) {
     vcs_store().lock().unwrap_or_else(PoisonError::into_inner).insert(directory.to_owned(), has_vcs);
 }
 
-/// Whether the project or worktree the server lists at `directory`, or the nearest one holding it,
-/// is under version control (`vcs` set, any provider): how Desktop's Review decides "no-vcs"
-/// (`packages/gui-plugins/src/review/model.ts:229-231`). `/api/vcs` can't tell: until the server's
-/// first read of the repository it answers `{ branch: {} }`, no provider and no branch. `None`
-/// when no listed project or worktree holds `directory`.
 pub fn directory_vcs(directory: &str) -> Option<bool> {
     let mut best = vcs_store()
         .lock()
@@ -219,8 +192,6 @@ pub fn directory_vcs(directory: &str) -> Option<bool> {
             if **vcs {
                 crate::path::contains(root, directory)
             } else {
-                // Only match non-VCS roots (such as "global" `/` or `$HOME`) exactly so
-                // they never shadow cold Git worktrees from hitting the `/api/location` fallback.
                 crate::path::same(crate::path::trim(root), crate::path::trim(directory))
             }
         })
@@ -242,7 +213,6 @@ pub fn directory_vcs(directory: &str) -> Option<bool> {
     best.map(|(_, vcs)| vcs)
 }
 
-/// Parses one `Project.Info` object from `/api/project` or a `project.updated` event.
 pub fn parse_project(p: &Value) -> Option<Project> {
     let dir = p["canonical"].as_str().or_else(|| p["worktree"].as_str()).unwrap_or("").to_owned();
     if dir.is_empty() {
@@ -267,8 +237,6 @@ pub fn parse_project(p: &Value) -> Option<Project> {
             .map(str::to_owned)
             .collect();
         sandboxes.dedup();
-        // Official `sync.tsx:130-134`: wire project payloads carry empty `sandboxes: []` and
-        // supply worktrees via `/api/worktree`, so an empty array must not erase a loaded list.
         if !sandboxes.is_empty() {
             set_project_sandboxes(&id, sandboxes);
         }
@@ -277,10 +245,7 @@ pub fn parse_project(p: &Value) -> Option<Project> {
         id,
         name,
         directory: dir,
-        // `time.active`, the order the server lists projects in (`desc(time_active), asc(id)`); a
-        // server from before it had one has `time.updated`.
         active: Some(int_of(&p["time"]["active"])).filter(|a| *a > 0).unwrap_or_else(|| int_of(&p["time"]["updated"])),
         icon: ProjectIcon::parse(&p["icon"]),
     })
 }
-

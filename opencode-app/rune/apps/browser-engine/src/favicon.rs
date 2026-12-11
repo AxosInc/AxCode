@@ -1,10 +1,3 @@
-//! Per-tab favicon fetching via CEF's `BrowserHost::download_image` (`UP-109` `#65094`,
-//! `packages/gui-plugins/src/browser/{icon,icon-image}.ts`).
-//!
-//! Fetches candidate favicon URLs through Chromium's own network/partition stack (auto-decoding
-//! `.ico`, `.png`, `.jpg`, `.webp`, `.gif` to a <= 32 px `cef::Image`), encodes as a bounded
-//! `data:image/png;base64,...` data URL (<= 64 KiB), and guards against stale navigations using
-//! a per-tab document generation counter.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -20,21 +13,16 @@ use cef::{
 use crate::output::Output;
 use crate::wire::{EngineMsg, TabSnapshot};
 
-/// Twice the 16 px drawn size so tab icons stay crisp on 2x displays (`icon-image.ts`).
 const ICON_SIZE: u32 = 32;
-/// Maximum encoded `data:image/png;base64,...` length carried over IPC (`ipc.ts` `MAX_ICON_URL`).
 const MAX_ICON_URL: usize = 65_536;
 const PNG_MAGIC: [u8; 8] = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
-/// Tracks the active document generation for a tab so late favicon callbacks from an earlier
-/// navigation never overwrite the current page's icon.
 #[derive(Default)]
 pub struct TabFavicon {
     generation: AtomicU64,
 }
 
 impl TabFavicon {
-    /// Called on main-frame address changes to clear any stale favicon and invalidate in-flight loads.
     pub fn on_navigation(&self, snap: &mut TabSnapshot, origin_changed: bool) {
         self.generation.fetch_add(1, Ordering::Relaxed);
         if origin_changed {
@@ -42,10 +30,6 @@ impl TabFavicon {
         }
     }
 
-    /// Starts fetching the first allowed candidate favicon URL for the current document generation.
-    /// Preview tabs enforce strict isolation: artifacts fetch zero favicons (`chromium.ts:644-645`),
-    /// and local/remote workspace previews permit ONLY `data:image/*` or their own `oc-preview://`
-    /// grant (never `http://` or `https://`).
     pub fn fetch_candidates(
         self: &Arc<Self>,
         browser: &Browser,
@@ -91,9 +75,9 @@ impl TabFavicon {
         );
         host.download_image(
             Some(&CefString::from(url.as_str())),
-            1, // is_favicon
+            1,
             ICON_SIZE,
-            0, // bypass_cache
+            0,
             Some(&mut cb),
         );
     }

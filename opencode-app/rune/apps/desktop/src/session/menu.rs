@@ -1,4 +1,3 @@
-//! Desktop host adapter for `opencode-feature-session-menu` (`features/session-menu`).
 
 pub use opencode_feature_session_menu::*;
 
@@ -15,17 +14,14 @@ use session_view::palette::Pal;
 use crate::keymap::Bind;
 use crate::{App, Route, Source};
 
-/// A right-click on `e` opens `t`'s menu (specialized to [`App`]).
 pub fn on(e: El, t: Target) -> El {
     opencode_feature_session_menu::on::<App>(e, t)
 }
 
-/// [`on`] for a Home row: Open and Open in background lead its menu.
 pub fn on_home(e: El, t: Target) -> El {
     opencode_feature_session_menu::on_home::<App>(e, t)
 }
 
-/// [`on`] for a project sidebar's session row where Rename opens the Rename dialog.
 pub fn on_dialog(e: El, t: Target) -> El {
     opencode_feature_session_menu::on_dialog::<App>(e, t)
 }
@@ -71,10 +67,6 @@ impl SessionMenuHost for App {
         self.tab_summaries()
     }
 
-    /// Consolidated's strip leaves out the tabs its pinned area holds (`tab-strip.tsx:715-719`),
-    /// and under Settings › Group tabs shows each group's tabs in the groups' order, a collapsed
-    /// group's hidden tabs not among them (`auto-tab-groups.ts:72`). A narrow window's drawer
-    /// shows every tab (`titlebar.tsx:840-855`).
     fn strip_tabs(&self) -> Vec<TabSummary> {
         if self.narrow() {
             return self.tab_summaries();
@@ -431,7 +423,6 @@ impl App {
     }
 }
 
-/// Kernel feature registration for session context menus, rename, delete, unread, and preferences.
 pub struct SessionMenuFeature;
 
 impl Feature<App> for SessionMenuFeature {
@@ -452,8 +443,6 @@ impl Feature<App> for SessionMenuFeature {
                     s.begin_rename(&Target::active(s, &id, Spot::Header));
                 },
             )
-            // As in the TUI, `/rename <title>` renames and a bare `/rename` asks the server to
-            // generate a new title (`message-timeline.tsx:300-310`).
             .describe(opencode_i18n::key!("command.session.rename.description"))
             .slash("rename")
             .slash_words(|s, words, _| {
@@ -478,7 +467,6 @@ impl Feature<App> for SessionMenuFeature {
             )
             .describe(opencode_i18n::key!("command.session.title.generate.description"))
             .section("session")
-            // Not while the title is edited or one is on its way (`message-timeline.tsx:317`).
             .when(|s| {
                 let menus = s.kernel.slots.get(&MENUS);
                 s.open_root_session().is_some_and(|id| menus.renaming().is_none() && !menus.generating(crate::servers::runtime::active(s), &id))
@@ -512,9 +500,6 @@ impl Feature<App> for SessionMenuFeature {
             .section("session")
             .when(|s| s.active_session_id().is_some()),
         );
-        // Archive session (`use-session-commands.tsx` `session.archive`, opencode#65428): the open root
-        // session; its tab closes, as archiving it from the sidebar does. It toggles, so the one
-        // shortcut archives a session and brings an archived one back (opencode#66327).
         builder.add_command(
             CommandEntry::<App>::from_key(
                 "session.archive",
@@ -529,7 +514,6 @@ impl Feature<App> for SessionMenuFeature {
             .bind_id(Bind::ArchiveSession.id())
             .when(|s| s.open_root_archived().is_some()),
         );
-        // Unarchive session (`session.unarchive`, opencode#66327): the open root session, archived.
         builder.add_command(
             CommandEntry::<App>::from_key(
                 "session.unarchive",
@@ -543,7 +527,6 @@ impl Feature<App> for SessionMenuFeature {
             )
             .when(|s| matches!(s.open_root_archived(), Some((_, true)))),
         );
-        // Delete session (`message-timeline.tsx:268-277`): the open root session's confirmation.
         builder.add_command(
             CommandEntry::<App>::from_key(
                 "session.delete",
@@ -564,8 +547,6 @@ impl Feature<App> for SessionMenuFeature {
                     view::confirm(s, p, cx)
                 })
                 .with_key(|s, ev, tx| key(s, ev, tx))
-                // Runs after `history.jump` (and `history.fork` visually above it) because
-                // `session_menu::key` also handles global `Bind::Rename` (`Ctrl+R`).
                 .after_key(crate::message_nav::JUMP_OVERLAY_ID)
                 .with_dismiss(|s, tx| cancel_delete(s, tx)),
         );
@@ -578,9 +559,6 @@ impl Feature<App> for SessionMenuFeature {
                 .above(DELETE_OVERLAY_ID)
                 .with_dismiss(|s, tx| close_rename_dialog(s, tx)),
         );
-        // Hydrate manual unread and per-session preferences from the in-memory boot packet (or
-        // already-ready storage in a new window) before Frame 1 so the first context menu includes
-        // Mark as unread/read and accurate Mute/Hide state immediately.
         builder.add_setup("session_menu.hydrate", |s, _| {
             hydrate(s);
         });
@@ -589,7 +567,6 @@ impl Feature<App> for SessionMenuFeature {
             "session_menu.unread",
             |s, _, _| unread::poll(s),
         );
-        // Precaution: both hydrate through `Tracked<Menus>` and `storage`.
         builder
             .schedule(
                 crate::tick::stage::INGEST_HYDRATE,
@@ -597,8 +574,6 @@ impl Feature<App> for SessionMenuFeature {
                 |s, _, _| preferences::poll(s),
             )
             .after("session_menu.unread");
-        // Precaution: `mentions.poll` (`refresh_suggestions` -> `mention_items`) reads `sessions`,
-        // which `session_menu.poll_rename` (and downstream `poll_delete`) mutates on timeout.
         builder
             .schedule(
                 crate::tick::stage::DERIVE_COMPOSER,
@@ -606,7 +581,6 @@ impl Feature<App> for SessionMenuFeature {
                 |s, now, tx| poll_rename(s, now, tx),
             )
             .after("mentions.poll");
-        // Known/precaution: shares `menus` and `sessions` with `session_menu.poll_rename`.
         builder
             .schedule(
                 crate::tick::stage::DERIVE_COMPOSER,

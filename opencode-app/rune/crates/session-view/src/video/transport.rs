@@ -1,6 +1,3 @@
-//! One picture, one floating controller. The file viewer's visibility machine handles
-//! motion over the movie; Rune's hover group keeps the controller up under the hand or
-//! keyboard focus, without a timer or Tab stop for each individual button.
 use std::rc::Rc;
 
 use opencode_ui::video_overlay::Event;
@@ -61,8 +58,6 @@ fn controls<S: TimelineHost>(c: &Rc<Clip>, name: &str) -> El {
         readout.push_child(text(format!("/ {}", clock(d as u64))).key("total").w_full().align(Align::End)
             .font(TextStyle::new(10.0, 480.0).lh(12.0).features("'tnum' 1")).color(Color::WHITE.alpha(0.62)));
     }
-    // Equal flexible wings center the transport. The time's minimum nudges it left
-    // on portrait clips, keeping the three targets and the readout apart.
     let buttons = row().key("buttons").pin(Some(0.0), None, Some(0.0), Some(0.0)).h(44.0).px(12.0).center_y()
         .child(el().w(0.0).grow(1.0).min_w(0.0))
         .child(button::<S>("back-15", opencode_i18n::t!("rune.video.back15").into(), skip_glyph(&BACK), 44.0, c, Some(-SKIP)))
@@ -82,8 +77,6 @@ fn controls<S: TimelineHost>(c: &Rc<Clip>, name: &str) -> El {
 }
 
 pub(super) fn stage<S: TimelineHost>(p: &Pal, c: Rc<Clip>, name: &str) -> El {
-    // Bound the stage, not the movie: ordinary clips get their exact aspect; very thin
-    // clips get centered letterboxing so their controls still have room.
     let ratio = c.player.natural_size().filter(|&(w, h)| w > 0 && h > 0)
         .map_or(16.0 / 9.0, |(w, h)| w as f32 / h as f32).clamp(9.0 / 16.0, 3.0);
     let press = c.clone();

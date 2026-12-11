@@ -1,19 +1,8 @@
-//! Desktop's jump-to-message machine (`session/commands/jump-to-message-machine.ts`): the dialog
-//! browses the loaded timeline's prompts at once while older ones load, and opens a prompt that
-//! isn't loaded by paging the timeline back to it. `Failed` is a history that didn't load;
-//! `Retry` loads it again. A failed open returns to `Ready` with `failed` set, and choosing the
-//! prompt again tries again.
-//!
-//! Beyond Desktop's: attempts keep counting across openings (`Closed` keeps the last), so a read
-//! from a dialog already closed can't land in the next one; and an open's 60 s bound
-//! (`AbortSignal.timeout(60_000)` in `reveal`) is the `Opening` state's own `due`.
 
 use rune::machine::Effects;
 
-/// How long an open may page back before it fails (`dialog-jump-to-message.tsx`).
 pub const OPEN_SECS: f64 = 60.0;
 
-/// A sent prompt (`JumpPrompt`): its words and when it was sent, in Unix ms.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Prompt {
     pub id: String,
@@ -38,12 +27,10 @@ impl<T> Default for State<T> {
 
 #[derive(Clone, Debug)]
 pub enum Event<T = ()> {
-    /// The dialog opened (`startJumpToMessage`), carrying open-only dialog state `T`.
     Start(T),
     HistoryLoaded { attempt: u32, history: Vec<Prompt> },
     HistoryFailed { attempt: u32 },
     Retry,
-    /// A prompt was chosen; `loaded` when the timeline already holds it.
     Selected { id: String, loaded: bool, now: f64 },
     Opened { attempt: u32 },
     OpenFailed { attempt: u32 },
@@ -84,7 +71,6 @@ impl<T> State<T> {
         }
     }
 
-    /// `selectJumpHistory`.
     pub fn history(&self) -> &[Prompt] {
         match self {
             State::Ready { history, .. } | State::Opening { history, .. } => history,
@@ -92,12 +78,10 @@ impl<T> State<T> {
         }
     }
 
-    /// `selectJumpOpening`.
     pub fn opening(&self) -> bool {
         matches!(self, State::Opening { .. })
     }
 
-    /// `selectJumpStatus`: the note's catalog key, if any.
     pub fn status(&self) -> Option<opencode_i18n::Key> {
         match self {
             State::Opening { .. } => Some(opencode_i18n::key!("dialog.jump.opening")),
@@ -108,7 +92,6 @@ impl<T> State<T> {
         }
     }
 
-    /// `transitionJumpToMessage`.
     pub fn step(&mut self, event: Event<T>) -> Effects<Effect<T>> {
         let prev = std::mem::replace(self, State::Closed { last: 0 });
         let (next, effects) = match (prev, event) {
@@ -126,7 +109,6 @@ impl<T> State<T> {
                 Event::Disposed,
             ) => (State::Closed { last: attempt }, Effects::two(Effect::Cancel, Effect::Closed(open))),
             (state @ State::Opening { .. }, Event::Selected { .. }) => (state, Effects::none()),
-            // Rows beyond the loaded timeline only exist once the older history has loaded.
             (
                 State::Loading { attempt, open }
                 | State::Failed { attempt, open }

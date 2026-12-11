@@ -1,4 +1,3 @@
-// The system DLLs loaded on first use: DELAY_LOADED, shared with the app as a library (apps/desktop-library).
 include!("delay_loaded.rs");
 
 fn main() {
@@ -9,19 +8,13 @@ fn main() {
     println!("cargo:rerun-if-env-changed=OPENCODE_RUNE_URL_SCHEME");
     #[allow(clippy::disallowed_methods)]
     let env = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
-    // A build recording the profile-guided optimisation profile (`apps/desktop/scripts/pgo.ps1`) writes it
-    // before the fast exit (`launch::write_profile`).
     println!("cargo:rustc-check-cfg=cfg(pgo_generate)");
     println!("cargo:rustc-check-cfg=cfg(disk_builtins)");
-    // A packaged macOS app carries its fonts and sounds as files in its bundle (`system::bundle`):
-    // `build-app.sh` sets the variable and copies the files.
     println!("cargo:rustc-check-cfg=cfg(bundle_assets)");
     println!("cargo:rerun-if-env-changed=OPENCODE_RUNE_BUNDLE_ASSETS");
     if env("OPENCODE_RUNE_BUNDLE_ASSETS").as_deref() == Some("1") && env("CARGO_CFG_TARGET_OS").as_deref() == Some("macos") {
         println!("cargo:rustc-cfg=bundle_assets");
     }
-    // A macOS build with its code as several libraries beside a small exe (`build-app.sh`,
-    // `OPENCODE_RUNE_LAYERS`; `scripts/layers.py` writes the library crates `main.rs` then names).
     println!("cargo:rustc-check-cfg=cfg(code_layers)");
     println!("cargo:rerun-if-env-changed=OPENCODE_RUNE_LAYERS");
     if env("OPENCODE_RUNE_LAYERS").as_deref() == Some("1") && env("CARGO_CFG_TARGET_OS").as_deref() == Some("macos") {
@@ -48,32 +41,17 @@ fn main() {
     if env("CARGO_CFG_TARGET_OS").as_deref() != Some("windows") {
         return;
     }
-    // A release build is a windowed program: no console window opens beside it from the Start
-    // menu, a link or a toast (`launch::attach_console` still prints to a terminal that starts
-    // it), and no console host starts with it (about 17,000 µs per launch on a Windows dev box). A local
-    // `--release` build is one too, so what it measures is what ships. Debug builds keep their
-    // console for logs.
     if env("OPENCODE_RUNE_BUILD_CHANNEL").is_some_and(|c| c != "local") || env("PROFILE").as_deref() == Some("release") {
         println!("cargo:rustc-link-arg-bin=opencode-desktop=/SUBSYSTEM:WINDOWS");
         println!("cargo:rustc-link-arg-bin=opencode-desktop=/ENTRY:mainCRTStartup");
     }
-    // System DLLs a first frame doesn't call load on first use instead of before `main`: the
-    // loader maps every static import first (43 DLLs, about 14,100 µs on a Windows dev box; comctl32 alone
-    // 2,800). The delay-load helper resolves each on its first call.
     for dll in DELAY_LOADED {
         println!("cargo:rustc-link-arg-bin=opencode-desktop=/DELAYLOAD:{dll}");
     }
     println!("cargo:rustc-link-arg-bin=opencode-desktop=delayimp.lib");
-    // The main thread reserves 8 MiB of stack, as macOS and Linux give a main thread; Windows'
-    // default is 1 MiB. Layout recurses once per nesting level (about 14 KB a Markdown list level
-    // in a release build), so a reply nested 60 deep overflowed 1 MiB and closed the app. Only
-    // address space is reserved: pages are committed as the stack reaches them. Here rather than
-    // in .cargo/config.toml so it holds for every profile and for builds that set RUSTFLAGS (the
-    // PGO recording does), and only for this executable.
     if env("CARGO_CFG_TARGET_ENV").as_deref() == Some("msvc") {
         println!("cargo:rustc-link-arg-bin=opencode-desktop=/STACK:8388608");
     }
-    // The exe's icon (Explorer, the taskbar, Alt+Tab, a pinned shortcut), version and manifest.
     let title = env("OPENCODE_RUNE_WINDOW_TITLE").unwrap_or_else(|| win_install::default_name(env("OPENCODE_RUNE_BUILD_CHANNEL").as_deref()).into());
     let version = env("OPENCODE_RUNE_VERSION").or_else(|| env("CARGO_PKG_VERSION")).unwrap_or_default();
     let dir = std::path::PathBuf::from(env("CARGO_MANIFEST_DIR").unwrap_or_default());
@@ -84,9 +62,6 @@ fn main() {
     }
 }
 
-/// Empty `js_builtins.rs` for native local debug builds (`disk_builtins`), which load
-/// built-in plugins directly from `plugins/` on disk without watching or embedding them at
-/// build time.
 fn write_disk_builtins_stub(out: &std::path::Path) {
     const STUB: &str = "\
 #[allow(dead_code)]
@@ -110,27 +85,15 @@ pub static TSCONFIG: &str = \"\";
     }
 }
 
-/// The built-in Psychoscript JS plugins (every `plugins/<id>/` with a `plugin.toml`), embedded
-/// file by file as `js_builtins.rs`: the fallback when no folder on disk has them.
 fn embed_js_plugins(manifest_dir: &std::path::Path, out: &std::path::Path) {
     use std::fmt::Write as _;
     let root = manifest_dir.join("../../plugins");
     println!("cargo:rerun-if-changed={}", root.display());
     let mut consts = String::new();
     let mut code = String::from("pub type BuiltinFile = (&'static str, &'static str);\npub static BUILTINS: &[(&str, &[BuiltinFile], &[u8])] = &[\n");
-    // What each plugin contributes (`ctx.AddSlot`, `ctx.AddPanel`, ...), read from its source, so the host
-    // knows which plugins a first screen shows before starting any (`plugin_host::first_screen`).
     let mut contributions = String::from("pub static CONTRIBUTIONS: &[(&str, &[&str])] = &[\n");
-    // Which watched host signals each built-in connects to (`Composer.PickerChanged`, ...), so
-    // deferred built-ins listening for a host trigger can be adopted synchronously on first launch.
     let mut signals = String::from("pub static SIGNALS: &[(&str, &[&str])] = &[\n");
-    // The languages of each built-in's code blocks (`ctx.AddCodeBlock({ languages: [...] })`), so
-    // a launch starts such a plugin before its first frame only when the saved turns on screen hold
-    // a block of one of them (`plugin_host::first_screen`). A plugin whose languages don't read as
-    // plain strings has no row, and starts as if every transcript held its blocks.
     let mut languages = String::from("pub static CODE_LANGUAGES: &[(&str, &[&str])] = &[\n");
-    // Each plugin's files hashed, so a record of what it contributed (`plugin_host::dormant`) is
-    // known to be this build's.
     let mut hashes = String::from("pub static HASHES: &[(&str, &str)] = &[\n");
     let mut dirs: Vec<_> = std::fs::read_dir(&root).into_iter().flatten().flatten().map(|e| e.path()).collect();
     dirs.sort();
@@ -144,13 +107,9 @@ fn embed_js_plugins(manifest_dir: &std::path::Path, out: &std::path::Path) {
         let mut files = Vec::new();
         walk(&dir, &dir, &mut files);
         files.sort();
-        // FNV-1a over each file's path and bytes, in order: stable across toolchains, so a record
-        // matches as long as this plugin's own files are the same.
         let hash = files.iter().flat_map(|(rel, path)| [rel.as_bytes().to_vec(), vec![0], std::fs::read(path).unwrap_or_default(), vec![0]]).flatten().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
         writeln!(hashes, "    ({id:?}, {:?}),", format!("{hash:016x}")).ok();
         writeln!(code, "    ({id:?}, &[").ok();
-        // Its `locales/*.json` become one table (`plugin_host::catalogs`), read in place: a start parses
-        // no JSON, and only the interface language's and English's strings are ever touched.
         let locales: Vec<(String, std::path::PathBuf)> = files.iter().filter_map(|(rel, path)| Some((rel.strip_prefix("locales/")?.strip_suffix(".json")?.to_owned(), path.clone()))).collect();
         files.retain(|(rel, _)| !(rel.starts_with("locales/") && rel.ends_with(".json")));
         let catalog = out.join(format!("catalog-{id}.bin"));
@@ -197,8 +156,6 @@ fn embed_js_plugins(manifest_dir: &std::path::Path, out: &std::path::Path) {
     writeln!(code, "#[allow(dead_code)]\npub static TSCONFIG: &str = include_str!({:?});", tsconfig.display().to_string()).ok();
     std::fs::write(out.join("js_builtins.rs"), code).ok();
 
-    /// Every language of the plugin's `ctx.AddCodeBlock` calls; None when one of them doesn't give
-    /// its `languages` as a JS array of plain strings.
     fn code_languages(sources: &[String]) -> Option<Vec<String>> {
         let mut out = Vec::new();
         for src in sources {
@@ -264,18 +221,11 @@ fn embed_js_plugins(manifest_dir: &std::path::Path, out: &std::path::Path) {
     }
 }
 
-/// A plugin's catalogs (`locales/<lang>.json` over `locales/fill/<lang>.json`, flat objects of strings) as one table of
-/// little-endian `u32`s and UTF-8, the layout `plugin_host::catalogs::Table` reads: `[langs, keys]`,
-/// then per language its name (offset, length) and the offset of its entries, then every key
-/// (offset, length) sorted, then per language one (offset, length) per key (`u32::MAX` length when
-/// it lacks the key), then the strings.
 fn catalog_table(locales: &[(String, std::path::PathBuf)]) -> Vec<u8> {
     let read = |path: &std::path::Path| -> Option<std::collections::BTreeMap<String, String>> {
         let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
         Some(json.as_object()?.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned()))).collect())
     };
-    // `fill/<lang>` holds machine translations of the keys the plugin's own `<lang>` lacks; the
-    // plugin's own file is laid over it, so a translation the catalog gains wins.
     let mut merged: std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>> = Default::default();
     for (name, path) in locales.iter().filter(|(n, _)| n.starts_with("fill/")).chain(locales.iter().filter(|(n, _)| !n.starts_with("fill/"))) {
         if let Some(strings) = read(path) {
@@ -313,10 +263,6 @@ fn catalog_table(locales: &[(String, std::path::PathBuf)]) -> Vec<u8> {
     words.iter().flat_map(|w| w.to_le_bytes()).chain(strings).collect()
 }
 
-/// The build's commit (`OPENCODE_RUNE_COMMIT`) and `.rdata` provenance stamp
-/// (`OPENCODE_RUNE_BUILD_STAMP`). Resolved from git only in release or packaged builds (or when
-/// `OPENCODE_RUNE_COMMIT` is set explicitly), so local dev builds never watch `.git/HEAD` and
-/// don't recompile `opencode-desktop` on every commit, rebase, or checkout.
 fn embed_build_commit(manifest_dir: &std::path::Path, stamped: bool) {
     println!("cargo:rerun-if-env-changed=OPENCODE_RUNE_COMMIT");
     #[allow(clippy::disallowed_methods)]

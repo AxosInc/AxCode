@@ -1,17 +1,3 @@
-//! A read-only view of Official Desktop's `drafts.sqlite`, three ways, none of which writes to
-//! Official's folder or makes a `-shm` in it:
-//!
-//! - **In place** ([`open_in_place`]), when nobody is writing the file: no `-wal` beside it (Desktop
-//!   closed, its last connection checkpointed and removed it) and no rollback journal. SQLite
-//!   opens it `immutable` (no lock, no `-shm`, no write) and reads only the pages the seed's rows
-//!   are on, so a 120 MB file full of attachments costs what its few state rows cost. What was
-//!   read counts only if the file is still as it was afterwards ([`Snapshot::held`]).
-//! - **In memory** ([`super::image`]) otherwise (Desktop is running, or was killed: the WAL holds
-//!   frames): the file's pages with the WAL's committed frames laid over them, read once into
-//!   memory, nothing written to disk, and `PRAGMA integrity_check` run before a row is read.
-//! - **A scratch copy** ([`open_copy`]) inside OUR profile directory when that fails: the whole
-//!   file and its WAL copied, checked for mid-checkpoint DB/WAL skew, the WAL's frames recovered
-//!   there by SQLite, and `PRAGMA integrity_check` run.
 
 use std::fs::{self, File};
 use std::io::{self, Read as _, Write as _};
@@ -21,7 +7,6 @@ use std::time::{Duration, SystemTime};
 
 use rusqlite::{Connection, OpenFlags};
 
-/// Size caps on Official Desktop files copied/read during first-run seed.
 pub(super) const MAX_SEED_DB_BYTES: u64 = 128 * 1024 * 1024;
 pub(super) const MAX_SEED_WAL_BYTES: u64 = 64 * 1024 * 1024;
 pub(super) const MAX_SETTINGS_JSON_BYTES: usize = 256 * 1024;
@@ -31,7 +16,6 @@ const MAX_COPY_RETRIES: usize = 3;
 const SEED_COPY_PREFIX: &str = ".seed-copy-";
 static COPY_SEQ: AtomicU64 = AtomicU64::new(1);
 
-/// Percent-encodes a filesystem path for a SQLite `file:` URI (`%`, `?`, `#`, spaces, non-ASCII).
 pub(super) fn encode_uri_path(path: &Path) -> String {
     let raw = path.to_string_lossy().replace('\\', "/");
     let mut out = String::with_capacity(raw.len() + 16);
@@ -49,7 +33,6 @@ pub(super) fn encode_uri_path(path: &Path) -> String {
     out
 }
 
-/// Bounded plain shared read of a UTF-8 file (never follows symlinks, never reads past `max_bytes`).
 pub(super) fn read_capped(path: &Path, max_bytes: usize) -> Result<Option<String>, String> {
     let meta = match fs::symlink_metadata(path) {
         Ok(m) => m,
@@ -73,8 +56,6 @@ pub(super) fn read_capped(path: &Path, max_bytes: usize) -> Result<Option<String
     String::from_utf8(buf).map(Some).map_err(|e| format!("{}: invalid utf-8: {e}", path.display()))
 }
 
-/// Bounded plain shared copy (`File::open` takes no exclusive lock and never writes to `src`'s dir).
-/// Returns `Ok(false)` if `src` does not exist.
 fn copy_file_capped(src: &Path, dst: &Path, max_bytes: u64) -> Result<bool, String> {
     let meta = match fs::symlink_metadata(src) {
         Ok(m) => m,
@@ -89,8 +70,6 @@ fn copy_file_capped(src: &Path, dst: &Path, max_bytes: u64) -> Result<bool, Stri
     }
     let mut reader = File::open(src).map_err(|e| format!("open {}: {e}", src.display()))?.take(max_bytes + 1);
     let mut writer = File::create(dst).map_err(|e| format!("create {}: {e}", dst.display()))?;
-    // 1 MiB a read: `io::copy` moves 8 KiB at a time here (a `Take` has no fast path), 16,000
-    // reads and as many writes for a 128 MB database.
     let mut chunk = vec![0u8; 1 << 20];
     let mut copied: u64 = 0;
     loop {
@@ -115,7 +94,6 @@ pub(super) struct DbWalStamp {
     pub(super) db_len: u64,
     db_change_counter: [u8; 4],
     pub(super) wal_len: u64,
-    /// First 24 bytes of `-wal` (magic, format, page size, checkpoint seq, salt1, salt2).
     wal_header: Option<[u8; 24]>,
 }
 
@@ -150,9 +128,6 @@ pub(super) fn read_stamp(src_db: &Path, src_wal: &Path) -> Result<DbWalStamp, St
     Ok(DbWalStamp { db_len, db_change_counter, wal_len, wal_header })
 }
 
-/// True when no checkpoint or WAL reset/truncation happened between `before` and `after`.
-/// Normal concurrent WAL appends keep `db_len`, `db_change_counter`, and WAL header salts identical
-/// while `wal_len` stays the same or grows (SQLite validates each copied frame's salt + checksum).
 fn stamp_consistent(before: &DbWalStamp, after: &DbWalStamp) -> bool {
     before.db_len == after.db_len
         && before.db_change_counter == after.db_change_counter
@@ -160,8 +135,6 @@ fn stamp_consistent(before: &DbWalStamp, after: &DbWalStamp) -> bool {
         && after.wal_len >= before.wal_len
 }
 
-/// Sweeps any leftover `.seed-copy-*` directories left by a prior hard kill mid-copy,
-/// skipping directories belonging to this process so an active `Snapshot` is never unlinked.
 fn sweep_stale_copies(scratch_parent: &Path) {
     let Ok(entries) = fs::read_dir(scratch_parent) else { return };
     let own_prefix = format!("{SEED_COPY_PREFIX}{}-", std::process::id());
@@ -174,11 +147,6 @@ fn sweep_stale_copies(scratch_parent: &Path) {
     }
 }
 
-/// What a database nobody is writing looks like from outside: its length, when it was last
-/// written and its header (the change counter, the page count, the schema cookie), with no WAL
-/// and no rollback journal beside it. Any write by Desktop starts by making one of those two
-/// files, and ends by changing the database's own, so two equal looks with nothing beside the
-/// file mean nothing was written between them.
 #[derive(PartialEq, Eq)]
 struct Quiet {
     len: u64,
@@ -186,11 +154,8 @@ struct Quiet {
     header: [u8; 100],
 }
 
-/// `db` as nobody writing it leaves it; none when a WAL or a rollback journal is beside it, or it
-/// isn't a plain file of at most `MAX_SEED_DB_BYTES`.
 fn quiet(db: &Path) -> Option<Quiet> {
     let beside = |suffix: &str| PathBuf::from(format!("{}{suffix}", db.display()));
-    // A WAL that exists, even empty, is a database someone has open.
     if fs::symlink_metadata(beside("-wal")).is_ok() || fs::symlink_metadata(beside("-journal")).is_ok_and(|m| m.len() > 0) {
         return None;
     }
@@ -202,18 +167,12 @@ fn quiet(db: &Path) -> Option<Quiet> {
     (len == meta.len() && &header[..16] == b"SQLite format 3\0").then(|| Quiet { len, modified: meta.modified().ok(), header })
 }
 
-/// How a [`Snapshot`] reads Official Desktop's database.
 enum Source {
-    /// A verified private copy inside OUR profile directory, removed on drop.
     Copy { dir: PathBuf },
-    /// The file itself, opened `immutable`: what it looked like when it was opened.
     InPlace { db: PathBuf, opened: Quiet },
-    /// The file with its WAL applied, in memory ([`super::image`]).
     Image,
 }
 
-/// Official Desktop's `drafts.sqlite`, read-only: the file in place, its image in memory, or a private verified copy.
-/// Dropping closes the SQLite connection first, then deletes a copy's scratch folder.
 pub(super) struct Snapshot {
     source: Source,
     conn: Option<Connection>,
@@ -230,9 +189,6 @@ impl Snapshot {
             .is_ok()
     }
 
-    /// Whether what was read is what the database held all along: always for a copy or an image; for the file
-    /// in place, when it is still as it was when it was opened (nothing wrote to it meanwhile).
-    /// Ask after the last read; what a snapshot that didn't hold gave is thrown away.
     pub(super) fn held(&self) -> bool {
         match &self.source {
             Source::Copy { .. } | Source::Image => true,
@@ -250,16 +206,12 @@ impl Drop for Snapshot {
     }
 }
 
-/// Opens `official_dir/drafts.sqlite` where it is, when nobody is writing it ([`quiet`]): read-only
-/// and `immutable`, so SQLite takes no lock, makes no `-shm` and reads only the pages asked for.
-/// None when it can't be read this way (a WAL beside it, not a database): [`open_snapshot`] then.
 pub(super) fn open_in_place(official_dir: &Path) -> Option<Snapshot> {
     let db = official_dir.join("drafts.sqlite");
     let opened = quiet(&db)?;
     let uri = format!("file:{}?mode=ro&immutable=1", encode_uri_path(&db));
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX | OpenFlags::SQLITE_OPEN_URI;
     let conn = Connection::open_with_flags(&uri, flags).ok()?;
-    // The schema reads: it is a database SQLite can open this way.
     conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get::<_, i64>(0)).ok()?;
     Some(Snapshot { source: Source::InPlace { db, opened }, conn: Some(conn) })
 }
@@ -269,8 +221,6 @@ pub(super) enum SnapshotErr {
     Retryable(String),
 }
 
-/// `official_dir/drafts.sqlite` with whatever its WAL holds: the image in memory, or the scratch
-/// copy when the image can't be built.
 pub(super) fn open_snapshot(official_dir: &Path, scratch_parent: &Path) -> Result<Snapshot, SnapshotErr> {
     if !official_dir.join("drafts.sqlite").is_file() {
         return Err(SnapshotErr::NotFound);
@@ -281,10 +231,6 @@ pub(super) fn open_snapshot(official_dir: &Path, scratch_parent: &Path) -> Resul
     }
 }
 
-/// Copies `official_dir/drafts.sqlite` (+ `-wal` if present; never `-shm`, which SQLite rebuilds
-/// via `walIndexRecover` and which Windows locks on bytes 120..128) into a private directory under
-/// `scratch_parent` (inside OUR profile), checks DB change counter + WAL salts across the copy to
-/// detect mid-checkpoint skew, recovers the copied WAL, and verifies `PRAGMA integrity_check(1) == "ok"`.
 fn open_copy(official_dir: &Path, scratch_parent: &Path) -> Result<Snapshot, SnapshotErr> {
     let src_db = official_dir.join("drafts.sqlite");
     if !src_db.is_file() {
@@ -363,21 +309,12 @@ pub(super) enum PickResult {
     Failed(String),
 }
 
-/// When `dir`'s database was last written: the later of the file's and its WAL's last write
-/// (a commit lands in the WAL first). None when there is no database.
 fn last_written(dir: &Path) -> Option<SystemTime> {
     let db = fs::symlink_metadata(dir.join("drafts.sqlite")).ok().filter(fs::Metadata::is_file)?;
     let wal = fs::symlink_metadata(dir.join("drafts.sqlite-wal")).ok().and_then(|m| m.modified().ok());
     Some(db.modified().ok().into_iter().chain(wal).max().unwrap_or(SystemTime::UNIX_EPOCH))
 }
 
-/// Picks the Official Desktop `userData` folder among `dirs` whose database was written last,
-/// supporting both modern `state`-table databases and older pre-`state` (`document`/`blob`-only)
-/// ones. Which is newest is read from the files' own times, so only the one that wins is opened:
-/// opening each to ask it (`MAX(updated_at)`) copied and checked every channel's database, up to
-/// 128 MB each, before the first frame. `in_place`: a database nobody is writing is read where it
-/// is ([`open_in_place`]); the caller asks [`Snapshot::held`] after its last read and comes back
-/// with `false` when it didn't.
 pub(super) fn pick_dir(dirs: &[PathBuf], scratch_parent: &Path, in_place: bool) -> PickResult {
     let mut found: Vec<(SystemTime, &PathBuf)> = dirs.iter().filter_map(|d| Some((last_written(d)?, d))).collect();
     if found.is_empty() {

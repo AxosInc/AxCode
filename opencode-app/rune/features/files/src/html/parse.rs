@@ -1,4 +1,3 @@
-//! Bounded, linear-time HTML DOM walker for the static inline preview.
 
 use rune::TextStyle;
 use scraper::{ElementRef, Html};

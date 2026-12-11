@@ -1,9 +1,6 @@
-//! Pure server address and pairing-link parsers (Desktop's `servers/connect/pairing.ts`,
-//! `normalizeServerUrl`): what the Add server / Edit server form accepts, without network I/O.
 
 use serde_json::Value;
 
-/// `normalizeServerUrl`: trimmed, `http://` when it names no scheme, no trailing slashes.
 pub fn normalize(input: &str) -> Option<String> {
     let trimmed = input.trim();
     if trimmed.is_empty() {
@@ -17,10 +14,8 @@ pub fn normalize(input: &str) -> Option<String> {
     Some(with_scheme.trim_end_matches('/').to_owned())
 }
 
-/// The parts of an `http(s)` URL this form looks at.
 struct Parsed {
     scheme: String,
-    /// `host[:port]`, as written.
     authority: String,
     host: String,
     port: Option<u16>,
@@ -48,7 +43,6 @@ fn parse(value: &str) -> Option<Parsed> {
     })
 }
 
-/// `serverAddress`: an `http(s)` address without credentials, query or fragment, normalized.
 pub fn server_address(value: &str) -> Option<String> {
     let trimmed = value.trim();
     if trimmed.contains("://") && !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
@@ -62,8 +56,6 @@ pub fn server_address(value: &str) -> Option<String> {
     Some(normalized)
 }
 
-/// `bareServerAddress`: a server address typed where a pairing link was expected. A host with no
-/// path, so a bare code or a cut-off link is not mistaken for a server.
 pub fn bare_server_address(value: &str) -> Option<String> {
     let address = server_address(value)?;
     let url = parse(&address)?;
@@ -76,7 +68,6 @@ pub fn bare_server_address(value: &str) -> Option<String> {
     Some(address)
 }
 
-/// A pairing link's code and every address it names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Link {
     pub urls: Vec<String>,
@@ -88,8 +79,6 @@ fn valid_code(code: &str) -> bool {
     !code.is_empty() && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-/// `pairingLink`: `opencode pair`'s `<server>/auth/connect/<code>` link, or its QR code's
-/// `{"code","urls"}` JSON.
 pub fn pairing_link(value: &str) -> Option<Link> {
     let trimmed = value.trim();
     if trimmed.starts_with('{') {
@@ -121,8 +110,6 @@ pub fn pairing_link(value: &str) -> Option<Link> {
     valid_code(code).then(|| Link { urls: vec![address], code: code.to_owned(), name: None })
 }
 
-/// `legacyPairingLink`: servers before one-time links paired with `/connect#<credentials>` or
-/// `/connect?data=<credentials>`.
 pub fn legacy_pairing_link(value: &str) -> bool {
     let trimmed = value.trim();
     let (base, hash) = trimmed.split_once('#').map_or((trimmed, ""), |(b, h)| (b, h));

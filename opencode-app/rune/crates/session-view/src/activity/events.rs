@@ -1,7 +1,3 @@
-//! Subagents and background shells read as events rather than tool rows
-//! (`timeline-next/events.ts`, as of anomalyco/opencode 0cfe2c2610, #64017). Each subagent event
-//! is a row of its own; background shells are counted by verb in one events row, which lists
-//! their commands once opened.
 
 use opencode_kit::model::{Notice, NoticeKind, Outcome, ToolStatus};
 use serde_json::Value;
@@ -18,7 +14,6 @@ pub enum Verb {
     Ran,
     Finished,
     Stopped,
-    /// The parent sent a follow-up to a subagent it had started: a call naming its session.
     Updated,
 }
 
@@ -27,7 +22,6 @@ pub struct Event {
     pub verb: Verb,
     pub kind: Kind,
     pub failed: bool,
-    /// What opening the row lists: a subagent's task or a shell's command.
     pub title: Option<String>,
     pub agent: Option<String>,
     pub session: Option<String>,
@@ -39,9 +33,6 @@ fn text(v: &Value) -> Option<String> {
     v.as_str().filter(|s| !s.is_empty()).map(str::to_owned)
 }
 
-/// What a subagent or background shell call says happened (`toolEvent`). A call still being
-/// written has nothing to count yet. `title`, the call's own title, stands in for a subagent's
-/// task where its input names none.
 pub fn tool_event(name: &str, title: &str, status: &ToolStatus, input: &Value, metadata: &Value) -> Option<Event> {
     let kind = if super::rules::current_name(name) == "shell" { Kind::Shell } else { Kind::Subagent };
     if *status == ToolStatus::Pending {
@@ -76,7 +67,6 @@ pub fn tool_event(name: &str, title: &str, status: &ToolStatus, input: &Value, m
     Some(item(verb, false))
 }
 
-/// The outcome a background subagent or shell reports when it finishes (`noticeEvent`).
 pub fn notice_event(n: &Notice) -> Option<Event> {
     let NoticeKind::Finished(f) = &n.kind else { return None };
     let (verb, failed) = match f.outcome {
@@ -96,7 +86,6 @@ pub fn notice_event(n: &Notice) -> Option<Event> {
     })
 }
 
-/// Which subagent or shell an event is about, where it says (`workKey`).
 pub fn work_key(e: &Event) -> Option<(Kind, &str)> {
     match e.kind {
         Kind::Shell => e.shell.as_deref(),
@@ -105,14 +94,11 @@ pub fn work_key(e: &Event) -> Option<(Kind, &str)> {
     .map(|id| (e.kind, id))
 }
 
-/// One verb of a run of shells, with how many.
 pub struct Bucket {
     pub verb: Verb,
     pub count: usize,
 }
 
-/// Background shells counted by verb in the order they happened, and how many failed
-/// (`summarizeShells`). Subagents have rows of their own, so they never count.
 pub fn summarize_shells(events: &[Event]) -> (Vec<Bucket>, usize) {
     let mut out: Vec<Bucket> = Vec::new();
     let shells = || events.iter().filter(|e| e.kind == Kind::Shell);
@@ -125,7 +111,6 @@ pub fn summarize_shells(events: &[Event]) -> (Vec<Bucket>, usize) {
     (out, shells().filter(|e| e.failed).count())
 }
 
-/// "Started", "Ran", "Finished", "Stopped" (`verbKeys`).
 pub fn verb_word(v: Verb) -> &'static str {
     use opencode_i18n::t;
     match v {
@@ -137,8 +122,6 @@ pub fn verb_word(v: Verb) -> &'static str {
     }
 }
 
-/// What a subagent row says happened, after its task (`TimelineEventItem`'s `status`): Failed,
-/// Updated, Completed, Started or Stopped.
 pub fn subagent_status(e: &Event) -> &'static str {
     use opencode_i18n::t;
     match e.verb {
@@ -148,8 +131,6 @@ pub fn subagent_status(e: &Event) -> &'static str {
     }
 }
 
-/// How a group's label counts background shells beside its other calls: "started 1 shell"
-/// (`launchKeys`).
 pub fn launch_count(verb: Verb, n: usize) -> String {
     use opencode_i18n::plural;
     match verb {

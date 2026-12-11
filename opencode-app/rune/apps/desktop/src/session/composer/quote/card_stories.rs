@@ -1,8 +1,3 @@
-//! The storybook's Quote cards story (Composer › Quote cards): the same quotes as chips in the
-//! composer and as cards in the prompt that sent them. Variants: one quote, three (one with a
-//! comment over a quote of two paragraphs), a long comment on a long quote, and quotes cut
-//! mid-word. P lands the prompt again, R replays.
-//! `--playground 'Composer/Quote cards' --variant Three --snap out.png`.
 
 use opencode_kit::model::{PromptComment, Quote};
 use rune::{Play, TextEdit, Tx};
@@ -53,7 +48,6 @@ fn open(s: &mut App, tx: &mut Play<App>) {
     prompt(s, tx);
 }
 
-/// The sent prompt, carrying the same quotes.
 fn prompt(s: &mut App, tx: &mut Tx) {
     let n = s.transcripts.get(&sid(s)).map_or(0, |t| t.messages.len());
     let id = format!("msg_zzzzquotecards{n:04}");

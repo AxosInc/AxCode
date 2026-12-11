@@ -1,19 +1,14 @@
-//! Connect links from `opencode pair`: `<server>/auth/connect/<code>`, where the code is
-//! single-use and short-lived. Redeeming one asks the server for JSON and gets back a session
-//! token, which is then the server's password (`Server::with_password`).
 
 use std::time::Duration;
 
 use serde_json::Value;
 
-/// A pasted connect link split into the server's address and its code.
 #[derive(Debug, PartialEq)]
 pub struct Link {
     pub server: String,
     pub code: String,
 }
 
-/// Reads a connect link, or None when `value` isn't one. The server is the link's origin.
 pub fn parse(value: &str) -> Option<Link> {
     let value = value.trim();
     let (scheme, rest) = value.split_once("://")?;
@@ -32,11 +27,8 @@ pub fn parse(value: &str) -> Option<Link> {
     Some(Link { server: format!("{scheme}://{host}"), code: code.to_owned() })
 }
 
-/// Maximum response body accepted from `/auth/connect/<code>`.
 const MAX_REDEEM_BYTES: u64 = 64 << 10;
 
-/// Trades the link's code for a session token. The code works once: a second try, or one after
-/// it expires, is refused. Never follows redirects so the single-use code cannot leak to another host.
 pub fn redeem(link: &Link) -> Result<String, String> {
     let config = net_trust::agent_config_for(&link.server)
         .timeout_global(Some(Duration::from_secs(10)))
@@ -74,4 +66,3 @@ pub fn redeem(link: &Link) -> Result<String, String> {
     let body: Value = serde_json::from_str(&text).map_err(|e| format!("{} sent something unexpected: {e}", link.server))?;
     body["token"].as_str().filter(|t| !t.is_empty()).map(str::to_owned).ok_or_else(|| format!("{} sent no token", link.server))
 }
-

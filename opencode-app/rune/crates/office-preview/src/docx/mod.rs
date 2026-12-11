@@ -1,6 +1,3 @@
-//! Word (`document.worker.ts`): the editing engine seeds from the file, lays it out with measured
-//! bundled faces, and builds its display list; each page then becomes a scene on request. After
-//! BetterOffice's native viewer (`document.rs` `load_docx`, Apache-2.0).
 
 mod fonts;
 mod images;
@@ -23,7 +20,6 @@ pub struct Docx {
     display_list: DisplayList,
     fonts: fonts::FontRegistry,
     images: images::ImageRegistry,
-    /// A requirement named a Chinese, Japanese or Korean script.
     pub wants_cjk: bool,
 }
 
@@ -56,8 +52,6 @@ impl Docx {
     }
 }
 
-/// The region layout's request (`buildResidentRegionLayoutRequest`): the document's sections and
-/// the final one, its normal footnotes and endnotes, and with `font_chains` the measurement.
 fn region_request(package: &S9PackageWire, font_chains: Option<&BTreeMap<String, Vec<u32>>>) -> Result<Value> {
     let body = &package.document;
     let mut sections = body

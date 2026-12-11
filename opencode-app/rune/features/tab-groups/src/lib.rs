@@ -1,6 +1,3 @@
-//! Experimental side tab groups (Settings › Experimental › Tab groups;
-//! `packages/app/src/shell/titlebar/tab-groups.ts`, `tab-groups-ui.tsx`,
-//! `tab-group-drag-machine.ts`, #64407).
 
 #![forbid(unsafe_code)]
 
@@ -9,23 +6,17 @@ pub mod model;
 
 use rune::TextEdit;
 
-/// Per-window tab groups state, stored in `opencode_kernel::StateSlots`.
 #[derive(Default)]
 pub struct TabGroupsState {
-    /// Window's saved `tabs.groups` document.
     pub doc: model::Doc,
-    /// Inline filter above the side tabs (`TabFilterInput`), transient.
     pub filter: TextEdit,
     pub drag: drag::State,
     pub rename: Rename,
-    /// Dedicated fallback scratch field for late callbacks after rename finishes (never mutates `filter`).
     pub scratch: TextEdit,
-    /// Last tab keys and current tab seen by poll (draft promotion + auto-expand collapsed group).
     pub seen_tabs: Vec<String>,
     pub seen_current: Option<String>,
 }
 
-/// Inline group header rename state machine (`Idle -> Arming -> Editing -> Idle`).
 #[derive(Default)]
 pub enum Rename {
     #[default]

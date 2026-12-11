@@ -1,10 +1,3 @@
-//! Rich `ui.tooltip(props, { trigger, content })` host node and its `PLUGIN_TOP` overlay.
-//!
-//! Visibility is governed by one explicit state machine ([`TooltipState`], [`TooltipEvent`],
-//! [`step`]) stored in a registered kernel [`Slot`](opencode_kernel::Slot) (zero fields on
-//! `struct App`). The floating tooltip card renders at `PLUGIN_TOP` (escaping scrollports and
-//! ancestor clips), handles `virtual_rows` build ordering via a one-shot follow-up redraw, and
-//! recovers from overlay memo misses by rebuilding only the owning surface.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -19,10 +12,8 @@ use crate::App;
 use crate::palette::Pal;
 use crate::plugin_host::cx;
 
-/// Kernel slot holding this window's rich plugin tooltip runtime state.
 pub(crate) static TOOLTIP: opencode_kernel::Slot<TooltipRuntime> = opencode_kernel::Slot::new();
 
-/// How the currently open rich tooltip was triggered.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum TooltipSource {
     #[default]
@@ -30,12 +21,10 @@ pub enum TooltipSource {
     Forced,
 }
 
-/// Explicit visibility state machine for rich plugin tooltips.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub enum TooltipState {
     #[default]
     Closed,
-    /// Open and awaiting a fresh `PendingTooltip` deposit from its owning surface.
     Opening {
         plugin: Rc<str>,
         surface: String,
@@ -43,7 +32,6 @@ pub enum TooltipState {
         source: TooltipSource,
         generation: u64,
     },
-    /// Drawn and cached in `rune::memo::memo_with_hash` under `generation`.
     Shown {
         plugin: Rc<str>,
         surface: String,
@@ -83,7 +71,6 @@ impl TooltipState {
     }
 }
 
-/// Input events for [`step`].
 pub enum TooltipEvent {
     HoverEnter { plugin: Rc<str>, surface: String, key: String },
     HoverLeave(String),
@@ -100,7 +87,6 @@ fn next_gen(prev: u64) -> u64 {
     prev.wrapping_add(1).max(1)
 }
 
-/// Transitions [`TooltipState`]; returns `true` when the state changed.
 pub fn step(state: &mut TooltipState, event: TooltipEvent) -> bool {
     let prev = state.clone();
     let next = next_gen(state.generation());
@@ -184,12 +170,10 @@ thread_local! {
     static SURFACE_CTX: RefCell<Option<(String, u32)>> = const { RefCell::new(None) };
 }
 
-/// Returns the currently rendering plugin surface key, or an empty string outside a render.
 pub(crate) fn current_surface() -> String {
     SURFACE_CTX.with_borrow(|ctx| ctx.as_ref().map_or_else(String::new, |(s, _)| s.clone()))
 }
 
-/// Scopes deterministic anchor keys for `ui.tooltip` calls within one surface render.
 pub(crate) fn with_surface<R>(surface: &str, f: impl FnOnce() -> R) -> R {
     struct Restore(Option<(String, u32)>);
     impl Drop for Restore {
@@ -238,10 +222,7 @@ fn parse_align(s: Option<&str>) -> Align {
     }
 }
 
-/// `ui.tooltip(props, { trigger, content })`: renders `trigger` and shows rich `UiNode`
-/// `content` anchored to it in the `PLUGIN_TOP` overlay while hovered or while `open` is true.
 pub(crate) fn node(a: &mut NodeArgs) -> Result<El, String> {
-    // Read both primary and alias props unconditionally so unread aliases never leak to Rune's built-in `help` pass.
     let side_prop = a.string("side");
     let help_side = a.string("helpSide");
     let side = parse_side(side_prop.or(help_side));
@@ -320,8 +301,6 @@ pub(crate) fn node(a: &mut NodeArgs) -> Result<El, String> {
                 gap,
                 content,
             });
-            // If `overlay()` already ran earlier in this frame (e.g. inside `virtual_rows`),
-            // `poll()` requests one follow-up frame so the deposited tooltip paints immediately.
             rt.redraw_for_pending.set(true);
         }
     });
@@ -371,7 +350,6 @@ fn forced_key(state: &TooltipState) -> Option<String> {
     }
 }
 
-/// Hides any open rich plugin tooltip on Escape without consuming the key for layers below.
 pub(crate) fn on_key(app: &mut App, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
     if ev.key != rune::Key::Escape || matches!(app.kernel.slots.untracked(&TOOLTIP).state, TooltipState::Closed) {
         return false;
@@ -388,7 +366,6 @@ pub(crate) fn on_key(app: &mut App, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
     false
 }
 
-/// Clears any tooltip owned by plugin `id` when that plugin stops or swaps VMs.
 pub(crate) fn clear_plugin(app: &mut App, id: &str) {
     let prefix = format!("plugin-tip-{id}-");
     app.kernel
@@ -406,9 +383,6 @@ pub(crate) fn clear_plugin(app: &mut App, id: &str) {
     rt.pending.borrow_mut().clear();
 }
 
-/// Applies deferred render-time transitions (`ForceOpen`, `ForceClose`, `Drawn`, `MemoMissed`),
-/// auto-clears stale `Forced` tooltips on route change, and schedules a follow-up frame when
-/// a `virtual_rows` row deposited tooltip content after `overlay()` ran.
 pub(crate) fn poll(app: &mut App, tx: &mut Tx) -> bool {
     let route_ver = Tracked::version(&app.route);
     let (has_deferred, needs_redraw, route_changed) = {
@@ -455,21 +429,15 @@ pub(crate) fn poll(app: &mut App, tx: &mut Tx) -> bool {
     false
 }
 
-/// Memo dependency version for one rich tooltip `anchor_key`: `generation` while open, `0` while closed.
 pub(crate) fn dep_version(app: &App, key: &str) -> u64 {
     let rt = app.kernel.slots.get(&TOOLTIP);
     if rt.state.key() == Some(key) { rt.state.generation() } else { 0 }
 }
 
-/// Scoped tooltip version for one slot family prefix (e.g. `"slot:sidebar.section:"` or
-/// `"slot:session.message.footer:"`). Returns `0` whenever no tooltip in that slot is active,
-/// avoiding global region invalidation across unrelated chrome.
 pub(crate) fn slot_version(app: &App, surface_prefix: &str) -> u64 {
     slot_version_any(app, &[surface_prefix])
 }
 
-/// Scoped tooltip version across any matching surface prefix, reading `TOOLTIP` untracked so
-/// unrelated `region_with` callers do not take a blanket `Tracked` dependency on every tooltip.
 pub(crate) fn slot_version_any(app: &App, prefixes: &[&str]) -> u64 {
     let rt = app.kernel.slots.untracked(&TOOLTIP);
     if rt.state.surface().is_some_and(|s| prefixes.iter().any(|p| s.starts_with(p))) {
@@ -479,7 +447,6 @@ pub(crate) fn slot_version_any(app: &App, prefixes: &[&str]) -> u64 {
     }
 }
 
-/// Renders the active rich plugin tooltip card in the `PLUGIN_TOP` overlay layer.
 pub(crate) fn overlay(app: &App, p: &Pal) -> Vec<El> {
     let rt = app.kernel.slots.get(&TOOLTIP);
     let Some(desired_key) = rt.state.key().map(str::to_owned) else {
@@ -495,7 +462,6 @@ pub(crate) fn overlay(app: &App, p: &Pal) -> Vec<El> {
         h.finish()
     };
     if let Some(pending) = rt.pending.borrow_mut().remove(&desired_key) {
-        // Consumed in the same frame it was deposited: no follow-up redraw needed.
         rt.redraw_for_pending.set(false);
         if matches!(rt.state, TooltipState::Opening { .. }) {
             rt.deferred.borrow_mut().push(TooltipEvent::Drawn { key: desired_key.clone() });
@@ -511,8 +477,6 @@ pub(crate) fn overlay(app: &App, p: &Pal) -> Vec<El> {
             el()
         });
         if missed.get() {
-            // Overlay memo missed (e.g. zoom/scale/locale changed without a fresh deposit).
-            // Transition back to `Opening` so ONLY the owning surface rebuilds and re-deposits.
             rt.deferred.borrow_mut().push(TooltipEvent::MemoMissed { key: desired_key });
             rt.redraw_for_pending.set(true);
             return Vec::new();

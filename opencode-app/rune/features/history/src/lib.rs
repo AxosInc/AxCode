@@ -1,12 +1,3 @@
-//! Session timeline history and navigation for OpenCode (Rune):
-//! - [`message_nav`]: Previous/Next message stepping and the Jump to message dialog (`dialog.jump`).
-//! - [`rewind`]: Rewind to message, `/undo`, `/redo`, `"Reverted"` toast undo, and message action menus.
-//! - [`fork`]: Forking from a user message and the `"Fork from message"` dialog (`dialog.fork`).
-//!
-//! All crate entrypoints operate on non-generic `&dyn MessageNavHost` / `&mut dyn MessageNavHost`,
-//! `&dyn RewindHost` / `&mut dyn RewindHost`, and `&dyn ForkHost` / `&mut dyn ForkHost` boundaries,
-//! keeping thin `H: ... + 'static` wrappers strictly at `rune::El` / `Tx::element_at_in` callback
-//! boundaries.
 
 #![forbid(unsafe_code)]
 

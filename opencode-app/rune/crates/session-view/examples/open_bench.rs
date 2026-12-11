@@ -1,8 +1,3 @@
-//! Offline newest-page replay. Pass a private, newest-first API response, kept outside Git.
-//! `cargo run --release -p session-view --features open-bench --example open_bench -- PAGE.json [LIMIT]`
-//! An optional second page after LIMIT alternates A/B on the same worker.
-//! OPEN_BENCH_RTT_MS / OPEN_BENCH_MBPS shape the local replay's response.
-//! Measures readiness for paint, not presentation; `read_only` + RUNE_FRAME_LOG times paint.
 use std::{
     cell::RefCell,
     io::{Read, Write},
@@ -17,7 +12,6 @@ use opencode_kit::model::{Transcript, parse_messages};
 use rune::{Env, Runtime};
 use session_view::{fixture::SESSION_ID, story::{Host, view}, timeline};
 
-// Standalone CLI benchmark in `session-view`; `clippy.toml`'s `config.rs` is not reachable from this crate.
 #[allow(clippy::disallowed_methods)]
 fn env_f64(key: &str) -> Result<f64, String> {
     match std::env::var(key) {
@@ -55,7 +49,6 @@ fn serve_replay(listener: TcpListener, raw: Vec<u8>, rtt: f64, mbps: f64) -> Res
         sent += chunk.len();
         if mbps > 0.0 {
             let due = Duration::from_secs_f64(sent as f64 * 8.0 / (mbps * 1e6));
-            // Absolute pacing: a late scheduler wake must not accumulate per chunk.
             if let Some(wait) = due.checked_sub(transfer.elapsed()) {
                 std::thread::sleep(wait);
             }

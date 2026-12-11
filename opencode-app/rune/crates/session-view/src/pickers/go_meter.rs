@@ -1,5 +1,3 @@
-//! OpenCode Go usage meter in the model picker's OpenCode header (`packages/app/src/usage/go-meter.tsx`,
-//! `go-meter.css`, `limits.ts`, `format.ts`, `opencode#66849`).
 
 use opencode_ui::focus::FocusExt as _;
 use rune::{El, LocalTime, TextStyle, Transition, Tx, col, el, row, text};
@@ -10,7 +8,6 @@ use crate::palette::Pal;
 use crate::popover::{self as pop, MENU};
 use crate::style::UI;
 
-/// One OpenCode Go allowance window (`UsageLimitsGo` window).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GoWindow {
     pub percent: f64,
@@ -18,7 +15,6 @@ pub struct GoWindow {
     pub resets_at: i64,
 }
 
-/// OpenCode Go allowance across the 5-hour rolling, weekly, and monthly windows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GoUsage {
     pub rolling: GoWindow,
@@ -26,7 +22,6 @@ pub struct GoUsage {
     pub monthly: GoWindow,
 }
 
-/// One Go window row in display order (`goRows`, `usage/limits.ts`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GoRow {
     pub window: GoWindowKind,
@@ -40,26 +35,22 @@ pub enum GoWindowKind {
     Monthly,
 }
 
-/// What the model picker's Go meter says: the highest window's percent, or when Go serves
-/// requests again (`GoMeter` in `usage/limits.ts:133-149`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum GoMeterStatus {
     Used { percent: f64 },
     Limited { resets_at: i64 },
 }
 
-// 7 dashes of 2x4 separated by 2px gaps over a 2px weekly bar separated by 2px (`go-meter.tsx:10-18`).
 const DASHES: usize = 7;
-const BAR_W: f32 = (DASHES * 4 - 2) as f32; // 26px
+const BAR_W: f32 = (DASHES * 4 - 2) as f32;
 const DASH_H: f32 = 4.0;
-const BAR_H: f32 = DASH_H + 4.0; // 8px
+const BAR_H: f32 = DASH_H + 4.0;
 const POPOVER_MIN_W: f32 = 288.0;
 
 const TRIGGER_TEXT: TextStyle = TextStyle::new(12.0, 440.0).lh(16.0).features("\"tnum\", \"lnum\"");
 const RESET_TEXT: TextStyle = TextStyle::new(11.0, 530.0).lh(16.0).tracking(0.05);
 const PERCENT_TEXT: TextStyle = TextStyle::new(11.0, 530.0).lh(11.0).features("\"tnum\", \"lnum\"");
 
-/// The Go allowance's windows, shortest first (`goRows`, `usage/limits.ts:129-131`).
 pub fn go_rows(go: &GoUsage) -> [GoRow; 3] {
     [
         GoRow { window: GoWindowKind::Rolling, meter: go.rolling },
@@ -68,8 +59,6 @@ pub fn go_rows(go: &GoUsage) -> [GoRow; 3] {
     ]
 }
 
-/// The Go meter for the model picker (`goMeter`, `usage/limits.ts:142-149`): Go refuses requests
-/// until the last limited window resets; otherwise reads the highest window's percentage.
 pub fn go_meter(go: &GoUsage) -> GoMeterStatus {
     let rows = go_rows(go);
     let mut latest_reset: Option<i64> = None;
@@ -88,7 +77,6 @@ pub fn go_meter(go: &GoUsage) -> GoMeterStatus {
     }
 }
 
-/// How long until a reset, to the minute (`format.duration`, `usage/format.ts:40-53`).
 pub fn format_duration(until_ms: i64, now_ms: i64) -> String {
     let minutes = ((until_ms - now_ms).div_euclid(60_000)).max(1);
     if minutes >= 1_440 {
@@ -100,8 +88,6 @@ pub fn format_duration(until_ms: i64, now_ms: i64) -> String {
     opencode_i18n::t!("usage.duration.minutes", minutes = minutes)
 }
 
-/// A reset time within the next day as a time of day alone, else short month/day + time
-/// (`format.clock`, `usage/format.ts:55`).
 pub fn format_clock(at_ms: i64, now_ms: i64) -> String {
     let style = if at_ms - now_ms < 86_400_000 {
         opencode_i18n::date::Style::Time
@@ -119,7 +105,6 @@ fn window_label(kind: GoWindowKind) -> &'static str {
     }
 }
 
-/// The 26x8 Go meter trigger button on the OpenCode group header (`GoMeter`, `go-meter.tsx:25-50`).
 pub(super) fn trigger<S: PickerHost>(p: &Pal, go: &GoUsage, now_ms: i64, open: bool, first_row_key: Option<String>) -> El {
     let rows = go_rows(go);
     let status = go_meter(go);
@@ -167,8 +152,6 @@ pub(super) fn trigger<S: PickerHost>(p: &Pal, go: &GoUsage, now_ms: i64, open: b
     btn
 }
 
-/// The 5-hour window as 7 dashes (2x4, 2px gap) over the weekly window as a solid 2px bar
-/// (`GoMeterBars`, `go-meter.tsx:92-120`).
 fn bars(p: &Pal, rolling: GoWindow, weekly: GoWindow) -> El {
     let filled = if rolling.percent > 0.0 {
         ((rolling.percent.min(100.0) / 100.0) * DASHES as f64).round().max(1.0) as usize
@@ -187,7 +170,6 @@ fn bars(p: &Pal, rolling: GoWindow, weekly: GoWindow) -> El {
     col().key("go-meter-bars").size(BAR_W, BAR_H).gap(2.0).child(dashes).child(week)
 }
 
-/// Progress track shared with Usage dialog (`Track`, `usage/dialog.tsx:545-555`, `go-meter.tsx:70`).
 fn track(p: &Pal, percent: f64, limited: bool) -> El {
     let frac = (percent / 100.0).clamp(0.0, 1.0) as f32;
     let fill = if limited { p.v2.danger.fg } else { p.v2.bg_inverse };
@@ -197,7 +179,6 @@ fn track(p: &Pal, percent: f64, limited: bool) -> El {
     )
 }
 
-/// The Go usage popover menu (`go-meter.tsx:54-81`, `go-meter.css:51-60`).
 pub(super) fn popover<S: PickerHost>(p: &Pal, go: &GoUsage, now_ms: i64, view_all_active: bool) -> El {
     let rows = go_rows(go);
     let mut body = col().key("go-meter-body").w_full().py(MENU.inset);

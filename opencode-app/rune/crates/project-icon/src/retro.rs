@@ -1,11 +1,7 @@
-//! More loud marks, from the project's avatar hue at full strength: an invader sprite, a dithered
-//! glow, a bitmap letter, Truchet tiles, a face, lava and neon. Sprite, Dither and Bitmap work in
-//! whole device pixels, so their edges stay sharp at 1× and 2×.
 
 use crate::pixels::lin;
 use crate::styles::{Rgb, Style, lerp, mix, round_box, saturate, smooth};
 
-/// What a mark's shader knows besides the sample point.
 pub(crate) struct Ctx {
     pub h: u64,
     pub a: Rgb,
@@ -28,7 +24,6 @@ pub(crate) fn lum(c: Rgb) -> f32 {
     0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
 }
 
-/// The hue at full strength: its brightest channel at 1.
 pub(crate) fn vivid(c: Rgb, s: f32) -> Rgb {
     let m = c[0].max(c[1]).max(c[2]).max(1e-3);
     saturate(c.map(|v| v / m), 1.2 * s)
@@ -43,12 +38,10 @@ impl Ctx {
         (self.bits(k) & 0xffff) as f32 / 65535.0
     }
 
-    /// A pale tile in light mode and a deep one in dark, tinted by `c`.
     fn ground(&self, c: Rgb) -> Rgb {
         if self.dark { lerp(c, BLACK, 0.8) } else { lerp(c, WHITE, 0.82) }
     }
 
-    /// The cell of an `n`-cell grid whose cells are `px / div` device pixels, centred.
     fn cell(&self, div: u32, n: i32, ix: i32, iy: i32) -> Option<(i32, i32, i32)> {
         let cell = (self.px / div).max(1) as i32;
         let off = (self.px as i32 - cell * n) / 2;
@@ -57,7 +50,6 @@ impl Ctx {
     }
 }
 
-/// The colour at `(u, v)` (0–1 across the tile), for the funky styles.
 pub(crate) fn shade(style: Style, k: &Ctx, u: f32, v: f32) -> Rgb {
     let (ix, iy) = ((u * k.px as f32) as i32, (v * k.px as f32) as i32);
     let (x, y) = (u - 0.5, v - 0.5);
@@ -66,7 +58,6 @@ pub(crate) fn shade(style: Style, k: &Ctx, u: f32, v: f32) -> Rgb {
         Style::Sprite => {
             let bg = k.ground(cv);
             let Some((gx, gy, _)) = k.cell(9, 7, ix, iy) else { return bg };
-            // Columns from the outside in (3 is the middle); the right half mirrors the left.
             let col = gx.min(6 - gx);
             let eye = gy == 2 && col == 2;
             let body = (1..=4).contains(&gy) && col >= 1;
@@ -189,7 +180,6 @@ pub(crate) fn shade(style: Style, k: &Ctx, u: f32, v: f32) -> Rgb {
             let core = 1.0 - smooth(0.018, 0.04, d);
             let tile = lerp(srgb(10, 9, 16), k.a, 0.08);
             let col = lerp(lerp(tile, tube, glow), lerp(tube, WHITE, 0.55), core);
-            // Scan lines a device pixel apart, two at 2×.
             let line = (k.px / 32).max(1) as i32;
             if (iy / line) & 1 == 1 { col.map(|c| c * 0.8) } else { col }
         }
@@ -197,7 +187,6 @@ pub(crate) fn shade(style: Style, k: &Ctx, u: f32, v: f32) -> Rgb {
     }
 }
 
-/// A 5×7 bitmap glyph: seven rows, the high bit of five on the left.
 pub(crate) fn font(c: char) -> [u8; 7] {
     match c.to_ascii_uppercase() {
         'A' => [0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],

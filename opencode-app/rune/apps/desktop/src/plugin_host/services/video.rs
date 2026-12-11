@@ -1,7 +1,3 @@
-//! `Video` service and `ui.video`: hardware-accelerated native video playback backed by
-//! `opencode_plugin_runtime::video::Videos` and `rune::Player`. Supports `http:`/`https:` URLs,
-//! live server `/api/...` paths, plugin-relative files, and local workspace-confined files, with
-//! optional poster images and native overlay playback controls.
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
@@ -187,7 +183,6 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     lazy_signals(ctx, vmx, obj, "Video", &["Changed"])
 }
 
-/// Resolved media source shared by `Video` and `Audio` services.
 pub(crate) enum ResolvedMedia {
     Url(String),
     #[cfg(not(target_arch = "wasm32"))]
@@ -197,8 +192,6 @@ pub(crate) enum ResolvedMedia {
     Invalid(String),
 }
 
-/// Validates a live-server `/api/...` media path: must start with `/api/`, contain no control
-/// characters, and have no `..` path segments before query/fragment.
 fn is_safe_api_path(src: &str) -> bool {
     if !src.starts_with("/api/") || src.bytes().any(|b| b < 0x20 || b == 0x7f) {
         return false;
@@ -207,9 +200,6 @@ fn is_safe_api_path(src: &str) -> bool {
     !path_only.split('/').any(|seg| seg == "..")
 }
 
-/// Resolves `src` safely for `plugin`: `http://`/`https://` URL, live server `/api/...` path,
-/// plugin-relative file inside the plugin directory, or local workspace-confined file inside the
-/// active session/composer directory (only on local servers).
 pub(crate) fn resolve_media(app: &App, plugin: &str, src: &str) -> ResolvedMedia {
     let src = src.trim();
     if src.is_empty() || src.bytes().any(|b| b < 0x20 || b == 0x7f) {
@@ -265,7 +255,6 @@ pub(crate) fn resolve_media(app: &App, plugin: &str, src: &str) -> ResolvedMedia
             && !normalized.contains(':')
             && normalized.split('/').all(|part| !part.is_empty() && part != "..");
 
-        // 1. Plugin-relative file inside the plugin's own folder.
         if is_relative
             && let Some(Origin::Dir { dir, .. }) =
                 app.plugins.list.iter().find(|p| *p.half.id == *plugin).map(|p| &p.origin)
@@ -278,8 +267,6 @@ pub(crate) fn resolve_media(app: &App, plugin: &str, src: &str) -> ResolvedMedia
             }
         }
 
-        // 2. Local workspace-confined file (strictly gated on local servers so remote sessions
-        //    never probe local disk; accepts both relative and Unix/Windows absolute paths within root).
         if app.can_reveal_outside() {
             let workspace_dir = app
                 .active_session_id()
@@ -323,9 +310,6 @@ fn opt_bool(a: &NodeArgs, name: &str) -> Option<bool> {
     }
 }
 
-/// `ui.video(props)`: renders a native hardware-accelerated video player bound to either a
-/// `Video` handle (`video`) or a source string (`src`), with edge-triggered playback overrides,
-/// optional `poster` image, and native overlay `controls`.
 pub fn video_node(a: &mut NodeArgs) -> Result<El, String> {
     cx::with_app(|app| {
         let plugin = cx::rendering().ok_or("ui.video draws only while a plugin renders")?;
@@ -421,7 +405,6 @@ pub fn video_node(a: &mut NodeArgs) -> Result<El, String> {
                 .as_ref()
                 .is_some_and(|i| !matches!(i.status, VideoStatus::Loading | VideoStatus::Failed(_)));
 
-        // Render poster only while the video is still loading or failed (never covering live video).
         if !video_ready
             && let Some(poster) = poster_src.filter(|s| !s.is_empty())
         {

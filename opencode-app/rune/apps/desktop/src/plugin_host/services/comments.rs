@@ -1,5 +1,3 @@
-//! The `Comments` window-half service: unified read/write access to inline draft line comments
-//! stored in `features/annotations::line_comments` (`crate::line_comments::LINE_COMMENTS`).
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -43,15 +41,12 @@ struct DraftComment {
 
 static NEXT_COMMENT_SEQ: AtomicU64 = AtomicU64::new(1);
 
-/// Same-turn in-flight tracking so chained `Add` -> `Update` / `Remove` inside one entry
-/// return accurate booleans before `requests::carry_out` drains.
 #[derive(Default)]
 pub struct CommentsBridge {
     in_flight_added: RefCell<HashSet<(String, String)>>,
     in_flight_removed: RefCell<HashSet<(String, String)>>,
 }
 
-/// Kernel-registered slot tracking same-turn comment mutations.
 pub(crate) static COMMENTS_BRIDGE: Slot<CommentsBridge> = Slot::new();
 
 pub fn clear_in_flight(app: &App) {
@@ -60,7 +55,6 @@ pub fn clear_in_flight(app: &App) {
     b.in_flight_removed.borrow_mut().clear();
 }
 
-/// Builds the `Comments` JS service object.
 pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     let plugin = vmx.half.id.clone();
     method(ctx, obj, "List", |ctx, args| {
@@ -230,8 +224,6 @@ fn comment_exists(app: &App, sid: &str, id: &str) -> bool {
         .is_some_and(|s| s.list.iter().any(|c| c.id == id))
 }
 
-/// Version hash for `Dep::Comments` and `Comments.Changed`: hashes only saved comment rows and
-/// focused comment id (omitting inline draft box keystrokes in `session.modes`).
 pub fn version(app: &App, sid: &str) -> u64 {
     let mut h = std::hash::DefaultHasher::new();
     let lc = app.kernel.slots.get(&LINE_COMMENTS);

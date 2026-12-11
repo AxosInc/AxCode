@@ -1,7 +1,3 @@
-//! `Terminal`, `ui.terminalSurface` and `ui.terminalTabLabel`: a session's terminals as the
-//! app's terminal engine (`crate::terminal`) runs them, which starts and streams their shells,
-//! parses and draws their screens and takes their keys and IME. The terminal plugin lists them
-//! as tabs and says what each is called; the engine does the rest.
 
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
@@ -19,7 +15,6 @@ use super::super::vm::Vmx;
 use super::{handle_field, p, set_str_field};
 use crate::App;
 
-/// The `Terminal` service.
 pub fn build(ctx: &mut HostCtx<'_>, _vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     method(ctx, obj, "List", |ctx, args| {
         let sid = arg_str(ctx, args, 0)?;
@@ -45,7 +40,6 @@ pub fn build(ctx: &mut HostCtx<'_>, _vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
                 .workspaces
                 .get(&app.terminal_workspace_key_for_session(&sid));
             Ok(match ws {
-                // Still being listed by the server: the tabs the strip holds stay, as before it was asked.
                 Some(ws) if ws.call == crate::terminal::calls::Call::Listing => {
                     open.iter().map(|id| row(id, String::new(), 0, true)).collect()
                 }
@@ -65,7 +59,6 @@ pub fn build(ctx: &mut HostCtx<'_>, _vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     });
     method(ctx, obj, "New", |ctx, args| {
         let sid = arg_opt_str(ctx, args, 0)?;
-        // The terminal's pane opens on SIDE_SPRING; `show_pane_tab` lands a tab switch at once.
         with_app("Terminal.New", |app| {
             app.later(Box::new(move |s: &mut App, tx: &mut Tx| {
                 if sid.as_deref().is_none_or(|id| s.active_session_id() == Some(id)) {
@@ -107,8 +100,6 @@ pub fn build(ctx: &mut HostCtx<'_>, _vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
         };
         Ok(session(ctx, &sid, &id))
     });
-    // A terminal of the routed session, on its server, running the spec's program in its folder;
-    // its tab joins the session's others.
     method(ctx, obj, "Create", |ctx, args| {
         let spec: opencode_plugin_spec::TerminalSpec = arg_decode(ctx, args, 0, "TerminalSpec")?;
         let (sid, id) = with_app("Terminal.Create", |app| {
@@ -135,8 +126,6 @@ pub fn build(ctx: &mut HostCtx<'_>, _vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     async_method(ctx, obj, "OpenAsync", open)
 }
 
-/// Shows the session's terminal tab on the next poll (starting one when asked or it has none),
-/// then answers with its id and where a first terminal opens.
 fn open(ctx: &mut HostCtx<'_>, args: &[Val], done: Completer) -> JsResult<()> {
     let sid = arg_str(ctx, args, 0)?;
     let new = arg_opt_bool(args, 1)?;
@@ -153,7 +142,6 @@ fn open(ctx: &mut HostCtx<'_>, args: &[Val], done: Completer) -> JsResult<()> {
     })
 }
 
-/// A `PtySession` for terminal `id` of session `sid`.
 fn session(ctx: &mut HostCtx<'_>, sid: &str, id: &str) -> Val {
     let obj = ctx.new_object(6);
     set_str_field(ctx, obj, "Id", id);
@@ -231,8 +219,6 @@ fn session(ctx: &mut HostCtx<'_>, sid: &str, id: &str) -> Val {
     obj
 }
 
-/// The version of what `Dep::Terminals(session)` reads: its terminals, their titles, the active
-/// one and why a list failed.
 pub fn version(app: &App, session: &str) -> u64 {
     let mut h = std::hash::DefaultHasher::new();
     match app
@@ -251,10 +237,6 @@ pub fn version(app: &App, session: &str) -> u64 {
     h.finish()
 }
 
-/// The version of what `Dep::TerminalScreen(session)` reads, the surfaces and labels: each
-/// screen (a new snapshot each time the shell draws), its status, scroll and selection drag, the
-/// cursor's blink, the bell's flash, the find bar, the link under the pointer, the quote last
-/// taken (its mark), where the keyboard is, and a rename.
 pub fn screen_version(app: &App, session: &str) -> u64 {
     let mut h = std::hash::DefaultHasher::new();
     version(app, session).hash(&mut h);
@@ -292,8 +274,6 @@ pub fn screen_version(app: &App, session: &str) -> u64 {
     h.finish()
 }
 
-/// `ui.terminalSurface`: terminal `session` filling the pane (its grid, cursor and selection),
-/// or with `narrow` the narrow window's Terminal view of session `sessionId`.
 pub fn view(a: &mut NodeArgs) -> Result<El, String> {
     cx::with_app(|app| {
         let pal = p(a);
@@ -327,8 +307,6 @@ pub fn view(a: &mut NodeArgs) -> Result<El, String> {
     .ok_or_else(|| "ui.terminalSurface draws only in a render".to_owned())?
 }
 
-/// `ui.terminalTabLabel`: the prompt glyph and the title, renamed in place by a double-click on
-/// the title or from the label's menu.
 pub fn label(a: &mut NodeArgs) -> Result<El, String> {
     cx::with_app(|app| {
         let pal = p(a);
@@ -343,17 +321,14 @@ pub fn label(a: &mut NodeArgs) -> Result<El, String> {
     .ok_or_else(|| "ui.terminalTabLabel draws only in a render".to_owned())?
 }
 
-/// Lands what the terminals' streams and the rename did.
 pub fn poll(app: &mut App, tx: &mut Tx) -> bool {
     crate::terminal::poll_panel(app, tx)
 }
 
-/// Keys for the terminal that has the keyboard.
 pub fn key(app: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     crate::terminal::key_terminal(app, ev, tx)
 }
 
-/// IME for the terminal that has the keyboard.
 pub fn ime(app: &mut App, ime: &Ime) -> bool {
     crate::terminal::ime_terminal(app, ime)
 }

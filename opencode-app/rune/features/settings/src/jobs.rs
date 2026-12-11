@@ -1,5 +1,3 @@
-//! Off-thread server jobs scheduled by Settings pages (`SettingsJob`, `SettingsRequest`,
-//! `SettingsReply`) and applied back on the UI thread via [`apply_reply`].
 
 use opencode_i18n::t;
 use opencode_kit::client::{PluginEndpoint, Server};
@@ -21,16 +19,12 @@ use crate::pages::models_title::extract_global_title_model;
 use crate::pages::servers::global_shell;
 use crate::pages::worktrees::{self, Inspection, Skip, Target};
 
-/// Background server request dispatched by [`SettingsHost::spawn_job`].
 #[derive(Clone, Debug)]
 pub enum SettingsJob {
-    /// Run `request` against the window's active server.
     ActiveServer(SettingsRequest),
-    /// Run `request` against a specific server identified by `server`.
     ForServer { server: ServerKey, request: SettingsRequest },
 }
 
-/// Off-thread server work executed by [`execute_request`].
 #[derive(Clone, Debug)]
 pub enum SettingsRequest {
     LoadExtensions {
@@ -118,15 +112,12 @@ pub enum SettingsRequest {
         active: Option<String>,
         linked: bool,
     },
-    /// Reads the global config documents for Auto JB (`settings/autojb/auto-jb.tsx:59-75`).
     LoadAutoJb,
-    /// `PATCH /api/experimental/config` with `body`, the Auto JB section a row changed.
     PatchAutoJb {
         body: Value,
     },
 }
 
-/// Outcome of `POST /api/plugin/check`.
 #[derive(Clone, Debug)]
 pub enum PluginCheckResult {
     Supported(Vec<PluginInfo>),
@@ -134,7 +125,6 @@ pub enum PluginCheckResult {
     Failed(String),
 }
 
-/// Outcome of `POST /api/plugin/update`.
 #[derive(Clone, Debug)]
 pub enum PluginUpdateResult {
     Succeeded,
@@ -142,7 +132,6 @@ pub enum PluginUpdateResult {
     Failed(String),
 }
 
-/// Result of a [`SettingsRequest`], applied on the UI thread by [`apply_reply`].
 #[derive(Clone, Debug)]
 pub enum SettingsReply {
     ExtensionsLoaded {
@@ -182,7 +171,6 @@ pub enum SettingsReply {
     },
     ProjectLocationChecked {
         dir: String,
-        /// `Some(true)` only on server-reported `LocationNotFoundError`; `None` leaves prior state intact.
         missing: Option<bool>,
     },
     ProjectPatched {
@@ -229,12 +217,9 @@ pub enum SettingsReply {
         target: Target,
         result: Result<(), Skip>,
     },
-    /// The global config documents Auto JB reads its saved state out of, or why they couldn't be
-    /// read.
     AutoJbLoaded {
         config: Result<Vec<Value>, String>,
     },
-    /// A write to `auto_jb`, applied optimistically; a failure puts the rows back.
     AutoJbPatched {
         result: Result<(), String>,
     },
@@ -272,12 +257,10 @@ fn load_console_sources(srv: &Server, active_dir: Option<&str>) -> Result<Vec<Co
     Ok(console_mcps(&entries, active.as_deref()))
 }
 
-/// Executes a [`SettingsRequest`] off the UI thread against `srv`.
 pub fn execute_request(srv: &Server, request: SettingsRequest) -> SettingsReply {
     match request {
         SettingsRequest::LoadExtensions { server, active_dir } => {
             let plugins = load_plugins(srv, None);
-            // 503 until the server's plugins load; a list that still fails keeps the last one.
             let skills = srv.list_skills(None).ok().map(|ep| ep.into_option().unwrap_or_default());
             let sources = load_console_sources(srv, active_dir.as_deref());
             SettingsReply::ExtensionsLoaded { server, plugins, skills, sources }
@@ -338,7 +321,6 @@ pub fn execute_request(srv: &Server, request: SettingsRequest) -> SettingsReply 
             let missing = match srv.get(&path) {
                 Ok(_) => Some(false),
                 Err(WireError { kind: WireKind::Status { tag: Some(tag), .. }, .. }) if tag == "LocationNotFoundError" => Some(true),
-                // Generic errors / timeouts / offline do not prove the folder is missing (`location-machine.ts:86`).
                 Err(_) => None,
             };
             SettingsReply::ProjectLocationChecked { dir, missing }
@@ -430,8 +412,6 @@ pub fn execute_request(srv: &Server, request: SettingsRequest) -> SettingsReply 
             SettingsReply::WorktreeInspected { attempt, inspection }
         }
         SettingsRequest::DeleteWorktree { attempt, target, force, active, linked } => {
-            // A bulk delete checks each worktree first; a single one was checked in its
-            // confirmation and deletes with force.
             let blocked = if force {
                 None
             } else {
@@ -464,7 +444,6 @@ pub fn execute_request(srv: &Server, request: SettingsRequest) -> SettingsReply 
     }
 }
 
-/// Applies a completed [`SettingsReply`] back onto `host` on the UI thread.
 pub fn apply_reply(host: &mut dyn SettingsHost, reply: SettingsReply, tx: &mut Tx) {
     match reply {
         SettingsReply::ExtensionsLoaded { server, plugins, skills, sources } => {
@@ -644,7 +623,6 @@ pub fn apply_reply(host: &mut dyn SettingsHost, reply: SettingsReply, tx: &mut T
                     Err(reason) => worktrees::Event::DeleteSkipped { attempt, reason },
                 },
             );
-            // The deleted row closes up on its own curve (`.settings-workspaces-row-motion`).
             if host.settings_pages().worktrees.delete.row(&key).1 {
                 tx.animated();
                 tx.motion_curve(worktrees::COLLAPSE);

@@ -1,4 +1,3 @@
-//! PsychoScript (JS) <-> App bridge: commands, requests, contributions, server sources, stores, and console.
 
 pub mod commands;
 pub mod console;

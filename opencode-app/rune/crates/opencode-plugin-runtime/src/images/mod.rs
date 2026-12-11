@@ -1,7 +1,3 @@
-//! Images plugins draw: the ones a plugin hands over or loads (`Images`, `ui.image`). Each is
-//! decoded by the window's Rune image cache on its own threads; a loaded one's bytes are read
-//! first on the store's worker. Every image runs the [`load::Load`] machine; the host's poll
-//! steps it, so a render only reads it.
 
 pub mod load;
 
@@ -13,30 +9,19 @@ use rune::{Image, ImageCache, Pixels};
 
 use load::{Load, LoadEffect, LoadEvent, Source};
 
-/// Maximum concurrent plugin image fetch+decode tasks.
 const MAX_READERS: usize = 4;
-/// Maximum source-keyed plugin images kept across rest (favicons, web/data URLs).
 const MAX_SOURCE_ENTRIES: usize = 128;
-/// Maximum decoded pixel bytes kept for source-keyed plugin images across rest.
 const MAX_SOURCE_PIXELS: usize = 32 << 20;
-/// Maximum width or height of a plugin RGBA surface (matches Rune's atlas limit).
 const MAX_SURFACE_SIDE: u32 = 8192;
-/// Maximum downscale side for `Images:Load` / `Images:LoadWorkspace` `maxSize` option.
 const MAX_SCALED_SIDE: u32 = 4096;
-/// Maximum byte size of a single RGBA surface (64 MiB: 4K RGBA is ~33 MiB).
 const MAX_SURFACE_BYTES: usize = 64 << 20;
-/// Maximum live RGBA surfaces held concurrently by one plugin.
 const MAX_PLUGIN_SURFACES: usize = 64;
-/// Maximum combined RGBA surface bytes held concurrently by one plugin (128 MiB).
 const MAX_PLUGIN_SURFACE_BYTES: usize = 128 << 20;
-/// Maximum VM-scoped encoded images (e.g. `Embeds:CaptureAsync` screenshots) kept per plugin.
 const MAX_PLUGIN_VM_IMAGES: usize = 32;
-/// Maximum combined encoded/decoded bytes for VM-scoped images per plugin (128 MiB).
 const MAX_PLUGIN_VM_IMAGE_BYTES: usize = 128 << 20;
 
 type ReadPool = Arc<Mutex<(VecDeque<(u32, Source, Option<u32>)>, usize)>>;
 
-/// Explicit lifecycle state of the plugin image store.
 #[derive(Default)]
 enum StoreState {
     #[default]
@@ -52,17 +37,13 @@ enum StoreState {
 pub struct Images {
     state: StoreState,
     tick: Cell<u64>,
-    /// Id → the plugin it belongs to and where it stands.
     map: HashMap<u32, Entry>,
-    /// A plugin's loads by `(plugin, source_key, max_size)`, so the same source is the same image.
     by_source: HashMap<(String, String, Option<u32>), u32>,
     next: u32,
     next_surface_gen: u64,
-    /// What the readers read, already decoding, waiting for the poll.
     fetched: Arc<Mutex<Vec<Fetched>>>,
 }
 
-/// An image's id and what a reader read for it: its picture, decoding, and its bytes.
 type Fetched = (u32, Result<(Image, Arc<[u8]>), String>);
 
 struct Entry {
@@ -87,7 +68,6 @@ impl Images {
         }
     }
 
-    /// Starts the cache once the window's waker exists; a decoded image wakes it.
     pub fn start(&mut self, waker: rune::Waker) {
         if matches!(self.state, StoreState::Unstarted) {
             self.state = StoreState::Started {
@@ -98,13 +78,10 @@ impl Images {
         }
     }
 
-    /// Plugin `plugin`'s image from `bytes`: encoded when `width` is 0, else RGBA8. 0 when refused.
     pub fn add(&mut self, plugin: &str, bytes: &[u8], width: u32, height: u32) -> u32 {
         self.add_with_vm(plugin, None, bytes, width, height)
     }
 
-    /// Inserts encoded or RGBA image bytes tagged with `vm` so hot reloads reclaim them automatically.
-    /// Enforces a per-plugin entry and byte budget (evicting least-recently-used VM-scoped images).
     pub fn add_with_vm(&mut self, plugin: &str, vm: Option<u64>, bytes: &[u8], width: u32, height: u32) -> u32 {
         let Some(cache) = self.cache().cloned() else { return 0 };
         if bytes.is_empty() {
@@ -156,7 +133,6 @@ impl Images {
         }
     }
 
-    /// Plugin `plugin`'s SVG image, rasterized at twice its own size.
     pub fn add_svg(&mut self, plugin: &str, svg: &str) -> u32 {
         let Some(cache) = self.cache().cloned() else { return 0 };
         let bytes: Arc<[u8]> = svg.as_bytes().into();
@@ -186,9 +162,6 @@ impl Images {
         (count, bytes)
     }
 
-    /// Allocates an updatable RGBA8 GPU frame surface for `plugin` (`Images:CreateSurface`),
-    /// tied to `vm` so hot reloads automatically reclaim old surfaces.
-    /// Returns 0 when the window hasn't started, dimensions are invalid, or per-plugin caps are reached.
     pub fn create_surface(&mut self, plugin: &str, vm: Option<u64>, width: u32, height: u32) -> u32 {
         if self.cache().is_none() {
             return 0;
@@ -203,9 +176,6 @@ impl Images {
         self.insert(plugin, vm, Load::Surface { pixels: Pixels::new(), size: [width, height], handle_gen }, None)
     }
 
-    /// Updates an existing RGBA image or surface in place (`Images:UpdateRgba`) without allocating
-    /// a new ID or copying the frame buffer a second time. Uses Rune's `ImageCache::rgba_into`
-    /// (latest-wins, off-thread mip generation for large frames, wakes the window when ready).
     pub fn update_rgba(&mut self, plugin: &str, vm: Option<u64>, id: u32, bytes: Vec<u8>, width: u32, height: u32) -> bool {
         let Some(cache) = self.cache().cloned() else { return false };
         let Some(needed) = Self::valid_surface_bytes(width, height) else { return false };
@@ -240,9 +210,6 @@ impl Images {
         true
     }
 
-    /// Dependency stamp for `Dep::Image`: changes on status, dimension, or handle-type transitions
-    /// (same-size `UpdateRgba` frames stream straight to the GPU via `Pixels::signature` without
-    /// rebuilding the plugin view tree).
     pub fn dep_stamp(&self, plugin: &str, id: u32) -> (&'static str, Option<[u32; 2]>, u64) {
         match self.map.get(&id).filter(|e| e.plugin == plugin) {
             Some(entry) => (entry.load.status(), entry.load.size(), entry.load.handle_gen()),
@@ -250,14 +217,10 @@ impl Images {
         }
     }
 
-    /// Plugin `plugin`'s image from `source`, known by `key`: the image it loaded from there
-    /// before (loading, loaded or failed), else a new one its bounded worker pool starts reading.
     pub fn load(&mut self, plugin: &str, key: String, source: impl FnOnce() -> Option<Source>) -> u32 {
         self.load_scaled(plugin, key, None, source)
     }
 
-    /// Like [`Self::load`], with an optional `max_size` (clamped to `16..=4096` px) that downscales
-    /// large raster images off the UI thread via Rune's `ImageCache::load_scaled`.
     pub fn load_scaled(
         &mut self,
         plugin: &str,
@@ -365,7 +328,6 @@ impl Images {
         true
     }
 
-    /// Evicts oldest source-keyed plugin images (favicons, web/data URLs) above rest limits.
     pub fn rest(&mut self) {
         self.trim_sources(MAX_SOURCE_ENTRIES, MAX_SOURCE_PIXELS, None);
     }
@@ -407,8 +369,6 @@ impl Images {
         }
     }
 
-    /// Steps every image whose bytes landed or whose decode settled; true when what a render
-    /// reads moved. At rest it does nothing.
     pub fn poll(&mut self) -> bool {
         let fetched = std::mem::take(&mut *self.fetched.lock().unwrap_or_else(|e| e.into_inner()));
         let mut changed = false;
@@ -434,7 +394,6 @@ impl Images {
         effect == Some(LoadEffect::Changed)
     }
 
-    /// Plugin `plugin`'s image `id`, if it has one by that id.
     pub fn get(&self, plugin: &str, id: u32) -> Option<&Load> {
         let entry = self.map.get(&id).filter(|e| e.plugin == plugin)?;
         entry.last_used.set(self.next_tick());
@@ -448,19 +407,16 @@ impl Images {
         }
     }
 
-    /// Releases live RGBA surfaces created by older VMs of `plugin` (hot reload cleanup).
     pub fn reap_vm(&mut self, plugin: &str, keep_vm: Option<u64>) {
         self.map.retain(|_, e| !(e.plugin == plugin && e.vm.is_some() && e.vm != keep_vm));
     }
 
-    /// Forgets everything plugin `plugin` handed over or loaded (it stopped).
     pub fn forget(&mut self, plugin: &str) {
         self.map.retain(|_, e| e.plugin != plugin);
         self.by_source.retain(|(p, _, _), _| p != plugin);
     }
 }
 
-/// An image handle for the viewer, with the bytes its menu saves.
 pub fn shown(load: &Load) -> Option<(Image, Arc<[u8]>)> {
     Some((load.image()?.clone(), load.bytes()?.clone()))
 }

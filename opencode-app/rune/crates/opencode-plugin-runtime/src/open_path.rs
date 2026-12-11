@@ -1,12 +1,7 @@
-//! Opens a verified, non-executable local file or folder with the OS default application
-//! (`System:OpenPath`), enforcing `browser_policy::verify_local_path`, executable/script/shortcut
-//! blocking, CLSID blocking, headless no-op, off-UI-thread launch, and
-//! `harness_log::record("openPath", ...)` so proof runs never launch desktop apps.
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 
-/// Dangerous shell-executable, installer, script, and shortcut extensions refused by `System:OpenPath`.
 #[cfg(not(target_arch = "wasm32"))]
 const BLOCKED_EXTENSIONS: &[&str] = &[
     "exe", "bat", "cmd", "com", "ps1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "lnk",
@@ -16,8 +11,6 @@ const BLOCKED_EXTENSIONS: &[&str] = &[
     "applescript", "mobileconfig",
 ];
 
-/// Strips Windows' `\\?\` verbatim prefix ONLY for local drive paths (`\\?\C:\...`),
-/// never for `\\?\UNC\...` or device namespace paths.
 #[cfg(not(target_arch = "wasm32"))]
 fn strip_local_drive_verbatim(raw: &str) -> &str {
     if let Some(rest) = raw.strip_prefix("\\\\?\\") {
@@ -59,9 +52,6 @@ fn is_blocked_target(path: &Path, verified_str: &str, is_dir: bool) -> bool {
     false
 }
 
-/// Validates and opens `abs_path` (already confined to an allowed root by the caller) with the OS
-/// default application. Validation and harness recording happen synchronously; actual OS launch
-/// runs off the UI thread so the 120 Hz loop never stalls.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn open_local_path(abs_path: &Path) -> bool {
     let Some(raw) = abs_path.to_str() else {
@@ -102,15 +92,12 @@ fn launch(clean: &str) -> bool {
 
     let verb: Vec<u16> = OsStr::new("open").encode_wide().chain([0]).collect();
     let target: Vec<u16> = OsStr::new(clean).encode_wide().chain([0]).collect();
-    // SAFETY: `SHELLEXECUTEINFOW` is a plain C struct safe to zero-initialize.
     let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
     info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
     info.fMask = SEE_MASK_FLAG_NO_UI;
     info.lpVerb = verb.as_ptr();
     info.lpFile = target.as_ptr();
     info.nShow = SW_SHOWNORMAL;
-    // SAFETY: `info` has exact `cbSize` and valid NUL-terminated UTF-16 `verb` and `target`
-    // buffers alive across the synchronous `ShellExecuteExW` call.
     unsafe { ShellExecuteExW(&raw mut info) != 0 }
 }
 

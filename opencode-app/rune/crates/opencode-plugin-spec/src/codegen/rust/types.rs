@@ -1,18 +1,11 @@
-//! Maps contract type strings to Rust types and to the host's prop decoders.
 
 use super::super::model::{Contract, TypeKind};
 use super::super::sig;
 
-/// A record field as Rust sees it.
 pub enum RustField {
-    /// Plain data, with its Rust type.
     Data(String),
-    /// A JavaScript callback function the host keeps as a reference.
     Callback,
-    /// A plain value or a function that returns one (`boolean | (() -> boolean)`): the value
-    /// decodes as data, and the host keeps the function as a reference and calls it instead.
     DataOrCallback(String),
-    /// A host object or opaque value the host attaches itself.
     Handle,
 }
 
@@ -64,7 +57,6 @@ fn data(c: &Contract, ty: &str) -> Result<String, String> {
     })
 }
 
-/// The `PropType` expression the host decodes a `ui.*` prop with.
 pub fn prop(c: &Contract, ty: &str) -> String {
     if sig::is_function(ty) {
         return "PropType::Function".to_owned();
@@ -98,7 +90,6 @@ pub fn prop(c: &Contract, ty: &str) -> String {
     }
 }
 
-/// `cacheRead` is `cache_read`; keywords become raw identifiers.
 pub fn snake(name: &str) -> String {
     let mut out = String::new();
     for c in name.chars() {
@@ -117,7 +108,6 @@ pub fn snake(name: &str) -> String {
     }
 }
 
-/// `session.panel` is `SessionPanel`, `ghost-muted` is `GhostMuted`, `GET` is `Get`.
 pub fn pascal(value: &str) -> String {
     value
         .split(['.', '-', '_', ' '])

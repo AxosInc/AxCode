@@ -1,10 +1,3 @@
-//! Rename from the inbox's and the project sidebar's session menus: Desktop's `RenameDialog`
-//! (`shell/titlebar/project-session-row.tsx:215-316`, opened from `inbox.tsx:185-197` and
-//! `project-session-row.tsx:185-197`), run as its machine runs it
-//! (`shell/titlebar/session-rename-dialog-machine.ts`). The title opens selected; Save sends a
-//! changed one and waits, the field off, until the server answers, at most 15 s. A failure or a
-//! timeout gives the field back with the draft and says so; a save that lands after its timeout
-//! still closes the dialog if the draft asks for that title.
 
 use opencode_i18n::t;
 use opencode_kit::client::Write;
@@ -23,7 +16,6 @@ use crate::{RENAME_OVERLAY_ID, Target};
 pub enum State {
     #[default]
     Closed,
-    /// `late`: the title of a save that timed out, which may still land.
     Editing { target: Target, initial: String, late: Option<String> },
     Saving { target: Target, initial: String, attempt: Attempt, title: String, due: f64 },
 }
@@ -32,21 +24,17 @@ pub enum Event<'a> {
     Open { target: Target, title: String },
     Submitted { draft: &'a str, now: f64 },
     Cancelled,
-    /// `server` answered a save of `session` to `title`; `draft` is the field's text now.
     Replied { session: &'a str, server: &'a ServerKey, title: &'a str, ok: bool, draft: &'a str },
     Tick { now: f64 },
 }
 
 #[derive(Debug, PartialEq)]
 pub enum Effect {
-    /// The field opens on `title`, all of it selected (`input.select`), and takes focus.
     Arm(String),
-    /// The field takes focus again once it's enabled (`input.focus`).
     Refocus,
     Close,
     Save { target: Target, title: String },
     WakeAt(f64),
-    /// `toast.failed`.
     Failed,
 }
 
@@ -82,7 +70,6 @@ pub fn step(seq: &mut Seq, state: &mut State, event: Event<'_>) -> Effects<Effec
                 }
                 back_to_editing(state, None)
             }
-            // A save that timed out landed after all (`saveSucceeded`).
             State::Editing { target, initial, late } if ok && target.id == session && target.server == *server && late.as_deref() == Some(title) => {
                 if draft.trim() == title {
                     return close(state);
@@ -119,7 +106,6 @@ fn back_to_editing(state: &mut State, late: Option<String>) -> Effects<Effect> {
     Effects::two(Effect::Failed, Effect::Refocus)
 }
 
-/// Opens the rename dialog on `t`'s current title.
 pub fn open(host: &mut dyn SessionMenuHost, t: &Target) {
     if host.menus().generating(&t.server, &t.id) {
         return;
@@ -131,21 +117,17 @@ pub fn open(host: &mut dyn SessionMenuHost, t: &Target) {
     dispatch(host, Event::Open { target: t.clone(), title }, Why::Unsaid);
 }
 
-/// Submits the rename dialog's current draft.
 pub fn submit(host: &mut dyn SessionMenuHost) {
     let draft = host.menus().dialog_edit.text.clone();
     let now = host.clock();
     dispatch(host, Event::Submitted { draft: &draft, now }, Why::Unsaid);
 }
 
-/// Cancels and closes the rename dialog (Cancel button, Escape, outside press, or overlay dismiss).
 pub fn cancel(host: &mut dyn SessionMenuHost, tx: &mut Tx) {
     tx.instant();
     dispatch(host, Event::Cancelled, Why::Unsaid);
 }
 
-/// Runs `event` through the dialog's machine and carries out what it asks. `why` is what a
-/// failure in `event` has to say.
 pub(crate) fn dispatch(host: &mut dyn SessionMenuHost, event: Event<'_>, why: Why) {
     let effects = {
         let m = host.menus_mut();
@@ -168,12 +150,9 @@ pub(crate) fn dispatch(host: &mut dyn SessionMenuHost, event: Event<'_>, why: Wh
                 host.on_overlay_closed(RENAME_OVERLAY_ID);
             }
             Effect::Save { target, title } => {
-                // The write says nothing itself when it can't go: this machine's one toast does.
                 let offered = on_server(host, &target.server, |h| h.write_server_quiet(Write::Rename { session: target.id.clone(), title: title.clone() }))
                     .unwrap_or(Offered::NoWriter);
                 let sent = offered == Offered::Sent;
-                // A story's write goes nowhere and a build that can't write sends none: each
-                // answers at once.
                 if host.stage_active() || !sent {
                     let draft = host.menus().dialog_edit.text.clone();
                     let why = match offered {
@@ -185,9 +164,6 @@ pub(crate) fn dispatch(host: &mut dyn SessionMenuHost, event: Event<'_>, why: Wh
                 }
             }
             Effect::WakeAt(_) => {}
-            // One toast for a failed save (`project-session-row.tsx:276-280`: `common.requestFailed`,
-            // error's words under it, or `common.requestFailed` after a time-out). A server's
-            // refusal has its toast in `session_write_replied`.
             Effect::Failed => match why {
                 Why::Unsaid => host.toast_fail(t!("common.requestFailed"), t!("common.requestFailed")),
                 Why::NotSent => host.toast_fail(t!("common.requestFailed"), t!("rune.send.disconnected")),
@@ -198,7 +174,6 @@ pub(crate) fn dispatch(host: &mut dyn SessionMenuHost, event: Event<'_>, why: Wh
     }
 }
 
-/// The save's deadline (`save.timed-out`).
 pub fn poll(host: &mut dyn SessionMenuHost, now: f64, tx: &mut Tx) -> bool {
     let State::Saving { due, .. } = host.menus().dialog else {
         return false;
@@ -216,8 +191,6 @@ fn submit_from_ui(host: &mut dyn SessionMenuHost, tx: &mut Tx) {
     submit(host);
 }
 
-/// `<Dialog fit>`: the normal size; the title in its header, the large field in a 16 pt body,
-/// and a ghost Cancel beside a contrast Save (loading while it saves) in its footer.
 pub fn view<H: SessionMenuHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> Vec<El> {
     let saving = match &s.menus().dialog {
         State::Closed => return vec![],

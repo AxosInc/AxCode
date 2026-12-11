@@ -1,8 +1,3 @@
-//! Page zoom remembered per site, like Chrome: zoom a site once and its pages open at that
-//! zoom again, in every tab and after a relaunch. Sites at 100% aren't stored.
-//!
-//! The app keeps the levels (its database, as JSON text): this crate reads them through the app
-//! once a page first opens and hands every change back, touching no file and starting no thread.
 
 use std::collections::HashMap;
 
@@ -10,19 +5,14 @@ use serde_json::Value;
 
 type Levels = HashMap<String, f64>;
 
-/// Where the app keeps the levels: `read` gives their JSON text, `write` takes the new text.
 pub struct ZoomStore {
     pub read: Box<dyn Fn() -> Option<String>>,
     pub write: Box<dyn Fn(String)>,
 }
 
-/// Where the levels are: in memory only, kept by the app but not read yet, or read.
 pub(crate) enum SiteZoom {
-    /// Nowhere else: the levels last as long as the app.
     Memory { levels: Levels },
-    /// Kept by `store`, not read yet.
     Unread { store: ZoomStore },
-    /// Read; each change goes back to `store`.
     Read { levels: Levels, store: ZoomStore },
 }
 
@@ -33,12 +23,10 @@ impl Default for SiteZoom {
 }
 
 impl SiteZoom {
-    /// Keeps the levels in `store`, read once a page first opens.
     pub(crate) fn remember(store: ZoomStore) -> Self {
         Self::Unread { store }
     }
 
-    /// A page is opening: the levels come in, so its zoom is known by the time the page loads.
     pub(crate) fn prepare(&mut self) {
         if !matches!(self, Self::Unread { .. }) {
             return;
@@ -48,7 +36,6 @@ impl SiteZoom {
         *self = Self::Read { levels, store };
     }
 
-    /// The zoom for `url`'s site, 1.0 when it has none (or isn't a site, like `about:blank`).
     pub(crate) fn get(&mut self, url: &str) -> f64 {
         self.prepare();
         match (self, site_of(url)) {
@@ -73,7 +60,6 @@ impl SiteZoom {
     }
 }
 
-/// `url`'s host and port, lowercased: `localhost:3000`, `github.com`. `None` without one.
 pub(crate) fn site_of(url: &str) -> Option<String> {
     let rest = url.split_once("://").map(|(_, r)| r)?;
     let authority = rest.split(['/', '?', '#']).next()?;

@@ -1,4 +1,3 @@
-//! Legacy `rune_mcp` `browser_*` suppression and one-shot local RPC capability probing.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -10,11 +9,6 @@ use opencode_kit::servers::ServerKey;
 use super::{BROWSER_RPC, BrowserRpcState, ServerRpcVerdict, WorkerMsg, live_server_clone};
 use crate::App;
 
-/// Whether legacy local `browser_*` MCP tools must be refused for one specific session on
-/// `server_key`: true while this window's attachment is active / replaced / in short transient
-/// reconnect, or while the server reports `BrowserGrant::Held` (this window or another desktop).
-/// Unattached sessions (unopened tabs, subagents, failed attaches) return `false` so they fall
-/// back to legacy `browser_*` instead of getting zero browser tools.
 pub(super) fn session_suppressed(
     app: &App,
     st: &BrowserRpcState,
@@ -36,7 +30,6 @@ pub(super) fn session_suppressed(
     false
 }
 
-/// Fail-closed server-level suppression fallback used only for unscoped callers (`session_id == None`).
 pub(super) fn server_suppressed(st: &BrowserRpcState, server_key: &ServerKey) -> bool {
     let mut any_proven_legacy = false;
     for ((k, _), att) in &st.sessions {
@@ -65,9 +58,6 @@ pub(super) fn server_suppressed(st: &BrowserRpcState, server_key: &ServerKey) ->
     )
 }
 
-/// Runs a one-shot non-mutating capability probe (`POST /api/rpc/experimental.browser/state {}`)
-/// on the active same-machine local server when there is no cached verdict yet (Home, Draft,
-/// restored/background tabs, or slow SSE before any session attaches).
 pub(super) fn maybe_start_capability_probe(app: &mut App) {
     if !app.live() || app.browser_unsupported() {
         return;

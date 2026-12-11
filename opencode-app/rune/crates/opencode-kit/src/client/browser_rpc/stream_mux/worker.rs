@@ -1,4 +1,3 @@
-//! Single-writer non-blocking WebSocket I/O worker for [`super::ClientMux`].
 
 use std::io::ErrorKind;
 use std::net::TcpStream;
@@ -34,7 +33,6 @@ pub(super) fn run_mux_loop(
 ) {
     tcp_ref(&ws).set_nodelay(true).ok();
     tcp_ref(&ws).set_nonblocking(true).ok();
-    // SAFETY: `poller.delete(tcp_ref(&ws))` runs unconditionally before `ws` is dropped.
     #[allow(unsafe_code)]
     let added = unsafe { mux.poller.add(tcp_ref(&ws), polling::Event::readable(0)) };
     if let Err(e) = added {

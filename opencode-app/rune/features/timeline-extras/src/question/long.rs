@@ -1,23 +1,16 @@
-//! A long question's fixture data and focus-walk helpers (p273): the dock keeps to part of
-//! the pane (`session_view::dock::question`), its header and footer stay put, and the question
-//! and its answers scroll between them; the keys bring the highlighted answer into sight.
 
 use rune::{Key, KeyEvent, Mods, Tx};
 use serde_json::{Value, json};
 
 use super::QuestionHost;
 
-/// Beat in seconds between arrow presses in the long-question walk story.
 pub const WALK_BEAT_S: f64 = 0.32;
 
-/// Three questions, the first a pick-any with nine long answers, anchored to `host`'s fixture.
 pub fn form(host: &dyn QuestionHost) -> Value {
     let empty = Value::Null;
     form_from_fixture(host.fixture_question().unwrap_or(&empty))
 }
 
-/// Three questions, the first a pick-any with nine long answers, using `fixture`'s `id` and
-/// `sessionID`.
 pub fn form_from_fixture(fixture: &Value) -> Value {
     let options = |list: &[(&str, &str)]| {
         list.iter()
@@ -43,19 +36,16 @@ pub fn form_from_fixture(fixture: &Value) -> Value {
     })
 }
 
-/// Presses `key` in the question dock; returns whether the highlighted answer moved.
 pub fn press(host: &mut dyn QuestionHost, key: Key, tx: &mut Tx) -> bool {
     let before = host.question_dock().focus;
     host.question_key(&KeyEvent { key, mods: Mods::default() }, tx);
     host.question_dock().focus != before
 }
 
-/// Steps highlight down by one answer; returns whether it moved.
 pub fn step_down(host: &mut dyn QuestionHost, tx: &mut Tx) -> bool {
     press(host, Key::Down, tx)
 }
 
-/// Steps highlight up by one answer; returns whether it moved.
 pub fn step_up(host: &mut dyn QuestionHost, tx: &mut Tx) -> bool {
     press(host, Key::Up, tx)
 }

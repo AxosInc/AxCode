@@ -1,4 +1,3 @@
-//! The installing itself, shared by the pages and `--silent`.
 
 use std::fs::OpenOptions;
 use std::io::Write as _;
@@ -9,14 +8,12 @@ use std::time::Duration;
 
 use win_install::{EXE, Product};
 
-/// The app: a `.tar.zst` (or legacy `.zip`) of its install folder (see `build.rs`).
 static PAYLOAD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/payload.bin"));
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
 const CREATE_SUSPENDED: u32 = 0x0000_0004;
 const DETACHED_PROCESS: u32 = 0x0000_0008;
-/// How long a running copy has to close on its own before setup ends it.
 const CLOSE_GRACE: Duration = Duration::from_secs(10);
 
 pub fn product() -> Product {
@@ -29,7 +26,6 @@ pub fn product() -> Product {
     )
 }
 
-/// What the command line asked for.
 #[derive(Clone, Default)]
 pub struct Args {
     pub silent: bool,
@@ -77,7 +73,6 @@ pub fn run() -> i32 {
     match install(&p, &root, args.desktop_shortcut, &|line| args.log(line)) {
         Ok(()) if args.launch => launch(&root, &args),
         Ok(()) => {
-            // Nobody waits on a silent install's last moment: Windows' check of the new exe is paid here.
             first_start(&root, &args.log).join().ok();
             0
         }
@@ -88,12 +83,10 @@ pub fn run() -> i32 {
     }
 }
 
-/// Whether a copy of the app runs from `root`, which installing closes.
 pub fn running(root: &Path) -> bool {
     !win_install::running_under(root).is_empty()
 }
 
-/// Installs the payload at `root` and registers it.
 pub fn install(p: &Product, root: &Path, desktop_shortcut: bool, log: &dyn Fn(&str)) -> Result<(), String> {
     if PAYLOAD.is_empty() {
         return Err("This setup was built without the app, so there's nothing to install.".into());
@@ -109,10 +102,7 @@ pub fn install(p: &Product, root: &Path, desktop_shortcut: bool, log: &dyn Fn(&s
     let result = unpack(&staging).and_then(|app| swap(root, &app, log));
     win_install::remove_dir(&staging);
     result?;
-    // A version the updater staged for the install it replaced would go back in on the next restart.
     win_install::remove_dir(&beside(root, "staged"));
-    // The receipt that makes this install the app's own to update (the updater writes it too, for
-    // a setup's install that lacks it).
     if let Err(e) = win_install::write_receipt(root) {
         log(&e);
     }
@@ -129,11 +119,7 @@ pub fn install(p: &Product, root: &Path, desktop_shortcut: bool, log: &dyn Fn(&s
     Ok(())
 }
 
-/// Unpacks the embedded payload into `staging` and returns the app's folder in it.
-/// `.tar.zst` payloads stream directly from memory via libzstd; legacy `.zip` payloads fall back
-/// to Windows' own bsdtar on standard input (no path in argv, avoiding ANSI code-page corruption).
 fn unpack(staging: &Path) -> Result<PathBuf, String> {
-    // Clear any leftover directory from an earlier crashed process that happened to share this PID.
     win_install::remove_dir(staging);
     std::fs::create_dir_all(staging).map_err(|e| format!("{}: {e}", staging.display()))?;
     if tar_zst::is_zstd(PAYLOAD) {
@@ -165,16 +151,6 @@ fn unpack(staging: &Path) -> Result<PathBuf, String> {
     }
 }
 
-/// Has Windows write every program and library of the new install to the disk now, while the
-/// Installing page still shows; returns how many and how long it took.
-///
-/// Windows doesn't map a file as an image while bytes of it are only in its file cache: the
-/// first run of a build `tar` had just unpacked waited 775 to 1,481 ms for that (the 146 MiB
-/// library, n = 8, a folder Windows Defender doesn't scan), against 26 to 29 ms once the files
-/// were flushed, and it is per file, not per MiB. Left alone it takes Windows 20 to 60 s.
-/// The setup's own first start (`first_start`) begins when the last page shows, so a Launch
-/// within a second of that page waited with it: 1,030 to 1,454 ms, against 15 to 80 ms after
-/// a flush. The flush takes 1 to 2 s of the Installing page instead.
 fn flush(root: &Path) -> (usize, Duration) {
     let started = std::time::Instant::now();
     let programs = std::fs::read_dir(root)
@@ -188,8 +164,6 @@ fn flush(root: &Path) -> (usize, Duration) {
     (programs, started.elapsed())
 }
 
-/// Puts `app` at `root` with renames on one volume; a previous install goes aside first and comes
-/// back if the new one can't take its place.
 fn swap(root: &Path, app: &Path, log: &dyn Fn(&str)) -> Result<(), String> {
     if !root.exists() {
         return rename(app, root).map_err(|e| format!("couldn't put the app in {}: {e}", root.display()));
@@ -217,22 +191,11 @@ fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
     Err(last.unwrap_or_else(|| std::io::Error::other("rename failed")))
 }
 
-/// `<parent>\.<folder>.<what>`, beside the install as the updater keeps its folders.
 fn beside(root: &Path, what: &str) -> PathBuf {
     let name = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     root.parent().unwrap_or(root).join(format!(".{name}.{what}"))
 }
 
-/// Makes a process from the installed exe and ends it before a line of it runs, on a thread of
-/// its own (as the updater does for a staged update: `features/updater/src/windows.rs`).
-///
-/// Windows Defender checks a new executable the first time a process is made from it, inside
-/// `CreateProcess`, before that process exists; opening, reading or mapping the file does not
-/// get the answer early. For this exe, unpacked as here into a folder Defender scans, that is
-/// 372,854 to 704,455 µs of the person's first start (the signed build of 23 Nov, n = 3; an
-/// unsigned one 900,000 µs). Windows keeps the answer for the file, so paid here, while the last
-/// page shows, their own first start (its Launch box, or the Start menu later) has its process
-/// after 2,000 to 3,500 µs (the updater's measure of the same call).
 pub fn first_start(root: &Path, log: &Option<PathBuf>) -> std::thread::JoinHandle<()> {
     let (exe, args) = (root.join(EXE), Args { log: log.clone(), ..Args::default() });
     std::thread::spawn(move || {
@@ -246,9 +209,6 @@ pub fn first_start(root: &Path, log: &Option<PathBuf>) -> std::thread::JoinHandl
             }
             Err(e) => args.log(&format!("couldn't check {} ahead: {e}", exe.display())),
         }
-        // The GPU's cache for this exe, made now in a process nobody waits for (`--warm-gpu`):
-        // Direct3D keeps it per user and per exe path, so the first launch finds its pipelines
-        // compiled and its cache databases made. Below normal, so the last page stays smooth.
         let warm = Command::new(&exe)
             .arg("--warm-gpu")
             .env_remove("__COMPAT_LAYER")
@@ -261,13 +221,6 @@ pub fn first_start(root: &Path, log: &Option<PathBuf>) -> std::thread::JoinHandl
             args.log(&format!("couldn't warm the GPU's cache for {}: {e}", exe.display()));
         }    })
 }
-/// Starts the installed app, in the user's home folder, as its Start menu shortcut does.
-///
-/// Without `__COMPAT_LAYER`: Windows starts a setup program with its Program Compatibility
-/// Assistant's layer (`DetectorsAppHealth`) in the environment, and a process created with that
-/// variable runs with ntdll's shim engine (`apphelp.dll` hooking every module before `main`):
-/// the app's first start would take 6,320 µs longer than the Start menu's, and so would every
-/// start the app itself made afterwards (an update's relaunch).
 pub fn launch(root: &Path, args: &Args) -> i32 {
     let exe = root.join(EXE);
     let home = std::env::var_os("USERPROFILE").map_or_else(|| root.to_path_buf(), PathBuf::from);

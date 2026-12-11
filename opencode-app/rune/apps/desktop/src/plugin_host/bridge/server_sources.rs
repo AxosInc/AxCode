@@ -1,5 +1,3 @@
-//! Desktop JS server sources adapter over `opencode_plugin_runtime::server_sources`: persists
-//! inventories via `crate::storage` and dispatches `connect`/`reconnect`/`remove` callbacks.
 
 use std::cell::RefCell;
 
@@ -44,13 +42,11 @@ fn load_stored() -> Option<serde_json::Value> {
     crate::storage::json("opencode.global.dat", "plugin.servers")
 }
 
-/// `AddServerSource`: source `source` of plugin `plugin`, in `order`, nothing listed yet.
 pub fn add(plugin: &str, source: &str, order: i64) {
     REGISTRY.with_borrow_mut(|r| r.add(plugin, source, order));
     crate::plugin_host::bump();
 }
 
-/// `ServerSource.SetEntries`.
 pub fn set_entries(plugin: &str, source: &str, entries: Vec<ServerEntry>, ready: bool) {
     let save = REGISTRY.with_borrow_mut(|r| r.set_entries(plugin, source, entries, ready, load_stored));
     if let Some(value) = save {
@@ -59,46 +55,34 @@ pub fn set_entries(plugin: &str, source: &str, entries: Vec<ServerEntry>, ready:
     crate::plugin_host::bump();
 }
 
-/// Every listed server as `(plugin, source order, record)`: a plugin with a complete list lists
-/// its sources' servers; one without lists what it has so far, else its last launch's, stopped.
 pub fn all() -> Vec<(String, i64, ServerRec)> {
     REGISTRY.with_borrow_mut(|r| r.all(load_stored))
 }
 
-/// Keys (`<plugin>:<id>`) of servers whose source may still list them: those of sources whose
-/// list isn't complete keep what the host knows about them.
 pub fn pending_sources() -> Vec<(String, String)> {
     REGISTRY.with_borrow(Registry::pending_sources)
 }
 
-/// A hash of every source's list and display order, for `Servers.Changed` and Home sync.
 pub fn version() -> u64 {
     REGISTRY.with_borrow(Registry::version)
 }
 
-/// `ServerSource.Withdraw`: forgets source `source` of plugin `plugin` and what it listed.
 pub fn withdraw(plugin: &str, source: &str) {
     REGISTRY.with_borrow_mut(|r| r.withdraw(plugin, source));
     crate::plugin_host::bump();
 }
 
-/// Forgets what plugin `plugin`'s sources listed; its last complete list stays, stopped.
 pub fn forget(plugin: &str) {
     REGISTRY.with_borrow_mut(|r| r.forget(plugin));
     crate::plugin_host::bump();
 }
 
-/// Whether plugin `plugin`'s servers were listed at the last run, so their rows show before it starts.
 pub fn remembers(plugin: &str) -> bool {
     REGISTRY.with_borrow_mut(|r| r.remembers(plugin, load_stored))
 }
 
-/// What a source function's task answers with: true when it returned/resolved to `true`.
 pub type Settle = Box<dyn FnOnce(bool)>;
 
-/// Runs source function `name` (`connect`, `reconnect`, `remove`) of the source that lists
-/// server `key` with its entry's id, as a task: a window half's, else the app half's. `settle`
-/// hears what it returned once it has (an error is false). False when the source has none.
 pub fn call(app: &mut App, key: &str, name: &str, settle: Option<Settle>, tx: &mut Tx) -> bool {
     let Some((plugin, rec)) = all().into_iter().find(|(plugin, _, r)| format!("{plugin}:{}", r.id) == key).map(|(p, _, r)| (p, r)) else { return false };
     let window = app.plugins.running().find_map(|(i, pl)| (pl.manifest.id == plugin).then(|| source_fn(&pl.half, &rec.source, name).map(|f| (i, f))).flatten());
@@ -122,7 +106,6 @@ pub fn call(app: &mut App, key: &str, name: &str, settle: Option<Settle>, tx: &m
     !ran.is_empty()
 }
 
-/// Spawns `f(id)`; with `settle`, catches throws and awaits Promises, telling it what came back.
 fn run(script: &Script, f: &JsFn, id: &str, settle: Option<Settle>, tx: &mut Tx) {
     let Some(settle) = settle else {
         script.spawn_fn(f, &[Data::String(id.to_owned())], Some(tx)).ok();

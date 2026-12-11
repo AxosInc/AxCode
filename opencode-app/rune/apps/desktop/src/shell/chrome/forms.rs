@@ -1,4 +1,3 @@
-//! Answering open permission requests and structured forms (`Pending`).
 
 use opencode_kit::model::Pending;
 use rune::TextEdit;
@@ -8,10 +7,6 @@ use crate::App;
 use crate::question::reply::Action;
 
 impl App {
-    /// The open requests in a session's family (a subagent's question shows on its root), followed
-    /// by location-matching global forms (`sessionID == "global"`, e.g. MCP elicitations;
-    /// `packages/app/src/session/requests/model.ts:121-141`,
-    /// `packages/client/src/solid/data.ts:2310`).
     pub fn pending_for(&self, id: &str) -> Vec<&Pending> {
         let root = self.root_of(id);
         let dir = self.session(id).map(|s| s.directory.as_str()).filter(|d| !d.is_empty());
@@ -35,7 +30,6 @@ impl App {
     }
 
     pub(crate) fn add_pending(&mut self, p: Pending) -> bool {
-        // An answered permission: a re-read before the server drops it doesn't bring it back.
         if self.kernel.slots.get(&crate::permission::PERMISSION_SENT).replied(p.id()) {
             return false;
         }
@@ -62,7 +56,6 @@ impl App {
         self.kernel.slots.get_mut(&crate::question::QUESTION).typed_mut(form, key)
     }
 
-    /// The answer to send, or None while a required field is empty.
     pub fn form_answer(&self, id: &str) -> Option<Value> {
         let Some(Pending::Form { fields, .. }) = self.pending.iter().find(|p| p.id() == id) else {
             return None;

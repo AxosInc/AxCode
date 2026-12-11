@@ -1,5 +1,3 @@
-//! Customize sessions menu for New navigation's Sessions sidebar
-//! (`packages/app/src/shell/navigation/customize-menu.tsx`, `opencode#67793`).
 
 use opencode_feature_settings::new_navigation::{GroupBy, NavigationSettings, RowDetails};
 use opencode_i18n::t;
@@ -137,7 +135,6 @@ fn handle_pick(s: &mut App, picked: &str, tx: &mut Tx) {
     }
 }
 
-/// Sliders icon button opening the Customize sessions menu, with active filter count badge.
 pub fn button(s: &App, p: &Pal, projects: Vec<NavProject>, servers: Vec<NavServer>) -> El {
     let active = super::state(s).filters.active_count();
     let open = s.popup.open_at(ANCHOR);

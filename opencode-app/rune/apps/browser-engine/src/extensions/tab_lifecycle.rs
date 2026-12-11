@@ -1,10 +1,8 @@
-//! Per-tab lifecycle helpers for `ExtensionHost` (`Live`, `Frozen`, `Discarded`, `audible`).
 
 use serde_json::json;
 
 use super::ExtensionHost;
 
-/// Explicit lifecycle phase for an extension-visible tab (zero illegal combinations).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum ExtTabLifecycle {
     #[default]
@@ -53,8 +51,6 @@ impl ExtensionHost {
         tab.loading = false;
         tab.active = false;
         tab.audible = false;
-        // Keep `ext_tab_ids` intact while Discarded so extensions see a stable tab ID across
-        // `tabs.onUpdated`, `tabs.{get,update,remove}`, and `tabs.onRemoved`; cleared on wake.
         if !tab.agent_driven {
             let tab_clone = tab.clone();
             self.emit_tab_updated(&tab_clone, json!({ "discarded": true }), false);

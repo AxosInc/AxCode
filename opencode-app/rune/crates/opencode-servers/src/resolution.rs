@@ -1,37 +1,23 @@
-//! One routed session's resolution against its server (`session/resolution-machine.ts`, ported
-//! transition for transition), and what the route shows given the server's health
-//! ([`route_view`]): a cached session stays on screen while its server is away; an uncached one
-//! on an unreachable server explains itself after 30 s instead of waiting blank.
-//!
-//! `attempt` fences a metadata sync and the timeout to the target they started for: it advances
-//! when the target changes, a pending session starts or settles, a reconnect retries an
-//! unresolved target, or the route unmounts. A timeout keeps the attempt, as the request it gave
-//! up on may still answer.
 
 use opencode_kit::servers::key::ServerKey;
 use rune::machine::{Attempt, Effects};
 
 use crate::health::{Health, ProbeResult};
 
-/// `SESSION_RESOLUTION_TIMEOUT_MS` (`resolution-machine.ts:5-6`).
 pub const SESSION_RESOLUTION_TIMEOUT_MS: u64 = 30_000;
 
-/// A routed session: its id on the server whose store resolves it (`SessionTarget`, `:8-12`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Target {
     pub server: ServerKey,
     pub session_id: String,
 }
 
-/// A metadata sync's failure, classified by the caller (`isSessionNotFoundError`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum SyncError {
     NotFound,
     Other(String),
 }
 
-/// `SessionResolutionState` (`:14-35`). `S` is the session's metadata, `P` the tab promotion
-/// that still owns a new session's creation (`Preparing`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum State<S, P> {
     Idle { attempt: Attempt },
@@ -43,8 +29,6 @@ pub enum State<S, P> {
     Error { target: Target, error: String, attempt: Attempt },
 }
 
-/// What a newly routed or settled target finds: the cached session, and whether the server is
-/// connected and its data needs a refresh.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Found<S> {
     pub cached: Option<S>,
@@ -72,7 +56,6 @@ pub enum Effect {
     TimerClear,
 }
 
-/// What the routed session shows (`SessionRouteView`, `:82-91`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum View<S, P> {
     Idle,
@@ -122,7 +105,6 @@ impl<S, P> Default for State<S, P> {
     }
 }
 
-/// `transitionSessionResolution` (`resolution-machine.ts:103-149`).
 pub fn step<S: Clone + PartialEq, P: Clone + PartialEq>(state: &mut State<S, P>, event: Event<S, P>) -> Effects<Effect> {
     match event {
         Event::Disposed => released(state),
@@ -137,7 +119,6 @@ pub fn step<S: Clone + PartialEq, P: Clone + PartialEq>(state: &mut State<S, P>,
                 None => opened(state, target, attempt, found),
             }
         }
-        // Same attempt: the metadata request in flight may answer late, and still decides (`:111-116`).
         Event::ResolveTimedOut { attempt } => match state {
             State::Resolving { target, attempt: a } if *a == attempt => {
                 let target = target.clone();
@@ -154,8 +135,6 @@ pub fn step<S: Clone + PartialEq, P: Clone + PartialEq>(state: &mut State<S, P>,
         Event::CacheChanged { target, .. } | Event::Connected { target, .. } | Event::SyncSettled { target, .. } | Event::SyncFailed { target, .. }
             if state.target() != Some(&target) || matches!(state, State::Preparing { .. }) =>
         {
-            // The tab promotion owns a preparing session: neither its early cache entry nor a
-            // reconnect starts loading before the promotion settles (`:122-124`).
             Effects::none()
         }
         Event::CacheChanged { session, .. } => cache_changed(state, session),
@@ -177,8 +156,6 @@ pub fn step<S: Clone + PartialEq, P: Clone + PartialEq>(state: &mut State<S, P>,
     }
 }
 
-/// Only the sync started for the current attempt answers a target still resolving, or that timed
-/// out waiting for it: once the cache holds the session it is authoritative (`:130-134`).
 fn answerable<S, P>(state: &State<S, P>, attempt: Attempt) -> Option<Target> {
     match state {
         State::Resolving { target, attempt: a } | State::Unreachable { target, attempt: a } if *a == attempt => Some(target.clone()),
@@ -186,11 +163,9 @@ fn answerable<S, P>(state: &State<S, P>, attempt: Attempt) -> Option<Target> {
     }
 }
 
-/// `sessionRouteView` (`:151-179`).
 pub fn route_view<S: Clone, P: Clone>(state: &State<S, P>, health: Option<&Health>) -> View<S, P> {
     let Some(target) = state.target() else { return View::Idle };
     let session_id = target.session_id.clone();
-    // A server the app can't talk to wins over everything, a session still being created included.
     if health == Some(&Health::Incompatible) {
         return View::Incompatible { session_id };
     }
@@ -201,18 +176,15 @@ pub fn route_view<S: Clone, P: Clone>(state: &State<S, P>, health: Option<&Healt
         State::Error { error, .. } => return View::Error { session_id, error: error.clone() },
         _ => {}
     }
-    // Nothing is cached, and a server waiting for sign-in can't resolve it until the user signs in.
     if matches!(health, Some(Health::Auth | Health::Probe(ProbeResult::Unauthorized))) {
         return View::SignedOut { session_id };
     }
-    // Nothing is cached, and an unreachable, stopped or silent server never resolves it.
     if matches!(state, State::Unreachable { .. }) || matches!(health, Some(Health::Probe(ProbeResult::Unreachable) | Health::Stopped)) {
         return View::Unreachable { session_id };
     }
     View::Resolving { session_id }
 }
 
-/// `viewedSessionID` (`:194-197`): only a shown session is the one the user looks at.
 pub fn viewed_session<S, P>(view: &View<S, P>) -> Option<&str> {
     match view {
         View::Ready { session_id, .. } => Some(session_id),
@@ -220,7 +192,6 @@ pub fn viewed_session<S, P>(view: &View<S, P>) -> Option<&str> {
     }
 }
 
-/// `pendingChanged` (`:221-240`).
 fn pending_changed<S: Clone + PartialEq, P: Clone + PartialEq>(state: &mut State<S, P>, target: Target, pending: Option<P>, found: Found<S>) -> Effects<Effect> {
     let attempt = Attempt(state.attempt().0 + 1);
     match pending {
@@ -230,14 +201,11 @@ fn pending_changed<S: Clone + PartialEq, P: Clone + PartialEq>(state: &mut State
             }
             changed(state, State::Preparing { target, pending, attempt }, Effects::none())
         }
-        // The promotion settled: the created session is usually cached, so it shows at once.
         None if matches!(state, State::Preparing { .. }) => opened(state, target, attempt, found),
         None => Effects::none(),
     }
 }
 
-/// `opened` (`:242-255`): independent reads start before the view, including when metadata is
-/// cached but the transcript never loaded.
 fn opened<S: Clone + PartialEq, P: Clone + PartialEq>(state: &mut State<S, P>, target: Target, attempt: Attempt, found: Found<S>) -> Effects<Effect> {
     let fx = if found.connected { syncs(&target, attempt, found.cached.is_none() || found.refresh) } else { Effects::none() };
     match found.cached {
@@ -246,7 +214,6 @@ fn opened<S: Clone + PartialEq, P: Clone + PartialEq>(state: &mut State<S, P>, t
     }
 }
 
-/// `cacheChanged` (`:257-271`): losing a resolved session from the cache means it was deleted.
 fn cache_changed<S: Clone + PartialEq, P: Clone + PartialEq>(state: &mut State<S, P>, session: Option<S>) -> Effects<Effect> {
     let (Some(target), attempt) = (state.target().cloned(), state.attempt()) else { return Effects::none() };
     match session {
@@ -257,8 +224,6 @@ fn cache_changed<S: Clone + PartialEq, P: Clone + PartialEq>(state: &mut State<S
     }
 }
 
-/// `reconnected` (`:273-284`): a resolved session keeps its content while it refreshes; any other
-/// target retries from scratch.
 fn reconnected<S: Clone + PartialEq, P: Clone + PartialEq>(state: &mut State<S, P>, refresh: bool) -> Effects<Effect> {
     let Some(target) = state.target().cloned() else { return Effects::none() };
     if matches!(state, State::Ready { .. }) {
@@ -269,7 +234,6 @@ fn reconnected<S: Clone + PartialEq, P: Clone + PartialEq>(state: &mut State<S, 
     changed(state, State::Resolving { target, attempt }, fx)
 }
 
-/// `released` (`:286-290`).
 fn released<S, P>(state: &mut State<S, P>) -> Effects<Effect> {
     if matches!(state, State::Idle { .. }) {
         return Effects::none();
@@ -278,7 +242,6 @@ fn released<S, P>(state: &mut State<S, P>) -> Effects<Effect> {
     changed(state, State::Idle { attempt }, Effects::none())
 }
 
-/// The timeline owns transcript errors, so only metadata reports back (`syncs`, `:292-304`).
 fn syncs(target: &Target, attempt: Attempt, metadata: bool) -> Effects<Effect> {
     if !metadata {
         return Effects::one(Effect::SyncTranscript(target.clone()));
@@ -286,8 +249,6 @@ fn syncs(target: &Target, attempt: Attempt, metadata: bool) -> Effects<Effect> {
     Effects::two(Effect::SyncTranscript(target.clone()), Effect::SyncMetadata { target: target.clone(), attempt })
 }
 
-/// Owns the timeout: every entry into `Resolving` starts it for the new attempt, and every exit
-/// clears it (`changed`, `:310-326`).
 fn changed<S, P>(state: &mut State<S, P>, next: State<S, P>, mut fx: Effects<Effect>) -> Effects<Effect> {
     let was_resolving = matches!(state, State::Resolving { .. });
     if let State::Resolving { attempt, .. } = &next {

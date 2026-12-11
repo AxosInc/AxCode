@@ -1,8 +1,3 @@
-//! Pure plugin server source state machine, record types, and inventory JSON serialization.
-//!
-//! Each source is one explicit machine ([`Source`]): `Pending` until its first complete list,
-//! then `Listed`; a list that isn't complete yet keeps what the host knows about servers it
-//! leaves out, and withdrawing a source forgets its servers.
 
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
@@ -10,30 +5,22 @@ use std::hash::{Hash, Hasher};
 use opencode_plugin_spec::{ServerEntry, ServerState};
 use serde_json::{Value, json};
 
-/// One server a server source listed.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ServerRec {
     pub source: String,
     pub id: String,
     pub name: String,
-    /// Its kind's badge (`WSL`, `SSH`).
     pub label: String,
     pub state: ServerState,
     pub url: String,
     pub password: String,
-    /// It joins the app's servers rather than only showing in Settings.
     pub listed: bool,
-    /// Its plugin keeps it reachable (an SSH tunnel): a check of its new address shows the
-    /// connecting spinner (`ServerEntry.managed`).
     pub managed: bool,
 }
 
-/// One source's state.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Source {
-    /// Added; its list (maybe partial) isn't complete yet.
     Pending { entries: Vec<ServerRec> },
-    /// Its list is complete: servers it leaves out are gone.
     Listed { entries: Vec<ServerRec> },
 }
 
@@ -46,7 +33,6 @@ impl Source {
         match event {
             Event::Set { entries, ready: true } => Source::Listed { entries },
             Event::Set { entries, ready: false } => match self {
-                // A listed source that lists again partially keeps its servers listed.
                 Source::Listed { .. } => Source::Listed { entries },
                 Source::Pending { .. } => Source::Pending { entries },
             },
@@ -71,16 +57,12 @@ struct Sourced {
     state: Source,
 }
 
-/// A plugin's last complete list, as saved (`Inventories`): `{ order, servers: [{ id, name,
-/// label?, listed? }] }`, each server's source too, which Desktop's one source per plugin
-/// doesn't need.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Inventory {
     pub order: i64,
     pub servers: Vec<ServerRec>,
 }
 
-/// Process-wide registry of plugin server sources and remembered inventories.
 #[derive(Default)]
 pub struct Registry {
     sources: Vec<Sourced>,
@@ -88,7 +70,6 @@ pub struct Registry {
 }
 
 impl Registry {
-    /// `AddServerSource`: source `source` of plugin `plugin`, in `order`, nothing listed yet.
     pub fn add(&mut self, plugin: &str, source: &str, order: i64) {
         match self.sources.iter_mut().find(|s| s.plugin == plugin && s.id == source) {
             Some(s) => s.order = order,
@@ -96,8 +77,6 @@ impl Registry {
         }
     }
 
-    /// `ServerSource:SetEntries`. Returns `Some(json)` when the remembered inventory changed and
-    /// should be persisted by the host.
     pub fn set_entries(&mut self, plugin: &str, source: &str, entries: Vec<ServerEntry>, ready: bool, load_known: impl FnOnce() -> Option<Value>) -> Option<Value> {
         let recs: Vec<ServerRec> = entries
             .into_iter()
@@ -125,8 +104,6 @@ impl Registry {
         self.remember(plugin, load_known)
     }
 
-    /// Every listed server as `(plugin, source order, record)`: a plugin with a complete list lists
-    /// its sources' servers; one without lists what it has so far, else its last launch's, stopped.
     pub fn all(&mut self, load_known: impl FnOnce() -> Option<Value>) -> Vec<(String, i64, ServerRec)> {
         let live: Vec<(String, i64, ServerRec)> = self.sources.iter().flat_map(|s| s.state.entries().iter().map(|r| (s.plugin.clone(), s.order, r.clone()))).collect();
         let listing: Vec<String> = self.sources.iter().filter(|s| s.state.complete() || !s.state.entries().is_empty()).map(|s| s.plugin.clone()).collect();
@@ -139,29 +116,24 @@ impl Registry {
         live.into_iter().chain(remembered).collect()
     }
 
-    /// `(plugin, source)` pairs whose list isn't complete yet.
     pub fn pending_sources(&self) -> Vec<(String, String)> {
         self.sources.iter().filter(|s| !s.state.complete()).map(|s| (s.plugin.clone(), s.id.clone())).collect()
     }
 
-    /// A hash of every source's list and display order, for `Servers.Changed` and Home sync.
     pub fn version(&self) -> u64 {
         let mut h = std::hash::DefaultHasher::new();
         self.sources.iter().for_each(|s| (&s.plugin, &s.id, s.order, &s.state).hash(&mut h));
         h.finish()
     }
 
-    /// `ServerSource:Withdraw`: forgets source `source` of plugin `plugin` and what it listed.
     pub fn withdraw(&mut self, plugin: &str, source: &str) {
         self.sources.retain(|s| !(s.plugin == plugin && s.id == source));
     }
 
-    /// Forgets what plugin `plugin`'s sources listed; its last complete list stays, stopped.
     pub fn forget(&mut self, plugin: &str) {
         self.sources.retain(|x| x.plugin != plugin);
     }
 
-    /// Whether plugin `plugin`'s servers were listed at the last run.
     pub fn remembers(&mut self, plugin: &str, load_known: impl FnOnce() -> Option<Value>) -> bool {
         self.ensure_known(load_known).get(plugin).is_some_and(|inv| !inv.servers.is_empty())
     }
@@ -188,7 +160,6 @@ impl Registry {
     }
 }
 
-/// Parses Desktop's global `plugin.servers` JSON (`plugin/servers.tsx`).
 pub fn parse_inventory(v: Value) -> BTreeMap<String, Inventory> {
     let text = |v: &Value| v.as_str().map(str::to_owned);
     v.as_object()
@@ -218,7 +189,6 @@ pub fn parse_inventory(v: Value) -> BTreeMap<String, Inventory> {
         .collect()
 }
 
-/// Serializes remembered inventories into Desktop's `plugin.servers` JSON format.
 pub fn serialize_inventory(known: &BTreeMap<String, Inventory>) -> Value {
     let value: serde_json::Map<String, Value> = known
         .iter()

@@ -1,24 +1,14 @@
-//! A subagent steered by later calls: each call that names the same child gets its own window
-//! of the child's work. A call's window opens when the call began and closes when the child next
-//! ended, or when the next call to it began, whichever came first; a call cut short by the next
-//! is Steered.
 
 use opencode_kit::model::{self, Message, Part, ToolStatus};
 
 use super::{AgentRowsHost, Run, State, answer, step_of, steps_in, steps_of};
 
-/// Where one call's share of its child's work begins, and whether a later call followed it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Window {
-    /// When the call began, when known.
     pub from: Option<i64>,
-    /// When the next call to the same child began (`Some(None)` when that isn't known), or None
-    /// for the newest call.
     pub next: Option<Option<i64>>,
 }
 
-/// When each `subagent` or `task` call in `parent` that names `child` began, in order, by
-/// tool part id.
 pub fn calls_to<'a>(host: &'a dyn AgentRowsHost, parent: &str, child: &str) -> Vec<(&'a str, Option<i64>)> {
     let mut out = Vec::new();
     for m in host.transcript(parent).map_or(&[][..], |t| &t.messages[..]) {
@@ -36,7 +26,6 @@ pub fn calls_to<'a>(host: &'a dyn AgentRowsHost, parent: &str, child: &str) -> V
     out
 }
 
-/// Call `call`'s window of `child`'s work, or None when it is the child's only call.
 pub fn window(host: &dyn AgentRowsHost, parent: &str, call: &str, child: &str) -> Option<Window> {
     let calls = calls_to(host, parent, child);
     if calls.len() < 2 {
@@ -48,8 +37,6 @@ pub fn window(host: &dyn AgentRowsHost, parent: &str, call: &str, child: &str) -
     Some(Window { from, next: calls.get(k + 1).map(|c| c.1) })
 }
 
-/// The run of a call a later one followed: done or failed when the child ended before the
-/// next call began, else Steered, its clock stopped there.
 pub fn earlier_run(host: &dyn AgentRowsHost, child: &str, w: &Window, next: &Option<i64>, status: &ToolStatus) -> Run {
     let to = *next;
     let inside = |t: i64| w.from.is_none_or(|f| t >= f) && to.is_none_or(|n| t < n);
@@ -74,8 +61,6 @@ pub fn earlier_run(host: &dyn AgentRowsHost, child: &str, w: &Window, next: &Opt
     Run { state, steps, taken, ms, result, error: None }
 }
 
-/// When the child's transcript shows it finished between `from` and `to`: its last step
-/// there answered in words and called nothing.
 fn finished(host: &dyn AgentRowsHost, child: &str, from: Option<i64>, to: Option<i64>) -> Option<(i64, bool)> {
     let last = steps_of(host, child, from, to).next()?;
     let answered = last.parts.iter().any(|p| matches!(p, Part::Text { text } if !text.trim().is_empty()));

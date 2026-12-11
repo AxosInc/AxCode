@@ -1,6 +1,3 @@
-//! Wire types, constants, identifiers, and SSE control frame decoder for the OpenCode
-//! `experimental.browser` v4 RPC protocol (`packages/plugin-browser/src/rpc.ts`,
-//! `packages/gui-plugins/src/browser/pane-machine.ts`).
 
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
@@ -8,59 +5,40 @@ use serde_json::Value;
 
 use crate::wire_error::WireError;
 
-/// RPC identifier registered by `@axcode/plugin-browser`.
 pub const RPC_ID: &str = "experimental.browser";
 
-/// SSE event type emitted by `@axcode/plugin-browser` for attachment handshakes, commands, and cancellations.
 pub const CONTROL_EVENT: &str = "rpc.experimental.browser.control";
 
-/// Protocol version spoken by this client (`Browser.Control` `version: 4`).
 pub const PROTOCOL_VERSION: u32 = 4;
 
-/// Capability advertised in `attached.capabilities` when binary multiplexed WebSocket streaming is enabled
-/// (`packages/plugin-browser/src/tunnel-host.ts:7`).
 pub const STREAM_CAPABILITY: &str = "tunnel.ws.v1";
 
-/// Fixed experimental WebSocket upgrade path (`packages/plugin-browser/src/tunnel-host.ts:8`).
 pub const BROWSER_TUNNEL_PATH: &str = "/api/experimental/browser/tunnel";
 
-/// Binary stream protocol version (`packages/plugin-browser/src/stream-wire.ts:3`).
 pub const STREAM_PROTOCOL_VERSION: u8 = 1;
 
-/// WebSocket close code when the browser attachment is closed normally (`tunnel-host.ts:9`).
 pub const CLOSE_ATTACHMENT_CLOSED: u16 = 4001;
 
-/// WebSocket close code when another desktop window replaced this attachment (`tunnel-host.ts:10`).
 pub const CLOSE_ATTACHMENT_REPLACED: u16 = 4002;
 
-/// Maximum combined bytes for upload/download/capture transfers (`Browser.MAX_FILE_BYTES`, 5 MiB).
 pub const MAX_FILE_BYTES: usize = 5 * 1024 * 1024;
 
-/// Maximum bytes per `tunnel.read` / `tunnel.write` frame (`Browser.TUNNEL_CHUNK_BYTES`, 64 KiB).
 pub const TUNNEL_CHUNK_BYTES: usize = 64 * 1024;
 
-/// Maximum text length for snapshot/console/URL wire fields (`Browser.MAX_TEXT`).
 pub const MAX_TEXT: usize = 100_000;
 
-/// Maximum duration for a `wait` action (`Browser.MAX_WAIT_MS`, 30 s).
 pub const MAX_WAIT_MS: u64 = 30_000;
 
-/// Maximum time a prompt waits for built-in gates before sending anyway (`PROMPT_GATE_TIMEOUT_MS`, 1 s).
 pub const PROMPT_GATE_TIMEOUT_MS: u64 = 1_000;
 
-/// Maximum time an attachment waits for the server's `attached` SSE handshake (`REGISTER_TIMEOUT_MS`, 15 s).
 pub const REGISTER_TIMEOUT_MS: u64 = 15_000;
 
-/// Base reconnect backoff after attachment failure (`RETRY_BASE_MS`, 1 s).
 pub const RETRY_BASE_MS: u64 = 1_000;
 
-/// Maximum reconnect backoff (`RETRY_MAX_MS`, 30 s).
 pub const RETRY_MAX_MS: u64 = 30_000;
 
-/// Maximum concurrent server-side TCP tunnels per attachment (`BrowserTunnelMachine.MAX_TUNNELS`).
 pub const MAX_TUNNELS: usize = 64;
 
-/// Failure codes acted on by the server (`Browser.FailureCode` in `packages/plugin-browser/src/rpc.ts:12-23`).
 pub mod failure_code {
     pub const CONDITION_UNMET: &str = "condition_unmet";
     pub const DOCUMENT_CHANGED: &str = "document_changed";
@@ -85,8 +63,6 @@ fn fill_random(out: &mut [u8]) {
     }
 }
 
-/// Cryptographically random lowercase hex bytes (`bytes * 2` hex chars). Fails closed if the
-/// OS CSPRNG (`getrandom::fill`) fails — never falls back to a non-cryptographic hash.
 pub fn try_random_hex(bytes: usize) -> Result<String, String> {
     let mut buf = vec![0u8; bytes];
     getrandom::fill(&mut buf)
@@ -98,7 +74,6 @@ pub fn try_random_hex(bytes: usize) -> Result<String, String> {
     Ok(out)
 }
 
-/// Cryptographically random RFC 4122 version-4 UUID (`xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx`).
 pub fn uuid_v4() -> String {
     let mut b = [0u8; 16];
     fill_random(&mut b);
@@ -110,22 +85,18 @@ pub fn uuid_v4() -> String {
     )
 }
 
-/// Allocates a wire-valid browser tab ID (`^tab_[a-f0-9-]{36}$`).
 pub fn new_tab_id() -> String {
     format!("tab_{}", uuid_v4())
 }
 
-/// Allocates a wire-valid browser file ID (`^file_[a-f0-9-]{36}$`).
 pub fn new_file_id() -> String {
     format!("file_{}", uuid_v4())
 }
 
-/// Allocates a random attachment connection ID.
 pub fn new_connection_id() -> String {
     uuid_v4()
 }
 
-/// Allocates `n` cryptographically random bytes encoded as lowercase hex.
 pub fn random_hex(bytes: usize) -> String {
     let mut buf = vec![0u8; bytes];
     fill_random(&mut buf);
@@ -136,19 +107,16 @@ pub fn random_hex(bytes: usize) -> String {
     out
 }
 
-/// Whether `id` matches `Browser.TabID` (`^tab_[a-f0-9-]{36}$`).
 pub fn is_valid_tab_id(id: &str) -> bool {
     let Some(rest) = id.strip_prefix("tab_") else { return false };
     rest.len() == 36 && rest.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f' | b'-'))
 }
 
-/// Whether `id` matches `Browser.FileID` (`^file_[a-f0-9-]{36}$`).
 pub fn is_valid_file_id(id: &str) -> bool {
     let Some(rest) = id.strip_prefix("file_") else { return false };
     rest.len() == 36 && rest.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f' | b'-'))
 }
 
-/// Normalizes `@e12` or `e12` into canonical `e12` if valid (`^@?e[1-9][0-9]*$`).
 pub fn normalize_ref(raw: &str) -> Option<String> {
     let stripped = raw.strip_prefix('@').unwrap_or(raw);
     let digits = stripped.strip_prefix('e')?;
@@ -159,7 +127,6 @@ pub fn normalize_ref(raw: &str) -> Option<String> {
     Some(stripped.to_owned())
 }
 
-/// Server location query parameters required on every `/api/rpc/experimental.browser/*` call.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct LocationRef {
     pub directory: String,
@@ -172,7 +139,6 @@ impl LocationRef {
     }
 }
 
-/// One browser tab in the wire inventory (`Browser.Tab`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tab {
     pub id: String,
@@ -188,7 +154,6 @@ pub struct Tab {
     pub generation: u64,
 }
 
-/// Session browser inventory sent via `experimental.browser/state` (`Browser.State`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BrowserState {
     pub tabs: Vec<Tab>,
@@ -196,7 +161,6 @@ pub struct BrowserState {
     pub focused_tab_id: Option<String>,
 }
 
-/// File transferred between desktop and server (`Browser.File`, base64-encoded bytes <= 5 MiB).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WireFile {
     pub id: String,
@@ -234,8 +198,6 @@ impl WireFile {
         Ok(bytes)
     }
 
-    /// Validates that a batch of wire files respects both the 8-file count cap and the combined
-    /// 5 MiB transfer limit before decoding.
     pub fn validate_batch(files: &[Self]) -> Result<(), String> {
         if files.len() > 8 {
             return Err("Too many files in transfer (maximum 8).".into());
@@ -256,14 +218,12 @@ impl WireFile {
     }
 }
 
-/// Target metadata returned for `inspect: true` authorization probes (`Browser.Target`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TargetMeta {
     pub resources: Vec<String>,
     pub key: String,
 }
 
-/// Command fetched from `experimental.browser/command` (`Browser.Command`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Command {
     pub action: Value,
@@ -291,14 +251,12 @@ impl Command {
     }
 }
 
-/// Success payload sent inside `Outcome::Success` (`Browser.Result`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ResultPayload {
     pub value: Value,
     pub files: Vec<WireFile>,
 }
 
-/// Result reported via `experimental.browser/result` (`Browser.Outcome`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Outcome {
@@ -324,8 +282,6 @@ impl Outcome {
     }
 }
 
-/// Decoded SSE `rpc.experimental.browser.control` frame for one `connectionID`
-/// (`pane-machine.ts:65-73, 167-182`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ControlFrame {
     Foreign,
@@ -336,7 +292,6 @@ pub enum ControlFrame {
     Unrecognized { control_type: Option<String> },
 }
 
-/// Decodes an SSE `rpc.experimental.browser.control` payload against `connection_id`.
 pub fn decode_control(connection_id: &str, data: &Value) -> ControlFrame {
     if data.get("connectionID").and_then(Value::as_str) != Some(connection_id) {
         return ControlFrame::Foreign;
@@ -372,7 +327,6 @@ pub fn decode_control(connection_id: &str, data: &Value) -> ControlFrame {
     }
 }
 
-/// Validated remote TCP destination passed to `tunnel.open` (`Browser.TunnelTarget`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TunnelTarget {
     pub host: String,
@@ -395,15 +349,12 @@ impl TunnelTarget {
     }
 }
 
-/// One chunk returned by `tunnel.read` (`Browser.TunnelRead`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TunnelRead {
     pub data: Vec<u8>,
     pub eof: bool,
 }
 
-/// Short-lived single-use upgrade ticket returned by `experimental.browser/tunnel.ticket`
-/// (`packages/plugin-browser/src/rpc.ts` `TunnelTicket`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TunnelTicket {
     pub ticket: String,
@@ -412,8 +363,6 @@ pub struct TunnelTicket {
     pub path: String,
 }
 
-/// Explicit non-downgrading failure kind when upgrading or maintaining a binary stream tunnel
-/// (`packages/gui-plugins/src/browser/tunnel-client.ts:18`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TunnelUpgradeFailureKind {
     Auth,
@@ -424,8 +373,6 @@ pub enum TunnelUpgradeFailureKind {
     Transport,
 }
 
-/// Explicit non-downgrading failure raised when a server advertises `tunnel.ws.v1` and the
-/// ticket or WebSocket upgrade fails (`tunnel-client.ts:24-34`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TunnelUpgradeError {
     pub kind: TunnelUpgradeFailureKind,
@@ -451,7 +398,6 @@ impl std::fmt::Display for TunnelUpgradeError {
 
 impl std::error::Error for TunnelUpgradeError {}
 
-/// Terminal closure details of one multiplexed binary WebSocket (`stream-mux.ts:43-47`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MuxCloseInfo {
     pub code: u16,
@@ -459,7 +405,6 @@ pub struct MuxCloseInfo {
     pub replaced: bool,
 }
 
-/// Terminal outcome of one held `experimental.browser/attach` call (`pane-machine.ts:62`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AttachOutcome {
     Closed,
@@ -470,7 +415,6 @@ pub enum AttachOutcome {
     Transport(String),
 }
 
-/// Typed error for one `experimental.browser/*` RPC call.
 #[derive(Clone, Debug)]
 pub enum RpcCallError {
     Unavailable(String),

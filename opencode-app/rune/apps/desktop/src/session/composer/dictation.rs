@@ -1,8 +1,3 @@
-//! Desktop host adapter for `opencode-feature-dictation` (`features/dictation`).
-//!
-//! Hex voice dictation drives a local desktop process via `hex-client` and a filesystem watcher,
-//! neither of which exists in a browser; on `wasm32` the feature crate is omitted and the host
-//! hooks are no-ops.
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use opencode_feature_dictation::*;
@@ -20,7 +15,6 @@ use crate::App;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) static DICTATION: Slot<Dictation> = Slot::new();
 
-/// Whether a Hex dictation session is currently active (always `false` on `wasm32`).
 pub(crate) fn is_active(s: &App) -> bool {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -89,8 +83,6 @@ impl DictationHost for App {
     }
 
     fn is_dictate_bind(&self, ev: &KeyEvent, tx: &Tx) -> bool {
-        // The browser's device toolbar takes the chord in the channels its plugin offers it in
-        // (`App.Channel` dev or local, which every unnamed channel such as `pr-625` maps to).
         if !self.dictation().active() && !matches!(crate::updater::build_channel(), "stable" | "prod" | "latest" | "beta") {
             let field = self.plugins.editors.borrow().iter().any(|((p, _), e)| p == "browser" && e.focused);
             if self.focused_browser_pane(field).is_some() {
@@ -123,7 +115,6 @@ impl DictationHost for App {
     }
 }
 
-/// Kernel feature registration for Hex voice dictation.
 #[cfg(not(target_arch = "wasm32"))]
 pub struct DictationFeature;
 
@@ -135,8 +126,6 @@ impl Feature<App> for DictationFeature {
 
     fn register(&self, builder: &mut KernelBuilder<App>) {
         builder.register_slot(&DICTATION);
-        // Precaution: dictation can call `App::submit`, mutating `route`/`tabs`/`sessions`/`projects`
-        // read by `projects.home` and `project_switcher.poll`.
         builder
             .schedule(crate::tick::stage::INGEST_SERVERS, "dictation.poll", |s, now, tx| {
                 poll(s, now, tx)
@@ -147,7 +136,6 @@ impl Feature<App> for DictationFeature {
 
 #[cfg(not(target_arch = "wasm32"))]
 mod stories {
-    //! The storybook's "Composer › Dictation", on the fake Hex.
 
     use super::{Dictation, Heard, Problem, cancel, start, stop};
     use crate::App;
@@ -227,8 +215,6 @@ mod stories {
         },
     ];
 
-    /// A draft with the caret after it, then the loop iOS shows: the stop while it listens, the
-    /// spinner while the words come, the words at the caret.
     fn story_open(s: &mut App, tx: &mut rune::Play<App>) {
         *s.kernel.slots.get_mut(&super::DICTATION) = Dictation::fake();
         *s.composer = rune::TextEdit::new("Looks right. Before you merge,");

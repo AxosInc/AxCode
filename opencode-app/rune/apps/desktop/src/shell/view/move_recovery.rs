@@ -1,7 +1,3 @@
-//! Session details' recovery dialog (`WorkspaceMoveDialog`): the new worktree a move made is
-//! ready, but the session didn't move into it. Keep it, delete it, or move the session again.
-//! What it does follows Desktop's `workspace-move-machine.ts`: every move and delete carries an
-//! attempt, so a late answer can't reach a dialog opened since.
 
 use opencode_i18n::t;
 use rune::machine::{Attempt, Seq};
@@ -13,49 +9,35 @@ use crate::jobs::Apply;
 use crate::palette::{Pal, kit};
 use crate::widgets::{self, BODY, button};
 
-/// Overlay identifier for [`opencode_kernel::OverlayStack`] and [`opencode_kernel::OverlayDispatcher`].
 pub const OVERLAY_ID: &str = "dialog.move_recovery";
 
-/// `dialog-title`: 15 on 20 at 530.
 const TITLE: TextStyle = TextStyle::new(15.0, 530.0).lh(20.0).tracking(-0.13);
-/// `error-details-text`: the code face at 12 on 18.
 const ERROR: TextStyle = TextStyle::new(12.0, 400.0).mono().lh(18.0);
 
-/// Why the session didn't move, or why deleting its worktree failed (`WorkspaceMoveFailure`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Reason {
     Failed(String),
     TimedOut,
-    /// The session started running, so moving it would pull its checkout away mid-run.
     Running,
 }
 
-/// The dialog a retry or delete runs from (`RecoveryDialog`).
 #[derive(Clone, Debug, PartialEq)]
 enum Dialog {
-    /// It keeps showing `reason` until the action settles.
     Open { attempt: Attempt, reason: Reason },
-    /// Closed while the action kept running; a late failure toasts instead.
     Dismissed,
 }
 
-/// The new worktree's part of Desktop's `WorkspaceMoveState` (`workspace-move-machine.ts`): the
-/// session moving into it, the dialog offering to retry or delete it, and the delete. Once
-/// nothing is left to do, the app holds none (`idle`).
 #[derive(Clone, Debug, PartialEq)]
 enum State {
-    /// `dialog` is the one a retry runs from; none for the first move.
     Moving { attempt: Attempt, dialog: Option<Dialog> },
     Recovering { dialog: Attempt, reason: Reason },
     Removing { attempt: Attempt, dialog: Dialog },
 }
 
-/// The worktree a move made, the session bound for it, and where that stands.
 pub struct Recovery {
     session: String,
     project: String,
     directory: String,
-    /// The last attempt handed to a move, delete or dialog.
     issued: Seq,
     state: State,
 }
@@ -63,36 +45,28 @@ pub struct Recovery {
 #[derive(Clone, Debug, PartialEq)]
 enum Event {
     MoveSucceeded { attempt: Attempt },
-    /// A failure, a timeout, or `move.blocked` (`Reason::Running`).
     MoveFailed { attempt: Attempt, reason: Reason },
     Retry { attempt: Attempt, running: bool },
     Remove { attempt: Attempt },
     RemoveSucceeded { attempt: Attempt },
     RemoveFailed { attempt: Attempt, reason: Reason },
-    /// Keep worktree, Esc, the close cross or a press outside.
     Dismissed { attempt: Attempt },
 }
 
 #[derive(Clone, Debug, PartialEq)]
 enum Effect {
-    /// Moves the session into the worktree, unless it started running (`run-move`).
     Move { attempt: Attempt },
-    /// Force-removes the worktree (`run-remove`).
     Remove { attempt: Attempt },
-    /// Reports a failure no dialog shows.
     Toast { remove: bool, reason: Reason },
-    /// The delete went through: the project's worktrees are listed again.
     Removed,
 }
 
-/// `transitionWorkspaceMove`, for the worktree it made. `None` is `idle`.
 fn step(r: &mut Recovery, event: Event) -> (bool, Vec<Effect>) {
     let idle = |effects| (false, effects);
     match (&mut r.state, event) {
         (State::Moving { attempt, .. }, Event::MoveSucceeded { attempt: due }) if *attempt == due => idle(vec![]),
         (State::Moving { attempt, dialog }, Event::MoveFailed { attempt: due, reason }) if *attempt == due => match dialog.take() {
             Some(Dialog::Dismissed) => idle(vec![Effect::Toast { remove: false, reason }]),
-            // A retry from the open dialog shows its failure in place.
             Some(Dialog::Open { attempt, .. }) => {
                 r.state = State::Recovering { dialog: attempt, reason };
                 (true, vec![])
@@ -103,7 +77,6 @@ fn step(r: &mut Recovery, event: Event) -> (bool, Vec<Effect>) {
             }
         },
         (State::Moving { dialog: Some(dialog), .. } | State::Removing { dialog, .. }, Event::Dismissed { attempt: due }) if open_attempt(dialog) == Some(due) => {
-            // The action keeps running; a late failure toasts instead of opening the dialog again.
             *dialog = Dialog::Dismissed;
             (true, vec![])
         }
@@ -137,8 +110,6 @@ fn open_attempt(dialog: &Dialog) -> Option<Attempt> {
     }
 }
 
-/// Moves session `sid` into the new worktree `directory` of `project`, unless it started running
-/// while the worktree was made (`worktree.created`); either failure opens the dialog.
 pub(super) fn move_into(s: &mut App, sid: String, project: String, directory: String) {
     let was_open = s.location.recovery.as_ref().and_then(dialog).is_some();
     let running = s.busy(&sid);
@@ -157,7 +128,6 @@ pub(super) fn move_into(s: &mut App, sid: String, project: String, directory: St
     }
 }
 
-/// Feeds `event` to the open recovery, and runs what it asks for.
 fn recovery_step(s: &mut App, event: Event) {
     let was_open = s.location.recovery.as_ref().and_then(dialog).is_some();
     let Some(r) = s.location.recovery.as_mut() else { return };
@@ -185,14 +155,12 @@ fn recovery_step(s: &mut App, event: Event) {
     run(s, effects);
 }
 
-/// Starts the moves and deletes `effects` ask for; each answers with its attempt.
 fn run(s: &mut App, effects: Vec<Effect>) {
     let Some(r) = s.location.recovery.as_ref() else { return };
     let (session, project, dir) = (r.session.clone(), r.project.clone(), r.directory.clone());
     for effect in effects {
         match effect {
             Effect::Move { attempt } => {
-                // The session started running before the move left (`move.blocked`).
                 if s.busy(&session) {
                     recovery_step(s, Event::MoveFailed { attempt, reason: Reason::Running });
                     continue;
@@ -229,13 +197,10 @@ fn run(s: &mut App, effects: Vec<Effect>) {
     }
 }
 
-/// The server's error as a failure; the client's own timeout (30 s for a move, two minutes for
-/// a delete, Desktop's `op.timed-out`) as one that took too long.
 fn failure(e: opencode_kit::wire_error::WireError) -> Reason {
     use opencode_kit::wire_error::WireKind;
     match e.kind {
         WireKind::TimedOut => Reason::TimedOut,
-        // The server's own words when it gave them, else what the client knows.
         WireKind::Status { message: Some(m), .. } => Reason::Failed(m),
         kind => Reason::Failed(kind.to_string()),
     }
@@ -249,7 +214,6 @@ fn reason_text(reason: &Reason) -> String {
     }
 }
 
-/// The open dialog's attempt, while it shows.
 fn dialog(r: &Recovery) -> Option<Attempt> {
     match &r.state {
         State::Recovering { dialog, .. } => Some(*dialog),
@@ -258,15 +222,12 @@ fn dialog(r: &Recovery) -> Option<Attempt> {
     }
 }
 
-/// Keep worktree, Esc, the close cross or a press outside: the worktree stays, and so does the
-/// session. A retry or delete still running toasts if it fails.
 pub(crate) fn keep(s: &mut App, tx: &mut Tx) {
     let Some(attempt) = s.location.recovery.as_ref().and_then(dialog) else { return };
     tx.instant();
     recovery_step(s, Event::Dismissed { attempt });
 }
 
-/// Retry: moves the session into the worktree again, unless it's running or busy.
 fn retry(s: &mut App, tx: &mut Tx) {
     let Some(r) = s.location.recovery.as_ref() else { return };
     let State::Recovering { dialog, .. } = r.state else { return };
@@ -275,8 +236,6 @@ fn retry(s: &mut App, tx: &mut Tx) {
     recovery_step(s, Event::Retry { attempt: dialog, running });
 }
 
-/// Delete worktree: removes it on the server, forced, as the project's start command may have
-/// left untracked files in the new checkout.
 fn remove(s: &mut App, tx: &mut Tx) {
     let Some(State::Recovering { dialog, .. }) = s.location.recovery.as_ref().map(|r| &r.state) else { return };
     let attempt = *dialog;
@@ -284,7 +243,6 @@ fn remove(s: &mut App, tx: &mut Tx) {
     recovery_step(s, Event::Remove { attempt });
 }
 
-/// Esc keeps the worktree; Enter retries.
 pub fn key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.location.recovery.as_ref().and_then(dialog).is_none() {
         return false;
@@ -296,11 +254,8 @@ pub fn key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     true
 }
-/// The dialog over the scrim (`Dialog fit`): its title and what happened, then Keep worktree,
-/// Delete worktree and Retry, below the server's error when it gave one.
 pub fn view(s: &App, p: &Pal, cx: &rune::Cx<App>) -> Vec<El> {
     let Some(r) = &s.location.recovery else { return vec![] };
-    // `workspaceDialogView`: the latest failure, kept while a retry or delete runs.
     let (reason, retrying, removing) = match &r.state {
         State::Recovering { reason, .. } => (reason, false, false),
         State::Moving { dialog: Some(Dialog::Open { reason, .. }), .. } => (reason, true, false),
@@ -349,9 +304,7 @@ pub fn view(s: &App, p: &Pal, cx: &rune::Cx<App>) -> Vec<El> {
         .child(delete.build(kit(p)).key("move-recovery-delete"))
         .child(again.build(kit(p)).key("move-recovery-retry"));
     let body = match error {
-        // `ErrorDetails`: the error in a selectable block above the actions.
         Some(e) => col().key("move-recovery-error").w_full().gap(12.0).px(16.0).pb(16.0)
-            // `error-details-text`: a plain `overflow: auto` box's bar (`error-details.css:12-14`).
             .child(session_view::scroller::scroller("move-recovery-error-text").build::<App>(
                 p,
                 col().w_full().max_h(240.0).py(8.0).px(12.0).radius(6.0).fill(p.layer3),

@@ -1,5 +1,3 @@
-//! Sign-in steps: API key entry, OAuth code entry, browser OAuth wait (with optional redirect
-//! URL paste), and server-side command execution output.
 
 use opencode_ui::focus::FocusExt;
 use rune::{El, TextStyle, Tx, col, el, icon, row, spacer, text};
@@ -13,11 +11,9 @@ use crate::ui::{self, BODY, BODY_MED, LABEL};
 use crate::{AuthHost, ConnectHost};
 
 const MONO: TextStyle = TextStyle::new(12.0, 440.0).mono().lh(18.0);
-/// The older field's value in code type, and its label (`text-field.css`).
 const FIELD: TextStyle = TextStyle::new(14.0, 440.0).mono().lh(21.0);
 const FIELD_LABEL: TextStyle = TextStyle::new(13.0, 530.0).lh(18.0);
 
-/// The entry error under the API key or code field.
 fn entry_error(c: &Conn, code: bool) -> Option<String> {
     match c {
         Conn::Entering(_, _, Some(conn::EntryError::Rejected(m))) => Some(m.clone()),
@@ -53,8 +49,6 @@ fn toggle_paste(host: &mut dyn ConnectHost, locked: bool, shown: bool, tx: &mut 
     }
 }
 
-/// The code to check against the browser: the URL's `user_code`, or the device code after a colon
-/// (`providers/connect/dialog.tsx:518-525`: prose instructions without `:` are not a code).
 pub(super) fn confirmation_code(c: &Conn) -> Option<String> {
     let auth = conn::authorization(c)?;
     let user = auth
@@ -84,10 +78,6 @@ fn open_browser<H: ConnectHost + 'static>(p: &Pal) -> El {
         .key("connect-open-browser")
 }
 
-/// The older `TextField` read-only and copyable, in code type (`components/text-field.css` with
-/// `font-mono`): an `input-base` box in a 1 px `border-base` border that takes its room, the
-/// value 12 pt in, Copy at its end; its visible `label` above (when shown), `aria_label` for
-/// screen readers when no visible label is shown, and optional `description` below.
 pub(super) fn copy_field<H: ConnectHost + 'static>(
     p: &Pal,
     key: &str,
@@ -141,7 +131,6 @@ fn build_copy_field_layout(
         .fill(fill)
         .border(1.0, p.border)
         .border_layout()
-        // A value wider than the box runs past its end, clipped, as an input's does.
         .child(
             row()
                 .h(32.0)
@@ -163,7 +152,6 @@ fn build_copy_field_layout(
         .children(description.map(|d| text(d.to_owned()).font(BODY).color(p.muted).wrap()))
 }
 
-/// A labelled secret field, its error and Continue (`ApiAuthView`, `ConsoleKeyView`, `OAuthCodeView`).
 #[allow(clippy::too_many_arguments)]
 fn entry_form<H: ConnectHost + 'static>(
     s: &H,
@@ -233,8 +221,6 @@ pub(super) fn key<H: ConnectHost + 'static>(s: &H, p: &Pal) -> El {
         ))
 }
 
-/// OpenCode API key step (`ConsoleKeyView` in `packages/app/src/providers/connect/dialog.tsx:1025-1071`,
-/// `opencode#66850`): links to OpenCode Console and offers a ghost button back to account sign-in.
 pub(super) fn console_key<H: ConnectHost + 'static>(s: &H, p: &Pal, sign_in: Option<usize>) -> El {
     let c = current(s);
     let submitting = conn::submitting(c);
@@ -332,7 +318,6 @@ pub(super) fn browser<H: ConnectHost + 'static>(s: &H, p: &Pal) -> El {
                 _ => (true, true, None),
             };
             let toggle = opencode_i18n::t!("provider.connect.oauth.paste.toggle");
-            // `border-y border-v2-border-border-muted` (`dialog.tsx:1068`, `#63829`).
             let mut block = col()
                 .w_full()
                 .child(el().w_full().h(0.5).fill(p.border_muted))
@@ -407,7 +392,6 @@ pub(super) fn command<H: ConnectHost + 'static>(s: &H, p: &Pal) -> El {
     };
     let mut e = col().key("connect-command").px(8.0).gap(16.0);
     if !output.is_empty() {
-        // `max-h-60 overflow-auto`: a plain box's bar (`providers/connect/dialog.tsx:751`).
         let viewport = col().w_full().max_h(240.0).px(12.0).py(8.0).radius(6.0).fill(p.layer3);
         e = e.child(
             opencode_ui::scroller::scroller("connect-command-output")

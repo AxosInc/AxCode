@@ -1,7 +1,3 @@
-//! The one-time prompt before a plugin from outside the app first runs (one from
-//! `plugins-override/` or `<data>/plugins/`). Its OK is for the plugin's files as they are: their
-//! SHA-256 is remembered, and a changed plugin asks again. Built-ins and `--plugin-dir` don't ask.
-//! What the user chose is the plugin's record in the app's database (`super::boot::save_record`).
 
 use rune::{El, TextStyle, Tx, col, el, row, spacer, text};
 
@@ -10,7 +6,6 @@ use crate::palette::Pal;
 use crate::plugin_host::{Life, Trust, TrustEvent, step_trust};
 use crate::view::{UI, UI_MED};
 
-/// The plugin whose prompt shows now: the first waiting one the user hasn't put off.
 fn shown(app: &App) -> Option<usize> {
     app.plugins.list.iter().position(|p| matches!(p.life, Life::AwaitingTrust) && matches!(p.trust, Trust::Unknown { .. }))
 }
@@ -54,7 +49,6 @@ pub fn dialog(s: &App, p: &Pal, cx: &rune::Cx<App>) -> Vec<El> {
                 .child(button("plugin-trust-later", "Not now", p.text, None).on_press_tx(move |s: &mut App, tx: &mut Tx| answer(s, &later, TrustEvent::Later, tx)))
                 .child(button("plugin-trust-enable", "Enable", p.on_fill, Some(p.bg_accent)).on_press_tx(move |s: &mut App, tx: &mut Tx| answer(s, &ok, TrustEvent::Accept, tx))),
         );
-    // No Desktop counterpart: a confirmation, so the normal size.
     let card = crate::widgets::sized(card, crate::widgets::DialogSize::Normal, crate::widgets::Fit::Content, crate::widgets::dialog_window(cx, *s.zoom));
     vec![
         el().key("plugin-trust-scrim").absolute(0.0, 0.0).w_full().h_full().fill(p.dim),

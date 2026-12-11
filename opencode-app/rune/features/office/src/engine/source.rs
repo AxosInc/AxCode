@@ -1,6 +1,3 @@
-//! Where a new office engine comes from and which engines this build accepts: the two inputs a
-//! release sets, [`SOURCE`] and [`TRUST`], and the release this platform picks from the source's
-//! index. Mirrors `crates/browser-pane/src/source.rs`.
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::io::Read;
@@ -15,21 +12,14 @@ use serde_json::Value;
 #[cfg(not(target_arch = "wasm32"))]
 use super::installer::{Distrust, Fault, OFFICE_ENGINE_REVISION, TRUST_MARKER, Version};
 
-/// Maximum accepted archive byte size (512 MiB).
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const MAX_ARCHIVE_BYTES: u64 = 512 * 1024 * 1024;
 
-/// The index's URL: `https://`, `http://` (loopback only, unless the trust rule is a publisher or
-/// hashes), or `file:`. Set when the app is built (`OPENCODE_OFFICE_ENGINE_SOURCE`).
 pub const SOURCE: &str = match option_env!("OPENCODE_OFFICE_ENGINE_SOURCE") {
     Some(s) => s,
     None => DEV_SOURCE,
 };
 
-/// Which archives install (`OPENCODE_OFFICE_ENGINE_TRUST`, set when the app is built):
-/// - `publisher:<name>`: every program and library in it is signed by `<name>`.
-/// - `sha256:<hex>[,<hex>...]`: the archive is one of these.
-/// - `local`: whatever a loopback or `file:` source lists, checked against size and SHA-256.
 pub const TRUST: &str = match option_env!("OPENCODE_OFFICE_ENGINE_TRUST") {
     Some(t) => t,
     None => DEV_TRUST,
@@ -68,7 +58,6 @@ const DEV_SOURCE: &str = "";
 #[cfg(not(any(windows, target_os = "macos", all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))))]
 const DEV_TRUST: &str = "";
 
-/// This platform's target in the release index.
 const TARGET: &str = if cfg!(all(windows, target_arch = "aarch64")) {
     "windows-arm64"
 } else if cfg!(windows) {
@@ -112,13 +101,11 @@ fn inputs() -> (String, String) {
     )
 }
 
-/// Whether this build has both a source and a trust rule to download an office engine.
 pub fn configured() -> bool {
     let (source, trust) = inputs();
     TARGET != "unsupported" && !source.trim().is_empty() && !trust.trim().is_empty()
 }
 
-/// The configured source URL (for diagnostics and `--office-check`).
 pub fn source_url() -> String {
     inputs().0
 }
@@ -157,8 +144,6 @@ pub(crate) fn latest() -> Result<Release, Fault> {
         return Err(Fault::Untrusted(Distrust::Rule));
     }
     let resolved = resolve(source, url);
-    // Never let a remote HTTP/HTTPS index redirect an archive download to a local file:/UNC or
-    // loopback URL, and enforce the same scheme/locality rule on the resolved archive URL.
     if (resolved.starts_with("file:") && !source.starts_with("file:")) || (!is_local(source) && is_local(&resolved)) {
         return Err(Fault::Untrusted(Distrust::Rule));
     }

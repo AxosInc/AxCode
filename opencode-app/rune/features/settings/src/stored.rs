@@ -1,10 +1,3 @@
-//! Where the preferences are kept: what Desktop has too in Desktop's `settings.v3` shape
-//! (`packages/app/src/settings/model.tsx`, the `opencode.global.dat` namespace) and the language
-//! in Desktop's `language` (`runtime/i18n/language.tsx`), so a profile seeded from Desktop, and
-//! Desktop's plugins reading `settings.v3`, see the same values; the rest, Rune's own, under
-//! `rune.settings`. `Settings::{to_json, from_json}` stay the one flat form in memory; this
-//! translates it. Fields of `settings.v3` the app doesn't know (`general.releaseNotes`,
-//! `sessionSummary`, …) are kept as they are.
 
 use opencode_platform::storage;
 use serde_json::{Map, Value, json};
@@ -17,7 +10,6 @@ const V3: &str = "settings.v3";
 const RUNE: &str = "rune.settings";
 const LANGUAGE: &str = "language";
 
-/// The flat keys kept in `settings.v3`, and where: (flat key, v3 section, v3 key).
 const SHARED: [(&str, &str, &str); 28] = [
     ("showAgentPicker", "general", "showCustomAgents"),
     ("tabGroups", "general", "tabGroups"),
@@ -49,8 +41,6 @@ const SHARED: [(&str, &str, &str); 28] = [
     ("permissions.projects", "permissions", "autoApproveProjects"),
 ];
 
-/// The preferences, from memory (the boot packet before the first frame). A profile from before
-/// the split keeps everything under `rune.settings`: it's split on this read, once.
 pub fn load() -> Settings {
     let rune = storage::read_json(GLOBAL, RUNE).filter(Value::is_object);
     let v3 = storage::read_json(GLOBAL, V3).filter(Value::is_object);
@@ -67,7 +57,6 @@ pub fn load() -> Settings {
     settings
 }
 
-/// Written behind; an unchanged set writes nothing.
 pub fn save(settings: &Settings) {
     let all = settings.to_json();
     let mut rune = all.as_object().cloned().unwrap_or_default();
@@ -78,7 +67,6 @@ pub fn save(settings: &Settings) {
             let target = if section.is_empty() { &mut *v3 } else { object(v3, section) };
             target.insert(key.to_owned(), value);
         }
-        // Desktop's required fields that the app doesn't set: its defaults.
         object(v3, "appearance").entry("fontSize").or_insert(json!(14));
     });
     if let Some(Value::Object(p)) = rune.get("permissions")
@@ -93,7 +81,6 @@ pub fn save(settings: &Settings) {
     storage::write_json(GLOBAL, RUNE, &Value::Object(rune));
 }
 
-/// The flat form from the split rows.
 fn flat(mut rune: Value, v3: Option<&Value>, language: Option<&Value>) -> Value {
     let Some(map) = rune.as_object_mut() else { return rune };
     if let Some(v3) = v3 {
@@ -104,7 +91,6 @@ fn flat(mut rune: Value, v3: Option<&Value>, language: Option<&Value>) -> Value 
                 Some((outer, inner)) => {
                     object(map, outer).insert(inner.to_owned(), value.clone());
                 }
-                // Desktop's "" is its default font: the flat form's default is no name.
                 None if matches!(flat, "uiFont" | "codeFont") && value.as_str() == Some("") => {}
                 None => {
                     map.insert(flat.to_owned(), value.clone());
@@ -118,7 +104,6 @@ fn flat(mut rune: Value, v3: Option<&Value>, language: Option<&Value>) -> Value 
     rune
 }
 
-/// A flat key's value, taken out of `rune` (`a.b` reaches into `a`).
 fn take(rune: &mut Map<String, Value>, flat: &str) -> Option<Value> {
     match flat.split_once('.') {
         Some((outer, inner)) => rune.get_mut(outer)?.as_object_mut()?.remove(inner),
@@ -126,7 +111,6 @@ fn take(rune: &mut Map<String, Value>, flat: &str) -> Option<Value> {
     }
 }
 
-/// The value as Desktop keeps it: its default fonts are "".
 fn shared_value(flat: &str, value: Value) -> Value {
     let default = match flat {
         "uiFont" => UI_FONTS[0].name,
@@ -136,7 +120,6 @@ fn shared_value(flat: &str, value: Value) -> Value {
     if value.as_str() == Some(default) { json!("") } else { value }
 }
 
-/// `map[key]` as an object, made one when it isn't.
 fn object<'a>(map: &'a mut Map<String, Value>, key: &str) -> &'a mut Map<String, Value> {
     let slot = map.entry(key.to_owned()).or_insert_with(|| json!({}));
     if !slot.is_object() {

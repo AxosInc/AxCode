@@ -1,6 +1,3 @@
-//! Regions a wheel passes over that aren't the timeline: a reply ending in a
-//! code block, or a table, wider than the timeline (it scrolls sideways), and the `/` command list
-//! long enough to scroll. `--scene scroll-wide-code`, `scroll-wide-table`, `scroll-commands`.
 
 use opencode_kit::model::{Assistant, Message, Part};
 use rune::{TextEdit, Tx};
@@ -8,7 +5,6 @@ use serde_json::json;
 
 use crate::App;
 
-/// A question, then a reply ending in a code block (`table` false) or a table wider than the timeline.
 fn add_wide(app: &mut App, sid: &str, table: bool) {
     let Some(t) = app.transcripts.get_mut(sid) else { return };
     let code = (1..=14)
@@ -41,7 +37,6 @@ rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
             add_wide(s, &id, true);
         }
     }),
-    // The Customize sidebar closed and peeking over the session: its list is raised over the timeline.
     ("scroll-sidebar-peek", |s| {
         crate::open_scene(s);
         s.finish_stream();

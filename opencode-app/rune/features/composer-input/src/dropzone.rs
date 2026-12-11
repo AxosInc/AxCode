@@ -1,8 +1,3 @@
-//! Desktop's drop overlay (`composer/dropzone.tsx`) over the page while a file drag is over it:
-//! the page frosts under a 1.5 pt blur that fades out toward the edges, then a wash, faint
-//! diagonal stripes fading out from the centre, an upload badge, and a label for what the
-//! selected model reads (images, PDFs, both or neither), as `attach_path` sends them. It fades in
-//! and out over Desktop's 200 ms ease-out cubic, at once under Reduce Motion.
 
 use std::path::{Path, PathBuf};
 
@@ -12,41 +7,29 @@ use session_view::palette::{Elevate as _, Pal};
 
 pub use session_view::pickers::AttachmentInput;
 
-/// `backdrop-blur-[1.5px]`.
 const BLUR: f32 = 1.5;
 const LABEL: TextStyle = TextStyle::new(15.0, 530.0).lh(24.0);
 
-/// `duration-200 ease-[cubic-bezier(0.215,0.61,0.355,1)]`.
 pub fn fade() -> Curve {
     Curve::tween(0.2, Easing::cubic(0.215, 0.61, 0.355, 1.0))
 }
 
-/// The page's file drag, Desktop's `drag` half of the composer machine (`ComposerInteractionState`
-/// `drag: "idle" | "active"`, `suggestions/machine.ts`) with the overlay's presence
-/// (`createAnimatedPresence`, `runtime/presence-machine.ts`): files that just landed keep the
-/// overlay up through the instant commit that attaches them, and once the drag has gone the
-/// overlay stays for its 200 ms exit, its label as it was.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Dropzone {
     #[default]
     Idle,
-    /// A file drag is over the page (`drag.enter`).
     Over,
     Landed,
-    /// The drag left or the drop settled: the content slides 4 pt down as it fades, until `due`.
     Leaving { due: Due, input: AttachmentInput },
 }
 
-/// When the exit ends, in the window clock's milliseconds (so the state stays `Eq`).
 pub type Due = u64;
 
 impl Dropzone {
-    /// The overlay shows (`data-visible`).
     pub fn shown(self) -> bool {
         matches!(self, Dropzone::Over | Dropzone::Landed)
     }
 
-    /// The overlay is on the page, showing or leaving (`presence.present()`).
     pub fn present(self) -> bool {
         self != Dropzone::Idle
     }
@@ -54,41 +37,27 @@ impl Dropzone {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
-    /// The drag came over the page (`drag.enter`).
     Enter,
-    /// The drag left (`drag.leave`) with the model reading `input`, at `now`.
     Leave { now: f64, input: AttachmentInput },
     Dropped,
-    /// The frame after a drop (`drag.leave`).
     Settled { now: f64, input: AttachmentInput },
-    /// The window clock reached `now`.
     Tick { now: f64 },
 }
 
-/// What the overlay's change asks of the frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Effect {
-    /// The overlay fades in.
     Fade,
-    /// The overlay fades out, its exit ending at the time given (`linger`).
     FadeUntil(f64),
-    /// The change lands at once: the chips a drop attached under the overlay, or the exit's end.
     Instant,
 }
 
-/// Object-safe host boundary for file drag-and-drop overlay transitions and rendering.
 pub trait DropzoneHost: opencode_kernel::AppEnv {
-    /// Current dropzone state (must not dirty `Tracked` cells).
     fn dropzone(&self) -> Dropzone;
-    /// Mutable access to the dropzone state.
     fn dropzone_mut(&mut self) -> &mut Dropzone;
-    /// What the selected model reads natively besides text (images, PDFs).
     fn attachment_input(&self) -> AttachmentInput;
-    /// Attaches one dropped file path to the composer.
     fn attach_path(&mut self, path: &Path);
 }
 
-/// `duration-200`.
 const EXIT: f64 = 0.2;
 
 pub fn step(state: &mut Dropzone, event: Event) -> Option<Effect> {
@@ -130,8 +99,6 @@ pub fn hover(host: &mut dyn DropzoneHost, over: bool, tx: &mut Tx) {
     apply(step(host.dropzone_mut(), event), tx);
 }
 
-/// The drop's hover ends in the same commit, which lands the chips at once; the overlay keeps
-/// showing through it and fades from [`poll`].
 pub fn drop(host: &mut dyn DropzoneHost, paths: &[PathBuf], tx: &mut Tx) {
     apply(step(host.dropzone_mut(), Event::Dropped), tx);
     for p in paths {
@@ -141,7 +108,6 @@ pub fn drop(host: &mut dyn DropzoneHost, paths: &[PathBuf], tx: &mut Tx) {
 
 pub fn poll(host: &mut dyn DropzoneHost, tx: &mut Tx) -> bool {
     let zone = host.dropzone();
-    // Only a landed drop and a fade out hear the clock: at rest the composer isn't written.
     if !matches!(zone, Dropzone::Landed | Dropzone::Leaving { .. }) {
         return false;
     }
@@ -153,7 +119,6 @@ pub fn poll(host: &mut dyn DropzoneHost, tx: &mut Tx) -> bool {
     apply(step(host.dropzone_mut(), event), tx)
 }
 
-/// The overlay's words for what the model reads (`dropzone.tsx:15-23`).
 pub fn label(input: AttachmentInput) -> &'static str {
     match (input.image, input.pdf) {
         (false, false) => opencode_i18n::t!("ui.promptInput.dropFiles"),
@@ -172,9 +137,6 @@ pub fn overlay(host: &dyn DropzoneHost, p: &Pal, size: (f32, f32)) -> El {
     layer(p, size, zone, label(input), host.reduced_motion())
 }
 
-/// The overlay's layer over a `w`x`h` page: always there, inert, and empty while hidden; its
-/// contents stay while it fades out, the badge and label sliding 4 pt down as they go
-/// (`data-[visible=false]:translate-y-1 opacity-0`).
 pub fn layer(p: &Pal, (w, h): (f32, f32), zone: Dropzone, label: &str, reduced: bool) -> El {
     let shown = zone.shown();
     let curve = || if reduced { Anim::INSTANT } else { fade().into() };
@@ -189,18 +151,15 @@ pub fn layer(p: &Pal, (w, h): (f32, f32), zone: Dropzone, label: &str, reduced: 
     if !zone.present() || w <= 0.0 || h <= 0.0 {
         return layer;
     }
-    // Held until the layer has faded (its opacity does the fading).
     let hold = Transition::identity().springs(SpringPair::new(Spring::new(0.3, 0.0), Spring::new(0.3, 0.0)));
     let (wash, stripe, card) = if p.dark { (0.06, 0.14, p.layer1) } else { (0.04, 0.07, p.bg_base) };
     let badge = el()
         .size(40.0, 40.0)
         .radius(20.0)
         .fill(card)
-        // `shadow-[var(--v2-elevation-floating)]` (`dropzone.tsx:66`).
         .elevate(p.floating)
         .center()
         .child(icon(&ic::ARROW_UP, 20.0).color(p.icon_muted));
-    // Desktop's mask: 0→1 over the outer 25% across and 28% down, the two multiplied.
     let frost = el()
         .key("drop-frost")
         .absolute(0.0, 0.0)
@@ -235,9 +194,6 @@ pub fn layer(p: &Pal, (w, h): (f32, f32), zone: Dropzone, label: &str, reduced: 
     layer.child(frost).child(content)
 }
 
-/// `repeating-linear-gradient(135deg, …12px, ink 12px 24px)` across the session column,
-/// masked by Desktop's horizontal fade (12%–88%) and centred ellipse (59%×40%: full, 0.72 at
-/// 58%, gone at the rim). Each stripe is cut into short quads that take the mask at their centre.
 fn stripes(w: f32, h: f32, ink: Color) -> rune::Shape {
     const PERIOD: f32 = 24.0;
     const STEP: f32 = 12.0;

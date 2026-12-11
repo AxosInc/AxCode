@@ -1,6 +1,3 @@
-//! Header › Narrow window: the session header over the composer at four widths, from the
-//! narrowest panel a window can leave up to a roomy one, so what drops and folds shows side by
-//! side (p263). S gives the header the closed sidebar's room; A shows the agent's picker.
 
 use super::*;
 use crate::stories::{Story, Trigger, replay, stage};

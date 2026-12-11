@@ -1,5 +1,3 @@
-//! High-throughput Rune terminal grid renderer (`120 fps`, per-row `RowId` `memo` + `GlyphCache`,
-//! box-drawing vector shapes, selection, interactive scrollback scrollbar, and phase-locked cursor).
 
 mod cell;
 mod edge;
@@ -26,20 +24,14 @@ use self::rows::{build_rows, cell_fg_color};
 use crate::mount::TextDrag;
 use crate::{HoverLink, TERM_FONT, TERM_SIZE, TerminalSurfaceHost, TerminalTab, find, input, links};
 
-/// The terminal's pane, which owns its keys while the screen in it has focus.
 pub const VIEWPORT_KEY: &str = "terminal-viewport";
-/// The terminal's screen (`rune::grid`): its Tab stop, the text a reader reads, and the key that
-/// tells the terminal it has the keyboard.
 pub const SCREEN_KEY: &str = "terminal-rows";
 
-/// Desktop's panel strip (`--tabs-bar-height`).
 pub const BAR_H: f32 = 48.0;
-/// The terminal's inset in Desktop's panel (`px-[14px] py-3`).
 pub const PAD_X: f32 = 14.0;
 pub const PAD_Y: f32 = 12.0;
 pub(super) const SCROLLBAR_W: f32 = 8.0;
 
-/// Desktop's `terminal` icon (`packages/ui/src/icons/catalog.ts:76-78`): 16x16 prompt in a box.
 pub static TERMINAL_ICON: rune::Icon = rune::Icon {
     name: "terminal-tab",
     view: 16.0,
@@ -53,8 +45,6 @@ thread_local! {
 }
 
 thread_local! {
-    /// Settings › Appearance › Terminal Font's installed family, before the default face, as a
-    /// family list; `None` for one of the knob's faces.
     static CUSTOM: Cell<Option<&'static str>> = const { Cell::new(None) };
 }
 
@@ -65,8 +55,6 @@ fn css_family(name: &str) -> String {
     format!("\"{}\"", name.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-/// Puts installed family `name` (empty for none) before the terminal's default face. Each
-/// distinct name is kept for the app's life, as a text style names its family.
 pub fn set_custom_font(name: &str) {
     thread_local! {
         static KEPT: RefCell<HashMap<String, &'static str>> = RefCell::new(HashMap::new());
@@ -83,14 +71,11 @@ pub fn set_custom_font(name: &str) {
 
 pub fn terminal_font_style(knobs: &Knobs) -> (u8, TextStyle) {
     let custom = CUSTOM.get();
-    // A typed family measures apart from the knob's faces.
     let choice = if custom.is_some() { 200 } else { knobs.get(&TERM_FONT).round() as u8 };
     let size = knobs.get(&TERM_SIZE).clamp(10.0, 22.0);
-    // ghostty-web's cell: the face's ascent and descent, 18 px at Desktop's 14 px.
     let lh = (size * 1.3).round();
     let family = match choice {
         _ if custom.is_some() => Family::Named(custom.unwrap_or_default()),
-        // By name, so the code font (the mono slot) doesn't change the terminal's.
         1 => Family::Named("IBM Plex Mono, OpenMono, OpenMono Icons"),
         2 => Family::SystemMono,
         3 => Family::Named("OpenMono, OpenMono Icons"),
@@ -98,7 +83,6 @@ pub fn terminal_font_style(knobs: &Knobs) -> (u8, TextStyle) {
     };
     let mut st = TextStyle::new(size, 400.0).lh(lh);
     st.family = family;
-    // Disable ligatures/contextual alternates that could shift cell widths on grid runs.
     st.features = "'calt' 0, 'liga' 0";
     (choice, st)
 }
@@ -107,24 +91,17 @@ pub fn cell_metrics(choice: u8, style: TextStyle) -> (f32, f32) {
     cell_metrics_at(choice, style, 1.0)
 }
 
-/// The cell at `scale` device pixels a point, as ghostty-web measures it (`renderer.ts`
-/// `measureFont`): the advance of "M" and the face's ascent plus descent, each rounded to whole
-/// device pixels, so the grid stays integral. At 14 pt on a 1x screen JetBrains Mono's 8.4 pt
-/// advance makes an 8 pt cell, 8.67 at 1.5x.
 pub fn cell_metrics_at(choice: u8, style: TextStyle, scale: f32) -> (f32, f32) {
     let (cw, ch, _) = measure(choice, style, scale);
     (cw, ch)
 }
 
-/// The spacing that sets the face's glyphs one cell apart: the cell less the face's advance.
 pub fn cell_tracking(choice: u8, style: TextStyle, scale: f32) -> f32 {
     let (cw, _, advance) = measure(choice, style, scale);
     cw - advance
 }
 
 fn measure(choice: u8, style: TextStyle, scale: f32) -> (f32, f32, f32) {
-    // A font switch (Settings › Appearance) can change what a style's family resolves to.
-    // A typed family measures apart from the knob's faces and from another typed family.
     let family = match style.family {
         Family::Named(list) => list.as_ptr() as u64,
         _ => 0,
@@ -139,8 +116,6 @@ fn measure(choice: u8, style: TextStyle, scale: f32) -> (f32, f32, f32) {
         let advance = rune::text::advance("MMMMMMMMMM", style) / 10.0;
         let advance = if advance > 1.0 { advance } else { (style.size * 0.6).max(6.0) };
         let cw = (advance * scale).round().max(1.0) / scale;
-        // OpenMono's font box (hhea 965 up, 220 down at 1000 UPM, `opencode#64797`), each side
-        // rounded as the canvas reports it; another face keeps its line height.
         let ch = if choice == 3 {
             let px = style.size * scale;
             ((px * 0.965).round() + (px * 0.22).round()).max(1.0) / scale
@@ -153,9 +128,6 @@ fn measure(choice: u8, style: TextStyle, scale: f32) -> (f32, f32, f32) {
     })
 }
 
-/// A terminal's view in its pane (Desktop's `TerminalPanel`): the selected terminal `tab_id` (the
-/// workspace's active one without it) inset 14 by 12, or the notice while the session's terminals
-/// load or failed to. Its tab lives in the side region's shared strip.
 #[allow(clippy::too_many_arguments)]
 pub fn render_terminal_pane<H: TerminalSurfaceHost + 'static>(
     s: &H,
@@ -168,8 +140,6 @@ pub fn render_terminal_pane<H: TerminalSurfaceHost + 'static>(
     shown: bool,
 ) -> El {
     let (font_choice, style) = terminal_font_style(s.knobs());
-    // ghostty-web's whole-device-pixel cell, the glyphs spaced one cell apart. `env_scale` is the
-    // view's, at the app's zoom.
     let scale = env_scale;
     let (cell_w, cell_h) = cell_metrics_at(font_choice, style, scale);
     let style = style.tracking(cell_tracking(font_choice, style, scale)).lh(cell_h);
@@ -209,11 +179,8 @@ pub fn render_terminal_pane<H: TerminalSurfaceHost + 'static>(
         return col().key("terminal-no-active").w_full().h_full().fill(p.bg_base);
     };
 
-    // Sync grid fit when the pane's layout dimensions change.
     tab.ensure_fit(fit_cols, fit_rows, cw_px, ch_px);
 
-    // A pane kept mounted out of sight (a closed region keeps its card for the slide) draws the
-    // last screen without reading a new one, so its terminal builds none (`publish.rs`).
     let snap = if shown { tab.session.snapshot() } else { tab.session.peek() };
     let viewport = render_viewport(
         s,
@@ -231,8 +198,6 @@ pub fn render_terminal_pane<H: TerminalSurfaceHost + 'static>(
         focused,
     );
 
-    // A stopped attachment keeps its last screen under Desktop's notice (`text-12-regular
-    // text-text-danger-base`, `px-6 py-3` on the terminal's background).
     let failure = match tab.session.status() {
         terminal::SessionStatus::Failed(why) => Some(why),
         _ => None,
@@ -258,12 +223,9 @@ fn pane_shell(p: &Pal, viewport: El, find_bar: Option<El>, failure: Option<Strin
                 .py(12.0)
                 .fill(p.bg_base)
                 .inert()
-                // Desktop's `text-text-danger-base` names no token, so the notice keeps the pane's
-                // strong ink.
                 .child(text(why).font(UI_SMALL).color(p.text))
         }));
 
-    // A bell flashes the pane's top edge in the accent.
     col()
         .key("terminal-pane")
         .role("region")
@@ -276,7 +238,6 @@ fn pane_shell(p: &Pal, viewport: El, find_bar: Option<El>, failure: Option<Strin
         .child(body)
 }
 
-/// Desktop's centred panel notice: a 13 px strong line over a 12 px weak one.
 fn notice(p: &Pal, title: &str, detail: Option<&str>) -> El {
     col()
         .key("terminal-notice")
@@ -338,8 +299,6 @@ fn render_viewport<H: TerminalSurfaceHost + 'static>(
     let text_drag = |text: El| attach_text_drag::<H>(text, text_input);
     let mut canvas_layer = build_canvas_layer(s, p, tab, snap, style, rows, &hovered, cols, cell_w, cell_h, clip_w, avail_h, grid_h, focused, text_drag);
 
-    // Quote: a settled selection offers to go into the composer, under its last line (above
-    // when that's the screen's bottom), as Desktop's `TerminalQuote` does.
     if matches!(tab.drag, TextDrag::Idle)
         && let Some(selected) = tab.session.selected_text()
         && s.can_quote_terminal_selection(&selected)
@@ -352,8 +311,6 @@ fn render_viewport<H: TerminalSurfaceHost + 'static>(
             el().key("terminal-quote").absolute(x, y).unmirrored().paint_contained_self().child(render_quote_bar::<H>(p, ws_key, &tab.id, (cell_w, cell_h))),
         );
     }
-    // The quote last taken: where its comment editor measures from, while its rows still hold;
-    // once they don't, its source is gone for good (`quote-machine.ts:258-270`).
     let mark = tab.quote_source.get().and_then(|source| quote::origin(snap, source, cell_h));
     if mark.is_none() {
         tab.quote_source.set(None);
@@ -404,17 +361,12 @@ fn build_canvas_layer(
     focused: bool,
     text_drag: impl FnOnce(El) -> El,
 ) -> El {
-    // The screen is the Tab stop and the name, so a reader lands on its text and its caret (not
-    // on a pane that repeats the whole screen); the viewport around it owns the keys.
     let rows_col = rune::grid(cols, cell_w, cell_h, rows)
         .key(SCREEN_KEY)
         .w(clip_w)
         .h(grid_h)
         .focusable(true)
-        // The caret shows focus, never a ring (`packages/gui-plugins/src/terminal/terminal.tsx`: `outline-none`).
         .no_focus_ring()
-        // A name that holds while a command runs: a shell retitles its window per command, and
-        // each change of the focused element's name is said again. The tab shows the shell's.
         .label(opencode_i18n::t!(
             "rune.a11y.terminal",
             title = if tab.custom_title {
@@ -435,8 +387,6 @@ fn build_canvas_layer(
         .w(clip_w)
         .h(avail_h)
         .clip_soft(0.0)
-        // Find's matches in view, under the text: the session's Find marks (`hit_bg`'s accent at 0.28), the
-        // selected one in the accent at half strength so the terminal's text stays readable.
         .children(snap.find.iter().flat_map(|f| f.hits.iter()).enumerate().map(|(i, hit)| {
             let (x, y) = (f32::from(hit.start) * cell_w, f32::from(hit.row) * cell_h);
             let w = f32::from(hit.end.saturating_sub(hit.start) + 1) * cell_w;
@@ -445,7 +395,6 @@ fn build_canvas_layer(
         }))
         .child(rows_col);
 
-    // Phase-locked cursor overlay (kept mounted with transparent fill during off-half).
     if snap.cursor.visible && snap.cursor.in_viewport {
         let lit = if focused && snap.cursor.blinking {
             host.terminal().cursor_lit(host.clock())
@@ -455,14 +404,12 @@ fn build_canvas_layer(
         canvas_layer = canvas_layer.child(render_cursor(p, snap, cell_w, cell_h, focused, lit));
     }
 
-    // The link under the pointer, underlined in its own colour (Windows Terminal and Ghostty do).
     canvas_layer = canvas_layer.children(hovered.iter().map(|&(r, a, b)| {
         let color = snap.screen_rows.get(usize::from(r)).and_then(|row| row.cells.get(usize::from(a))).map_or(p.text, cell_fg_color);
         let y = f32::from(r + 1) * cell_h - 2.0;
         el().key(format!("terminal-link-{r}")).absolute(f32::from(a) * cell_w, y).size(f32::from(b - a) * cell_w, 1.0).fill(color).inert()
     }));
 
-    // The input method's caret at the cursor's cell; a password prompt keeps the input method off.
     if focused && !snap.cursor.password_input {
         let (col, row) = if snap.cursor.in_viewport { (snap.cursor.col, snap.cursor.row) } else { (0, snap.rows.saturating_sub(1)) };
         let (x, y) = (f32::from(col) * cell_w, f32::from(row) * cell_h);
@@ -481,8 +428,6 @@ fn build_canvas_layer(
     canvas_layer
 }
 
-/// Finished commands (the shell's OSC 133 marks): a dot in the margin beside each one's prompt,
-/// the success colour for exit 0 and the danger colour for any other, saying how it ended.
 fn render_marks<'a>(p: &'a Pal, snap: &'a TerminalSnapshot, cell_h: f32) -> impl Iterator<Item = El> + 'a {
     let dot = 6.0;
     snap.marks.iter().map(move |&(row, mark)| {
@@ -503,7 +448,6 @@ fn render_marks<'a>(p: &'a Pal, snap: &'a TerminalSnapshot, cell_h: f32) -> impl
     })
 }
 
-/// A command's run time as the mark says it: `340 ms`, `2.4 s`, `3 min 5 s`.
 fn took(ms: u32) -> String {
     match ms {
         0..1_000 => format!("{ms} ms"),
@@ -568,7 +512,6 @@ fn render_cursor(
 
     canvas(shape)
         .key("terminal-cursor")
-        // The caret a reader follows is the screen's text selection; this draws it.
         .a11y_hidden()
         .absolute(x, y)
         .size(cur_w, cell_h)
@@ -577,7 +520,6 @@ fn render_cursor(
         .inert()
 }
 
-/// The selection's last row and the first selected column on it.
 fn selection_corner(snap: &TerminalSnapshot) -> Option<(u16, u16)> {
     snap.screen_rows
         .iter()
@@ -586,9 +528,6 @@ fn selection_corner(snap: &TerminalSnapshot) -> Option<(u16, u16)> {
         .find_map(|(r, row)| row.bg_spans.iter().find(|s| s.selected).map(|s| (s.start_col, r as u16)))
 }
 
-/// The composition over the cells from the cursor on, on the terminal's background so the cells
-/// under it don't show through, underlined as marked text is, with a caret where the input
-/// method puts it.
 fn render_preedit(
     pre: &input::Preedit,
     snap: &TerminalSnapshot,

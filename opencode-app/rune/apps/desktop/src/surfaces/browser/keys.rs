@@ -1,5 +1,3 @@
-//! App-level shortcuts that a focused web page yields to OpenCode (Rune) rather than swallowing,
-//! matching official `packages/gui-plugins/src/browser/keys.ts:34-97` (`pageShortcut`).
 
 use crate::keymap::Bind;
 use rune::{Key, KeyEvent};

@@ -1,7 +1,3 @@
-//! A slide's display list as a Vello scene: its background, then each primitive in order, charts
-//! and tables clipped to their frames. An item that can't be drawn is left out and counted. After
-//! BetterOffice's native viewer (`pptx_scene.rs`, Apache-2.0); placeholders draw as
-//! `pptx-raster` draws them.
 
 use std::collections::HashMap;
 
@@ -18,11 +14,8 @@ const PLACEHOLDER_STROKE: Color = Color::from_rgb8(0x8a, 0x94, 0xa6);
 const PLACEHOLDER_LABEL: Color = Color::from_rgb8(0x5d, 0x66, 0x75);
 const PLACEHOLDER_LABEL_PX: f32 = 12.0;
 
-/// A deck's picture by id, decoded with its effects.
 pub type Images<'a> = &'a dyn Fn(&str, &[pptx_render::ImageEffect]) -> Result<ImageData, String>;
 
-/// What a slide's display list refers to by id: the faces registered with the layout, the deck's
-/// decoded pictures, and the face placeholder labels draw with.
 pub struct Resources<'a> {
     pub fonts: &'a HashMap<u32, FontData>,
     pub images: Images<'a>,
@@ -85,7 +78,6 @@ impl Translator<'_> {
         }
     }
 
-    /// A chart's or table's children, clipped to its frame.
     fn container(&mut self, frame: Frame, primitives: &[Primitive], transform: Transform, parent: Affine) -> Result<(), String> {
         let affine = frame.transform(transform, parent)?;
         self.scene.push_clip_layer(Fill::NonZero, affine, &frame.rect);
@@ -177,7 +169,6 @@ impl Translator<'_> {
         Ok(())
     }
 
-    /// A dashed box with its label centred in it.
     fn placeholder(&mut self, frame: Frame, label: Option<&str>, transform: Transform, parent: Affine) -> Result<(), String> {
         let affine = frame.transform(transform, parent)?;
         self.scene.stroke(&with_dashes(Stroke::new(1.0), [5.0, 4.0]), affine, PLACEHOLDER_STROKE, None, &frame.rect);

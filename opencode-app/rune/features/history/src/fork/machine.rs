@@ -1,4 +1,3 @@
-//! Thin adapter binding `opencode_runtime::machines::fork` to [`crate::rewind::SavedDraft`].
 
 use crate::rewind::SavedDraft;
 

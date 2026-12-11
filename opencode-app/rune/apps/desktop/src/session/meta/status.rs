@@ -1,14 +1,3 @@
-//! What every list shows for a session, from the one session store (`App::running`, `inboxes`,
-//! `requests` and `pending`, and the sessions' read marks): Desktop's `sessionRequests`,
-//! `sessionBusy` and `useSessionTabAvatarState` (`shell/layout/project-avatar-state.ts`). Tabs,
-//! the palette, Home's rows and the Inbox all read it here.
-//!
-//! Pending permissions and forms load as Desktop's data store syncs them
-//! (`session.permission.sync`, `session.form.sync`): each session's once per connection, for the
-//! open session and what runs below it (`session/requests/model.ts`), an inactive tab whose family
-//! runs (`tab-strip.tsx`) and a root that works, for the Inbox (`inbox-settle-machine.ts`) and
-//! for Home's rows, so a row waiting on a person shows its unread dot as Desktop's does. The
-//! `permission.*` and `form.*` events keep them current (`session::events`).
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -20,35 +9,24 @@ use rune::Tx;
 use crate::layout_state::TabLayout;
 use crate::{App, Route, Source};
 
-/// A tab's requests load this long after it shows, the next tab's 50 ms later (`tab-strip.tsx`).
 const TAB_DELAY: f64 = 0.3;
 const TAB_STEP: f64 = 0.05;
 
-/// A session's marks wherever it's listed (`useSessionTabAvatarState` for a root).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Marks {
-    /// A permission or a form waits on a person somewhere in the family.
     pub attention: bool,
-    /// Something in the family works, and nothing waits on a person.
     pub busy: bool,
-    /// Waiting on a person, or finished since it was last read.
     pub unread: bool,
 }
 
-/// Retry backoff for a failed `/permission` or `/form` GET: 1 s doubling up to 30 s.
 const RETRY_BASE: f64 = 1.0;
 const RETRY_MAX: f64 = 30.0;
 
-/// Per-session pending-request fetch state on the current connection (absence means unread).
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum SessionRead {
-    /// Inactive busy tab waiting out its stagger delay until `at` (`App::clock`).
     Scheduled { at: f64 },
-    /// A `Request::Pending` fetch stamped with `epoch` is currently in flight.
     InFlight { epoch: u64, attempts: u32 },
-    /// A prior fetch failed transiently; retry at `at` (`App::clock`).
     Retry { at: f64, attempts: u32 },
-    /// Both permission and form reads succeeded on this connection.
     Read,
 }
 
@@ -62,17 +40,10 @@ fn read_key(session: &str, directory: Option<&str>) -> ReadKey {
 }
 
 enum ReadEvent {
-    /// Request a session's pending permissions and forms (or global forms for `directory`) immediately.
     ReadNow { session: String, directory: Option<String> },
-    /// Re-fetch a session's pending permissions and forms even when already read on this
-    /// connection (e.g. after execution ends, since server interrupt drops pending permissions
-    /// without emitting `permission.replied`).
     Reread { session: String, directory: Option<String> },
-    /// Reconcile inactive busy tabs and advance scheduled/retry timers at `now`.
     SyncTabs { tabs: Vec<(usize, String)>, now: f64 },
-    /// A `Request::Pending` reply arrived for `session` at `epoch`.
     Settled { session: String, directory: Option<String>, epoch: u64, failed: bool, now: f64 },
-    /// Connection dropped: forget all read marks and pending schedules.
     Reset,
 }
 
@@ -81,19 +52,11 @@ enum ReadEffect {
     WakeAfter(Duration),
 }
 
-/// Which sessions' pending requests this connection has read (`sync.run`'s done keys), the
-/// tabs waiting out their delay or retry backoff, and SSE arrival epochs so a delayed GET
-/// snapshot never deletes a request that arrived over SSE while the GET was in flight.
 #[derive(Default)]
 pub struct RequestReads {
     sessions: HashMap<ReadKey, SessionRead>,
-    /// Strictly monotonic across reconnects: bumped on every fetch dispatch, SSE request arrival,
-    /// and connection reset.
     epoch: u64,
-    /// `epoch` at the most recent `Reset`; any `Incoming::Pending` with `epoch <= reset_epoch`
-    /// predates the reconnect and is ignored.
     reset_epoch: u64,
-    /// `request_id -> epoch` when `permission.asked` / `form.created` arrived over SSE.
     sse_seen: HashMap<String, u64>,
 }
 
@@ -119,8 +82,6 @@ impl RequestReads {
         self.sessions.values().any(|s| matches!(s, SessionRead::Scheduled { .. } | SessionRead::Retry { .. }))
     }
 
-    /// Stamps an SSE `permission.asked` / `form.created` arrival after every already-dispatched
-    /// fetch epoch so an in-flight GET cannot prune the live request.
     pub(crate) fn note_sse(&mut self, request_id: &str) {
         let ep = self.next_epoch();
         self.sse_seen.insert(request_id.to_owned(), ep);
@@ -130,12 +91,10 @@ impl RequestReads {
         self.sse_seen.remove(request_id);
     }
 
-    /// True if `request_id` arrived via SSE strictly after `fetch_epoch` was dispatched.
     pub(crate) fn arrived_after(&self, request_id: &str, fetch_epoch: u64) -> bool {
         self.sse_seen.get(request_id).is_some_and(|&ep| ep > fetch_epoch)
     }
 
-    /// True if `Incoming::Pending { session, directory, epoch, .. }` predates a reconnect or a newer fetch.
     pub(crate) fn is_stale(&self, session: &str, directory: Option<&str>, epoch: u64) -> bool {
         if epoch <= self.reset_epoch {
             return true;
@@ -249,7 +208,6 @@ fn apply_effects(s: &mut App, effects: Vec<ReadEffect>, mut tx: Option<&mut Tx>)
 }
 
 impl App {
-    /// `id`'s marks, across its family.
     pub fn marks(&self, id: &str) -> Marks {
         let (permission, form) = self.family_requests(id);
         let attention = permission.is_some() || form.is_some();
@@ -260,31 +218,22 @@ impl App {
         }
     }
 
-    /// Whether anything in `root`'s family runs, has a prompt or compaction waiting in its inbox,
-    /// or holds a live permission request waiting on approval (`sessionBusy`).
     pub fn family_busy(&self, root: &str) -> bool {
         self.has_live_family(root)
             || self.inboxes.iter().any(|(id, inbox)| (!inbox.items.is_empty() || inbox.compaction.is_some()) && self.root_of(id) == root)
             || self.pending.iter().any(|p| matches!(p, Pending::Permission { .. }) && self.root_of(p.session()) == root)
     }
 
-    /// Current server activity, excluding historical busy times and queued but inactive work.
     pub(crate) fn has_live_family(&self, root: &str) -> bool {
         self.running.iter().any(|id| self.root_of(id) == root)
     }
 
-    /// Whether any direct child session of `session_id` is currently running (`hasRunningChild` in
-    /// `packages/app/src/shell/notifications/notification.tsx:33-43`): only direct children count
-    /// (a grandchild reports to its own parent, and running shells do not count).
     pub(crate) fn has_running_child(&self, session_id: &str) -> bool {
         self.running
             .iter()
             .any(|c| c != session_id && self.session(c).and_then(|s| s.parent.as_deref()) == Some(session_id))
     }
 
-    /// The permission and the form waiting on a person anywhere in `root`'s family, by request
-    /// id (`sessionPermissionRequest`, `sessionFormRequest`). A permission with a reply on its way,
-    /// or one auto-accept answers, doesn't wait (`needsUser`).
     pub fn family_requests(&self, root: &str) -> (Option<&str>, Option<&str>) {
         let mut found: (Option<&str>, Option<&str>) = (None, None);
         let asked = |id: &str| self.sidebar_inbox.asked.get(id).copied().unwrap_or(i64::MAX);
@@ -297,12 +246,10 @@ impl App {
                 Some(Pending::Permission { required, .. }) => (false, *required),
                 None => (!id.starts_with("per"), false),
             };
-            // `project-avatar-state.ts:66` (`opencode#67687`): `metadata.required === true` still needs the user.
             if !form && (self.kernel.slots.get(&crate::permission::PERMISSION_SENT).busy(id) || (self.auto_accepts(session) && !required)) {
                 continue;
             }
             let slot = if form { &mut found.1 } else { &mut found.0 };
-            // The oldest, so a row's age doesn't depend on the set's order.
             if slot.is_none_or(|have| (asked(id), id.as_str()) < (asked(have), have)) {
                 *slot = Some(id.as_str());
             }
@@ -310,9 +257,6 @@ impl App {
         found
     }
 
-    /// Every session id that may currently hold a pending permission or form: running sessions
-    /// plus sessions with cached permissions/forms (so reconnect clears requests answered while
-    /// offline without booting cold idle subagent locations; `UP-115` `#65120`).
     fn request_candidates(&self) -> impl Iterator<Item = &str> {
         self.running
             .iter()
@@ -321,8 +265,6 @@ impl App {
             .chain(self.pending.iter().map(Pending::session))
     }
 
-    /// Unique session ids in `ancestor`'s subtree that may hold a permission or form (plus
-    /// `ancestor` itself when `include_ancestor` is true).
     pub(crate) fn family_request_ids(&self, ancestor: &str, include_ancestor: bool) -> Vec<String> {
         let mut ids: Vec<String> = self
             .request_candidates()
@@ -337,9 +279,6 @@ impl App {
         ids
     }
 
-    /// Session ids whose pending requests the Inbox reads and waits on before settling: each
-    /// working or request-holding root plus every running or request-holding descendant
-    /// (`inbox-model.ts:278-287`, `UP-115`).
     pub(crate) fn inbox_request_ids(&self) -> Vec<String> {
         let mut ids = Vec::new();
         for root in self.sessions.iter().filter(|i| i.parent.is_none()) {
@@ -359,7 +298,6 @@ impl App {
         ids
     }
 
-    /// Reads `id`'s open permissions and forms, once per connection (retrying transient errors).
     pub(crate) fn read_requests(&mut self, id: &str) {
         if id == "global" {
             self.read_global_forms(None);
@@ -372,9 +310,6 @@ impl App {
         apply_effects(self, effects, None);
     }
 
-    /// Reads open global forms (`GET /api/form?location[directory]=…`, `sessionID == "global"`)
-    /// for `directory` once per connection (retrying transient errors;
-    /// `packages/client/src/solid/data.ts:2320-2352`).
     pub(crate) fn read_global_forms(&mut self, directory: Option<&str>) {
         let dir = directory.filter(|d| !d.is_empty());
         if !matches!(&*self.source, Source::Live { requests: Some(_), .. })
@@ -389,8 +324,6 @@ impl App {
         apply_effects(self, effects, None);
     }
 
-    /// Re-reads `id`'s open permissions and forms from the server even if already read on this
-    /// connection, pruning stale requests that the server dropped without a settled SSE event.
     pub(crate) fn reread_requests(&mut self, id: &str) {
         if !matches!(&*self.source, Source::Live { requests: Some(_), .. }) {
             return;
@@ -399,8 +332,6 @@ impl App {
         apply_effects(self, effects, None);
     }
 
-    /// Settles an in-flight `Request::Pending` reply: marks `Read` on success or schedules
-    /// exponential-backoff retry on a transient error.
     pub(crate) fn settle_pending(&mut self, session: &str, directory: Option<&str>, epoch: u64, failed: bool, tx: &mut Tx) {
         let now = *self.clock;
         let effects = self.request_reads.step(ReadEvent::Settled {
@@ -413,9 +344,6 @@ impl App {
         apply_effects(self, effects, Some(tx));
     }
 
-    /// The open session's whole family (`root_of(id)`, `id`, and every running or request-holding
-    /// sibling/descendant) so viewing a child sub-agent session also recovers parent and sibling
-    /// permissions/forms on reconnect (`pending_for` displays the full `root_of` family).
     pub(crate) fn read_open_requests(&mut self, id: &str) {
         let root = self.root_of(id).to_owned();
         let mut ids = self.family_request_ids(&root, true);
@@ -427,19 +355,15 @@ impl App {
         }
     }
 
-    /// The connection dropped: every session's requests read again when next shown.
     pub(crate) fn forget_request_reads(&mut self) {
         let _ = self.request_reads.step(ReadEvent::Reset);
     }
 }
 
-/// Starts the reads the shown tabs and the Inbox's working roots are due. True on a change.
 pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     if !matches!(*s.source, Source::Live { requests: Some(_), .. }) {
         return false;
     }
-    // Keep the open session's running and request-holding family synced once `Active` or
-    // `Sessions` arrives after open/reconnect (`session/requests/model.ts:65-81`, `UP-115`).
     let active_open = match &*s.route {
         Route::Session { id, server }
             if server == crate::servers::runtime::active(s) && !s.queue.starts.has(id) =>
@@ -450,15 +374,11 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     };
     if let Some(open_id) = active_open.as_deref() {
         s.read_open_requests(open_id);
-        // Sync location-scoped global forms only for open sessions with a known directory
-        // (`packages/app/src/session/requests/model.ts:94-99`).
         if let Some(dir) = s.session(open_id).map(|i| i.directory.clone()).filter(|d| !d.is_empty()) {
             s.read_global_forms(Some(&dir));
         }
     }
     let layout = s.tab_layout();
-    // The tab strip (top or side tabs): every session in an inactive tab's family that is running
-    // or holds cached requests (`tab-strip.tsx:516-528`, `UP-115`).
     let shown = match &*s.route {
         Route::Session { id, server } if server == crate::servers::runtime::active(s) => Some(s.root_of(id).to_owned()),
         _ => None,
@@ -482,9 +402,6 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
         let effects = s.request_reads.step(ReadEvent::SyncTabs { tabs, now });
         apply_effects(s, effects, Some(tx));
     }
-    // A live run or cached-request family may be waiting on a person. A saved busy timestamp is
-    // not a live run: asking for its permissions/forms can boot a cold location just to draw the
-    // Inbox (`inbox-model.ts:278-287`, `UP-115`).
     if layout == TabLayout::Inbox || s.settings_open() {
         for id in s.inbox_request_ids() {
             if !s.request_reads.is_read_or_active(&id) {

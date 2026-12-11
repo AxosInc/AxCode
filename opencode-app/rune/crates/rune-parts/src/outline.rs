@@ -1,32 +1,20 @@
-//! The outline inside a ```` ```ui ```` fence: one part per line, kids indented under it.
-//!
-//! The parser never fails. A line it can't place still becomes a node, so a half-written
-//! outline draws while it streams; [`crate::check`] is where mistakes become errors.
 
 use crate::catalog::{PartSpec, spec};
 
-/// One line's part: its name and the words after it, split the way the name asks.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Part {
-    /// The first word, as written (an unknown name stays as typed).
     pub name: String,
-    /// `{word}` after the name: a tone, `say`'s how, `toggle`'s on or off.
     pub tone: Option<String>,
-    /// `kv`'s label or `say`'s speaker.
     pub key: String,
     pub text: String,
-    /// What follows ` · `, drawn quietly.
     pub detail: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Node {
     pub part: Part,
-    /// 1-based line in the outline, so keys stay put as lines stream in below.
     pub line: usize,
-    /// Leading spaces.
     pub indent: usize,
-    /// The line's own hash: a view may reuse what it drew for an unchanged `(line, hash)`.
     pub hash: u64,
     pub kids: Vec<Node>,
 }
@@ -36,12 +24,10 @@ impl Node {
         spec(&self.part.name)
     }
 
-    /// A stable key within its outline: `L{line}`.
     pub fn key(&self) -> String {
         format!("L{}", self.line)
     }
 
-    /// Every word the line shows, for counting and for plain text.
     pub fn words(&self) -> String {
         let p = &self.part;
         let mut out = match (p.key.is_empty(), p.text.is_empty()) {
@@ -57,7 +43,6 @@ impl Node {
     }
 }
 
-/// `{word} rest` → (`word`, `rest`).
 pub(crate) fn tone_prefix(s: &str) -> (Option<String>, &str) {
     let Some(rest) = s.strip_prefix('{') else { return (None, s) };
     match rest.split_once('}') {
@@ -112,12 +97,10 @@ pub(crate) fn parse_part(line: &str) -> Part {
     p
 }
 
-/// FNV-1a: the same on every target, so a cache keyed by it survives Wasm and native alike.
 pub(crate) fn hash(s: &str) -> u64 {
     s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3))
 }
 
-/// Leading width, a tab counting as two spaces.
 pub(crate) fn indent_of(line: &str) -> usize {
     line.chars().take_while(|c| c.is_whitespace()).map(|c| if c == '\t' { 2 } else { 1 }).sum()
 }
@@ -144,7 +127,6 @@ pub fn parse_outline(src: &str) -> Vec<Node> {
     take(&lines, &mut 0, 0)
 }
 
-/// The outline as indented plain lines: what a screen reader, a notification or a word count sees.
 pub fn to_plain(nodes: &[Node]) -> String {
     fn walk(out: &mut String, nodes: &[Node], depth: usize) {
         for n in nodes {

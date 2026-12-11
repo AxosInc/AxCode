@@ -1,8 +1,3 @@
-//! A persistent PTY attachment from a page: the same worker as natively (`Worker::step`, the
-//! connection and size machines), on a task of the page's event loop instead of a thread. The
-//! snapshot and the connect ticket are HTTP reads, made on `rune::task` work where a request
-//! waits without holding the page; the socket is the page's own `WebSocket`, whose listeners
-//! queue what arrives and wake the task (`SocketWait`).
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -24,7 +19,6 @@ use super::{Connection, Failure, Flow, Link, Sizing, Worker, errored, failed, fe
 use crate::inbox::SocketWait;
 use crate::pty::{SessionStatus, SharedState, TerminalConfig, WorkerCmd};
 
-/// Starts the attachment's task; it ends with the attachment, as the native thread does.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn start(
     server: Server,
@@ -38,7 +32,6 @@ pub(crate) fn start(
 ) {
     wasm_bindgen_futures::spawn_local(async move {
         let id = attachment_id();
-        // The reads, on task work; their answer comes back with a wake.
         let (tx, rx) = channel();
         let (read_id, read_wait) = (id.clone(), wait.clone());
         let started = rune::task::spawn("terminal-snapshot", move || {
@@ -79,8 +72,6 @@ pub(crate) fn start(
             if let Flow::End(status) = flow {
                 break status;
             }
-            // Until the socket has data, a command or a read of the snapshot wakes the task, or
-            // a deadline passes; output left over from the last budget, at once.
             let timeout = if more { Some(std::time::Duration::ZERO) } else { worker.next_deadline() };
             wait.wait(timeout).await;
         };
@@ -91,7 +82,6 @@ pub(crate) fn start(
     });
 }
 
-/// What the socket's listeners have handed the task.
 #[derive(Default)]
 struct State {
     open: bool,
@@ -99,7 +89,6 @@ struct State {
     messages: VecDeque<Message>,
 }
 
-/// The page's `WebSocket`, read as tungstenite's is: messages in arrival order, then the close.
 struct PageSocket {
     ws: web_sys::WebSocket,
     state: Rc<RefCell<State>>,
@@ -129,7 +118,6 @@ impl PageSocket {
                 };
                 s.messages.push_back(message);
             }),
-            // A close after an error says the rest (a dropped connection closes with 1006).
             listener(|_, _| {}),
             listener(|s, event| {
                 if s.closed {
@@ -175,7 +163,6 @@ impl Link for PageSocket {
         sent.map_err(|_| tungstenite::Error::AlreadyClosed)
     }
 
-    /// The browser sends what it was given on its own.
     fn flush(&mut self) -> tungstenite::Result<()> {
         Ok(())
     }

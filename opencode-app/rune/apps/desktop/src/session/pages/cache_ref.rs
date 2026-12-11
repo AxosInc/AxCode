@@ -1,5 +1,3 @@
-//! Weak read-only handle to a window's `Pages` prefetch cache so another window's `App::rest`
-//! preserves process-global user-message metadata for pages prefetched in this window.
 
 use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
 

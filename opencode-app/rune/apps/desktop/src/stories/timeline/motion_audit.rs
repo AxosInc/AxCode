@@ -1,29 +1,3 @@
-//! The storybook's Timeline motion audit story (Timeline › Motion audit): one continuous session,
-//! then eleven agent runs that stress how the timeline's tail moves, each played on the fixture
-//! session from its rest, with Smooth timeline on and off ("plain"). Recorded headless with
-//! `--playground 'Timeline/Motion audit' --variant NAME --video out.mp4 --trace out.jsonl --trace-all`.
-//!
-//! 0. Continuous session: one uninterrupted ~32 s session through every transition below in a
-//!    natural order, never starting over: thoughts and shells rolling Ran 1, 2, 3 commands, a
-//!    background subagent coming back, prose and a code block ending the turn, a follow-up, a
-//!    steer that lands as its shell returns, a retry that clears, and a Stop mid-shell.
-//! 1. Subagent completion: a background subagent comes back while a blocking shell call runs,
-//!    waits under Working, and the step boundary delivers it into the transcript.
-//! 2. Steer crossing Working: a steer waits under Working while a step finishes, then lands.
-//! 3. Updates and tools: commentary, shell calls that fold into one group, and a report.
-//! 4. Streaming and lane: words stream over Working, then a thought, then a long shell call
-//!    with Move to background, which returns.
-//! 5. Queued handoff: the turn ends with a queued prompt waiting, which starts the next.
-//! 6. Stop: a run is stopped mid-stream while a tool runs.
-//! 7. Subagent burst: three subagents come back back to back while the parent streams and runs
-//!    a shell command.
-//! 8. Thinking to tool group: an empty thought, a streaming thought and a trailing thought each
-//!    become the tool group beside them.
-//! 9. Turn actions step and turn end: two steps end a turn with a code footer, then a follow-up
-//!    prompt ends its turn with a prose footer.
-//! 10. Empty text: empty text parts around a tool call, then a fenced TypeScript block.
-//! 11. Retry and interrupted: a retry countdown that clears, an aborted step's divider, and a
-//!     step that fails with an error row.
 
 use rune::{Play, TextEdit};
 use serde_json::{Value, json};
@@ -75,7 +49,6 @@ fn done(v: &mut Vec<Ev>, m: &str, at: f64) {
     v.push((at, "session.execution.succeeded", json!({})));
 }
 
-/// A shell call in step `m` from `at` that returns after `dur` seconds.
 fn shell(v: &mut Vec<Ev>, m: &str, call: &str, cmd: &str, at: f64, dur: f64) {
     let tool = json!({ "id": call, "name": "shell", "input": { "command": cmd } });
     v.push((at, "session.tool.input.started", on(m, tool.clone())));
@@ -83,7 +56,6 @@ fn shell(v: &mut Vec<Ev>, m: &str, call: &str, cmd: &str, at: f64, dur: f64) {
     v.push((at + dur, "session.tool.success", on(m, tool)));
 }
 
-/// A background subagent started from step `m`.
 fn spawn(v: &mut Vec<Ev>, m: &str, call: &str, what: &str, at: f64) {
     let input = json!({ "agent": "general", "description": what, "prompt": what, "background": true });
     let tool = json!({ "id": call, "name": "subagent", "input": input });
@@ -93,7 +65,6 @@ fn spawn(v: &mut Vec<Ev>, m: &str, call: &str, what: &str, at: f64) {
     v.push((at + 0.1, "session.tool.success", on(m, ok)));
 }
 
-/// Words streamed into step `m` from `at`, one every `every` seconds; returns when they end.
 fn words(v: &mut Vec<Ev>, m: &str, text: &'static str, at: f64, every: f64) -> f64 {
     let t = para(v, m, 0, text, at, every);
     v.push((t, "session.text.ended", on(m, json!({ "ordinal": 0, "text": text }))));
@@ -106,8 +77,6 @@ fn think(v: &mut Vec<Ev>, m: &str, text: &str, at: f64, dur: f64) {
     v.push((at + dur, "session.reasoning.ended", on(m, json!({ "ordinal": 0 }))));
 }
 
-/// Words streamed into step `m`'s text part `ordinal` from `at`, one every `every`; returns
-/// when they end, leaving the part open for more (a code block, say).
 fn para(v: &mut Vec<Ev>, m: &str, ordinal: usize, text: &'static str, at: f64, every: f64) -> f64 {
     v.push((at, "session.text.started", on(m, json!({ "ordinal": ordinal }))));
     let mut t = at + 0.05;
@@ -118,8 +87,6 @@ fn para(v: &mut Vec<Ev>, m: &str, ordinal: usize, text: &'static str, at: f64, e
     t
 }
 
-/// A thought streamed into step `m` from `at`, one word every `every` seconds; returns when
-/// it ends.
 fn think_words(v: &mut Vec<Ev>, m: &str, ordinal: usize, text: &'static str, at: f64, every: f64) -> f64 {
     v.push((at, "session.reasoning.started", on(m, json!({ "ordinal": ordinal }))));
     let mut t = at + 0.04;
@@ -131,8 +98,6 @@ fn think_words(v: &mut Vec<Ev>, m: &str, ordinal: usize, text: &'static str, at:
     t
 }
 
-/// Lines of `code` streamed into step `m`'s text part `ordinal` from `at`; returns when the
-/// last line lands.
 fn stream_code(v: &mut Vec<Ev>, m: &str, ordinal: usize, code: &[&'static str], at: f64, every: f64) -> f64 {
     let mut t = at;
     for line in code {
@@ -142,7 +107,6 @@ fn stream_code(v: &mut Vec<Ev>, m: &str, ordinal: usize, code: &[&'static str], 
     t
 }
 
-/// A subagent's report admitted to the inbox: it waits under Working until delivered.
 fn report(v: &mut Vec<Ev>, id: &str, what: &str, at: f64) {
     let payload = json!({ "description": what, "metadata": { "source": "subagent", "state": "completed", "agent": "general", "childID": format!("ses_zzzzaudit_{id}") } });
     v.push((at, "session.inbox.enqueued", json!({ "inboxID": id, "item": { "type": "synthetic", "delivery": "steer", "payload": payload } })));
@@ -152,7 +116,6 @@ fn deliver(v: &mut Vec<Ev>, id: &str, at: f64) {
     v.push((at, "session.inbox.delivered", json!({ "inboxID": id })));
 }
 
-/// A prompt admitted while the run works (`delivery` steer or queue) at `at`, landing at `lands`.
 fn prompt(v: &mut Vec<Ev>, id: &str, text: &str, delivery: &str, at: f64, lands: f64) {
     let item = json!({ "type": "user", "delivery": delivery, "payload": { "text": text } });
     v.push((at, "session.inbox.enqueued", json!({ "inboxID": id, "item": item })));
@@ -160,8 +123,6 @@ fn prompt(v: &mut Vec<Ev>, id: &str, text: &str, delivery: &str, at: f64, lands:
     v.push((lands + 0.01, "session.prompted", json!({ "messageID": id, "text": text })));
 }
 
-/// 1. The recording that opened the audit: words, Ran 3 commands, a report, a blocking call with its hint, and a
-/// second report that waits under Working until the step ends.
 fn subagent_completion() -> Vec<Ev> {
     let mut v = Vec::new();
     begin(&mut v, M[0], 0.1);
@@ -188,7 +149,6 @@ fn subagent_completion() -> Vec<Ev> {
     v
 }
 
-/// 2. A steer waits under Working while a tool runs, then lands as the step ends.
 fn steer_crossing() -> Vec<Ev> {
     let mut v = Vec::new();
     begin(&mut v, M[0], 0.1);
@@ -202,7 +162,6 @@ fn steer_crossing() -> Vec<Ev> {
     v
 }
 
-/// 3. Commentary, five quick shell calls that fold into one group, and a report among them.
 fn updates_and_tools() -> Vec<Ev> {
     let mut v = Vec::new();
     begin(&mut v, M[0], 0.1);
@@ -228,8 +187,6 @@ fn updates_and_tools() -> Vec<Ev> {
     v
 }
 
-/// 4. Words stream over Working, a thought, a long shell call that shows Move to background
-/// and returns, then more words.
 fn streaming_lane() -> Vec<Ev> {
     let mut v = Vec::new();
     begin(&mut v, M[0], 0.1);
@@ -243,7 +200,6 @@ fn streaming_lane() -> Vec<Ev> {
     v
 }
 
-/// 5. A queued prompt waits in the dock; the turn ends, and it starts the next one.
 fn queued_handoff() -> Vec<Ev> {
     let mut v = Vec::new();
     let text = "Then write up what changed in the PR description";
@@ -265,7 +221,6 @@ fn queued_handoff() -> Vec<Ev> {
     v
 }
 
-/// 6. A run stopped mid-stream while a tool runs (Stop pressed at 2.9 s).
 fn stop_run() -> Vec<Ev> {
     let mut v = Vec::new();
     begin(&mut v, M[0], 0.1);
@@ -274,7 +229,6 @@ fn stop_run() -> Vec<Ev> {
     v
 }
 
-/// 7. The parent streams and runs a shell call while three subagents come back back to back.
 fn burst() -> Vec<Ev> {
     let mut v = Vec::new();
     begin(&mut v, M[0], 0.1);
@@ -298,19 +252,14 @@ fn burst() -> Vec<Ev> {
     v
 }
 
-/// 8. An empty thought, then a streaming one, then a trailing one: each becomes the shell group
-/// beside it instead of bouncing above or below it.
 fn thinking_to_tool_group() -> Vec<Ev> {
     let mut v = Vec::new();
     begin(&mut v, M[0], 0.1);
-    // (a) Nothing thought: Thinking shows, and the first call takes its place.
     v.push((0.2, "session.reasoning.started", on(M[0], json!({ "ordinal": 0 }))));
     v.push((0.5, "session.reasoning.ended", on(M[0], json!({ "ordinal": 0 }))));
     shell(&mut v, M[0], "call_zzzzaudit_c1", "git status -sb", 0.6, 0.4);
-    // (b) A thought streams, then its call folds it into the group above it.
     let t = think_words(&mut v, M[0], 1, "Read the diff before rerunning the suite.", 1.15, 0.05);
     shell(&mut v, M[0], "call_zzzzaudit_c2", "git diff --stat", t + 0.15, 0.45);
-    // (c) A trailing thought after the group, and the next call folds it in too.
     let t2 = think_words(&mut v, M[0], 2, "The cache is stale.", t + 1.05, 0.05);
     shell(&mut v, M[0], "call_zzzzaudit_c3", "cargo test -p opencode-kit", t2 + 0.15, 0.5);
     end(&mut v, M[0], t2 + 0.8, "tool-calls");
@@ -320,11 +269,8 @@ fn thinking_to_tool_group() -> Vec<Ev> {
     v
 }
 
-/// 9. A turn of two steps ends with the code footer, then a follow-up prompt's turn ends with
-/// the prose footer.
 fn turn_actions_and_end() -> Vec<Ev> {
     let mut v = Vec::new();
-    // The fence opens on a line of its own: "Here is the patch:" streams without a newline.
     let rust = ["\n```rust\n", "fn backoff(attempt: u32) -> Duration {\n", "    Duration::from_millis(250 << attempt.min(6))\n", "}\n", "```\n"];
     begin(&mut v, M[0], 0.1);
     let t = words(&mut v, M[0], "The loop retries without a cap, so a flapping server backs off forever.", 0.2, 0.03);
@@ -335,7 +281,6 @@ fn turn_actions_and_end() -> Vec<Ev> {
     let body = "Here is the patch:\n```rust\nfn backoff(attempt: u32) -> Duration {\n    Duration::from_millis(250 << attempt.min(6))\n}\n```\n";
     v.push((t3, "session.text.ended", on(M[1], json!({ "ordinal": 0, "text": body }))));
     done(&mut v, M[1], t3 + 0.15);
-    // A follow-up prompt starts the next turn: the finished reply takes its prose footer.
     let p = t3 + 1.2;
     v.push((p, "session.prompted", json!({ "messageID": "msg_zzzzaudit_u2", "text": "Now cap the wait at ten seconds" })));
     v.push((p, "session.execution.started", json!({ "assistantMessageID": M[2] })));
@@ -345,7 +290,6 @@ fn turn_actions_and_end() -> Vec<Ev> {
     v
 }
 
-/// 10. Empty text parts around a tool call, then a fenced TypeScript block.
 fn empty_text() -> Vec<Ev> {
     let mut v = Vec::new();
     let ts = ["```ts\n", "const wait = Math.min(10_000, 250 * 2 ** attempt);\n", "```\n"];
@@ -362,39 +306,25 @@ fn empty_text() -> Vec<Ev> {
     v
 }
 
-/// 11. A retry countdown that clears, an aborted step under its Interrupted divider, then a step
-/// that fails with an error row.
 fn retry_and_interrupted(base_ms: f64) -> Vec<Ev> {
     let mut v = Vec::new();
     begin(&mut v, M[0], 0.1);
     let t = words(&mut v, M[0], "Reading the reconnect loop and the backoff it sleeps on.", 0.2, 0.03);
     v.push((t + 0.2, "session.retry.scheduled", on(M[0], json!({ "attempt": 1, "at": (base_ms + (t + 0.2) * 1000.0 + 6000.0).round() as i64, "error": { "type": "provider", "message": "Rate limit exceeded: Too many requests, please slow down." } }))));
-    // The next attempt starts: the countdown clears.
     begin(&mut v, M[0], t + 1.4);
-    // It is interrupted, and the step after it sits under the Interrupted divider.
     v.push((t + 1.8, "session.step.failed", on(M[0], json!({ "error": { "type": "aborted", "message": "Step interrupted" } }))));
     begin(&mut v, M[1], t + 2.3);
-    // That one fails with an error row.
     v.push((t + 2.9, "session.step.failed", on(M[1], json!({ "error": { "type": "provider", "message": "Rate limit exceeded: Too many requests, please slow down." } }))));
     v.push((t + 3.0, "session.execution.failed", json!({})));
     v
 }
 
-/// The continuous session's messages, in the order they arrive: turn 1's three steps, the
-/// follow-up prompt, turn 2's step, the steer, turn 3's step, and the subagent's report.
 const C: [&str; 8] = ["msg_zzzzcont_01", "msg_zzzzcont_02", "msg_zzzzcont_03", "msg_zzzzcont_04", "msg_zzzzcont_05", "msg_zzzzcont_06", "msg_zzzzcont_07", "msg_zzzzcont_02n"];
 
-/// When Stop is pressed in the continuous session, mid-shell.
 const STOP: f64 = 29.2;
 
-/// 0. One uninterrupted session from rest (`base_ms`: the epoch at its start), each transition
-/// in its natural place: thoughts and shells (Ran 1, 2, 3 commands), a background subagent that
-/// reports back while a shell runs, prose and a code block ending turn 1, a follow-up prompt and
-/// its shell, a steer that lands as that shell returns and opens turn 3, a retry that clears,
-/// and a Stop while turn 3's shell runs.
 fn continuous(base_ms: f64) -> Vec<Ev> {
     let mut v = Vec::new();
-    // Turn 1: Thinking, a shell, Thinking, a shell, Thinking, a shell.
     begin(&mut v, C[0], 0.1);
     let t = think_words(&mut v, C[0], 0, "Check the tree before touching the backoff.", 0.2, 0.05);
     shell(&mut v, C[0], "call_zzzzcont_c1", "git status -sb", t + 0.15, 0.6);
@@ -402,7 +332,6 @@ fn continuous(base_ms: f64) -> Vec<Ev> {
     shell(&mut v, C[0], "call_zzzzcont_c2", "git diff --stat", t + 0.15, 0.6);
     let t = think_words(&mut v, C[0], 2, "Run the reconnect suite.", t + 1.0, 0.05);
     shell(&mut v, C[0], "call_zzzzcont_c3", "cargo test -p opencode-kit reconnect", t + 0.15, 0.7);
-    // A background subagent, words over a shell, and its report landing above that shell.
     spawn(&mut v, C[0], "call_zzzzcont_s1", "Audit the reconnect path", 4.5);
     end(&mut v, C[0], 4.7, "tool-calls");
     begin(&mut v, C[1], 4.8);
@@ -411,7 +340,6 @@ fn continuous(base_ms: f64) -> Vec<Ev> {
     report(&mut v, C[7], "Audit the reconnect path", t + 1.2);
     end(&mut v, C[1], t + 2.4, "tool-calls");
     deliver(&mut v, C[7], t + 2.41);
-    // The last step of turn 1: prose, then a TypeScript block, and the turn ends.
     begin(&mut v, C[2], 9.5);
     let lead = "The backoff resets on every message. The fix keeps the last success time:";
     let ts = ["\n```ts\n", "if (now - lastSuccess > 60_000) {\n", "  attempt = 0\n", "}\n", "```\n"];
@@ -420,16 +348,13 @@ fn continuous(base_ms: f64) -> Vec<Ev> {
     let body = format!("{lead}{}", ts.concat());
     v.push((t, "session.text.ended", on(C[2], json!({ "ordinal": 0, "text": body }))));
     done(&mut v, C[2], t + 0.15);
-    // Turn 2: a follow-up prompt, and a long shell with Move to background.
     v.push((14.0, "session.prompted", json!({ "messageID": C[3], "text": "Now add a test for a flapping server" })));
     v.push((14.0, "session.execution.started", json!({ "assistantMessageID": C[4] })));
     begin(&mut v, C[4], 14.1);
     let t = words(&mut v, C[4], "Writing the test against the fake clock.", 14.2, 0.05);
     shell(&mut v, C[4], "call_zzzzcont_c5", "cargo test -p opencode-kit flapping", t + 0.2, 21.0 - t - 0.2);
-    // A steer waits under turn 2's tail, and lands once its shell returns, opening turn 3.
     prompt(&mut v, C[5], "Use the fake clock from the test utils", "steer", 18.0, 21.35);
     end(&mut v, C[4], 21.3, "tool-calls");
-    // Turn 3: words, a retry that counts down and clears, more words, then a shell Stop ends.
     begin(&mut v, C[6], 21.5);
     let t = words(&mut v, C[6], "Switching to the fake clock from the test utils.", 21.6, 0.05);
     let retry = t + 0.3;
@@ -441,15 +366,12 @@ fn continuous(base_ms: f64) -> Vec<Ev> {
     v
 }
 
-/// The story's world before its first frame: the fixture's stream already played, so the
-/// recording starts from a settled transcript instead of flushing it in at once.
 fn settle(s: &mut App) {
     crate::stories::stage(s, crate::stories::session_view);
     s.finish_stream();
 }
 
 fn open(s: &mut App, tx: &mut Play<App>) {
-    // `settle` played the stream; a replay in the same world doesn't again.
     if s.fixture_run.fixture["stream"]["played"] != true {
         s.finish_stream();
     }
@@ -485,7 +407,6 @@ fn open(s: &mut App, tx: &mut Play<App>) {
         d["sessionID"] = id.clone().into();
         s.schedule(at + t, ty, d);
     }
-    // Stop is pressed mid-shell: 2.9 s into Stop, 29.2 s into the continuous session.
     match v / 2 {
         0 => tx.after(0.3 + STOP, |s, _| { s.stop(); }),
         6 => tx.after(3.2, |s, _| { s.stop(); }),
@@ -494,12 +415,8 @@ fn open(s: &mut App, tx: &mut Play<App>) {
     s.wake_at_playback();
 }
 
-/// Drives real composer sends, stacked steers (joined bubble edges), queued prompts, promote-to-steer,
-/// queue-to-timeline delivery handoff, and multi-line prompts so every composer-to-timeline flight
-/// and joined-edge transition can be inspected at 60 fps.
 fn open_sends_gauntlet(s: &mut App, tx: &mut Play<App>, id: String) {
     use crate::session::inbox::send::SubmitMode;
-    // Clear the fixture's auto-reply script so we control exact turn/delivery timings deterministically.
     s.fixture_run.fixture["reply"] = json!([]);
     s.running.remove(&id);
 
@@ -508,7 +425,6 @@ fn open_sends_gauntlet(s: &mut App, tx: &mut Play<App>, id: String) {
         tx.after(t_send, move |s, tx| { tx.animated(); s.submit_mode(mode, tx); });
     };
 
-    // 1. Idle short send (t=0.6s) -> flies from composer into timeline; run starts at 0.7s.
     type_and_send(tx, 0.2, 0.6, "Can we add a quick retry test?", SubmitMode::Default);
     let id1 = id.clone();
     tx.after(0.75, move |s, _| {
@@ -518,19 +434,14 @@ fn open_sends_gauntlet(s: &mut App, tx: &mut Play<App>, id: String) {
         s.wake_at_playback();
     });
 
-    // 2. Steer #1 while busy (t=1.8s) -> flies from composer, stacks under User #1 (joined edges!)
     type_and_send(tx, 1.3, 1.8, "Make sure it uses the fake clock", SubmitMode::Default);
 
-    // 3. Steer #2 while busy (t=3.0s) -> triple-stacked joined user bubbles!
     type_and_send(tx, 2.5, 3.0, "And cap backoff at 30s", SubmitMode::Default);
 
-    // 4. Queue #1 while busy (t=4.4s) -> launches from composer into Queue tray above composer!
     type_and_send(tx, 3.9, 4.4, "Then update the changelog", SubmitMode::Alternate);
 
-    // 5. Queue #2 while busy (t=5.8s) -> Queue tray grows for 2nd queued row!
     type_and_send(tx, 5.3, 5.8, "Also run the full suite before PR", SubmitMode::Alternate);
 
-    // 6. Assistant replies to Turn 1 & delivers the waiting steers (t=6.8s..9.4s)
     let id2 = id.clone();
     tx.after(6.8, move |s, _| {
         let at = *s.clock;
@@ -538,7 +449,6 @@ fn open_sends_gauntlet(s: &mut App, tx: &mut Play<App>, id: String) {
         begin(&mut evs, M[0], 0.0);
         let t = words(&mut evs, M[0], "Adding the fake-clock backoff test with a 30s cap.", 0.1, 0.06);
         evs.push((t + 0.15, "session.step.ended", on(M[0], json!({ "reason": "stop" }))));
-        // Deliver both steers simultaneously at the turn boundary (joined pair crossing into the transcript!)
         let steers: Vec<String> = s.inboxes.get(&id2).map(|i| i.steering().map(|x| x.id.clone()).collect()).unwrap_or_default();
         for sid_item in steers {
             evs.push((t + 0.45, "session.inbox.delivered", json!({ "inboxID": sid_item })));
@@ -550,10 +460,8 @@ fn open_sends_gauntlet(s: &mut App, tx: &mut Play<App>, id: String) {
         s.wake_at_playback();
     });
 
-    // 7. Promote Queue #1 to Steer while empty composer (t=10.2s) -> leaves Queue tray, lands in timeline!
     tx.after(10.2, |s, tx| { tx.animated(); s.submit_mode(SubmitMode::Alternate, tx); });
 
-    // 8. Assistant finishes Turn 1 & Queue #2 hands off from Queue tray -> Timeline (t=11.4s..13.8s)
     let id3 = id.clone();
     tx.after(11.4, move |s, _| {
         let at = *s.clock;
@@ -561,7 +469,6 @@ fn open_sends_gauntlet(s: &mut App, tx: &mut Play<App>, id: String) {
         begin(&mut evs, M[1], 0.0);
         let t = words(&mut evs, M[1], "Done. Changelog updated and tests pass.", 0.1, 0.05);
         evs.push((t + 0.15, "session.step.ended", on(M[1], json!({ "reason": "stop" }))));
-        // Deliver promoted steer + remaining queued item!
         let remaining: Vec<String> = s.inboxes.get(&id3).map(|i| i.steering().chain(i.queued()).map(|x| x.id.clone()).collect()).unwrap_or_default();
         for (k, item_id) in remaining.into_iter().enumerate() {
             evs.push((t + 0.4 + k as f64 * 0.55, "session.inbox.delivered", json!({ "inboxID": item_id })));
@@ -574,7 +481,6 @@ fn open_sends_gauntlet(s: &mut App, tx: &mut Play<App>, id: String) {
         s.wake_at_playback();
     });
 
-    // 9. Idle multi-line 3-line send (t=14.6s -> 15.2s) -> composer grows taller, then launches bubble!
     type_and_send(
         tx,
         14.6,
@@ -583,10 +489,8 @@ fn open_sends_gauntlet(s: &mut App, tx: &mut Play<App>, id: String) {
         SubmitMode::Default,
     );
 
-    // 10. Immediate back-to-back follow-up user send (t=16.5s -> 17.0s) -> joins bottom edge of multi-line bubble!
     type_and_send(tx, 16.5, 17.0, "One more quick note right underneath it", SubmitMode::Default);
 
-    // 11. Final assistant reply streams under the joined pair (t=17.8s..19.4s)
     let id4 = id.clone();
     tx.after(17.8, move |s, _| {
         let at = *s.clock;
@@ -603,8 +507,6 @@ fn open_sends_gauntlet(s: &mut App, tx: &mut Play<App>, id: String) {
     });
 }
 
-/// Exercises short-session stacked steers (Pending moving DOWN), a 5-line wrapped paragraph
-/// (composer width vs bubble 82% width), and a 14-line scrolled prompt (past COMPOSER_MAX_H).
 fn open_big_prompts_gauntlet(s: &mut App, tx: &mut Play<App>, id: String) {
     use crate::session::inbox::send::SubmitMode;
     s.fixture_run.fixture["reply"] = json!([]);

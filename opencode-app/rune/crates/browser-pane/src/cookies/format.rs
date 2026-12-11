@@ -1,15 +1,11 @@
-//! Cookie export format parsers (Netscape `cookies.txt`, Chrome cookies API / Cookie-Editor JSON,
-//! Playwright storage state), Chromium timestamps, and cookie URL helpers (`profile/cookie.ts`).
 
 use serde::Deserialize;
 
 use super::CookieRead;
 use crate::protocol::{CookieSameSite, WireCookie};
 
-/// Seconds between 1601-01-01 (Chromium's / Windows' epoch) and 1970-01-01.
 const WINDOWS_EPOCH_OFFSET_SECS: f64 = 11_644_473_600.0;
 
-/// Converts a Chromium timestamp (microseconds since 1601-01-01) to Unix seconds (`None` for 0).
 pub fn chromium_time(micros: i64) -> Option<f64> {
     if micros == 0 {
         return None;
@@ -17,7 +13,6 @@ pub fn chromium_time(micros: i64) -> Option<f64> {
     Some((micros as f64) / 1_000_000.0 - WINDOWS_EPOCH_OFFSET_SECS)
 }
 
-/// Returns the request URL a cookie binds to (IPv6 bracketed, leading dot stripped).
 pub fn cookie_url(host: &str, path: &str, secure: bool) -> String {
     let bare = host.trim_start_matches('.');
     let bracketed = if bare.contains(':') && !bare.starts_with('[') {
@@ -30,10 +25,6 @@ pub fn cookie_url(host: &str, path: &str, secure: bool) -> String {
     format!("{scheme}://{bracketed}{norm_path}")
 }
 
-/// A cookie host a browser would store: a plain hostname (letters, digits, `-`, `_`, dot-separated
-/// labels of at most 63, at most 253 in all) or an IPv4 / IPv6 literal (bracketed or not), with at
-/// most one leading dot. Nothing that would change the meaning of the URL a cookie is set through
-/// (`user@host`, `?`, `#`, `%`, a port, a stray `:`, controls, spaces) passes.
 pub fn valid_cookie_host(host: &str) -> bool {
     let bare = host.strip_prefix('.').unwrap_or(host);
     if bare.is_empty() || bare.len() > 253 {
@@ -50,15 +41,11 @@ pub fn valid_cookie_host(host: &str) -> bool {
     })
 }
 
-/// Filters out cookies no browser would send again (expired, nameless + empty, or a host that is
-/// not `valid_cookie_host`) before sending to the engine, returning `(valid, skipped_count)`.
 pub fn prepare_for_import(cookies: &[WireCookie], now_secs: f64) -> (Vec<WireCookie>, u32) {
     let mut valid = Vec::with_capacity(cookies.len());
     let mut skipped = 0u32;
     for c in cookies {
         let bare = c.host.trim_start_matches('.');
-        // The engine's own field caps (`apps/browser-engine/src/cookies.rs` `MAX_COOKIE_*`): a cookie
-        // past them would only be refused there, after riding a batch over the wire.
         if !valid_cookie_host(&c.host)
             || (c.name.is_empty() && c.value.is_empty())
             || c.name.len() > 4096
@@ -122,19 +109,13 @@ struct JsonCookie {
     same_site: Option<String>,
 }
 
-/// Playwright's storage state: `{ "cookies": [...] }`.
 #[derive(Deserialize)]
 struct WrappedCookies {
     cookies: Vec<JsonCookie>,
 }
 
-/// Parses an exported cookie file: Chrome/Cookie-Editor/EditThisCookie JSON array, Playwright
-/// storage state `{ cookies: [...] }`, or Netscape `cookies.txt` (including `#HttpOnly_`).
-/// Returns `None` if the text matches none of those formats.
 pub fn parse_cookie_file(text: &str) -> Option<CookieRead> {
     let trimmed = text.trim();
-    // The first character says which JSON shape it is, so the text is parsed once, straight into
-    // cookies (an untagged enum would first buffer the whole document as a generic tree).
     let json = match trimmed.as_bytes().first() {
         Some(b'[') => serde_json::from_str::<Vec<JsonCookie>>(trimmed).ok(),
         Some(b'{') => serde_json::from_str::<WrappedCookies>(trimmed).ok().map(|w| w.cookies),

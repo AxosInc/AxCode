@@ -1,15 +1,3 @@
-//! Process-wide local OpenCode background service manager
-//! (packages/desktop/src/main/service/background-service.ts,
-//! background-service-machine.ts, sidecar-probe.ts).
-//!
-//! Driven by the explicit opencode_servers::sidecar state machine:
-//! - On launch, probes service.json for an already-running compatible service; if found, adopts
-//!   it immediately and verifies/upgrades it in the background.
-//! - If none is running (or the registered service is dead/incompatible), spawns
-//!   opencode serve --service detached via service::ensure and waits for it to register and
-//!   answer /api/info.
-//! - Every window shares the single in-flight connect/reconnect attempt and moves automatically
-//!   whenever Effect::Publish reports a new origin or password.
 
 #![deny(unsafe_code)]
 
@@ -47,8 +35,6 @@ struct Manager {
 static MANAGER: OnceLock<Manager> = OnceLock::new();
 static STARTED: Once = Once::new();
 
-/// Whether this process manages its own local OpenCode background service (windowed runs with no
-/// explicit --server, OPENCODE_SERVER_URL, --fixture, or --demo).
 pub fn managed() -> bool {
     if crate::headless() || crate::arg("--server").is_some() || crate::arg("--fixture").is_some() || crate::demo::requested() {
         return false;
@@ -59,8 +45,6 @@ pub fn managed() -> bool {
     !explicit_env
 }
 
-/// Starts the background service machine at process boot (before the first window opens),
-/// matching startSidecarProbe + BackgroundServiceMachine.make in official Desktop.
 pub fn start() {
     if !managed() {
         return;
@@ -68,20 +52,14 @@ pub fn start() {
     let _ = manager();
 }
 
-/// Waits for (or starts) the local background service (BackgroundService.connection).
 pub fn connection() -> Result<Server, String> {
     request(false)
 }
 
-/// Reconnects to (or restarts) the local background service (BackgroundService.reconnect).
 pub fn reconnect() -> Result<Server, String> {
     request(true)
 }
 
-/// Resolves the OpenCode CLI command and service environment identically to [`ensure_service`]:
-/// bundled/staged `opencode-cli` first, then login-shell `PATH`, standard install locations, and
-/// official Desktop's CLI (mirroring official Desktop's `ctx.cli` in
-/// `packages/gui-plugins/src/pairing/main.ts:76-81`).
 pub fn resolve_cli_command() -> (Option<Vec<String>>, BTreeMap<String, String>) {
     let (_, isolated) = server_flags();
     let env = shell_env::service_env(isolated);
@@ -89,41 +67,33 @@ pub fn resolve_cli_command() -> (Option<Vec<String>>, BTreeMap<String, String>) 
     (command, env)
 }
 
-/// Non-blocking CLI command resolution for `App:CliCommand()`: uses the cached resolved CLI or
-/// fast path lookup without spawning `--version` on the UI thread.
 pub fn cached_cli_command() -> Option<Vec<String>> {
     let (_, isolated) = server_flags();
     let env = shell_env::service_env(isolated);
     cli::resolve_fast(&env, isolated).filter(|c| !c.is_empty())
 }
 
-/// Full user environment merged with the cached Unix login-shell environment, or `None` on
-/// Windows or when the login shell probe is unavailable.
 pub fn login_env() -> Option<BTreeMap<String, String>> {
     shell_env::login_env()
 }
 
-/// Latest published local background service, if any (non-blocking).
 pub fn current() -> Option<Server> {
     let m = MANAGER.get()?;
     let inner = m.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     inner.published.as_ref().map(server_from_http)
 }
 
-/// Latest published local background service URL + optional auth password.
 pub fn current_credentials() -> Option<(String, Option<String>)> {
     let m = MANAGER.get()?;
     let inner = m.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     inner.published.as_ref().map(|h| (h.url.clone(), h.password.clone()))
 }
 
-/// Monotonic version bumped whenever Effect::Publish updates the active sidecar endpoint.
 pub fn published_version() -> u64 {
     let Some(m) = MANAGER.get() else { return 0 };
     m.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).published_version
 }
 
-/// Surfaces any pending sidecar spawn/replace retry notice to the desktop status bar and toast.
 pub fn poll_notice(s: &mut crate::App) {
     let Some(m) = MANAGER.get() else { return };
     let notice = m
@@ -150,8 +120,6 @@ fn report_retry_notice(message: String) {
     }
 }
 
-/// Registers a window waker so background Publish events (e.g. Verify replacing an older
-/// service) wake the window promptly.
 pub fn register_wake(wake: rune::Waker) {
     let Some(m) = MANAGER.get() else { return };
     let mut inner = m.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -161,24 +129,18 @@ pub fn register_wake(wake: rune::Waker) {
     inner.wakers.push(wake);
 }
 
-/// Disposes waiters on app quit without stopping the detached background service daemon
-/// (matching official background-service-machine.ts:346).
 pub fn dispose() {
     let Some(m) = MANAGER.get() else { return };
     m.disposed.store(true, Ordering::Relaxed);
     dispatch(m, Event::Disposed);
 }
 
-/// Disposes waiters on app quit and stops the local background service when the user
-/// turned off "Keep running in the background" (`packages/desktop/src/main/service/background-service.ts:48-57`,
-/// `opencode#66499`). Never stops a reused development server.
 pub fn shutdown_on_quit(stop_service: bool) {
     dispose();
     if !stop_service || !managed() {
         return;
     }
     let (reuse, isolated) = server_flags();
-    // A reused development server belongs to whoever started it (`background-service.ts:123`).
     if reuse {
         return;
     }
@@ -219,8 +181,6 @@ fn manager() -> &'static Manager {
             disposed: AtomicBool::new(false),
         }
     });
-    // Start the initial connect worker only after MANAGER is initialized so the thread never
-    // observes MANAGER.get() == None.
     STARTED.call_once(|| {
         let (attempt, mode) = initial_connect
             .into_inner()
@@ -335,8 +295,6 @@ fn spawn_verify(attempt: Attempt) {
     });
 }
 
-/// Fast non-spawning initial probe (packages/desktop/src/main/service/sidecar-probe.ts,
-/// background-service.ts:44-50).
 fn probe_initial() -> Option<HttpBase> {
     let (reuse, isolated) = server_flags();
     let required = if reuse || isolated { None } else { cli::bundled_probe_version() };
@@ -411,7 +369,6 @@ fn registration_file(
     Some(state.join("opencode").join(name))
 }
 
-/// BackgroundService.ensure (packages/desktop/src/main/service/background-service.ts:52-156).
 fn ensure_service(mode: ConnectMode, disposed: &AtomicBool) -> Result<HttpBase, String> {
     let (reuse, isolated) = server_flags();
     let env = shell_env::service_env(isolated);
@@ -429,8 +386,6 @@ fn ensure_service(mode: ConnectMode, disposed: &AtomicBool) -> Result<HttpBase, 
     command.push("serve".into());
     command.push("--service".into());
     if isolated {
-        // 0x0c0c = 3084 (background-service.ts:67): fixed port prevents two isolated servers
-        // from booting against the same database.
         command.push("--hostname".into());
         command.push("0.0.0.0".into());
         command.push("--port".into());

@@ -3,8 +3,6 @@ use std::ops::Range;
 use icu_normalizer::{ComposingNormalizerBorrowed, DecomposingNormalizerBorrowed};
 use unicode_segmentation::UnicodeSegmentation;
 
-/// A query chooses which distinctions it asks to keep. An unmarked query is the
-/// projection kept in the index. A marked query verifies candidates against the source.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct SearchFold {
     accents: bool,
@@ -57,8 +55,6 @@ impl SearchFold {
             out.extend(cluster.bytes().map(|b| char::from(b.to_ascii_lowercase())));
             return;
         }
-        // Compose before folding, including half-width kana plus a voiced mark and
-        // Arabic presentation forms. Keep a whole source cluster as one highlight.
         let normalized = ComposingNormalizerBorrowed::new_nfkc().normalize(cluster);
         for c in normalized.chars() {
             match c {
@@ -109,10 +105,6 @@ impl SearchFold {
         }
     }
 
-    /// The fold with every character that isn't a letter or digit removed. Removing a fixed
-    /// set of characters keeps substrings substrings, so when rendered text holds a query,
-    /// the letters of its source hold the query's letters wherever markup inserts only
-    /// punctuation. A cheap necessary condition before an exact match over rendered text.
     pub fn letters(self, s: &str) -> String {
         let mut out = self.fold(s);
         out.retain(char::is_alphanumeric);
@@ -150,7 +142,6 @@ impl Folded {
         &self.text
     }
 
-    /// An expansion such as `ß` → `ss` still highlights exactly one source grapheme.
     pub fn source_range(&self, range: Range<usize>) -> Option<Range<usize>> {
         if range.is_empty() || self.text.get(range.clone()).is_none() {
             return None;

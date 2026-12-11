@@ -1,5 +1,3 @@
-//! Reply-path checks are reads: discovering a path during a view starts work, but isn't a
-//! reason to run the view again. Only an answer that turns plain code into a link is one.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -17,8 +15,6 @@ enum Check {
     Answer { exists: bool, at: Instant },
 }
 
-/// Keep checks for the bounded working set. Check results are hints, not authorization to
-/// open a path: a click resolves the link again on the current server.
 const MAX_SESSIONS: usize = 32;
 const MAX_CODES: usize = 1024;
 const MAX_KEY_BYTES: usize = 256 * 1024;
@@ -48,8 +44,6 @@ impl Paths {
 
     fn expire(&mut self, now: Instant) {
         self.entries.retain(|key, c| {
-            // A retained row may still be drawing a link. Keep its last positive answer
-            // until revalidation says the link is gone, including when this cache is full.
             let expired = matches!(c, Check::Answer { exists: false, at } if now.duration_since(*at) >= MISSING_FOR);
             if expired {
                 self.bytes -= key.len();
@@ -194,8 +188,6 @@ impl Replies {
                 if *attempt != answer.attempt {
                     continue;
                 }
-                // A recheck never clears the old link while the answer is on its way. Only
-                // a different answer changes what a row draws.
                 links |= exists != *was_link;
                 *state = Check::Answer { exists, at: now };
             }

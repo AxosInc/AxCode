@@ -1,9 +1,3 @@
-//! Per-preview `ContextPool` hook builder and context-wide `ResourceRequestHandler` (covering
-//! frames, Web Workers, `sendBeacon`, WebSockets, and subresources even when `frame` is `None`).
-//!
-//! Uses `crate::context::ContextPool::resolve_with_hooks` so `context.rs` remains the sole caller
-//! of `cef::request_context_create_context` and initial `oc-preview://` loads wait for
-//! `on_request_context_initialized` lockdown prefs before navigating (`notes/review-rd281.md` #2).
 
 use std::sync::Arc;
 
@@ -22,12 +16,6 @@ use super::{PreviewGrant, PreviewRegistry, scheme};
 use crate::context::ContextHooks;
 use crate::output::Output;
 
-/// Builds `ContextPool` creation hooks for an isolated preview/artifact context:
-/// - `exclude_default_cookie_schemes: true` and `require_lockdown_prefs: true` (defers initial
-///   navigation until `on_request_context_initialized` verifies lockdown prefs).
-/// - Registers `PreviewSchemeHandlerFactory` **only** on this context for **only** `grant_host`.
-/// - Installs `handle_resource_request` as the context-wide `ResourceRequestHandler` covering
-///   Web Workers, `sendBeacon`, and non-frame requests (`frame == None`).
 pub fn preview_context_hooks(
     grant: Arc<PreviewGrant>,
     registry: Arc<PreviewRegistry>,
@@ -42,8 +30,6 @@ pub fn preview_context_hooks(
         exclude_default_cookie_schemes: true,
         require_lockdown_prefs: true,
         on_initialized: Some(Box::new(move |ctx| {
-            // Register `PreviewSchemeHandlerFactory` ONLY after `apply_context_prefs` verified
-            // all lockdown preferences on this context (`notes/review-rd281.md` Finding #1).
             factory_grant.mark_ready();
             let mut factory = PreviewSchemeHandlerFactory::new(factory_grant.clone(), registry, out_tx);
             let _ = ctx.register_scheme_handler_factory(
@@ -55,10 +41,6 @@ pub fn preview_context_hooks(
     }
 }
 
-/// Shared filter invoked by BOTH `TabRequestHandler::resource_request_handler` (frame requests)
-/// and `ContextPool`'s `IsolatedContextHandler::resource_request_handler` (workers, beacons,
-/// non-frame requests) so no request in a preview context can bypass `preview_subresource_allowed`
-/// or `request_initiator` verification.
 pub fn handle_resource_request(
     grant: &Arc<PreviewGrant>,
     frame: Option<&mut Frame>,
@@ -69,17 +51,12 @@ pub fn handle_resource_request(
     let initiator = request_initiator.map(CefString::to_string);
     let trimmed = initiator.as_deref().map(str::trim);
     let is_main_nav = is_navigation != 0 && frame.is_some_and(|f| f.is_main() == 1);
-    // CEF serializes an empty/browser-initiated navigation origin as `"null"` in `request_initiator`.
-    // Only a main-frame navigation accepts an empty/`"null"` initiator; ALL subresources, workers,
-    // and subframes MUST carry the exact `oc-preview://<grant_host>` initiator (`T5`/`T6`).
     let browser_initiated = is_main_nav && matches!(trimmed, None | Some("") | Some("null"));
     let initiator_ok =
         grant.is_ready() && (browser_initiated || preview_initiator_allowed(trimmed, &grant.grant_host));
     if let Some(req) = request {
         let req_id = req.identifier();
         let url = CefString::from(&req.url()).to_string();
-        // Only record valid, allowed same-grant `oc-preview://` requests (with non-zero id) once
-        // the context is ready so foreign/blocked/pre-init URLs never pollute `InitiatorCache`.
         if req_id != 0
             && grant.is_ready()
             && is_preview_scheme(&url)
@@ -113,8 +90,6 @@ wrap_resource_request_handler! {
                 return ReturnValue::CANCEL;
             };
             let url = CefString::from(&req.url()).to_string();
-            // Before `on_request_context_initialized` finishes verifying lockdown prefs, cancel
-            // EVERY non-`about:blank` resource load (`notes/review-rd281.md` Finding #1).
             if !self.grant.is_ready() {
                 return if url.trim().eq_ignore_ascii_case("about:blank") {
                     ReturnValue::CONTINUE

@@ -1,13 +1,3 @@
-//! macOS: team builds (`anomaly.opencode-rune`) update from Anomaly's release feed. A download is
-//! verified (size, SHA-256, code signature, signing team, Gatekeeper) and unpacked into a private
-//! folder under `~/Library/Caches/anomaly.opencode-rune/Updates`; Restart to update or quitting
-//! with a ready update checks the staged bundle again and swaps it in atomically (the old bundle
-//! comes back when the move fails), and Restart to update hands off to a detached non-GUI helper
-//! that waits for this process to exit before reopening the swapped bundle via Launch Services
-//! without `-n`, so macOS reuses any pinned ("Keep in Dock") Dock tile instead of spawning a
-//! second icon. Local dev bundles (`anomaly.opencode-rune.dev`) and bare `cargo` binaries never
-//! update. A bundle this user can't replace (translocated, read-only) keeps checking and links to
-//! the DMG; `DisableUpdates` in the app's defaults domain turns updates off.
 
 use std::ffi::OsString;
 use std::io;
@@ -25,27 +15,18 @@ use super::feed;
 use super::platform::Platform;
 use super::protocol::{ArchiveFormat, Target};
 
-/// Team release bundle ID installed from the release feed (the dev channel's, the only one).
 pub const TEAM_BUNDLE_ID: &str = "anomaly.opencode-rune";
 
-/// Only the bundle the team release feed publishes updates (never local dev builds,
-/// `anomaly.opencode-rune.dev`, or a pull request's). A staged update must carry the running
-/// bundle's own id (`verify_bundle`).
 pub fn is_updatable_bundle_id(bundle_id: &str) -> bool {
     bundle_id == TEAM_BUNDLE_ID
 }
 const EXPECTED_SIGNING_TEAM: &str = "5NZ4Q7NXJ4";
 
-/// The code requirement every update must satisfy (`codesign --verify -R`): Apple's anchor, the
-/// bundle id, a Developer ID certificate of Anomaly's team, and Apple's notarization, as Hex's
-/// `app/update-requirement.txt`.
 fn update_requirement(bundle_id: &str, team: &str, notarized: bool) -> String {
     let base = format!("anchor apple generic and identifier \"{bundle_id}\" and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"{team}\"");
     if notarized { format!("{base} and notarized") } else { base }
 }
 
-/// Whether an administrator turned updates off: `DisableUpdates` in the app's defaults domain,
-/// set by a configuration profile (managed preferences) or `defaults write`.
 fn updates_disabled_by_policy(bundle_id: &str) -> bool {
     let user = feed::env("USER").unwrap_or_default();
     let domains = [
@@ -88,7 +69,6 @@ pub struct Mac {
     staged: Mutex<Option<Staged>>,
 }
 
-/// The updater for the running bundle, when it's a team build; `None` keeps it off.
 pub fn platform(exe: &Path, updates: PathBuf) -> Option<Mac> {
     let exe = exe.canonicalize().ok()?;
     let app = bundle_root_from_exe(&exe)?;
@@ -106,7 +86,6 @@ pub fn platform(exe: &Path, updates: PathBuf) -> Option<Mac> {
         return None;
     }
     let local_loopback_test = feed::debug_skip_gatekeeper() && feed::loopback(&service) && bundle.team.is_none();
-    // Always Anomaly's team, never whichever team signed the running bundle.
     let (check_team, check_gatekeeper) = if local_loopback_test { (None, false) } else { (Some(EXPECTED_SIGNING_TEAM.to_owned()), true) };
     sweep_old_stages(&updates);
     sweep_swap_leftovers(&app);
@@ -120,19 +99,12 @@ impl Mac {
         Mac { engine: Engine::new(facts), bundle, exe_rel, check_team, check_gatekeeper, staged: Mutex::new(None) }
     }
 
-    /// Swaps the staged bundle in, without opening it (`install` spawns the post-exit relaunch
-    /// helper). Writes a receipt keyed by the placed executable's `(dev, ino)` into `Updates/`
-    /// after `swap` succeeds so the record survives even when `apply` runs after `storage::close()`.
     pub fn apply(&self) -> Result<(), String> {
         self.apply_inner(false)
     }
 
     fn apply_inner(&self, on_quit: bool) -> Result<(), String> {
         let staged = self.staged.lock().ok().and_then(|mut s| s.take()).ok_or_else(|| "No staged update ready to install.".to_owned())?;
-        // On quit, `spctl --assess` already passed during `stage()` and can stall online past
-        // `exit_deadline`, so verify bundle ID, `codesign --verify --strict --deep`, and signing
-        // team locally; also skip `engine::record_installed` because `storage::close()` has run
-        // (`sync_installed_receipt` promotes `installed-bundle.json` on next boot).
         let check_gatekeeper = if on_quit { false } else { self.check_gatekeeper };
         if let Err(e) = verify_bundle(&staged.app, &self.bundle.id, self.check_team.as_deref(), check_gatekeeper) {
             std::fs::remove_dir_all(&staged.dir).ok();
@@ -161,8 +133,6 @@ impl Platform for Mac {
             return Ok(Some(super::machine::Target::Installed(r.version)));
         }
         let Some(version) = self.engine.check()? else { return Ok(None) };
-        // A bundle this user can't replace (translocated, read-only, another user's) is never
-        // overwritten: the update links to the DMG instead.
         if let Err(why) = check_replaceable(&self.bundle.path) {
             eprintln!("updater: {why}; offering the download instead");
             return Ok(Some(super::machine::Target::External { version, url: self.download_url() }));
@@ -205,16 +175,10 @@ impl Platform for Mac {
         self.spawn_relaunch_helper()
     }
 
-    /// Handled by `spawn_relaunch_helper` after this process exits (not `Tx::relaunch`, which
-    /// runs `open -n` while the old process is still alive and causes macOS Dock to spawn a
-    /// second icon when the app is pinned with "Keep in Dock").
     fn relaunches(&self) -> bool {
         false
     }
 
-    /// Opt-in install-on-quit (`packages/gui-plugins/src/updater/platform.ts`, `opencode#66501`).
-    /// Because Rune swaps the signed bundle directly at quit (no Squirrel.Mac), turning the
-    /// setting off mid-session always disarms quit-install cleanly.
     fn installs_on_quit(&self) -> bool {
         super::install_on_quit_enabled()
     }
@@ -249,13 +213,6 @@ impl Platform for Mac {
     }
 }
 
-/// Detached POSIX shell helper spawned by `Mac::spawn_relaunch_helper`.
-///
-/// Running `/usr/bin/open -n` while the old app is still alive starts a second concurrent
-/// instance while the exiting process still owns any pinned ("Keep in Dock") tile, leaving the
-/// updated app stuck on a separate transient Dock icon. Waiting for the exiting PID to terminate
-/// and clear Launch Services first, then opening the swapped bundle without `-n`, reuses the
-/// existing Dock tile.
 const RELAUNCH_HELPER_SCRIPT: &str = r#"pid="$1"
 bundle="$2"
 shift 2
@@ -301,9 +258,6 @@ impl Mac {
         self.stage_target_archive(version, target, progress)
     }
 
-    /// Attempts to stage `target` by downloading and applying an `ocpatch-v1` binary delta
-    /// directly from the running `.app` bundle into a fresh staging directory, followed by full
-    /// code-signature, Gatekeeper, and version verification.
     fn stage_target_patch(&self, version: &str, target: &Target, progress: &dyn Fn(u64, u64)) -> Option<Result<Staged, String>> {
         let patch = self.engine.matching_patch(target)?;
         let root = &self.engine.facts.updates;
@@ -372,14 +326,11 @@ impl Mac {
         result
     }
 
-    /// The channel's DMG for this Mac (`…/opencode/desktop-rune/dev/macos-arm64-dmg`).
     fn download_url(&self) -> String {
         let facts = &self.engine.facts;
         format!("{}/{}/{}/{}/{}-dmg", facts.service.trim_end_matches('/'), super::protocol::APP_NAME, super::protocol::ARTIFACT_NAME, facts.channel, feed::target_name())
     }
 
-    /// Spawns a detached non-GUI `/bin/sh` helper that waits for this process to exit and leave
-    /// Launch Services, then reopens `self.bundle.path` via `/usr/bin/open` without `-n`.
     fn spawn_relaunch_helper(&self) -> Result<(), String> {
         let pid = std::process::id().to_string();
         let args: Vec<OsString> = rune::tooling::without_relaunch_drops(std::env::args_os().skip(1).collect())
@@ -454,23 +405,12 @@ fn check_replaceable(app: &Path) -> Result<(), String> {
         .map(drop)
         .and_then(|()| std::fs::remove_file(&probe))
         .map_err(|_| format!("{} is not writable.", parent.display()))?;
-    // Moving the bundle aside renames it, which needs write access to the bundle folder itself
-    // (an administrator's copy in /Applications is often root's).
     if !Command::new("/bin/test").arg("-w").arg(app).status().is_ok_and(|s| s.success()) {
         return Err(format!("{} is not writable.", app.display()));
     }
     Ok(())
 }
 
-/// macOS checks a new executable file the first time a process is made from it, before that
-/// process's `main`: 1,074,000 to 1,097,000 µs for the 179 MB bundles of dev-473 and dev-474 on
-/// an M4, and more for a larger bundle. It is once per file, not per signature (a second unpack
-/// of the same build pays it again), and `codesign --verify` and `spctl --assess` don't take it.
-/// The swap renames the staged files into place, so the staged executable runs once here
-/// (`--version` prints and exits before anything else starts), and the version the app
-/// restarts into is one macOS has checked: its `main` came 27,273 µs after its start instead of
-/// 1,095,137. A run that fails, or is ended after 20 s, changes nothing: the update is staged
-/// either way.
 fn first_run(exe: &Path) {
     use std::time::{Duration, Instant};
     let Ok(mut child) = Command::new(exe).arg("--version").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() else { return };
@@ -500,7 +440,6 @@ fn unpack_zip(zip: &Path, into: &Path) -> Result<PathBuf, String> {
 
 fn find_app_bundle(into: &Path) -> Result<PathBuf, String> {
     let entries = std::fs::read_dir(into).map_err(|e| format!("could not read unpacked dir: {e}"))?;
-    // DirEntry::file_type() does not follow symlinks, refusing symlinked top-level .app entries.
     let mut apps: Vec<PathBuf> = entries
         .flatten()
         .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()) && e.path().extension().and_then(|ext| ext.to_str()) == Some("app"))
@@ -519,8 +458,6 @@ pub fn verify_bundle(app: &Path, expected_id: &str, expected_team: Option<&str>,
     }
     let mut codesign = Command::new("/usr/bin/codesign");
     codesign.args(["--verify", "--strict", "--deep"]);
-    // On quit (`check_gatekeeper` false) the notarization was already checked at staging, and an
-    // online notarization lookup could stall the exit.
     if let Some(team) = expected_team {
         codesign.arg(format!("-R={}", update_requirement(expected_id, team, check_gatekeeper)));
     }
@@ -541,10 +478,6 @@ pub fn verify_bundle(app: &Path, expected_id: &str, expected_team: Option<&str>,
     Ok(())
 }
 
-/// Atomically swaps `staged` into `dest`, restoring `dest` if the final move fails.
-/// Uses per-process unique sibling names so a leftover file, dangling symlink, or locked directory
-/// at legacy `.{name}.update` / `.{name}.previous` never permanently blocks updates (`ENOTDIR`),
-/// and never follows or removes symlinks.
 fn swap(staged: &Path, dest: &Path) -> Result<(), String> {
     let parent = dest.parent().ok_or_else(|| "app has no parent directory".to_owned())?;
     let name = dest.file_name().ok_or_else(|| "app has no file name".to_owned())?.to_string_lossy();
@@ -619,8 +552,6 @@ fn sweep_old_stages(root: &Path) {
     }
 }
 
-/// Removes dead-PID swap leftovers beside `app` (and non-symlink legacy `.update`/`.previous` dirs),
-/// never following symlinks and never touching leftovers of a still-running process.
 fn sweep_swap_leftovers(app: &Path) {
     let Some(parent) = app.parent() else { return };
     if !is_real_dir(parent) {
@@ -669,10 +600,6 @@ fn read_installed_receipt(updates: &Path) -> Option<InstalledBundle> {
     (r.sha256.len() == 64).then_some(r)
 }
 
-/// Promotes `Updates/installed-bundle.json` into `rune.installedRelease` when the running
-/// executable's `(dev, ino)` matches the receipt written by a post-close `apply`. If neither the
-/// running executable nor the current bundle at the install path matches (for example, the user
-/// replaced the `.app` from a DMG), removes the stale receipt.
 fn sync_installed_receipt(updates: &Path, running_exe: &Path, installed_exe: &Path) {
     let Some(r) = read_installed_receipt(updates) else { return };
     if file_id(running_exe) == Some((r.dev, r.ino)) {

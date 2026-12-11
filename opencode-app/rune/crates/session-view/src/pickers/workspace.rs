@@ -1,6 +1,3 @@
-//! Console workspace grouping, OpenCode account switcher header, and header popover state
-//! machine for the model picker (`packages/app/src/providers/models/picker-header.tsx`,
-//! `picker-sections.ts`, `providers/catalog/console.ts`, `opencode#66848`, `opencode#66849`).
 
 use std::collections::HashSet;
 
@@ -13,39 +10,30 @@ use super::{Item, PickerHost, Pickers};
 use crate::palette::Pal;
 use crate::popover::{self as pop, MENU, cycle};
 
-/// Console integration id (`CONSOLE_INTEGRATION` in `dialog-machine.ts`).
 pub const CONSOLE_INTEGRATION: &str = "opencode";
 const WORKSPACE_SUFFIX: &str = " / OpenCode";
 const ACCOUNT_MAX_W: f32 = 220.0;
 
-/// Whether a model picker section heads the Console workspace's OpenCode group (`Lead`) or
-/// follows inside it (`Sub`) (`picker-sections.ts:38-43`, `opencode#66848`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WorkspaceRole {
     Lead,
     Sub,
 }
 
-/// One OpenCode OAuth sign-in account shown in the model picker's account menu.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkspaceAccount {
     pub id: String,
     pub label: String,
 }
 
-/// Data the host supplies for the OpenCode group's header in the model picker.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorkspaceHeaderInfo {
     pub workspace: String,
-    /// OAuth sign-in accounts, the active one first; empty when an API key is active or none exist.
     pub accounts: Vec<WorkspaceAccount>,
-    /// Whether the workspace has OpenCode Go (`opencode-go` in the Console group).
     pub has_go: bool,
-    /// OpenCode Go allowance windows when subscribed to Go in this workspace (`opencode#66849`).
     pub go_usage: Option<GoUsage>,
 }
 
-/// Console workspace providers detected from `/api/provider` (`consoleProviderGroup`, `console.ts`).
 #[derive(Clone, Debug)]
 pub struct ConsoleGroup {
     pub workspace: String,
@@ -54,7 +42,6 @@ pub struct ConsoleGroup {
 }
 
 impl ConsoleGroup {
-    /// Strips `"{workspace} / "` from a Console provider name (`consoleProviderName`, `console.ts:30`).
     pub fn short_name<'a>(&self, name: &'a str) -> &'a str {
         name.strip_prefix(&self.prefix).unwrap_or(name)
     }
@@ -64,8 +51,6 @@ impl ConsoleGroup {
     }
 }
 
-/// Detects the signed-in Console workspace group from `Pickers::providers` and
-/// `Pickers::provider_integrations` (`consoleProviderGroup`, `providers/catalog/console.ts:7-22`).
 pub fn console_provider_group(pk: &Pickers) -> Option<ConsoleGroup> {
     let is_console = |id: &str| pk.provider_integrations.get(id).map(String::as_str) == Some(CONSOLE_INTEGRATION);
     let root_name = pk.providers.get(CONSOLE_INTEGRATION)?;
@@ -89,8 +74,6 @@ pub fn console_provider_group(pk: &Pickers) -> Option<ConsoleGroup> {
     Some(ConsoleGroup { workspace: workspace.to_owned(), prefix, provider_ids })
 }
 
-/// Rank of a Console workspace provider within the OpenCode group (`picker-sections.ts:47-54`):
-/// `opencode` (0), then `opencode-go` (1), then the workspace's other providers (2).
 pub(super) fn workspace_provider_rank(provider_id: &str) -> usize {
     match provider_id {
         "opencode" => 0,
@@ -99,7 +82,6 @@ pub(super) fn workspace_provider_rank(provider_id: &str) -> usize {
     }
 }
 
-/// Explicit state machine for popovers opened from the model picker's OpenCode header.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum HeaderMenu {
     #[default]
@@ -144,14 +126,10 @@ pub(super) fn dispatch_header_menu<S: PickerHost>(s: &mut S, event: HeaderMenuEv
     if opened {
         s.pickers_mut().hover = super::hover::Hover::fresh();
     } else if !tx.by_keys() {
-        // Closing after a pointer interaction returns typing focus to the model search field
-        // (`select-dialog.tsx:1057-1065`).
         s.pickers_mut().search.focused = true;
     }
 }
 
-/// Accounts sorted alphabetically by `(label, id)` so rows stay put when the server moves the
-/// active account first (`picker-header.tsx:74-76`).
 fn sorted_accounts(accounts: &[WorkspaceAccount]) -> Vec<WorkspaceAccount> {
     let mut out = accounts.to_vec();
     out.sort_by(|a, b| {
@@ -160,19 +138,14 @@ fn sorted_accounts(accounts: &[WorkspaceAccount]) -> Vec<WorkspaceAccount> {
     out
 }
 
-/// Whether the lead workspace section suppresses its own provider sub-heading line
-/// (`select-dialog.tsx:1299-1305`): `opencode` and `opencode-go` sit directly under the group header.
 pub(super) fn shows_sub_line(item: &Item) -> bool {
     item.workspace == Some(WorkspaceRole::Lead) && !matches!(item.group.as_str(), "opencode" | "opencode-go")
 }
 
-/// Height of the lead workspace header content (`20` for single line, `44` with a sub-line).
 pub(super) fn lead_header_height(item: &Item) -> f32 {
     if shows_sub_line(item) { 44.0 } else { 20.0 }
 }
 
-/// The OpenCode group's header in the model picker (`WorkspaceHeader`, `picker-header.tsx`,
-/// `select-dialog.tsx:1278-1325`).
 pub(super) fn lead_header<S: PickerHost>(
     s: &S,
     p: &Pal,
@@ -270,8 +243,6 @@ fn plan_badge(p: &Pal) -> El {
     row().key("plan-go-wrap").px(2.0).child(pop::badge(p, opencode_i18n::t!("dialog.model.plan.go")))
 }
 
-/// Popover layer for the active header menu (Account switcher or Go usage meter), rendered above
-/// the model picker dialog so outside clicks and Escape close only this menu (`data-owns-escape`).
 pub(super) fn header_menu_layer<S: PickerHost>(s: &S, p: &Pal) -> Vec<El> {
     let Some(info) = s.picker_workspace_header() else { return Vec::new() };
     match s.pickers().header_menu {
@@ -363,8 +334,6 @@ fn account_menu_surface<S: PickerHost>(p: &Pal, info: &WorkspaceHeaderInfo, acti
         .child(body)
 }
 
-/// Keyboard handling while an OpenCode header menu (Account switcher or Go usage popover) is open.
-/// Escape closes only this menu, never the model picker underneath (`data-owns-escape=""`).
 pub(super) fn header_menu_key<S: PickerHost>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !s.pickers().header_menu.is_open() {
         return false;
@@ -434,7 +403,6 @@ fn activate_lit_menu_item<S: PickerHost>(s: &mut S, tx: &mut Tx) -> bool {
     }
 }
 
-/// Plain single-line header with an optional workspace disambiguation badge (`select-dialog.tsx:1318`).
 pub(super) fn badged_header(p: &Pal, heading: &str, workspace: &str) -> El {
     row()
         .key("model-dialog-header-line")
@@ -446,11 +414,6 @@ pub(super) fn badged_header(p: &Pal, heading: &str, workspace: &str) -> El {
         .child(pop::badge(p, workspace))
 }
 
-/// Reorders provider groups so Console workspace providers sit together at the first one's
-/// position, ordered `opencode`, `opencode-go`, then the workspace's other providers, tagging
-/// `workspace` (`Lead` / `Sub`), stripping `"{workspace} / "` from headings, and setting
-/// `workspace_badge` when a managed provider is also connected directly (`picker-sections.ts`,
-/// `select-dialog.tsx:530-558`, `opencode#66848`).
 pub(super) fn apply_workspace_grouping(pk: &Pickers, items: Vec<Item>) -> Vec<Item> {
     let Some(group) = console_provider_group(pk) else { return items };
     let canonical = |id: &str| id.strip_prefix("console-").unwrap_or(id).to_owned();

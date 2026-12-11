@@ -1,6 +1,3 @@
-//! Deep accessibility snapshot builder with landmark priority budgeting, 25% reading share,
-//! editable-subtree privacy boundary, sensitive-field redaction hooks, and ref preservation
-//! (`packages/gui-plugins/src/browser/snapshot.ts`).
 
 mod format;
 
@@ -92,8 +89,6 @@ struct Branch {
     entry_idx: Option<usize>,
 }
 
-/// First phase of snapshot generation: walked accessibility tree lines ready for async
-/// `readableValue` (sensitive-field redaction) and optional `box` CDP lookups.
 pub struct PreparedSnapshot {
     pub(super) buckets: [Vec<Line>; 6],
     pub(super) areas: Vec<Area>,
@@ -102,8 +97,6 @@ pub struct PreparedSnapshot {
 }
 
 impl PreparedSnapshot {
-    /// Backend DOM node IDs with non-empty field values that must be checked via `DESCRIBE_FIELD_JS`
-    /// before printing (`value=<hidden>` unless explicitly confirmed readable).
     pub fn value_targets(&self) -> Vec<(i64, String)> {
         let mut seen = HashSet::new();
         let mut out = Vec::new();
@@ -120,7 +113,6 @@ impl PreparedSnapshot {
         out
     }
 
-    /// Backend DOM node IDs needing bounding boxes when `opts.boxes == true`.
     pub fn box_targets(&self) -> Vec<i64> {
         if !self.opts.boxes {
             return Vec::new();
@@ -141,8 +133,6 @@ impl PreparedSnapshot {
     }
 }
 
-/// Walks a CDP `Accessibility.getFullAXTree` `nodes` array into a [`PreparedSnapshot`].
-/// Never descends into editable subtrees (`snapshot.ts:101, 254`).
 pub fn prepare_snapshot(
     nodes: &[Value],
     opts: SnapshotOptions,
@@ -409,7 +399,6 @@ pub fn prepare_snapshot(
             }
         }
 
-        // Privacy boundary (`snapshot.ts:254`): never descend into editable subtrees.
         if editable {
             continue;
         }

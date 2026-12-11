@@ -1,6 +1,3 @@
-//! One dedicated worker thread per open Office document (8 MiB stack for Word's recursive
-//! table parser and per-thread measurement font state). Keeps a small cache of translated Vello
-//! scenes per page so zooming re-rasterizes immediately without re-translating display lists.
 
 use std::collections::VecDeque;
 use std::panic::AssertUnwindSafe;

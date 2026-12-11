@@ -1,7 +1,3 @@
-//! Resolves a picked DOM element's live bounding box, CSS selector, ARIA role/name, and label via
-//! read-only CDP (`DOM.resolveNode` -> `Runtime.callFunctionOn`, with `DOM.getBoxModel` fallback)
-//! so the floating spotlight and comment editor match official `packages/gui-plugins/src/browser/`
-//! even when the engine's `PickedElement` carries placeholder `node#N` metadata and a zero rect.
 
 use browser_pane::PickedElement;
 use opencode_kit::model::NoteComment;
@@ -9,7 +5,6 @@ use serde_json::{Value, json};
 
 use crate::App;
 
-/// Read-only function evaluated on the resolved DOM node (`chromium.ts` element descriptor).
 const DESCRIBE_NODE_FN: &str = r#"function() {
   var el = this && this.nodeType === 1 ? this : (this && this.parentElement ? this.parentElement : null);
   if (!el) return null;

@@ -1,4 +1,3 @@
-//! Storybook stages (`⌘⇧D`) for `Review/Changes` and `Review/Inline diff`.
 
 use rune::{El, Play, col, el, row, text};
 use rune_kit::diff::{DiffMode, FileDiff};
@@ -132,7 +131,6 @@ fn view_inline_card(s: &App, p: &Pal) -> El {
         )
 }
 
-// `--snap review-collapsed`: `src/net` closed, then the agent edits a file (a refetch).
 rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [("review-collapsed", |s| {
     init_review(s);
     let Some(sid) = s.active_session_id().map(str::to_owned) else { return };

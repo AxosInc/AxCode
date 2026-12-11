@@ -1,5 +1,3 @@
-//! The browser's part of every poll (`App::poll_browser`): the engine's messages, the tabs it
-//! closed, popups and app-link reviews, multi-pane visibility sync, and the settings it reloads.
 
 use std::cell::RefCell;
 use std::time::Duration;
@@ -11,27 +9,17 @@ use super::PLUGIN;
 use crate::App;
 use crate::panels::{SESSION_PANES, SessionPane, SessionTabs, panel_key, split_panel_key};
 
-/// Grace window matching `features/panels/src/view/mod.rs::CLOSE_FADE` (400 ms) so closing
-/// the side or bottom pane keeps its retained frame visible while sliding out instead of
-/// flashing blank on `surface.clear()`.
 const CLOSE_SLIDE_GRACE: Duration = Duration::from_millis(420);
 
 thread_local! {
-    /// Buffered `tab_id`s emitted by `ui.browserSurface` during an executing `panels::render` call.
     static RENDERING_SURFACES: RefCell<Option<Vec<u64>>> = const { RefCell::new(None) };
 }
 
-/// RAII guard buffering `ui.browserSurface` renders during one `panels::render` call so
-/// memo-cache hits leave `BrowserPane::panel_surfaces` untouched.
 pub struct PanelSurfaceGuard {
-    /// `Some(prev)` while active; `None` once `finish()` has restored `prev`.
     prev: Option<Option<Vec<u64>>>,
 }
 
 impl PanelSurfaceGuard {
-    /// Commits buffered `ui.browserSurface` tab IDs into `BrowserPane::panel_surfaces` ONLY
-    /// when `executed` is true (plugin render script ran, not a memo cache hit). Wakes the window
-    /// when a newly committed or removed live tab differs from `BrowserHost::visible_tabs()`.
     pub fn finish(mut self, app: &App, panel_sid: String, panel_key: String, executed: bool) {
         let prev = self.prev.take().flatten();
         let buffered = RENDERING_SURFACES.with(|slot| std::mem::replace(&mut *slot.borrow_mut(), prev));
@@ -73,13 +61,11 @@ impl Drop for PanelSurfaceGuard {
     }
 }
 
-/// Begins buffering `ui.browserSurface` renders emitted during a visible `panels::render` call.
 pub fn begin_panel_surface_render() -> PanelSurfaceGuard {
     let prev = RENDERING_SURFACES.with(|slot| slot.borrow_mut().replace(Vec::new()));
     PanelSurfaceGuard { prev: Some(prev) }
 }
 
-/// Records that `tab_id` was rendered via `browser::view::surface` inside the active panel render.
 pub(crate) fn note_surface_drawn(tab_id: u64) {
     RENDERING_SURFACES.with(|slot| {
         if let Some(buf) = &mut *slot.borrow_mut()
@@ -90,7 +76,6 @@ pub(crate) fn note_surface_drawn(tab_id: u64) {
     });
 }
 
-/// Explicit OS window visibility state for throttling browser tabs when occluded or minimized.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WindowVisState {
     #[default]
@@ -121,7 +106,6 @@ impl WindowVisState {
     }
 }
 
-/// Explicit open/closed state of the side and bottom regions.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum OpenPanes {
     #[default]
@@ -150,7 +134,6 @@ impl OpenPanes {
     }
 }
 
-/// Last observed pane visibility snapshot for detecting pane close-slide edges.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum PaneTrack {
     #[default]
@@ -162,7 +145,6 @@ pub enum PaneTrack {
     },
 }
 
-/// Explicit close-slide grace state machine for smooth 400 ms side/bottom pane close animation.
 #[derive(Clone, Debug, Default)]
 pub enum CloseSlide {
     #[default]
@@ -192,7 +174,6 @@ impl CloseSlide {
             *self = Self::Idle;
             return;
         };
-        // Expire or prune any in-flight slide first.
         if let Self::Sliding { session_id: sliding_sid, tabs, until } = self {
             if sliding_sid != sid || now >= *until {
                 *self = Self::Idle;
@@ -203,8 +184,6 @@ impl CloseSlide {
                 }
             }
         }
-        // Merge any newly dropped tabs when a pane closes on the same session (handles
-        // sequential Side -> Bottom closes without overwriting the first slide).
         if let PaneTrack::Observed { session_id: prev_sid, panes: prev_panes, visible: prev_vis } = prev
             && prev_sid.as_deref() == Some(sid)
             && prev_panes.any_closed(panes)
@@ -245,8 +224,6 @@ impl CloseSlide {
     }
 }
 
-/// Explicit timer-arming state for browser polling deadlines so each deadline is scheduled once
-/// instead of re-pushing a fresh `tx.wake_after` on every poll.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BrowserPollWake {
     #[default]
@@ -271,13 +248,11 @@ impl BrowserPollWake {
     }
 }
 
-/// Per-window browser pane visibility tracker (stored on `BrowserPane`, zero fields on `App`).
 #[derive(Clone, Debug, Default)]
 pub struct BrowserVisibilityState {
     pub window: WindowVisState,
     pub slide: CloseSlide,
     track: PaneTrack,
-    /// Armed wake deadline for browser poll timers (`Cell` so reading/updating avoids `Tracked` writes).
     pub poll_wake: std::cell::Cell<BrowserPollWake>,
 }
 
@@ -290,9 +265,6 @@ impl App {
         });
     }
 
-    /// Closes every live browser tab owned by session `sid` without recording `ClosedSideTab`
-    /// (`⇧⌘T`) history (used on permanent session deletion and cross-window tab tear-out so
-    /// CEF renderer processes never leak and strips stay clean even for subagent keys).
     pub fn close_browser_tabs_for_session(&mut self, sid: &str) {
         let ids = self.workspace_panes.browser.session_tabs.remove(sid).unwrap_or_default();
         if ids.is_empty() {
@@ -326,10 +298,6 @@ impl App {
         }
     }
 
-    /// Exact set of logically visible browser tabs across `Side`, `Split`, and `Bottom` panes
-    /// (including third-party plugin tabs rendering `ui.browserSurface` and `pane_active`
-    /// fallbacks; empty when on Home, Settings, narrow layout, hidden/minimized window, or
-    /// covered by New Tab).
     pub fn visible_browser_tabs(&self) -> Vec<u64> {
         if self.workspace_panes.browser.host.tabs().is_empty() {
             return Vec::new();
@@ -395,8 +363,6 @@ impl App {
         visible
     }
 
-    /// Computes effective visible tabs (honoring the 400 ms close-slide animation) and updates
-    /// `BrowserHost::set_visible_tabs` (deduplicated; read-only no-op when unchanged).
     pub fn sync_visible_browser_tabs(&mut self) {
         let hard_hidden = self.window.hidden
             || self.workspace_panes.browser.visibility.window.is_hidden()
@@ -406,7 +372,6 @@ impl App {
         let panes = OpenPanes::from_open(self.side_open(), self.bottom_open());
         let current = self.visible_browser_tabs();
 
-        // Fast read-only exit: avoid dirtying `Tracked<BrowserPane>` when nothing changed.
         {
             let vis = &self.workspace_panes.browser.visibility;
             let side_closing = self.kernel.slots.get(&crate::panels::SIDE).closing.session().is_some();
@@ -440,7 +405,6 @@ impl App {
             }
             vis.track = PaneTrack::Observed { session_id, panes, visible: current };
         }
-        // Also keep any live tab held by `side.closing` visible while its region slides shut.
         if !hard_hidden && let Some(sid) = self.panel_session_id() {
             let side = self.kernel.slots.get(&crate::panels::SIDE);
             for pane in SESSION_PANES {
@@ -457,7 +421,6 @@ impl App {
         self.workspace_panes.browser.host.set_visible_tabs(&effective);
     }
 
-    /// Next deadline at which a close-slide visibility grace or hidden-tab freeze timer expires.
     pub fn browser_visibility_wake(&self) -> Option<Instant> {
         match (
             self.workspace_panes.browser.visibility.slide.wake_at(),
@@ -468,8 +431,6 @@ impl App {
         }
     }
 
-    /// Handles Rune's OS window visibility hook (`on_visibility`) and immediately updates engine
-    /// visibility when the window hides or returns.
     pub fn on_browser_window_visibility(&mut self, shown: bool) {
         let mut next = self.workspace_panes.browser.visibility.window;
         next.step(WindowVisEvent::OsVisibility { shown });
@@ -480,7 +441,6 @@ impl App {
         self.sync_visible_browser_tabs();
     }
 
-    /// Updates minimized state from `App::poll_window`'s throttled OS placement check.
     pub fn set_browser_window_minimized(&mut self, minimized: bool) {
         let mut next = self.workspace_panes.browser.visibility.window;
         next.step(WindowVisEvent::Placement { minimized });
@@ -491,19 +451,13 @@ impl App {
         self.sync_visible_browser_tabs();
     }
 
-    /// The engine's messages and the page the engine paints: the
-    /// routed session's selected one. True when what the pane shows changed.
     pub fn poll_browser(&mut self) -> bool {
-        // Every poll comes here: the pane is written only when the engine has something.
         let mut changed = !self.workspace_panes.browser.host.quiet() && self.workspace_panes.browser.host.poll();
         changed |= self.pump_preview_fetches();
         changed |= self.pump_cookie_import();
-        // Another browser's icon or the browsers' list, read off this thread, is in.
         changed |= self.workspace_panes.browser.app_icons.take_landed();
         let fallback_sources = self.workspace_panes.browser.host.drain_unsupported_local_previews();
         for (tab_id, doc) in fallback_sources {
-            // Non-agent local HTML clicks on an older engine (`!Ready.preview`) open in the
-            // Files code viewer ("show source", never `file://`). Agent tabs stay refused.
             let is_agent = self
                 .workspace_panes
                 .browser
@@ -520,8 +474,6 @@ impl App {
                 changed = true;
             }
         }
-        // Prune `session_tabs` and side-panel strip entries for any tab closed by the engine,
-        // surfacing a plain-language toast only for fatal proxy/context teardown (never `DropContext`).
         let engine_closed: Vec<(u64, bool)> =
             self.workspace_panes.browser.host.drain_closed_tabs().collect();
         for (closed_id, fatal_close) in engine_closed {
@@ -561,7 +513,6 @@ impl App {
         changed |= self.poll_app_link_reviews();
         changed |= self.close_download_only_tabs();
         self.copy_browser_clipboard();
-        // Reload persisted site permissions when Settings > Browser edits `rune.sitePermissions`.
         let perm_ver = crate::plugin_host::services::store::store_version("browser", "rune.sitePermissions");
         if perm_ver != self.workspace_panes.browser.site_permissions_version {
             self.workspace_panes.browser.site_permissions_version = perm_ver;
@@ -575,7 +526,6 @@ impl App {
                 });
             }
         }
-        // Keep keyboard focus on the routed session's active browser tab when visible.
         if self.side_open()
             && !self.window.hidden
             && !self.workspace_panes.browser.visibility.window.is_hidden()
@@ -588,11 +538,7 @@ impl App {
             changed = true;
         }
         changed |= self.drain_extension_wake_tabs();
-        // Sync the exact visible set across Side, Split, and Bottom panes (deduplicated).
         self.sync_visible_browser_tabs();
-        // Wake any visible hibernated tab immediately so returning to a session or switching
-        // tabs restores the page seamlessly (skipping offline remote/artifact previews and capping
-        // `browser.proxy.required` recovery to one attempt per registered proxy endpoint).
         let active_id = self.active_browser_tab_id();
         let mut to_wake: Vec<(u64, Option<String>)> = Vec::new();
         for id in self.visible_browser_tabs() {

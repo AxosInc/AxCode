@@ -1,11 +1,7 @@
-//! Between assistant steps the server promotes steers and background job reports together.
-//! A prompt does not own a report just because it was admitted one slot earlier.
 
 use super::*;
 use crate::detail::{Detail, Placement, notice_placement};
 
-/// Consecutive prompts, including only intervening notices we can positively tie to this
-/// turn's calls. Never cross an idle marker, control message or new assistant step.
 pub(super) fn end(steps: &[Entry], messages: &[Message], first: usize) -> usize {
     let mut end = first + 1;
     while let Some(m) = messages.get(end) {

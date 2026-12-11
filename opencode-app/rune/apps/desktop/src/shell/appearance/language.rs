@@ -1,18 +1,11 @@
-//! The display language, as Desktop's language provider has it (`runtime/i18n/language.tsx`):
-//! Settings › Preferences › Language picks one of Desktop's locales (`opencode_i18n::locales`),
-//! and until one is picked the system's preferred languages choose (`detectLocale`). A pick
-//! switches every window at once: each rebuilds its memoized rows on its next poll.
 
 use rune::Tx;
 
 use crate::App;
 
-/// The locale this window's view last built in.
 #[derive(Debug, Default)]
 pub struct Applied(Option<usize>);
 
-/// Makes the saved language current, else `--language <id>`, else the system's; a headless run
-/// with neither stays in English, so captures don't follow the machine they run on.
 pub fn apply(s: &mut App) {
     if let Some(id) = crate::arg("--language") {
         s.settings.language = Some(id);
@@ -28,7 +21,6 @@ pub fn apply(s: &mut App) {
     sync_runtime_locale();
 }
 
-/// Settings' Language row: saves `id` and switches to it, the macOS menu bar included.
 pub fn set(s: &mut App, id: &str) {
     if opencode_i18n::locales().iter().all(|l| l.id() != id) {
         return;
@@ -45,7 +37,6 @@ pub fn set(s: &mut App, id: &str) {
 fn sync_runtime_locale() {
     text_language();
     rune::labels::set_locale(opencode_i18n::t!("intl.names.locale"));
-    // Rune's native menus (text fields', Windows' window menu, macOS's) read the language's way.
     rune::labels::set_direction(crate::view::ui_direction());
 }
 
@@ -53,12 +44,6 @@ fn text_language() {
     rune::text::set_language(Some(opencode_i18n::locale().tag()));
 }
 
-/// Rune's own words in the chosen language, as Desktop translates them: the text menu's Cut,
-/// Copy, Paste and Select All (`desktop.menu.*`, environment.ts), its Spellcheck items
-/// (`desktop.contextMenu.*`, spellcheck.ts) and the macOS menu bar's Edit items and menu titles
-/// (native/menu.ts), and the dictionaries by Chromium's names for them (`nativeLanguageOptions`),
-/// which Rune sorts in `intl.names.locale`. Learn Spelling, No Guesses Found and the app and
-/// Window menus' role items stay in English, as Electron's are.
 fn label(label: rune::Label<'_>) -> Option<String> {
     let key = match label {
         rune::Label::Language(tag) => return Some(opencode_i18n::names::language_name(tag)),
@@ -81,8 +66,6 @@ fn label(label: rune::Label<'_>) -> Option<String> {
     Some(opencode_i18n::I18N.text(key).to_owned())
 }
 
-/// A switch made in any window: rebuilds this window's memoized subtrees, which keep the strings
-/// they were built with.
 pub fn poll(s: &mut App, tx: &mut Tx) -> bool {
     let now = opencode_i18n::I18N.locale();
     if s.appearance_state.language.0 == Some(now) {

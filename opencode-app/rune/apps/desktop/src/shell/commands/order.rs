@@ -1,26 +1,3 @@
-//! Canonical palette display order for every built-in command (`App::palette_commands` /
-//! `App::catalog`).
-//!
-//! Every [`opencode_kernel::CommandEntry`] constructor requires an explicit `order` value so no
-//! built-in command can silently default to the end of the palette. Values are kept in one table,
-//! spaced by 10, matching the pre-refactor `rune_register::collect` sequence at `31a59a9` (where
-//! registration blocks sorted by module path: `add_selection`, `commands`, `connect`, `egg`,
-//! `export_logs`, `mcp`, `text_rendering`, `usage`).
-//!
-//! # Placing a new built-in command
-//!
-//! 1. Pick the exact position where the command should appear in the command palette and add a
-//!    `pub const` here with a value strictly between its neighbours (renumber by 10s if a gap is
-//!    full so values stay strictly increasing and never rely on feature registration order).
-//! 2. Pass `crate::commands::order::YOUR_COMMAND` to `CommandEntry::from_key` / `CommandEntry::new`
-//!    in the owning feature's `Feature::register` (or in `register_shell_commands` for core shell
-//!    and window commands).
-//! 3. If the command is native-only (`#[cfg(not(target_arch = "wasm32"))]`), gate its constant here
-//!    the same way so browser builds stay warning-free.
-//!
-//! Composer `/` popover order (`features/composer-input/src/slash.rs::ORDER`) and Settings ›
-//! Shortcuts order (alphabetical per section in `features/settings/src/pages/shortcuts.rs`) sort
-//! independently of these values.
 
 pub const CONTEXT_ADD_SELECTION: u16 = 10;
 pub const NEW: u16 = 20;

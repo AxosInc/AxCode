@@ -1,4 +1,3 @@
-//! Off-thread async worker bridging `infinite_core` into Rune's UI poll loop.
 
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -30,18 +29,13 @@ pub struct LookSettings {
     pub modal_h: f32,
     pub bg_path: String,
     pub bg_opacity: u8,
-    /// Blur of the background picture or video, 0 (sharp) to 100.
     pub bg_blur: u8,
-    /// "fill" covers the window (cropping the picture), "fit" shows all of it.
     pub bg_fit: String,
-    /// The video background holds still on its current frame.
     pub bg_paused: bool,
-    /// Color of links, sliders and highlights ("#rrggbb"), or "" for the theme's.
     pub accent_color: String,
     pub text_color: String,
     pub composer_color: String,
     pub composer_opacity: u8,
-    /// Outline drawn around the composer box ("#rrggbb"), or "" for none.
     pub composer_border: String,
     pub recovery_color: String,
     pub recovery_opacity: u8,
@@ -51,12 +45,9 @@ pub struct LookSettings {
     pub win_dictation: bool,
 }
 
-/// The settings window opens this big. Wide enough for every tab at once.
 pub const DEFAULT_MODAL_W: f32 = 1120.0;
 pub const DEFAULT_MODAL_H: f32 = 840.0;
 
-/// The sizes this window shipped with before it was made bigger. A stored value equal to one is
-/// treated as untouched, so the bigger default reaches installs that never resized by hand.
 const LEGACY_MODAL_W: [f32; 2] = [720.0, 960.0];
 const LEGACY_MODAL_H: [f32; 2] = [640.0, 760.0];
 
@@ -251,7 +242,6 @@ pub fn append_history(mode: &str, ok: bool, ip: &str) -> Vec<HistoryEntry> {
 pub enum WorkerMsg {
     Booted {
         mode: String,
-        /// The person picked Auto; the bar highlights Auto instead of the route it found.
         auto_route: bool,
         auto_rotate: bool,
         fast_rotate: bool,
@@ -280,7 +270,6 @@ pub enum WorkerMsg {
         ip: String,
         needs_restart: bool,
         history: Vec<HistoryEntry>,
-        /// `action_gen()` when the action started; Stop makes older results stale.
         generation: u64,
     },
     IpChecked {
@@ -329,9 +318,6 @@ pub enum WorkerMsg {
         message: String,
         ip: Option<String>,
     },
-    /// The builtin pool as the service answered it (`GET /api/experimental/warp`), or why it
-    /// didn't. `rotated` marks the reply to a rotate, so the panel drops its busy state even when
-    /// the rebuild is still running on the service.
     Pool {
         state: Result<Value, String>,
         rotated: bool,
@@ -349,8 +335,6 @@ fn send_wake(tx: &mpsc::Sender<WorkerMsg>, waker: &Option<Waker>, msg: WorkerMsg
     wake(waker);
 }
 
-// The basic routes are Electron's (`packages/app/src/shell/infinite-doctor.ts`): WARP, Tor, Psiphon,
-// Lantern, URnetwork and None; the installed checks decide whether each is ready.
 async fn collect_diagnostics(opts: &Value) -> Vec<RouteDiagnostic> {
     let custom = opts["custom"].as_str().unwrap_or("").trim();
     let socks = opts["socks"].as_str().unwrap_or("").trim();
@@ -555,27 +539,20 @@ pub fn spawn_boot(
     });
 }
 
-/// Bumped by Stop: a connection action started before it reports nothing, so its late result
-/// cannot overwrite what the view shows after the stop.
 static ACTION_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 pub fn action_gen() -> u64 {
     ACTION_GEN.load(std::sync::atomic::Ordering::SeqCst)
 }
 
-/// The generation a None cut in at: a result from an action started before it must not put that
-/// action's route back on screen.
 static CUT_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 pub fn cut_since(generation: u64) -> bool {
     CUT_GEN.load(std::sync::atomic::Ordering::SeqCst) > generation
 }
 
-/// The engine lock the Electron app and the auto-rotate watch take too: while a button's action
-/// holds it, a background rotation skips instead of switching under it. Released on drop.
 struct EngineLock(f64);
 
-/// Button actions of this app holding the engine lock right now; Stop leaves their lock alone.
 static HELD: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 impl Drop for EngineLock {
@@ -598,7 +575,6 @@ fn current_mode() -> String {
         .unwrap_or_else(|| "NONE".into())
 }
 
-/// Another action holds the lock: nothing changed, so the view keeps the route it shows.
 fn send_locked(tx: &mpsc::Sender<WorkerMsg>, waker: &Option<Waker>, generation: u64) {
     let holder = infinite_core::engine::lock_holder(None)
         .ok()
@@ -621,8 +597,6 @@ fn send_locked(tx: &mpsc::Sender<WorkerMsg>, waker: &Option<Waker>, generation: 
     );
 }
 
-/// Auto lives in the engine, shared with the Electron app: WARP, Psiphon, Lantern, in that order,
-/// and Direct when none connects. `prefix` (a failed pick's message) goes before Auto's answer.
 async fn send_auto(tx: &mpsc::Sender<WorkerMsg>, waker: &Option<Waker>, generation: u64, prefix: String) {
     let v = infinite_core::engine::auto_connect().await.unwrap_or(Value::Null);
     let mode = v["mode"].as_str().unwrap_or("NONE").to_string();
@@ -659,15 +633,10 @@ pub fn spawn_set_mode(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>, choice:
             return send_auto(&tx, &waker, generation, String::new()).await;
         }
 
-        // Every button goes through the same switch: leave the old mode, connect, answer. A plain
-        // `set_mode` only saved the name and never started a tunnel, so the mode changed on screen
-        // and nothing was connected.
         let res = infinite_core::engine::switch_mode(choice.clone()).await;
-        // A mode picked by name stays that mode: no Auto fallback behind it. A failed pick keeps Auto.
         if res.as_ref().is_ok_and(|v| v["ok"].as_bool() == Some(true)) {
             let _ = infinite_core::engine::set_auto_route(false);
         } else if auto_route() {
-            // The switch already left Auto's route and saved the failed mode, so Auto connects again.
             let failed = match &res {
                 Ok(v) => v["message"].as_str().unwrap_or("").to_string(),
                 Err(e) => e.clone(),
@@ -719,8 +688,6 @@ pub fn spawn_set_mode(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>, choice:
     });
 }
 
-/// None always works, even while another action runs: no engine lock, and the action in flight is
-/// superseded in the engine and made stale here, like Stop does.
 fn spawn_cut_to_none(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>) {
     let generation = ACTION_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
     CUT_GEN.store(generation, std::sync::atomic::Ordering::SeqCst);
@@ -747,9 +714,6 @@ fn spawn_cut_to_none(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>) {
     });
 }
 
-/// "New IP": rotates the route in use and reports the address it got. Nothing about the session
-/// changes, so the chat, the settings and the sign-in stay where they are; a route that had to be
-/// connected first needs the service restarted with its new proxy.
 fn auto_route() -> bool {
     infinite_core::engine::get_options().is_ok_and(|o| o["autoRoute"].as_bool() == Some(true))
 }
@@ -817,7 +781,6 @@ pub fn spawn_fix_connection(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>) {
         let Some(_lock) = engine_lock("fixing the connection") else {
             return send_locked(&tx, &waker, generation);
         };
-        // "Fix connection" is Auto: the same order, and the bar then shows Auto.
         let v = infinite_core::engine::auto_connect().await.unwrap_or(Value::Null);
         let mode = v["mode"].as_str().unwrap_or("NONE").to_string();
         let ok = v["ok"].as_bool().unwrap_or(false);
@@ -842,8 +805,6 @@ pub fn spawn_fix_connection(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>) {
 
 pub fn spawn_stop_lock(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>) {
     ACTION_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    // A running action keeps the lock until it ends (its guard frees it), as in the Electron app;
-    // a new action meanwhile answers "Another action is still running". Only a stale lock is freed.
     if HELD.load(std::sync::atomic::Ordering::SeqCst) == 0 {
         let _ = infinite_core::engine::force_unlock(None);
     }
@@ -897,7 +858,6 @@ pub struct SaveOptionsInput {
     pub socks: String,
     pub vpn_locations: String,
     pub warp_engine: String,
-    /// Saved by a toggle: the answer leaves the text boxes alone.
     pub toggle: bool,
 }
 
@@ -905,8 +865,6 @@ pub fn spawn_save_options(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>, inp
     spawn_save_and_reapply(tx, waker, input, None);
 }
 
-/// Saves, then picks `reapply` again when it is the mode in use, so a saved Proxy or SOCKS5 list
-/// takes effect at once, as Electron's Settings does (`packages/app/src/shell/settings-dialog.tsx`).
 pub fn spawn_save_and_reapply(
     tx: mpsc::Sender<WorkerMsg>,
     waker: Option<Waker>,
@@ -1039,7 +997,6 @@ pub fn spawn_refresh_tokens(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>) {
     });
 }
 
-/// Reads the builtin WARP pool from the service that owns it.
 pub fn spawn_refresh_pool(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>, base: String, pass: Option<String>) {
     infinite_core::watch::runtime().spawn(async move {
         let state = infinite_core::engine::warp_pool::state(&base, pass.as_deref()).await;
@@ -1047,8 +1004,6 @@ pub fn spawn_refresh_pool(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>, bas
     });
 }
 
-/// Moves the pool onto fresh exits: `{ "all": true }`, `{ "slot": n }` or `{ "key": "ses_…" }`
-/// (`Warp.RotatePayload`).
 pub fn spawn_rotate_pool(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>, base: String, pass: Option<String>, request: Value) {
     infinite_core::watch::runtime().spawn(async move {
         let state = infinite_core::engine::warp_pool::rotate(&base, pass.as_deref(), request).await;
@@ -1263,20 +1218,17 @@ mod look_tests {
 
     #[test]
     fn settings_window_defaults_bigger_and_keeps_a_chosen_size() {
-        // No file at all: the bigger default.
         let root = with_state(None);
         let fresh = load_look();
         assert_eq!(fresh.modal_w, DEFAULT_MODAL_W);
         assert_eq!(fresh.modal_h, DEFAULT_MODAL_H);
         assert!(DEFAULT_MODAL_W > LEGACY_MODAL_W[1] && DEFAULT_MODAL_H > LEGACY_MODAL_H[1]);
 
-        // The size this window shipped with before counts as untouched, so the bigger default wins.
         std::fs::write(root.join("infinite-look.json"), r#"{"modalW":720,"modalH":640}"#).expect("legacy file");
         let legacy = load_look();
         assert_eq!(legacy.modal_w, DEFAULT_MODAL_W);
         assert_eq!(legacy.modal_h, DEFAULT_MODAL_H);
 
-        // A size the person actually chose is kept.
         std::fs::write(root.join("infinite-look.json"), r#"{"modalW":880,"modalH":700}"#).expect("chosen file");
         let chosen = load_look();
         assert_eq!(chosen.modal_w, 880.0);

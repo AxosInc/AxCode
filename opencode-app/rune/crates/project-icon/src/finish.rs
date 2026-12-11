@@ -1,23 +1,14 @@
-//! How a tile catches the light: flat, as Desktop draws it, or lit like a sweet. Candy puts a
-//! glossy band across the top third, deepens the body toward the bottom and sets the tile on a
-//! drop shadow; Glass is OpenCode iOS's drawer tile (`DrawerListProjectTile`), a soft highlight
-//! and a fine fading edge. The light is one bitmap per size, drawn over the image or the letter,
-//! so every tile of a size shares it.
 
 use rune::{Color, El, Shadow};
 
 use crate::Palette;
 use crate::styles::{RADIUS, lerp, round_box, smooth};
 
-/// How project icons catch the light.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Finish {
-    /// Desktop's tile: its sheen and half-point ring, no shadow.
     #[default]
     Flat,
-    /// A glossy band across the top third, a body deeper at the bottom, a drop shadow.
     Candy,
-    /// OpenCode iOS's lit glass: a soft highlight from the top, a white edge fading down.
     Glass,
 }
 
@@ -33,19 +24,15 @@ impl Finish {
         self != Finish::Flat
     }
 
-    /// Keeps Desktop's half-point ring in the avatar's border colour; lit tiles draw their edge.
     pub(crate) fn ringed(self) -> bool {
         self == Finish::Flat
     }
 }
 
-/// The tile's shadows at iOS's 20 pt scale: a contact shadow under an ambient one (iOS's own
-/// for Glass, deeper for Candy), half as deep again in dark mode, where shadows read less.
 pub(crate) fn shadows(finish: Finish, tile: El, size_pt: f32, dark: bool) -> El {
     let k = size_pt / 20.0;
     let depth = if dark { 1.5 } else { 1.0 };
     let black = |a: f32| Color::BLACK.alpha((a * depth).min(1.0));
-    // `blur` is CSS's (2σ), twice `CALayer.shadowRadius`.
     let (ambient, contact) = match finish {
         Finish::Candy => ((1.5 * k, 3.5 * k, 0.3), (0.75 * k, 1.25 * k, 0.4)),
         _ => ((1.5 * k, 3.5 * k, 0.14), (0.5 * k, 1.0 * k, 0.3)),
@@ -54,8 +41,6 @@ pub(crate) fn shadows(finish: Finish, tile: El, size_pt: f32, dark: bool) -> El 
         .box_shadow(Shadow { y: contact.0, blur: contact.1, color: black(contact.2), ..Shadow::default() })
 }
 
-/// A letter tile's body under the light, straight-alpha sRGB, without a ring: Glass's flat avatar
-/// colour, or Candy's, lighter at the top and richer at the bottom (darkened, never greyed).
 pub(crate) fn body(p: &Palette, variant: usize, finish: Finish, px: u32) -> Vec<u8> {
     let srgb = |c: Color| [c.r, c.g, c.b].map(crate::pixels::enc);
     let bg = srgb(p.avatars[variant].0);
@@ -69,8 +54,6 @@ pub(crate) fn body(p: &Palette, variant: usize, finish: Finish, px: u32) -> Vec<
     })
 }
 
-/// The light over a tile `size_pt` wide, straight-alpha sRGB. Images carry their own detail, so
-/// they take a softer highlight (iOS: 0.6 of it; Candy keeps more, so its band still reads).
 pub(crate) fn light(finish: Finish, image: bool, size_pt: f32, px: u32) -> Vec<u8> {
     let ring = 0.5 / size_pt;
     tile(px, |u, v| {
@@ -93,7 +76,6 @@ pub(crate) fn light(finish: Finish, image: bool, size_pt: f32, px: u32) -> Vec<u
     })
 }
 
-/// `a` at alpha `aa` over `b` at alpha `ba`, straight alpha.
 fn over(a: [f32; 3], aa: f32, b: [f32; 3], ba: f32) -> [f32; 4] {
     let out = aa + ba * (1.0 - aa);
     if out <= 0.0 {
@@ -103,8 +85,6 @@ fn over(a: [f32; 3], aa: f32, b: [f32; 3], ba: f32) -> [f32; 4] {
     [mix(0), mix(1), mix(2), out]
 }
 
-/// Candy's gloss: an ellipse from above the tile whose lower edge crosses a third of the way down
-/// at the sides and a little lower in the middle, inset from the edge, brightest at the top.
 fn band(u: f32, v: f32) -> f32 {
     let inset = 0.06;
     let inside = round_box(u - 0.5, v - 0.5, 0.5 - inset, RADIUS - inset);
@@ -113,8 +93,6 @@ fn band(u: f32, v: f32) -> f32 {
     cover * (0.55 - 0.38 * (v / 0.44).clamp(0.0, 1.0))
 }
 
-/// iOS's specular spot: centred just above the top edge, 1.3 × 0.75 sides, its white falling to
-/// 0.42 by 42% of the way out and to nothing by 72%.
 fn specular(u: f32, v: f32) -> f32 {
     let t = ((u - 0.5) / 1.3).hypot((v + 0.12) / 0.75);
     if t < 0.42 {
@@ -124,8 +102,6 @@ fn specular(u: f32, v: f32) -> f32 {
     }
 }
 
-/// A rounded tile `px` square, shaded per point in tile units with 4 × 4 samples a pixel, as
-/// straight-alpha sRGB bytes; samples outside the corners are clear.
 fn tile(px: u32, shade: impl Fn(f32, f32) -> [f32; 4]) -> Vec<u8> {
     let n = 4;
     let q = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;

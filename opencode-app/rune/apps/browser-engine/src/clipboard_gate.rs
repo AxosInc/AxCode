@@ -1,29 +1,3 @@
-//! Per-tab clipboard write gate matching official `site-permissions.ts:152-157`,
-//! `page-prompts.ts:453,468`, and `policy.ts:95,111,132-135` (READER-7 N5).
-//!
-//! Chromium's Chrome runtime auto-grants `clipboard-sanitized-write` on user activation without
-//! invoking CEF's `on_show_permission_prompt`, so an agent's synthetic click (`Input.dispatch*`)
-//! would let a page overwrite the person's OS clipboard via `navigator.clipboard.writeText()`,
-//! `navigator.clipboard.write()`, or `document.execCommand("copy"|"cut")`.
-//!
-//! Parity contract:
-//! - Agent-driven tabs (`agent_driven == true`, staying refused even after human takeover /
-//!   `user_reclaimed`, matching official `policy.ts:132-135`) and preview tabs (`is_preview`):
-//!   every page clipboard write is refused (`NotAllowedError` / `execCommand -> false` /
-//!   `permissions.query({ name: "clipboard-write" }) -> "denied"`). Tabs born `agent_driven` or
-//!   `is_preview` also disable `BrowserSettings.javascript_access_clipboard` &
-//!   `javascript_dom_paste` in Blink C++. Capture-phase `copy`/`cut` listeners call
-//!   `stopImmediatePropagation()` ONLY (never `preventDefault()`), so the person's own `Ctrl+C` /
-//!   right-click Copy still copies the selected text while page `copy` listeners cannot poison
-//!   `ev.clipboardData`.
-//! - Human-driven tabs (`!is_preview && !agent_driven`): same-origin trustworthy contexts
-//!   (`https:` or loopback) work as in Chrome; cross-origin frames and insecure origins are refused.
-//! - Extension pages and popups: allowed iff the extension declared `"clipboardWrite"` in its
-//!   manifest (and the tab is non-isolated, non-preview, non-agent-driven).
-//! - The same script makes `window.print()` a no-op on blocked web pages (agent-driven and preview
-//!   tabs; extension pages excepted): see the `print` block in `clipboard_gate_script`.
-//! - Clipboard reads remain separately gated by `TabPermissionHandler::on_show_permission_prompt`
-//!   (`CEF_PERMISSION_TYPE_CLIPBOARD` -> `PermissionKind::ClipboardRead`) and inherited-grant checks.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -32,13 +6,8 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-/// Internal CDP message ID range owned by `TabClipboardGate` (disjoint above
-/// `TabPasskeyGate` `1_500_000_000..1_550_000_000` and `TabMediaGate`
-/// `1_550_000_000..1_575_000_000`, below `frame_authority::INTERNAL_ID_BASE = 1_600_000_000`).
 pub const CLIPBOARD_GATE_ID_BASE: i32 = 1_575_000_000;
 
-/// Builds `BrowserSettings` for a pane tab, permanently disabling Blink C++
-/// `javascript_access_clipboard` & `javascript_dom_paste` on tabs born preview or agent-driven (N5).
 pub fn browser_settings(background_color: u32, disable_js_clipboard: bool) -> cef::BrowserSettings {
     let clip = if disable_js_clipboard {
         cef::sys::cef_state_t::STATE_DISABLED
@@ -54,20 +23,6 @@ pub fn browser_settings(background_color: u32, disable_js_clipboard: bool) -> ce
     }
 }
 
-/// Page-side clipboard write gate injected via `Page.addScriptToEvaluateOnNewDocument`.
-///
-/// Security invariants:
-/// - `secret` is closed inside the IIFE and never stored on `globalThis`.
-/// - `answer` and `sync_fn` are defined non-writable, non-configurable, non-enumerable, and
-///   require `tok === secret`, so page JS cannot forge an allow or unblock even after inspecting
-///   `Object.getOwnPropertyNames(globalThis)`.
-/// - `isSameOriginTop` and `isTrustworthy` are frozen ONCE at IIFE boot before page JS runs,
-///   defending against `Object.defineProperty(window, "isSecureContext" | "origin", ...)` spoofing.
-/// - Binding payloads are built with string concatenation (`'{"id":' + id + '}'`), avoiding
-///   `JSON.stringify` / `Object.prototype.toJSON` tampering.
-/// - Capture-phase `copy`/`cut` listeners call `stopImmediatePropagation()` ONLY (never
-///   `preventDefault()`), preserving human `Ctrl+C` / right-click Copy selection copying while
-///   preventing page listeners from overwriting `ev.clipboardData`.
 pub fn clipboard_gate_script(
     binding: &str,
     answer: &str,
@@ -292,7 +247,6 @@ struct Ask {
     id: u32,
 }
 
-/// A pending async `navigator.clipboard.write{Text}` call awaiting the browser-process verdict.
 pub struct ClipboardAsk {
     pub origin: Option<String>,
     pub allow_msg: String,
@@ -301,25 +255,16 @@ pub struct ClipboardAsk {
 
 #[derive(Default)]
 struct ContextState {
-    /// Live `(session_id, execution_context_id)` -> origin (default V8 worlds only).
     contexts: HashMap<(String, i64), String>,
-    /// Live attached sessions (`""` for root + every non-extension web OOPIF `session_id`).
     sessions: HashSet<String>,
-    /// Current `Page.addScriptToEvaluateOnNewDocument` identifier per session.
     script_ids: HashMap<String, String>,
-    /// In-flight `Page.addScriptToEvaluateOnNewDocument` CDP msg id -> `(session_id, generation)`.
     pending_adds: HashMap<i32, (String, u64)>,
 }
 
-/// The URL a new tab must hold until its gate script is in place (#643 first-load race, READER-7 22 Nov): a tab born
-/// agent-driven opens on `about:blank` and `TabClipboardGate::take_first_load` loads it once the root script is
-/// confirmed, so its first document never runs before the wrap. Not for tabs whose context already defers the first
-/// load, extension URLs, or `about:blank` itself.
 pub fn first_load_hold(agent_driven: bool, context_defers: bool, extension_url: bool, url: &str) -> Option<String> {
     (agent_driven && !context_defers && !extension_url && !url.trim().eq_ignore_ascii_case("about:blank")).then(|| url.to_owned())
 }
 
-/// A new tab's `(initial URL, address-bar URL)`, setting `hold` to the URL it must hold (`first_load_hold`).
 pub fn first_load_urls(agent_driven: bool, context_defers: bool, extension_url: bool, url: &str, hold: &mut Option<String>) -> (String, String) {
     *hold = first_load_hold(agent_driven, context_defers, extension_url, url);
     let init = if context_defers || hold.is_some() { "about:blank" } else { url };
@@ -338,9 +283,6 @@ pub struct TabClipboardGate {
     secret: String,
     next_id: AtomicI32,
     state: Mutex<ContextState>,
-    /// The first URL of a tab born agent-driven: it opens on `about:blank` and loads this only
-    /// once the root session's gate script is confirmed, so the first document cannot keep a
-    /// `Clipboard.prototype.writeText` reference from before the wrap (#643 first-load race).
     first_load: Mutex<Option<String>>,
     root_armed: AtomicBool,
 }
@@ -354,8 +296,6 @@ impl TabClipboardGate {
         ext_clipboard_write_ids: Arc<Mutex<HashSet<String>>>,
         first_load: Option<String>,
     ) -> Self {
-        // Extension popups that explicitly declared `"clipboardWrite"` (e.g. Bitwarden) pass
-        // through without page-side wrapping; popups without `"clipboardWrite"` stay gated.
         let pass_through_popup = is_popup && initial_ext_cw && !is_preview && !agent_driven;
         let initially_blocked = !pass_through_popup && (is_preview || agent_driven || (is_popup && !initial_ext_cw));
         Self {
@@ -375,9 +315,6 @@ impl TabClipboardGate {
         }
     }
 
-    /// A navigation while the first load is still held replaces it and waits for the same
-    /// confirmation (`true`: the caller must not load). Otherwise any held URL is dropped and the
-    /// caller loads as usual (`false`).
     pub fn replace_held_first_load(&self, url: &str) -> bool {
         let mut held = self.first_load.lock().unwrap();
         if held.is_none() {
@@ -391,9 +328,6 @@ impl TabClipboardGate {
         true
     }
 
-    /// Holds `url` until the root session's gate script is confirmed when `agent_driven` is
-    /// true and the root script has not replied yet (e.g. a remote tab whose sign-in cookie gate
-    /// released before the root CDP script reply landed).
     pub fn hold_until_root_armed(&self, agent_driven: bool, url: &str) -> bool {
         if !agent_driven
             || self.root_armed.load(Ordering::Acquire)
@@ -409,7 +343,6 @@ impl TabClipboardGate {
         true
     }
 
-    /// The held first URL, once, after the root session's gate script is confirmed.
     pub fn take_first_load(&self) -> Option<String> {
         if !self.root_armed.load(Ordering::Acquire) {
             return None;
@@ -422,8 +355,6 @@ impl TabClipboardGate {
     }
 
     fn build_cdp(&self, method: &str, params: Value, session_id: Option<&str>) -> (i32, String) {
-        // Strictly bounded to `1_575_000_000..1_590_000_000`, disjoint from `TabPasskeyGate`
-        // (`1_500M..1_550M`), `TabMediaGate` (`1_550M..1_575M`), and `SW_WAKE_ID_BASE` (`1_590M`).
         let id = CLIPBOARD_GATE_ID_BASE + self.next_id.fetch_add(1, Ordering::Relaxed).rem_euclid(15_000_000);
         let mut payload = json!({ "id": id, "method": method, "params": params });
         if let Some(sid) = session_id.filter(|s| !s.is_empty()) {
@@ -433,8 +364,6 @@ impl TabClipboardGate {
     }
 
     fn add_script_msg(&self, session_id: Option<&str>, blocked: bool, epoch: u64, run_immediately: bool) -> String {
-        // Non-popup extension contexts start fail-closed (`false`) and receive their exact
-        // per-extension verdict in `Runtime.executionContextCreated` (`#643-B4`).
         let source = clipboard_gate_script(&self.binding, &self.answer, &self.sync_fn, &self.secret, blocked, false);
         let (id, msg) = self.build_cdp(
             "Page.addScriptToEvaluateOnNewDocument",
@@ -490,8 +419,6 @@ impl TabClipboardGate {
         .1
     }
 
-    /// Installs the hidden binding and page-side clipboard gate on root (`None`) or a paused web
-    /// OOPIF session (`Some(sid)`). No-op for extension popups with declared `"clipboardWrite"`.
     pub fn attach_messages(&self, session_id: Option<&str>) -> Vec<String> {
         if self.pass_through_popup {
             return Vec::new();
@@ -504,7 +431,6 @@ impl TabClipboardGate {
         ]
     }
 
-    /// `Runtime.addBinding` for the wrapper's channel. Re-sent after any `Runtime.disable`.
     pub fn binding_msg(&self, session_id: Option<&str>) -> Option<String> {
         if self.pass_through_popup {
             return None;
@@ -512,11 +438,6 @@ impl TabClipboardGate {
         Some(self.build_cdp("Runtime.addBinding", json!({ "name": self.binding }), session_id).1)
     }
 
-    /// Updates the tab's blocked state (`is_preview || agent_driven`), sticky once `true` for the
-    /// life of the tab (matching official `policy.ts:132-135`), returning CDP messages that
-    /// immediately update every live execution context AND replace each session's
-    /// `Page.addScriptToEvaluateOnNewDocument` script for future navigations and `about:blank`
-    /// child iframes.
     pub fn set_blocked_messages(&self, next_blocked: bool) -> Vec<String> {
         if self.pass_through_popup {
             return Vec::new();
@@ -530,8 +451,6 @@ impl TabClipboardGate {
         self.broadcast_state(effective)
     }
 
-    /// Updates ONLY contexts whose recorded origin belongs to `ext_id` (preventing any
-    /// cross-extension clobber on reload/uninstall; READER-7 `#643-B4`).
     pub fn sync_ext_contexts_for(&self, ext_id: &str, ext_allowed: bool) -> Vec<String> {
         if self.pass_through_popup {
             return Vec::new();
@@ -581,9 +500,6 @@ impl TabClipboardGate {
         out
     }
 
-    /// Handles a reply to a `CLIPBOARD_GATE_ID_BASE` CDP call, storing the script identifier or
-    /// returning a `Page.removeScriptToEvaluateOnNewDocument` message if the reply belongs to a
-    /// superseded generation.
     pub fn on_reply(&self, msg_id: i32, ok: bool, body: Option<&Value>) -> Option<String> {
         let (sid, epoch) = self.state.lock().unwrap().pending_adds.remove(&msg_id)?;
         if !ok {
@@ -612,10 +528,6 @@ impl TabClipboardGate {
         })
     }
 
-    /// Observes a CDP event. Returns `(consumed, sync_msgs, ask)`:
-    /// - `consumed`: true when this event was our private binding call (never forwarded to app).
-    /// - `sync_msgs`: immediate `Runtime.evaluate` sync for newly created contexts after a toggle.
-    /// - `ask`: pending `navigator.clipboard.write{Text}` call awaiting browser-process verdict.
     pub fn observe_event(
         &self,
         method: &str,
@@ -647,9 +559,6 @@ impl TabClipboardGate {
                     let is_ext_ctx = crate::extensions::manifest::is_extension_scheme(&origin);
                     let ext_ok = is_ext_ctx && self.ext_ok_for_origin(&origin);
                     self.state.lock().unwrap().contexts.insert((sid.clone(), id), origin);
-                    // Always push per-extension `ext_ok` on `chrome-extension://<id>` contexts
-                    // (covers web tabs navigated to extension pages; `#643-B4`), and also push
-                    // on any context created after a `blocked` generation swap.
                     if is_ext_ctx || self.generation.load(Ordering::Acquire) > 0 {
                         let sess = session_id.filter(|s| !s.is_empty());
                         sync.push(self.sync_context_msg_with_ext(self.blocked.load(Ordering::Acquire), ext_ok, id, sess));

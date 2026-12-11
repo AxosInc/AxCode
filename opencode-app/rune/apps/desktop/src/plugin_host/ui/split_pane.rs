@@ -1,8 +1,3 @@
-//! Resizable `ui.splitPane(props, { first, second })` host node (contract 1.15).
-//!
-//! Divider dragging is governed by an explicit `SplitDragState` state machine stored in a
-//! registered `opencode_kernel::Slot`, with pointer drag and `Shift+Arrow` keyboard resize
-//! clamped cleanly to `[minSize, maxSize]`.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -21,15 +16,12 @@ const DEFAULT_MIN_SIZE: f32 = 80.0;
 const KEY_STEP: f32 = 16.0;
 const HANDLE_THICKNESS: f32 = 6.0;
 
-/// Kernel slot holding this window's plugin `ui.splitPane` runtime state.
 pub(crate) static SPLIT_PANE: opencode_kernel::Slot<SplitPaneRuntime> = opencode_kernel::Slot::new();
 
 thread_local! {
-    /// Per-render sequence counter for unkeyed `ui.splitPane` calls within one surface.
     static RENDER_SEQ: RefCell<Option<u32>> = const { RefCell::new(None) };
 }
 
-/// Resets the unkeyed `ui.splitPane` render counter for a surface render.
 pub(crate) struct SplitSurfaceGuard {
     prev: Option<Option<u32>>,
 }
@@ -58,14 +50,12 @@ fn next_unkeyed_suffix() -> String {
     })
 }
 
-/// Orientation of a split pane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SplitDir {
     Horizontal,
     Vertical,
 }
 
-/// Explicit state machine for dragging a `ui.splitPane` divider.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum SplitDragState {
     #[default]
@@ -105,7 +95,6 @@ impl SplitDragState {
     }
 }
 
-/// Input events for [`step`].
 pub enum SplitDragEvent {
     Down {
         plugin: Rc<str>,
@@ -124,7 +113,6 @@ pub enum SplitDragEvent {
     ClearPlugin(Rc<str>),
 }
 
-/// Effects returned by [`step`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum SplitDragEffect {
     None,
@@ -132,7 +120,6 @@ pub enum SplitDragEffect {
     Restore { key: String, size: f32 },
 }
 
-/// Pure transition function for [`SplitDragState`].
 pub fn step(state: &mut SplitDragState, event: SplitDragEvent) -> SplitDragEffect {
     match event {
         SplitDragEvent::Down { plugin, key, dir, start_size, min_size, max_size } => {
@@ -177,9 +164,6 @@ pub fn step(state: &mut SplitDragState, event: SplitDragEvent) -> SplitDragEffec
     }
 }
 
-/// User-dragged/keyboard size paired with the controlled `size` prop bit pattern that was active
-/// when the user moved the divider. If the plugin later passes a different controlled `size` prop,
-/// the controlled prop takes precedence and sticks until the user drags again.
 #[derive(Clone, Copy, Debug)]
 struct StoredSize {
     size: f32,
@@ -201,16 +185,12 @@ impl SplitPaneRuntime {
             if is_drag || prop_bits.is_none() || stored.prop_bits == prop_bits {
                 return stored.size;
             }
-            // Controlled prop diverged from the drag baseline: clear the stale drag override so
-            // returning to the prior controlled `size` later honors the prop instead of snapping back.
             sizes.remove(full_key);
         }
         prop_size.unwrap_or(DEFAULT_SIZE)
     }
 }
 
-/// Dependency version for `Dep::SplitPane(full_key)`. Uses tracked slot access so uncontrolled
-/// resizes invalidate enclosing `rune::region_with` scopes (panels, sidebar, home).
 pub(crate) fn dep_version(app: &App, full_key: &str) -> u64 {
     let rt = app.kernel.slots.get(&SPLIT_PANE);
     let mut h = DefaultHasher::new();
@@ -219,7 +199,6 @@ pub(crate) fn dep_version(app: &App, full_key: &str) -> u64 {
     h.finish()
 }
 
-/// Cleans up split-pane state owned by `plugin` on stop or hot-reload.
 pub(crate) fn clear_plugin(app: &mut App, plugin: &str) {
     let prefix = format!("{plugin}:");
     let has_any = {
@@ -256,7 +235,6 @@ fn finite_f32(a: &NodeArgs, name: &str) -> Option<f32> {
     a.number(name).filter(|n| n.is_finite()).map(|n| n as f32).filter(|v| v.is_finite())
 }
 
-/// `ui.splitPane({ key, dir?, size?, minSize?, maxSize?, onResize? }, { first, second })`.
 pub(crate) fn node(a: &mut NodeArgs) -> Result<El, String> {
     let dir = match a.string("dir") {
         Some("vertical") => SplitDir::Vertical,

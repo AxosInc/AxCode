@@ -1,5 +1,3 @@
-//! Non-generic changes engine entrypoints operating over `&mut dyn ReviewHost`: polling in-flight
-//! diff/file fetches, debounced event invalidation, mode/style/expand switches, and job execution.
 
 use opencode_code_view::data::review::{
     FetchedDiffs, FetchedVcs, ReviewFetchSpec, collapsed_folders, fetch_live_diff_only, fetch_live_file_text,
@@ -21,18 +19,15 @@ use crate::{
     ReviewHost, ReviewJob, ReviewReply, dir_key,
 };
 
-/// Executes a [`ReviewJob`] off the UI thread against the live [`Server`].
 pub fn execute_job(server: &Server, job: ReviewJob) -> ReviewReply {
     match job {
         ReviewJob::ReadFolder { session_id, path, mode, generation, url } => {
-            // Matches `REVIEW_DIFF_TIMEOUT_MS = 30_000` (`packages/gui-plugins/src/review/model.ts`).
             let result = server.get_within(&url, std::time::Duration::from_secs(30)).map_err(|e| e.to_string());
             ReviewReply::FolderLoaded { session_id, path, mode, generation, result }
         }
     }
 }
 
-/// Applies a completed [`ReviewReply`] back onto `host` on the UI thread.
 pub fn apply_reply(host: &mut dyn ReviewHost, reply: ReviewReply, tx: &mut Tx) {
     match reply {
         ReviewReply::FolderLoaded { session_id, path, mode, generation, result } => {
@@ -41,7 +36,6 @@ pub fn apply_reply(host: &mut dyn ReviewHost, reply: ReviewReply, tx: &mut Tx) {
     }
 }
 
-/// Lands the reads in flight; reads again after file events while the changes show.
 pub fn poll(host: &mut dyn ReviewHost, tx: &mut Tx) -> bool {
     let mut changed = false;
     if let Some((server_base, dkey, vcs)) = host.review().vcs_fetch.take() {
@@ -59,7 +53,6 @@ pub fn poll(host: &mut dyn ReviewHost, tx: &mut Tx) -> bool {
     if let Some((session_id, path, content)) = host.review().file_fetch.take() {
         let updated = if let Some(sr) = host.review_mut().sessions.get_mut(&session_id) {
             tx.instant();
-            // The ranges waiting on this file's text open as asked, or fold again without it.
             match content {
                 Some(text) => {
                     sr.diffs.attach_file_text(&path, &text);
@@ -103,10 +96,6 @@ pub fn poll(host: &mut dyn ReviewHost, tx: &mut Tx) -> bool {
     changed
 }
 
-/// Ends the wait of the sessions whose folder the server has listed since (Desktop's
-/// `context.changed` from `waiting` to `ready`, `machine.ts:196-216`). The routed session's
-/// changes are asked for at once; another session's are asked for when it next shows them, so it
-/// can't take the one request in flight from the page on screen.
 fn ask_known(host: &mut dyn ReviewHost) {
     let known: Vec<String> = host
         .review()
@@ -119,7 +108,6 @@ fn ask_known(host: &mut dyn ReviewHost) {
         if host.active_session_id() == Some(sid.as_str()) {
             ensure_session(host, &sid);
         } else {
-            // Read again, with its saved source, when a page next shows it.
             let review = host.review_mut();
             review.waiting.remove(&sid);
             review.sessions.remove(&sid);
@@ -127,15 +115,11 @@ fn ask_known(host: &mut dyn ReviewHost) {
     }
 }
 
-/// Opens the review tab, and the side region with it (Desktop's `show`): added to the strip
-/// when it isn't there, selected, focused, and its changes read.
 pub fn show(host: &mut dyn ReviewHost, sid: &str, tx: &mut Tx) {
     host.show_review_tab(sid, true, tx);
     ensure_session(host, sid);
 }
 
-/// Records an incoming server event that may invalidate session diffs and schedules a debounced
-/// or immediate refresh when the changes surface is visible.
 pub fn note_event(host: &mut dyn ReviewHost, ty: &str, data: &Value) -> bool {
     if !matches!(
         ty,
@@ -164,9 +148,6 @@ pub fn note_event(host: &mut dyn ReviewHost, ty: &str, data: &Value) -> bool {
     host.review_mut().refresh.step(RefreshEvent::Immediate) == RefreshEffect::WakeNow
 }
 
-/// Prefetches `/api/vcs` for `directory` without blocking diff loads, matching Desktop's
-/// `location.vcs.sync({ directory })` (`packages/app/src/session/timeline/message-timeline.tsx:194`,
-/// `packages/client/src/solid/data.ts:1596`).
 pub fn prefetch_vcs(host: &mut dyn ReviewHost, directory: &str) {
     if directory.is_empty() {
         return;
@@ -187,8 +168,6 @@ pub fn prefetch_vcs(host: &mut dyn ReviewHost, directory: &str) {
     });
 }
 
-/// Invalidates cached VCS metadata for `directory` when `vcs.branch.updated` arrives and refreshes
-/// any shown review in that directory.
 pub fn note_branch_updated(host: &mut dyn ReviewHost, directory: &str, branch: Option<String>) {
     let Some(srv) = host.live_server() else { return };
     let base = srv.base.clone();
@@ -222,9 +201,6 @@ pub fn note_branch_updated(host: &mut dyn ReviewHost, directory: &str, branch: O
     }
 }
 
-/// Refreshes `sid` when the Review panel opens or reopens: already-loaded diffs stay painted
-/// immediately while a background refresh runs (`packages/gui-plugins/src/review/model.ts:427-443`,
-/// `machine.ts:116-117, 228`).
 pub fn refresh_on_open(host: &mut dyn ReviewHost, sid: &str) {
     let needs_bump = {
         let review = host.review();
@@ -239,15 +215,10 @@ pub fn refresh_on_open(host: &mut dyn ReviewHost, sid: &str) {
     ensure_session(host, sid);
 }
 
-/// Ensures session `session_id`'s diffs are loaded for its current mode and revision.
 pub fn ensure_session(host: &mut dyn ReviewHost, session_id: &str) {
     let directory = host.session_directory(session_id).unwrap_or_default().to_owned();
     let wrap = host.wrap_lines();
     let live_server = host.live_server().cloned();
-    // Desktop's `waiting` (`packages/gui-plugins/src/review/machine.ts:22-28, 50, 92`): a session
-    // the server hasn't listed yet (a subagent's page at launch) has no folder to ask about, and
-    // the server answers a request without one for its own folder. It stays loading; `poll`
-    // asks once its folder is known.
     if live_server.is_some() && directory.is_empty() {
         let review = host.review_mut();
         review.refresh.step(RefreshEvent::Clear);
@@ -255,9 +226,6 @@ pub fn ensure_session(host: &mut dyn ReviewHost, session_id: &str) {
         review.waiting.insert(session_id.to_owned());
         return;
     }
-    // Listed since it began to wait. The source it last chose is kept under its folder, so what
-    // was read before found none: it's read now, before anything is asked (Desktop asks for
-    // nothing until the stored state is in, `packages/gui-plugins/src/review/model.ts`).
     if host.review_mut().waiting.remove(session_id)
         && let Some(mode) = host.saved_mode(session_id)
         && host.review().sessions.get(session_id).is_some_and(|sr| sr.mode != mode)
@@ -327,7 +295,6 @@ pub fn ensure_session(host: &mut dyn ReviewHost, session_id: &str) {
         return;
     };
 
-    // Fetch `/api/vcs` concurrently on its own channel so `/api/vcs/diff` never waits on it.
     prefetch_vcs(host, &directory);
 
     let ask = (session_id.to_owned(), mode, rev);
@@ -368,14 +335,11 @@ pub fn ensure_session(host: &mut dyn ReviewHost, session_id: &str) {
         .request(spec, move |spec| fetch_live_diff_only(&srv, spec));
 }
 
-/// Forces a fresh read for session `session_id` (e.g. pressing Retry).
 pub fn refresh(host: &mut dyn ReviewHost, session_id: &str) {
     host.review_mut().revision += 1;
     ensure_session(host, session_id);
 }
 
-/// Applies a completed `/api/vcs` read progressively: updates branch options immediately even
-/// while diffs are still loading, and reconciles `NoVcs` on empty diff lists.
 fn apply_fetched_vcs(host: &mut dyn ReviewHost, server_base: String, dkey: String, fetched: Option<FetchedVcs>) -> bool {
     {
         let review = host.review_mut();
@@ -449,7 +413,6 @@ fn apply_fetched_vcs(host: &mut dyn ReviewHost, server_base: String, dkey: Strin
     any
 }
 
-/// Lands a read; returns the change a step asked to show once it did.
 fn apply_fetched_diffs(host: &mut dyn ReviewHost, fetched: FetchedDiffs) -> Option<(String, Option<Anchor>)> {
     let swap = Instant::now();
     let stale_server = !fetched.server_base.is_empty() && host.live_server().is_none_or(|s| s.base != fetched.server_base);
@@ -459,8 +422,6 @@ fn apply_fetched_diffs(host: &mut dyn ReviewHost, fetched: FetchedDiffs) -> Opti
         }
         return None;
     }
-    // Desktop drops the answer of a target it no longer waits for (`machine.ts:137, 212`): a
-    // folder's changes aren't the session's once the session is in another folder, or unlisted.
     let other_folder = fetched.mode != ChangeMode::Turn
         && host.session_directory(&fetched.session_id).is_none_or(|d| dir_key(d) != dir_key(&fetched.directory));
     if other_folder {
@@ -570,13 +531,11 @@ fn apply_fetched_diffs(host: &mut dyn ReviewHost, fetched: FetchedDiffs) -> Opti
     focus
 }
 
-/// Compares `mode` in the routed session's review.
 pub fn set_mode(host: &mut dyn ReviewHost, mode: ChangeMode) {
     let Some(sid) = host.active_session_id().map(str::to_owned) else { return };
     set_session_mode(host, &sid, mode);
 }
 
-/// Switches session `sid`'s change source (`git`, `branch`, or `turn`) and ensures its diffs load.
 pub fn set_session_mode(host: &mut dyn ReviewHost, sid: &str, mode: ChangeMode) {
     let directory = host.session_directory(sid).unwrap_or_default().to_owned();
     let server_base = host.live_server().map(|s| s.base.clone()).unwrap_or_default();
@@ -612,7 +571,6 @@ pub fn set_session_mode(host: &mut dyn ReviewHost, sid: &str, mode: ChangeMode) 
     ensure_session(host, sid);
 }
 
-/// Sets the diff layout style (`DiffMode::Unified` or `DiffMode::Split`) across every session.
 pub fn set_diff_mode(host: &mut dyn ReviewHost, mode: DiffMode) {
     if host.review().diff_mode == mode {
         return;
@@ -625,8 +583,6 @@ pub fn set_diff_mode(host: &mut dyn ReviewHost, mode: DiffMode) {
     }
 }
 
-/// Steps the unchanged-context expand mode across every session, requesting full file text when
-/// unfolding if needed.
 pub fn set_expand_mode(host: &mut dyn ReviewHost, mode: ExpandMode) {
     let (next, event) = host.review().expand_mode.step(mode);
     let Some(event) = event else { return };
@@ -667,8 +623,6 @@ fn request_missing_file_texts(host: &mut dyn ReviewHost, session_id: &str) {
     }
 }
 
-/// Loads the whole text of file `f` of the active session's review, which a fold waits on
-/// (`FoldEffect::FetchText`); without a server to ask, the fold gives up at once.
 pub fn request_file_text(host: &mut dyn ReviewHost, f: usize) {
     let Some(sid) = host.active_session_id().map(str::to_owned) else { return };
     let Some(path) = host
@@ -695,8 +649,6 @@ pub fn request_file_text(host: &mut dyn ReviewHost, f: usize) {
         });
 }
 
-/// Opens the review of `sid` (the MCP `open_diff` tool, a tool step's change), in `mode` and
-/// `view` when given, at `path` near `line`, preserving existing composer/side focus.
 pub fn open_for_session(
     host: &mut dyn ReviewHost,
     sid: &str,
@@ -741,7 +693,6 @@ pub fn open_for_session(
     }
 }
 
-/// Applies `host.wrap_lines()` to every open narrow diff, mutating `review_mut()` only when one differs.
 pub fn sync_narrow_wrap(host: &mut dyn ReviewHost) {
     let wrap = host.wrap_lines();
     if host.review().sessions.values().any(|sr| sr.narrow.wraps_otherwise(wrap)) {

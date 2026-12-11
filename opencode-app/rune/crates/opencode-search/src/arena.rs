@@ -5,17 +5,13 @@ use memchr::memmem::Finder;
 
 use crate::SearchFold;
 
-/// The least score of a row that holds the query as a substring: a subsequence scores less.
 pub const SUBSTRING: i32 = 5_000;
 
-/// Dense folded strings and a transposed character mask: one AND discards up to
-/// 64 rows. IDs are insertion-order indices into the caller's immutable snapshot.
 #[derive(Default)]
 pub struct SearchArena {
     data: String,
     ends: Vec<usize>,
     masks: Vec<[u64; 64]>,
-    // Non-ASCII rows only: a query that specifies accents can ask for the original.
     originals: Vec<(usize, Box<str>)>,
     first_letters: Option<(usize, Box<[Vec<usize>; 26]>)>,
 }
@@ -61,7 +57,6 @@ impl SearchArena {
         id
     }
 
-    /// Release builder slack before publishing a snapshot to readers.
     pub fn compact(&mut self) {
         self.data.shrink_to_fit();
         self.ends.shrink_to_fit();
@@ -69,9 +64,6 @@ impl SearchArena {
         self.originals.shrink_to_fit();
     }
 
-    /// Build once with immutable rows, not when the list opens. Keep only the
-    /// best `limit` rows per letter. Other scopes and larger limits still use
-    /// full ranking; an exclusion after truncation would lose valid hits.
     pub fn prepare_first_letters(&mut self, limit: usize) {
         self.first_letters = Some((
             limit,
@@ -110,8 +102,6 @@ impl SearchArena {
         self.ranked(query, limit, |_| Some((0, 0)))
     }
 
-    /// `context` excludes rows outside the surface's scope, or adds a context boost
-    /// and recency tie break. Keep at most 2K candidates even for a one-letter query.
     pub fn ranked(
         &self,
         query: &str,
@@ -121,8 +111,6 @@ impl SearchArena {
         self.ranked_scored(query, limit, context).into_iter().map(|t| t.2).collect()
     }
 
-    /// [`Self::ranked`] with each row's score and recency, best first, so results from
-    /// several arenas merge in one order.
     pub fn ranked_scored(
         &self,
         query: &str,
@@ -132,8 +120,6 @@ impl SearchArena {
         self.ranked_scored_in(query, limit, usize::MAX, context)
     }
 
-    /// [`Self::ranked_scored`] over each row's first `fields` `\0`-separated fields only (a
-    /// surface that matches titles, of rows that hold `title\0project`).
     pub fn ranked_scored_in(
         &self,
         query: &str,
@@ -144,8 +130,6 @@ impl SearchArena {
         self.rank_fields(query, limit, fields, true, context)
     }
 
-    /// Contiguous matches in the first field (a title). Filter before keeping the best K;
-    /// non-contiguous matches must not displace a real title match at the cutoff.
     pub fn ranked_titles(&self, query: &str, limit: usize, context: impl Fn(usize) -> Option<(i32, i64)>) -> Vec<(i32, i64, usize)> {
         self.rank_fields(query, limit, 1, false, context)
     }
@@ -238,7 +222,6 @@ impl SearchArena {
         best.into_iter().map(|(Reverse(score), Reverse(updated), id)| (score, updated, id)).collect()
     }
 
-    /// Only visible rows pay for byte maps, never the full list on a key.
     pub fn highlights(source: &str, query: &str) -> Vec<Range<usize>> {
         let mode = SearchFold::for_query(query.trim());
         let hay = mode.fold_with_map(source);
@@ -272,8 +255,6 @@ impl SearchArena {
     }
 }
 
-/// What a row may match loosely: one `\0` field at a time, so a query's letters never gather
-/// across fields (`title\0project`).
 fn fuzzy(hay: &str, q: &str) -> Option<i32> {
     hay.split('\0').filter_map(|field| subsequence(field, q, |_| ())).max()
 }

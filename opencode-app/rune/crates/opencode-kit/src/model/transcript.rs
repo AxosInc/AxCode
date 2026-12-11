@@ -1,4 +1,3 @@
-//! Live session transcript state, page merging, gap barrier, and `/api/event` application.
 
 use std::collections::HashSet;
 
@@ -10,11 +9,8 @@ use super::{
     replace_tool_metadata, s, set_user_created, strings, tool, tool_title,
 };
 
-/// In a dropped stream's gapped steps (`Transcript::apply_caught`): a step not known yet when it
-/// dropped is gapped too, until the page read after it lands.
 pub const UNSEEN: &str = "\u{0}unseen";
 
-/// One open transcript, kept current from events.
 #[derive(Clone, Debug, Default)]
 pub struct Transcript {
     pub session: String,
@@ -29,18 +25,12 @@ impl Transcript {
         })
     }
 
-    /// The assistant step still producing output, if any.
     pub fn busy(&self) -> bool {
-        // A notice (a model switched with the prompt) doesn't end the turn it lands in.
         let last = self.messages.iter().rev().find(|m| !matches!(m, Message::Notice(_)));
         matches!(last, Some(Message::Assistant(a)) if a.completed.is_none() && a.error.is_none())
             || matches!(last, Some(Message::User { .. }))
     }
 
-    /// The latest assistant step while it's unfinished: the reply whose calls are running. Only
-    /// the newest step can be; an older one left without its end (a stream that dropped) isn't
-    /// the one at work. It stops at the newest assistant step, so it reads a few messages at any
-    /// transcript size.
     pub fn open_reply(&self) -> Option<&Assistant> {
         self.messages.iter().rev().find_map(|m| match m {
             Message::Assistant(a) => Some(a),
@@ -48,8 +38,6 @@ impl Transcript {
         }).filter(|a| a.completed.is_none())
     }
 
-    /// What a stream that drops now leaves mid-text: the assistant steps still open, and
-    /// ([`UNSEEN`]) any step the drop hides the start of, until the next page read says.
     pub fn open_steps(&self) -> HashSet<String> {
         self.messages.iter().filter_map(|m| match m {
             Message::Assistant(a) if a.completed.is_none() && a.error.is_none() => Some(a.id.clone()),
@@ -57,17 +45,8 @@ impl Transcript {
         }).chain(std::iter::once(UNSEEN.to_owned())).collect()
     }
 
-    /// [`Transcript::apply`] after the stream dropped while the steps in `gapped` were open (the
-    /// catching-up barrier). OpenCode's deltas carry no offset, so one heard after the gap
-    /// can't be told apart from one the gap swallowed: a gapped step's deltas are held back, and
-    /// its text grows again only from whole text (`*.ended`, a page read). What it shows stays a
-    /// prefix of what it ends as: nothing lost into the middle, nothing said twice. Returns
-    /// whether it changed, and whether the step ended without its whole text (its page should be
-    /// read again).
     pub fn apply_caught(&mut self, ty: &str, d: &Value, now: i64, gapped: &mut HashSet<String>) -> (bool, bool) {
         let mid = s(&d["assistantMessageID"]);
-        // A step heard of only after the drop, mid-text, may have started in the gap: its start
-        // is gone, so it's gapped too. One whose start is heard now began after it.
         if gapped.contains(UNSEEN) && !mid.is_empty() && self.assistant(&mid).is_none() && matches!(ty, "session.text.delta" | "session.reasoning.delta") {
             gapped.insert(mid.clone());
         }
@@ -84,15 +63,11 @@ impl Transcript {
         }
     }
 
-    /// [`Transcript::merge`] after a dropped stream (which, like any page read, keeps the text a
-    /// step shows where the page's copy is only a start of it): an open step this page brings
-    /// that the drop hid joins the barrier, and a step the page says ended leaves it.
     pub fn merge_caught(&mut self, fresh: Vec<Message>, gapped: &mut HashSet<String>) {
         let unseen = gapped.remove(UNSEEN);
         for m in &fresh {
             let Message::Assistant(new) = m else { continue };
             let open = new.completed.is_none() && new.error.is_none();
-            // An open step this page brings that the drop hid: what streams next is its middle.
             if unseen && open && !self.messages.iter().any(|o| o.id() == new.id) {
                 gapped.insert(new.id.clone());
             }
@@ -109,16 +84,12 @@ impl Transcript {
             let id = m.id().to_owned();
             let after = prev.replace(id).and_then(|p| self.messages.iter().position(|o| o.id() == p));
             if let Some(slot) = self.messages.iter_mut().find(|o| o.id() == m.id()) {
-                // Keep live-streamed text when the fetched copy is behind.
                 if let (Message::Assistant(old), Message::Assistant(new)) = (&*slot, &mut m)
                     && new.completed.is_none()
                 {
                     if old.parts.len() > new.parts.len() {
                         continue;
                     }
-                    // OpenCode writes a part's text when the part ends: a page read mid-reply has
-                    // it empty or short, and taking it would wipe what streamed (and the deltas
-                    // after would run on from nothing).
                     for (fresh_part, shown) in new.parts.iter_mut().zip(&old.parts) {
                         match (fresh_part, shown) {
                             (Part::Text { text: f }, Part::Text { text: o }) | (Part::Reasoning { text: f, .. }, Part::Reasoning { text: o, .. }) if o.starts_with(f.as_str()) => *f = o.clone(),
@@ -131,7 +102,6 @@ impl Transcript {
                         }
                     }
                 }
-                // Nor rewind a compaction that ended to a copy read while it ran.
                 if let (Message::Compaction(old), Message::Compaction(new)) = (&*slot, &m)
                     && old.status != CompactionStatus::Running
                     && new.status == CompactionStatus::Running
@@ -140,19 +110,16 @@ impl Transcript {
                 }
                 *slot = m;
             } else {
-                // After the page's previous message, so a steered prompt stays where the server put it.
                 let at = after.map_or_else(|| self.messages.partition_point(|o| o.id() < m.id()), |a| a + 1);
                 self.messages.insert(at, m);
             }
         }
     }
 
-    /// How many messages show under a staged revert at `boundary`: those before it (ids sort by time).
     pub fn visible_len(&self, boundary: Option<&str>) -> usize {
         boundary.map_or(self.messages.len(), |b| self.messages.partition_point(|m| m.id() < b))
     }
 
-    /// Applies one `/api/event` payload for this session; returns whether anything changed.
     pub fn apply(&mut self, ty: &str, d: &Value, now: i64) -> bool {
         if d["sessionID"].as_str() != Some(self.session.as_str()) {
             return false;
@@ -170,7 +137,6 @@ impl Transcript {
                 }
             }
             "session.shell.started" => {
-                // `packages/client/src/solid/data.ts:1116-1128`: append composer shell command message.
                 let shell = &d["shell"];
                 let shell_id = s(&shell["id"]);
                 let id = d["eventID"]
@@ -200,7 +166,6 @@ impl Transcript {
                 });
             }
             "session.shell.ended" => {
-                // `packages/client/src/solid/data.ts:1129-1139`: update matching composer shell message.
                 let shell = &d["shell"];
                 let Some(shell_id) = shell["id"].as_str().filter(|id| !id.is_empty()) else { return false };
                 let Some((failed, step)) = self.messages.iter_mut().rev().find_map(|m| match m {
@@ -230,11 +195,9 @@ impl Transcript {
                 }
             }
             "session.step.started" => {
-                // `packages/client/src/solid/data.ts:1152-1172`: use `started` and clear `completed` on retry.
                 let started = d["started"].as_i64().unwrap_or(now);
                 let (model, agent) = (model_of(&d["model"]), d["agent"].as_str().filter(|a| !a.is_empty()).map(str::to_owned));
                 match self.assistant(&mid) {
-                    // A retried step starts again under its own id.
                     Some(a) => {
                         a.retry = None;
                         a.error = None;
@@ -262,7 +225,6 @@ impl Transcript {
                 a.retry = Retry::parse(d);
             }
             "session.execution.succeeded" | "session.execution.failed" | "session.execution.interrupted" => {
-                // The run ends, as the idle message the server records says (a shutdown resumes it).
                 let idle = !(ty == "session.execution.interrupted" && d["reason"] == "shutdown") && self.apply_idle(d);
                 let Some(Message::Assistant(a)) = self.messages.iter_mut().rev().find(|m| matches!(m, Message::Assistant(_))) else { return idle };
                 if a.retry.take().is_none() {
@@ -342,7 +304,6 @@ impl Transcript {
                             *status = ToolStatus::Running;
                             *title = tool_title(name, &input);
                             *inp = input;
-                            // `packages/client/src/solid/data.ts:1254-1261`: record when the tool began running.
                             keep_tool_ran(metadata, &serde_json::json!({ "ran": now }));
                         }
                     }
@@ -369,9 +330,6 @@ impl Transcript {
                 let id = s(&d["id"]);
                 let mut hit = false;
                 for p in &mut a.parts {
-                    // Progress counts only while the call runs, as the official reducer takes it:
-                    // a late report never rewrites a finished call (a completed script reading
-                    // as backgrounded).
                     if let Part::Tool { id: tid, metadata, status, .. } = p
                         && *tid == id
                         && *status == ToolStatus::Running
@@ -437,9 +395,6 @@ impl Transcript {
     }
 }
 
-/// Where a step's text or reasoning part with `ordinal` sits in its mixed `parts`. The server
-/// counts each kind on its own (a step's first thought and first answer are both 0), so it's
-/// the ordinal-th part of that kind. Without an ordinal, the last part if it's that kind.
 fn slot(parts: &[Part], text: bool, ordinal: Option<usize>) -> Option<usize> {
     let kind = |p: &Part| if text { matches!(p, Part::Text { .. }) } else { matches!(p, Part::Reasoning { .. }) };
     match ordinal {

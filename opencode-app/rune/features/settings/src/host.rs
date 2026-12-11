@@ -1,10 +1,3 @@
-//! Object-safe host boundary, process-wide configuration, and lightweight DTOs for
-//! `opencode-feature-settings`.
-//!
-//! Every state machine, search index, key handler, job dispatcher, and poll entrypoint in this
-//! crate operates on `&dyn SettingsHost` / `&mut dyn SettingsHost`. Thin generic bounds
-//! (`H: SettingsHost + 'static` or `H: SettingsHost + PopupHost + 'static`) appear strictly at
-//! `rune::El` view/callback boundaries and delegate in 1 line to non-generic functions.
 
 use std::sync::OnceLock;
 
@@ -26,8 +19,6 @@ use crate::jobs::SettingsJob;
 use crate::pages;
 use crate::types::{ReduceMotion, TabLayout, TextRenderer};
 
-/// An Auto JB preset the Infinite feature ships or the person saved: its id, its name, and how
-/// many characters it would write (`platform.infinite.agentsMdState`).
 #[derive(Clone, Debug)]
 pub struct PresetRow {
     pub id: String,
@@ -35,11 +26,8 @@ pub struct PresetRow {
     pub length: usize,
 }
 
-/// What a native file dialog answered: the path, none when it was dismissed, or why it couldn't
-/// show. Runs on the UI thread with the page under it, so the row that asked can write its state.
 pub type PickDone = Box<dyn FnOnce(&mut dyn SettingsHost, Result<Option<std::path::PathBuf>, String>, &mut Tx)>;
 
-/// Process-wide configuration registered once at startup by the host binary.
 #[derive(Clone, Copy)]
 pub struct SettingsConfig {
     pub build_channel: &'static str,
@@ -53,8 +41,6 @@ const DEFAULT_CONFIG: SettingsConfig = SettingsConfig {
 
 static CONFIG: OnceLock<SettingsConfig> = OnceLock::new();
 
-/// Registers the host's build channel and version fallback.
-/// Call once at startup before reading build metadata.
 pub fn configure(config: SettingsConfig) {
     CONFIG.set(config).ok();
 }
@@ -67,7 +53,6 @@ pub fn build_version() -> &'static str {
     CONFIG.get().map_or(DEFAULT_CONFIG.build_version, |c| c.build_version)
 }
 
-/// One connected or available provider row in Settings › Providers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProviderRow {
     pub id: String,
@@ -75,7 +60,6 @@ pub struct ProviderRow {
     pub integration: Option<String>,
 }
 
-/// One host command entry listed in Settings › Shortcuts.
 #[derive(Clone, Debug)]
 pub struct CommandItem {
     pub id: &'static str,
@@ -83,11 +67,9 @@ pub struct CommandItem {
     pub section: Option<KeymapSection>,
     pub chord: Option<Chord>,
     pub has_keys: bool,
-    /// The command whose keybind it shares (a plugin's `follows`).
     pub follows: Option<&'static str>,
 }
 
-/// One plugin-contributed search row indexed by Settings search.
 #[derive(Clone, Debug)]
 pub struct PluginSearchItem {
     pub owner: String,
@@ -98,19 +80,15 @@ pub struct PluginSearchItem {
     pub keywords: String,
 }
 
-/// Metadata for a plugin-contributed page shown in the Settings rail.
 #[derive(Clone, Debug)]
 pub struct PluginPageMeta {
     pub id: String,
     pub title: String,
     pub icon: &'static Icon,
-    /// Placed in the final group before Experimental and About.
     pub in_about_group: bool,
-    /// Placed at the end of the server group (e.g. Pairing).
     pub in_server_group: bool,
 }
 
-/// An HTTP server added by address (`servers.json` / global `server.list`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HttpServer {
     pub url: String,
@@ -119,7 +97,6 @@ pub struct HttpServer {
 }
 
 impl HttpServer {
-    /// `serverName`: its name, else its address without the scheme.
     pub fn label(&self) -> String {
         self.name.clone().unwrap_or_else(|| {
             self.url
@@ -131,7 +108,6 @@ impl HttpServer {
     }
 }
 
-/// Descriptor for a plugin-contributed server in Settings › Servers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PluginServerInfo {
     pub key: String,
@@ -141,31 +117,24 @@ pub struct PluginServerInfo {
     pub state_name: &'static str,
 }
 
-/// Where a server in Settings' inventory comes from.
 #[derive(Clone, Debug)]
 pub enum ServerKind {
-    /// The app's own server (`"sidecar"`).
     Own { address: String },
-    /// Added by address.
     Http(HttpServer),
-    /// Listed by a plugin's server source (`<plugin>:<id>`).
     Plugin(PluginServerInfo),
 }
 
-/// One server as Settings shows it (`SettingsServer`).
 #[derive(Clone, Debug)]
 pub struct ServerEntry {
     pub key: ServerKey,
     pub name: String,
     pub kind: ServerKind,
-    /// Its listed connection; a plugin's has one only while its plugin reports it ready.
     pub connection: Option<ServerConn>,
     pub health: Option<Health>,
     pub availability: Availability,
 }
 
 impl ServerEntry {
-    /// The address its row shows: the connection's, or what the app's own server answers on.
     pub fn address(&self) -> String {
         match (&self.kind, &self.connection) {
             (ServerKind::Own { address }, _) => address.clone(),
@@ -176,7 +145,6 @@ impl ServerEntry {
     }
 }
 
-/// Version and contributor count shown on Settings › About.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AboutInfo {
     pub version: String,
@@ -192,7 +160,6 @@ impl Default for AboutInfo {
     }
 }
 
-/// Object-safe host boundary for the Settings screen, preferences, search, and all built-in pages.
 pub trait SettingsHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback + opencode_kernel::AppOverlays {
     fn settings(&self) -> &Settings;
     fn settings_mut(&mut self) -> &mut Settings;
@@ -201,11 +168,9 @@ pub trait SettingsHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback +
     fn settings_pages(&self) -> &pages::State;
     fn settings_pages_mut(&mut self) -> &mut pages::State;
 
-    /// Whether this window may issue mutating requests to the server.
     fn can_write(&self) -> bool {
         false
     }
-    /// The folder the window's server was started in (`GET /api/location`), once it's known.
     fn server_directory(&self) -> Option<&str> {
         None
     }
@@ -221,23 +186,19 @@ pub trait SettingsHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback +
         self.settings_mut().tab_layout = layout;
         crate::persist_settings_diff(self.persists(), &before, self.settings());
     }
-    /// Reconciles the shell layout and navigation snapshot after Organize or Navigation changes.
     fn sync_tab_layout(&mut self, tx: &mut Tx) {
         let _ = tx;
     }
     fn narrow(&self) -> bool {
         false
     }
-    /// Whether the viewport is at least 640 pt wide (`layout.narrow.sm()`).
     fn narrow_sm(&self) -> bool {
         true
     }
-    /// Live server base URL when persisting per-server model provider folds.
     fn live_server_base(&self) -> Option<String> {
         None
     }
 
-    // ── Appearance, language, sounds & preferences hooks ──────────────────────────────────────
 
     fn set_language(&mut self, id: &str) {
         let before = self.settings().to_json();
@@ -333,13 +294,10 @@ pub trait SettingsHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback +
         None
     }
 
-    // ── About & copy feedback ─────────────────────────────────────────────────────────────────
 
     fn about_info(&self) -> AboutInfo {
         AboutInfo::default()
     }
-    /// Optional host-provided random value in `[0, 1)` so About's wordmark can share a seeded
-    /// proof-run RNG stream; `None` uses the crate's local xorshift64* stream.
     fn about_random_unit(&self, seed: u64) -> Option<f64> {
         let _ = seed;
         None
@@ -355,7 +313,6 @@ pub trait SettingsHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback +
         let _ = (key, tx);
     }
 
-    // ── Providers & Models ────────────────────────────────────────────────────────────────────
 
     fn sync_catalogs(&mut self, dir: Option<&str>) {
         let _ = dir;
@@ -381,31 +338,24 @@ pub trait SettingsHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback +
         let _ = (key, visible);
     }
 
-    // ── Auto JB ───────────────────────────────────────────────────────────────────────────────
 
-    /// Opens the native file chooser for a page that must read one file.
     fn open_file_picker(&mut self, options: FileDialogOptions, tx: &mut Tx, on_done: PickDone) {
         drop((options, tx, on_done));
     }
-    /// Opens the native folder chooser (a project root, for a project's own entry).
     fn open_folder_picker(&mut self, options: FileDialogOptions, tx: &mut Tx, on_done: PickDone) {
         drop((options, tx, on_done));
     }
-    /// Opens the native save chooser (writing a preset into a project).
     fn save_file_picker(&mut self, options: FileDialogOptions, tx: &mut Tx, on_done: PickDone) {
         drop((options, tx, on_done));
     }
-    /// The bundled and saved instruction presets (`agentsMdState`), or none in a browser session.
     fn auto_jb_presets(&self) -> Vec<PresetRow> {
         Vec::new()
     }
-    /// One preset's text by id (`agentsMdSelectPreset`).
     fn auto_jb_preset_content(&mut self, id: &str) -> Option<String> {
         let _ = id;
         None
     }
 
-    // ── MCP & Extensions ──────────────────────────────────────────────────────────────────────
 
     fn sync_mcp(&mut self, dir: &str) {
         let _ = dir;
@@ -419,7 +369,6 @@ pub trait SettingsHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback +
         el()
     }
 
-    // ── Plugins ───────────────────────────────────────────────────────────────────────────────
 
     fn wake_settings_plugins(&mut self) {}
     fn plugin_pages(&self) -> Vec<PluginPageMeta> {
@@ -444,7 +393,6 @@ pub trait SettingsHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback +
         (page_id.to_owned(), None)
     }
 
-    // ── Shortcuts / commands ──────────────────────────────────────────────────────────────────
 
     fn commands_catalog(&self) -> Vec<CommandItem> {
         Vec::new()
@@ -457,7 +405,6 @@ pub trait SettingsHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback +
         let _ = (id, tx);
     }
 
-    // ── Projects & Worktrees ──────────────────────────────────────────────────────────────────
 
     fn projects(&self) -> &[Project] {
         &[]
@@ -522,7 +469,6 @@ pub trait SettingsHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback +
         None
     }
 
-    // ── Servers ───────────────────────────────────────────────────────────────────────────────
 
     fn servers_inventory(&self) -> Vec<ServerEntry> {
         vec![pages::servers::inventory::fallback_own()]
@@ -586,40 +532,29 @@ pub trait SettingsHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback +
         false
     }
     fn page_sign_out(&mut self) {}
-    /// Invoked after `SetServerShell` saves a server's terminal shell preference so cached shell
-    /// detection in other surfaces can invalidate.
     fn on_server_shell_changed(&mut self, key: &ServerKey) {
         let _ = key;
     }
 
-    // ── Shell navigation, focus, toasts, jobs & overlays ──────────────────────────────────────
 
-    /// Prepares the host before Settings opens (closes pickers/switcher, blurs composer).
     fn before_settings_open(&mut self) {}
-    /// Handles project-navigation back-stack before closing Settings; returns true if handled.
     fn try_navigate_back_from_settings(&mut self, tx: &mut Tx) -> bool {
         let _ = tx;
         false
     }
-    /// Restores focus (e.g. composer or blur) after leaving Settings via Back/Escape.
     fn restore_focus_after_settings_close(&mut self, tx: &mut Tx) {
         tx.blur();
     }
-    /// Invoked after `toggle_settings` opens Settings (e.g. focuses `"settings"` over a session).
     fn on_toggle_settings_opened(&mut self, tx: &mut Tx) {
         let _ = tx;
     }
-    /// Invoked after persisted settings change so sibling windows can sync live (`opencode#67759`).
     fn on_settings_changed(&mut self) {}
-    /// Whether this window is a dedicated popped-out Settings window (`platform.settingsWindow`).
     fn is_settings_window(&self) -> bool {
         false
     }
-    /// Whether Settings can be popped out into a separate window (`surface.canPopOut()`).
     fn can_pop_out_settings(&self) -> bool {
         false
     }
-    /// Moves (or opens) Settings in its own dedicated window (`surface.popOut()`).
     fn pop_out_settings(&mut self, tx: &mut Tx) -> bool {
         let _ = tx;
         false
@@ -630,8 +565,6 @@ pub trait SettingsHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback +
     fn toast_failed_wire(&mut self, title: String, err: &WireError) {
         self.toast_fail(title, err.to_string());
     }
-    /// Schedules an off-thread server request whose [`crate::jobs::SettingsReply`] comes back
-    /// through [`crate::jobs::apply_reply`].
     fn spawn_job(&mut self, job: SettingsJob) {
         let _ = job;
     }

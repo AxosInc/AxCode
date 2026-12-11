@@ -1,9 +1,3 @@
-//! Explicit state machine deferring cursor-only `TabUpdate` commits while a tab is actively
-//! wheel-scrolling. Scrolling over link-heavy pages causes Chromium to emit `on_cursor_change`
-//! dozens of times per second under a stationary pointer; applying each immediately forces a
-//! full-window UI rebuild on the desktop UI thread. Deferring cursor-only updates until wheel
-//! scrolling settles keeps scrolling at display refresh rate while applying the exact cursor as
-//! soon as scroll stops.
 
 use std::time::Duration;
 
@@ -11,23 +5,19 @@ use rune::time::Instant;
 
 use crate::protocol::CursorKind;
 
-/// How long after the last wheel tick cursor-only `TabUpdate` commits wait before applying.
 const SCROLL_CURSOR_SETTLE: Duration = Duration::from_millis(150);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum ScrollCursor {
     #[default]
     Idle,
-    /// Wheel scrolling is active until `until`; no cursor change has been deferred yet.
     Scrolling { until: Instant },
-    /// Wheel scrolling is active until `until`, holding `pending` to apply once scrolling settles.
     Deferred { until: Instant, pending: CursorKind },
 }
 
 pub(crate) enum ScrollCursorEvent {
     Wheel { now: Instant },
     CursorChanged { cursor: CursorKind, now: Instant },
-    /// Another tab field already requires a view commit; fold any pending cursor into it.
     CoalescedCommit,
     Tick { now: Instant },
 }
@@ -88,7 +78,6 @@ impl ScrollCursor {
         }
     }
 
-    /// Next deadline at which a deferred cursor must be applied (only while `Deferred`).
     pub(crate) fn wake_at(&self) -> Option<Instant> {
         match *self {
             Self::Deferred { until, .. } => Some(until),

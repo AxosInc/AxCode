@@ -1,7 +1,3 @@
-//! PowerPoint (`presentation.worker.ts`): the deck opens with no faces of its own, every family it
-//! names is registered with the face PowerPoint would draw it with (`presentationFace`), and each
-//! slide is laid out and becomes a scene on request. After BetterOffice's native viewer
-//! (`pptx_editing.rs`, Apache-2.0).
 
 mod paint;
 mod scene;
@@ -18,7 +14,6 @@ use crate::fonts::{FontPacks, cjk_text};
 use crate::shared::PageScene;
 use crate::PageInfo;
 
-/// Px per English Metric Unit: a slide's size from its EMU.
 const EMU_PER_PX: f64 = 9525.0;
 
 pub struct Pptx {
@@ -27,7 +22,6 @@ pub struct Pptx {
     images: HashMap<String, Result<ImageData, String>>,
     label: Option<(FontData, Vec<u8>)>,
     pages: Vec<PageInfo>,
-    /// The deck holds Chinese, Japanese or Korean text.
     pub wants_cjk: bool,
 }
 
@@ -109,8 +103,6 @@ fn decode_media(package: &PptxPackage) -> HashMap<String, Result<ImageData, Stri
         .collect()
 }
 
-/// Every family a deck names (`typeface`, `latin`, `fontFamily`...), theme references left out,
-/// in the order met.
 fn collect_families(root: &Value, out: &mut Vec<String>) {
     let mut stack = vec![(None, root)];
     while let Some((key, v)) = stack.pop() {

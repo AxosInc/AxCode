@@ -1,20 +1,3 @@
-//! Official Desktop's `drafts.sqlite` as SQLite reads it with its WAL applied, built in memory.
-//!
-//! Desktop running (or killed) leaves a `-wal` with committed frames beside the database, so the
-//! file alone is not the database. A new profile's first frame waits for the seed's rows, and a
-//! scratch copy of both files wrote every byte to disk first: 380,867 us to the first frame for
-//! a 126 MB database with a small WAL, launches of 1,560,618 and 4,160,481 us while the disk was
-//! busy, and 2,096,977 us to the packet for a 67 MB database with a 64 MB WAL (112,149 us here).
-//! Here nothing is written: the database's pages are read once, straight into the memory SQLite
-//! then opens ([`rusqlite::Connection::deserialize_read_exact`]), with the page of each
-//! committed WAL frame in place of the file's. That is what a checkpoint would leave in the file
-//! (`walIndexRecover` and `walCheckpoint` in `sqlite3.c`; the format is "WAL File Format" in
-//! <https://www.sqlite.org/fileformat2.html>).
-//!
-//! Neither file is locked and Desktop's folder is not written. What was read counts only when
-//! both files look the same before and after ([`super::snapshot::read_stamp`]): the WAL is read
-//! first, so a checkpoint that runs meanwhile only moves pages the image already takes from the
-//! WAL, and a commit or a WAL restart meanwhile changes the stamp.
 
 use std::collections::HashMap;
 use std::fs::{self, File};
@@ -38,8 +21,6 @@ fn page_size_ok(size: usize) -> bool {
     size.is_power_of_two() && (512..=65536).contains(&size)
 }
 
-/// SQLite's WAL checksum (`walChecksumBytes`) over `bytes` (a multiple of 8 long), carried on
-/// from `sum`. `big`: the WAL's magic says its 32-bit words are big-endian.
 fn checksum(big: bool, bytes: &[u8], mut sum: (u32, u32)) -> (u32, u32) {
     let word = |b: &[u8]| {
         let b = [b[0], b[1], b[2], b[3]];
@@ -52,19 +33,13 @@ fn checksum(big: bool, bytes: &[u8], mut sum: (u32, u32)) -> (u32, u32) {
     sum
 }
 
-/// The committed part of a WAL.
 struct Wal {
     bytes: Vec<u8>,
     page_size: usize,
-    /// Page number to where its newest committed frame's page starts in `bytes`.
     at: HashMap<u32, usize>,
-    /// The database's size in pages after the last commit.
     pages: u32,
 }
 
-/// The frames SQLite's recovery accepts, up to the last commit: each has the header's salts and
-/// a checksum that carries on from the frame before it. None when no commit is in the WAL (an
-/// empty one, one from before a restart, or not a WAL): the database file is then the database.
 fn committed(bytes: Vec<u8>) -> Option<Wal> {
     if bytes.len() < WAL_HEADER {
         return None;
@@ -102,13 +77,10 @@ fn committed(bytes: Vec<u8>) -> Option<Wal> {
     (pages != 0).then_some(Wal { bytes, page_size, at, pages })
 }
 
-/// The image, read front to back: page by page from the WAL where it has the page, from the
-/// file otherwise (one read for every run of pages between two the WAL has).
 struct Image {
     db: File,
     db_len: u64,
     wal: Option<Wal>,
-    /// The WAL's pages, sorted.
     in_wal: Vec<u32>,
     page_size: u64,
     len: u64,
@@ -132,15 +104,12 @@ impl Read for Image {
             let end = self.in_wal.get(next).map_or(self.len, |&p| (u64::from(p) - 1) * self.page_size).min(self.len);
             let n = buf.len().min(usize::try_from(end - self.pos).unwrap_or(usize::MAX));
             if self.pos >= self.db_len {
-                // A page the last commit counts and neither file holds.
                 return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "a page is in neither the database nor its WAL"));
             }
             let n = n.min(usize::try_from(self.db_len - self.pos).unwrap_or(usize::MAX));
             self.db.seek(SeekFrom::Start(self.pos))?;
             self.db.read(&mut buf[..n])?
         };
-        // The header's two format bytes say "WAL" (2) in a database Desktop has open; SQLite has no
-        // WAL for a database in memory and refuses to open one that says so. 1 is "rollback journal".
         for byte in 18..20u64 {
             if (self.pos..self.pos + n as u64).contains(&byte) {
                 buf[(byte - self.pos) as usize] = 1;
@@ -156,7 +125,6 @@ fn attempt(db: &Path, wal_file: &Path) -> Result<Connection, String> {
     if before.db_len > MAX_SEED_DB_BYTES || before.wal_len > MAX_SEED_WAL_BYTES {
         return Err(format!("{}: over the size cap ({} B, WAL {} B)", db.display(), before.db_len, before.wal_len));
     }
-    // A rollback journal with content: a writer without a WAL is in the middle of a commit.
     if fs::symlink_metadata(format!("{}-journal", db.display())).is_ok_and(|m| m.len() > 0) {
         return Err(format!("{}: a rollback journal is beside it", db.display()));
     }
@@ -177,7 +145,6 @@ fn attempt(db: &Path, wal_file: &Path) -> Result<Connection, String> {
             if &header[..16] != b"SQLite format 3\0" {
                 return Err(format!("{}: not a database", db.display()));
             }
-            // 1 stands for 65536.
             match u16::from_be_bytes([header[16], header[17]]) {
                 1 => 65536,
                 size => usize::from(size),
@@ -213,8 +180,6 @@ fn wal_path(db: &Path) -> String {
     format!("{}-wal", db.display())
 }
 
-/// `official_dir/drafts.sqlite` with its WAL applied, read-only, in memory. An error when it
-/// can't be read this way (written three times while it was read, over a cap, damaged).
 pub(super) fn open(official_dir: &Path) -> Result<Connection, String> {
     let db = official_dir.join("drafts.sqlite");
     let wal = wal_path(&db);

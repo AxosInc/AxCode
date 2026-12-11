@@ -1,5 +1,3 @@
-//! Plugin runtime lifecycle: stepping `Life`, `Trust`, and `Hot`, starting/stopping/reloading
-//! PsychoScript VMs, delivering host signals, and the per-frame `poll` loop.
 
 use rune::Tx;
 use rune_psychoscript::{Data, ErrorKind, JsVal, LogLevel, Script};
@@ -12,7 +10,6 @@ use crate::plugin_host::{
     bump, console, cx, epoch, mark, project_request, requests, server_sources, servers, services, stores, tasks,
 };
 
-/// Steps plugin `i`'s life with `event` and carries out what the step asks for.
 pub fn drive(app: &mut App, i: usize, event: LifeEvent) {
     let life = std::mem::replace(&mut app.plugins.list[i].life, Life::Discovered);
     let (life, effects) = life.step(event);
@@ -27,10 +24,7 @@ pub fn drive(app: &mut App, i: usize, event: LifeEvent) {
     bump();
 }
 
-/// [`LifeEffect::Start`]: plugin `i`'s stores, catalogs, app half and window half; then
-/// `Started` or `StartFailed`.
 fn start(app: &mut App, i: usize) {
-    // Its first read has its saved value: its values come into memory first.
     if !app.plugins.list[i].manifest.stores.is_empty() && !stores::answers_for(&app.plugins.list[i].manifest.id) {
         let id = app.plugins.list[i].manifest.id.clone();
         stores::load(app, vec![id.clone()], false, move |app, tx| {
@@ -45,8 +39,6 @@ fn start(app: &mut App, i: usize) {
     start_loaded(app, i);
 }
 
-/// The first piece of a dormant built-in's start in idle time (`dormant::poll`): its app half,
-/// when it has one that doesn't run yet and its values are in memory. True when it started it.
 pub(super) fn start_app_half(app: &mut App, id: &str) -> bool {
     let Some(i) = app.plugins.find(id) else { return false };
     let p = &app.plugins.list[i];
@@ -62,10 +54,7 @@ pub(super) fn start_app_half(app: &mut App, id: &str) -> bool {
     true
 }
 
-/// [`start`] once plugin `i`'s values are in memory.
 fn start_loaded(app: &mut App, i: usize) {
-    // Keep screen active was the app's own setting before the Pairing plugin took the page: it
-    // moves into the plugin's store once.
     if app.plugins.list[i].manifest.id == "pairing"
         && app.settings.keep_screen_active
         && stores::text("pairing", "plugin.pairing", "keepScreenActive").is_none()
@@ -125,16 +114,9 @@ fn start_loaded(app: &mut App, i: usize) {
     }
 }
 
-/// How long a plugin whose start ran out of time shows its error card before it starts again, in s.
 const RESTART_AFTER: f64 = 2.0;
-/// Restarts a plugin gets after its start ran out of time, per window, never reset: one. It repairs
-/// a false positive of our own watchdog (a busy machine at boot); official has no such watchdog and
-/// restarts nothing by itself. A start that times out again stays on its error card with Reload.
 const RESTARTS: u32 = 1;
 
-/// The window's plugins whose start ran out of time: each restart still to come (the plugin, and
-/// when it is due on `app.clock`), and how many each plugin had. Leaving the error card any other
-/// way (Reload, disable, trust) stops its script, which drops the plugin's pending restart.
 #[derive(Default)]
 pub struct Restarts {
     due: Vec<(String, f64)>,
@@ -142,14 +124,11 @@ pub struct Restarts {
 }
 
 impl Restarts {
-    /// The window is closing or the app is quitting: no plugin starts again on the way out.
     pub fn cancel_all(&mut self) {
         self.due.clear();
     }
 }
 
-/// Plugin `id`'s start ran past the watchdog: it starts again in [`RESTART_AFTER`], up to
-/// [`RESTARTS`] time; meanwhile its surfaces show the error card and the console says so.
 fn restart_later(app: &mut App, id: &str) {
     let at = *app.clock + RESTART_AFTER;
     let restarts = &mut app.plugins.restarts;
@@ -160,18 +139,13 @@ fn restart_later(app: &mut App, id: &str) {
     *n += 1;
     restarts.due.push((id.to_owned(), at));
     console::push(id, LogLevel::Warn, "its start ran out of time; starting it again");
-    // A frame soon, whose poll sets the wake for the restart.
     if let Some(w) = app.plugins.waker.clone() {
         w();
     }
 }
 
-/// Starts again one plugin whose restart came due ([`restart_later`]) and wakes for the next. One a
-/// frame: plugins that timed out together in a busy boot don't all start again in one frame.
 fn poll_restarts(app: &mut App, tx: &mut Tx) -> bool {
     let now = *app.clock;
-    // Read first: a `&mut` borrow of the host is a write, after which every region showing a
-    // plugin surface (the sidebar, titlebar and session header) builds again.
     let id = app.plugins.restarts.due.iter().position(|(_, at)| *at <= now).map(|k| app.plugins.restarts.due.remove(k).0);
     if let Some(next) = app.plugins.restarts.due.iter().map(|(_, at)| *at).min_by(f64::total_cmp) {
         tx.wake_at(next.max(now));
@@ -183,7 +157,6 @@ fn poll_restarts(app: &mut App, tx: &mut Tx) -> bool {
     true
 }
 
-/// Explicit per-window disposal state machine so `ctx.Disposing` fires at most once per window.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WindowDisposePhase {
     #[default]
@@ -191,7 +164,6 @@ pub enum WindowDisposePhase {
     Disposed,
 }
 
-/// Registered in `PluginHostFeature::register`.
 pub static WINDOW_DISPOSE: opencode_kernel::Slot<WindowDisposePhase> = opencode_kernel::Slot::new();
 
 fn fire_disposing(app: &App, half: &plugin::Half, script: &Script, reason: opencode_plugin_spec::DisposeReason) {
@@ -208,8 +180,6 @@ fn fire_disposing(app: &App, half: &plugin::Half, script: &Script, reason: openc
     }
 }
 
-/// Fires `ctx.Disposing(reason)` on every running window-half plugin as the host window closes or
-/// the application quits, then reaps non-detached resources and flushes detached child spawns.
 pub fn dispose_window(app: &mut App, reason: opencode_plugin_spec::DisposeReason) {
     let slot = app.kernel.slots.get_mut(&WINDOW_DISPOSE);
     if *slot == WindowDisposePhase::Disposed {
@@ -228,10 +198,7 @@ pub fn dispose_window(app: &mut App, reason: opencode_plugin_spec::DisposeReason
     opencode_plugin_runtime::process::flush_detached(std::time::Duration::from_millis(300));
 }
 
-/// [`LifeEffect::Stop`]: fires `Disposing("disable")` in `script`, then withdraws what plugin `i`
-/// contributed and reaps its processes; the script goes with this call.
 fn stop(app: &mut App, i: usize, script: Script) {
-    // Off its error card some other way first (Reload, disable, trust): no restart comes after.
     let id = app.plugins.list[i].manifest.id.clone();
     app.plugins.restarts.due.retain(|(k, _)| *k != id);
     let half = app.plugins.list[i].half.clone();
@@ -270,8 +237,6 @@ fn stop(app: &mut App, i: usize, script: Script) {
     crate::plugin_host::ui::prompt_dialog::cancel_plugin(app, &half.id, None);
 }
 
-/// Reloads plugin `i` from its files now (`prepared`, when the watcher compiled them), keeping
-/// hot state. A failed compile or setup keeps the running VM; a failed plugin starts again.
 pub fn reload(app: &mut App, i: usize, prepared: Option<hot::Prepared>) {
     let p = &app.plugins.list[i];
     if !p.running() && !matches!(p.life, Life::Errored { .. }) {
@@ -279,7 +244,6 @@ pub fn reload(app: &mut App, i: usize, prepared: Option<hot::Prepared>) {
     }
     let prepared = match prepared {
         Some(prep) => prep,
-        // A folder is read again on a worker, never on the app's thread.
         None if p.origin.dir().is_some() => {
             let (origin, manifest, id, deliver) = (p.origin.clone(), p.manifest.clone(), p.manifest.id.clone(), app.deliverer());
             tasks::run(move || {
@@ -300,8 +264,6 @@ pub fn reload(app: &mut App, i: usize, prepared: Option<hot::Prepared>) {
             Err(e) => return console::push(&p.manifest.id, LogLevel::Error, &e),
         },
     };
-    // A folder plugin runs from what was read now; one from outside the app runs it only under an
-    // OK for those bytes.
     if let Origin::Dir { dir, .. } = &p.origin {
         app.plugins.list[i].origin = Origin::Dir { dir: dir.clone(), files: prepared.files.clone().into() };
     }
@@ -340,7 +302,6 @@ pub fn reload(app: &mut App, i: usize, prepared: Option<hot::Prepared>) {
     drive(app, i, LifeEvent::Reloaded(outcome));
 }
 
-/// Completes host-side cleanup after `half.adopt(vm)` installed a new VM's contributions.
 fn finish_adopted(app: &mut App, i: usize, vm: Option<u64>, tx: Option<&mut Tx>) {
     let id = app.plugins.list[i].manifest.id.clone();
     let half = app.plugins.list[i].half.clone();
@@ -370,9 +331,6 @@ fn finish_adopted(app: &mut App, i: usize, vm: Option<u64>, tx: Option<&mut Tx>)
     }
 }
 
-/// Adopts a VM swapped in by `rune-psychoscript`'s error-card Reload button (`reload_from_card`),
-/// which runs inside `ScriptOptions::around` instead of `lifecycle::reload`. Without this
-/// adoption, `half.contribs` keeps the previous VM's `JsFn` handles instead of the new VM's.
 pub(super) fn adopt_card_reload(app: &mut App, half: &std::rc::Rc<plugin::Half>, mut tx: Option<&mut Tx>) {
     let Some(i) = app.plugins.list.iter().position(|p| std::rc::Rc::ptr_eq(&p.half, half)) else {
         half.made.borrow_mut().take();
@@ -391,19 +349,11 @@ pub(super) fn adopt_card_reload(app: &mut App, half: &std::rc::Rc<plugin::Half>,
     }
 }
 
-/// Runs what is due in every plugin: finished work, timers, process output, server events,
-/// store and contract changes, saved files, and steps their servers' sign-ins. At rest it enters
-/// no VM.
-/// `fresh`: the app's state may have moved since the last poll (`App::poll_panels`); only then
-/// are the plugins' watched signals compared again.
 pub fn poll(app: &mut App, fresh: bool, tx: &mut Tx) -> bool {
     let entry_epoch = epoch();
     servers::poll_actions(app, tx);
     let now = *app.clock;
     mark(&app.plugins, now);
-    // Set and taken through a cell: a hover or visible-rows entry that asked for nothing writes
-    // no host state, so the regions showing plugin surfaces keep (the poll that carries out what
-    // it asked writes what that changes).
     let asked = app.plugins.asked.replace(false);
     let mut changed = false;
     let focused_pill = tx.focused().and_then(|k| k.strip_prefix("plugin-titlebar-"));
@@ -420,7 +370,6 @@ pub fn poll(app: &mut App, fresh: bool, tx: &mut Tx) -> bool {
     #[cfg(feature = "alloc-sites")]
     super::memory::publish_vms(app);
     project_request::poll(app, tx);
-    // Images, videos, and audio clips that landed or settled: dependent surfaces read them again.
     changed |= app.plugins.shared.images.borrow_mut().poll();
     changed |= app.plugins.shared.videos.borrow_mut().poll();
     changed |= app.plugins.shared.audio.borrow_mut().poll();
@@ -431,7 +380,6 @@ pub fn poll(app: &mut App, fresh: bool, tx: &mut Tx) -> bool {
     let embed_messages = crate::plugin_host::native::embeds::take_messages(app);
     changed |= crate::plugin_host::services::timeline::poll(app, tx);
     changed |= crate::plugin_host::services::composer_state::poll_route(app);
-    // A flyout row's aim came due: the row under the resting pointer takes over.
     if let Overlay::Popover { flyout, .. } = &app.plugins.overlay
         && let Some((attempt, due)) = flyout.due()
         && now + 1e-9 >= due
@@ -479,7 +427,6 @@ pub fn poll(app: &mut App, fresh: bool, tx: &mut Tx) -> bool {
         if (watch_more || ws_more) && let Some(w) = &app.plugins.waker {
             w();
         }
-        // Taken only when there is some: a write to the host rebuilds every region showing it.
         let caught = if app.plugins.dormant.catch_up.contains_key(&*half.id) {
             app.plugins.dormant.catch_up.remove(&*half.id).unwrap_or_default()
         } else {
@@ -539,7 +486,6 @@ pub fn poll(app: &mut App, fresh: bool, tx: &mut Tx) -> bool {
         if fresh || changed || delivered || ran || broadcast_pending {
             ran |= services::fire_watched(app, i, vm);
         }
-        // Always advance watermarks even for unsubscribed plugins so broadcast_pending never spins.
         half.host_window_closed_seq.set(cur_closed_seq);
         half.workspace_removed_seq.set(cur_removed_seq);
         let p = &app.plugins.list[i];
@@ -551,8 +497,6 @@ pub fn poll(app: &mut App, fresh: bool, tx: &mut Tx) -> bool {
     requests::carry_out(app, tx);
     changed |= crate::plugin_host::aux_windows::sync_renders(app, tx);
     changed |= entry_epoch != epoch();
-    // What a plugin shows lives in its VM, which `Tracked` can't see: a poll that changed what
-    // plugins draw marks the host written, so the regions that show plugin surfaces build again.
     if changed {
         rune::Tracked::touch(&app.plugins);
     }
@@ -564,7 +508,6 @@ pub fn poll(app: &mut App, fresh: bool, tx: &mut Tx) -> bool {
     changed || asked
 }
 
-/// Fires `signal` of plugin `i`'s running VM with `args` (a list is spread).
 fn fire_value(app: &App, i: usize, signal: JsVal, args: Data) -> bool {
     let p = &app.plugins.list[i];
     let (Some(script), Some(vm)) = (p.script(), p.script().and_then(Script::vm_id)) else { return false };
@@ -591,7 +534,6 @@ fn fire_value(app: &App, i: usize, signal: JsVal, args: Data) -> bool {
     })
 }
 
-/// Fires a WebSocket signal on plugin `i`, converting binary frames directly into JS `Uint8Array`.
 fn fire_ws(app: &App, i: usize, signal: JsVal, payload: opencode_plugin_runtime::websocket::WsPayload) -> bool {
     let p = &app.plugins.list[i];
     let (Some(script), Some(vm)) = (p.script(), p.script().and_then(Script::vm_id)) else { return false };
@@ -611,7 +553,6 @@ fn fire_ws(app: &App, i: usize, signal: JsVal, payload: opencode_plugin_runtime:
     })
 }
 
-/// Fires plugin `i`'s host signal `name` with `payload`, if its running VM made it.
 pub fn fire_named(app: &App, i: usize, name: &str, payload: Data) -> bool {
     let p = &app.plugins.list[i];
     let Some(vm) = p.script().and_then(Script::vm_id) else { return false };
@@ -619,8 +560,6 @@ pub fn fire_named(app: &App, i: usize, name: &str, payload: Data) -> bool {
     fire_value(app, i, signal, payload)
 }
 
-/// Settings › Plugins' switch: turns plugin `id` off, or on (asking for trust first when its
-/// files need an OK the user hasn't given).
 pub fn toggle(app: &mut App, id: &str, tx: &mut Tx) {
     tx.instant();
     let Some(i) = app.plugins.find(id) else { return };
@@ -632,7 +571,6 @@ pub fn toggle(app: &mut App, id: &str, tx: &mut Tx) {
             app_half::stop(id);
             server_sources::forget(id);
             app.plugins.disabled.insert(id.to_owned());
-            // A plugin from outside the app: the OK goes with the switch, so on again asks again.
             step_trust(app, i, TrustEvent::Revoke);
         }
         Life::Disabled => {
@@ -650,7 +588,6 @@ pub fn toggle(app: &mut App, id: &str, tx: &mut Tx) {
     save_record(app, id, None);
 }
 
-/// Steps plugin `i`'s trust with `event` and carries out what the step asks for.
 pub fn step_trust(app: &mut App, i: usize, event: TrustEvent) {
     let trust = std::mem::replace(&mut app.plugins.list[i].trust, Trust::NotNeeded);
     let (trust, effects) = trust.step(event);
@@ -673,7 +610,6 @@ pub fn step_trust(app: &mut App, i: usize, event: TrustEvent) {
                     })),
                 );
             }
-            // The caller writes the record (with the switch it changed).
             TrustEffect::Forget => {
                 app.plugins.trusted.remove(&id);
             }

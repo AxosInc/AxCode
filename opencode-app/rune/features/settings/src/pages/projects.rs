@@ -1,7 +1,3 @@
-//! Settings › Projects (`settings/workspaces/projects.tsx`, `project-row.tsx`): the server's
-//! projects, the ones in use first, the rest under a fold (Other projects, with their count);
-//! Add project; a search once there are more than seven or any others; each row with its avatar,
-//! name and ⋯ menu (Add project, Reveal in the file manager).
 
 use opencode_i18n::t;
 use opencode_kit::model::Project;
@@ -17,25 +13,20 @@ use opencode_ui::palette::{Pal, kit};
 use super::{filter_field, ghost_button, header_with, page, tab_no_results};
 use crate::host::SettingsHost;
 
-/// A project's name: 13 on 20 at 530.
 const NAME: TextStyle = TextStyle::new(13.0, 530.0).lh(20.0).tracking(-0.04);
-/// The fold's title and count (`.settings-models-group-title` `settings.css:1555-1559`, `.project-settings-shared-count` `project.css:178-191`).
 const FOLD: TextStyle = TextStyle::new(13.0, 530.0).lh(16.0);
 const COUNT: TextStyle = TextStyle::new(11.0, 530.0).lh(16.0);
 
 #[derive(Default)]
 pub struct State {
     pub filter: TextEdit,
-    /// Other projects unfolded.
     pub others: bool,
 }
 
-/// The final path segment of `dir`, or `dir` itself when empty.
 pub fn folder_name(dir: &str) -> String {
     Some(path::basename(dir)).filter(|n| !n.is_empty()).unwrap_or(dir).to_owned()
 }
 
-/// What a project goes by: its name, else its folder's (`displayName`).
 pub fn name(p: &Project) -> String {
     if p.name.is_empty() { folder_name(&p.directory) } else { p.name.clone() }
 }
@@ -62,7 +53,6 @@ fn rename_key(s: &mut dyn SettingsHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-/// Whether the Projects filter search bar is visible (more than 7 projects or any "other" projects).
 pub(crate) fn searchable(s: &dyn SettingsHost) -> bool {
     let used = s.used_projects();
     let others = s.other_projects();
@@ -111,7 +101,6 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
     page(p, "settings-projects-page", head, body)
 }
 
-/// `settings-project-empty-card`: the folder, No projects yet, and Add project.
 fn empty<H: SettingsHost + 'static>(p: &Pal) -> El {
     col()
         .key("settings-project-empty-card")
@@ -129,7 +118,6 @@ fn empty<H: SettingsHost + 'static>(p: &Pal) -> El {
         .child(el().mt(24.0).child(widgets::button(t!("home.project.add"), ButtonVariant::Neutral).icon(&ic::PLUS).on_press_tx(|s: &mut H, tx: &mut Tx| open_add_project(s, tx)).build(kit(p))))
 }
 
-/// Other projects' fold: the triangle, its title and the count badge.
 fn fold<H: SettingsHost + 'static>(p: &Pal, count: usize, open: bool) -> El {
     row()
         .key("settings-projects-others")
@@ -160,8 +148,6 @@ fn fold<H: SettingsHost + 'static>(p: &Pal, count: usize, open: bool) -> El {
         )
 }
 
-/// `.settings-project-list`: a card of 40 pt rows 4 in, split by inset rules; one row alone is
-/// 48 pt, 16 in.
 fn project_list<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, key: &str, projects: &[&Project], others: bool) -> El {
     let alone = projects.len() == 1;
     let n = projects.len();
@@ -182,14 +168,12 @@ fn project_list<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, key: &str
             .px(if alone { 0.0 } else { 4.0 })
             .py(if alone { 0.0 } else { 4.0 })
             .child(card)
-            // `.settings-project-row-shell` (`margin-inline: 4px`) + `::after { inset-inline: 12px }` = 16 pt from card edge.
             .children((i + 1 < n).then(|| el().pin(Some(16.0), None, Some(16.0), Some(0.0)).h(0.5).fill(p.border)));
         list = list.child(super::revealable(s, p, &target, 0.0, shell));
     }
     list
 }
 
-/// `SettingsProjectRow`: the project's avatar and name, which open its own pages, and its menu.
 fn card<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, x: &Project, _other: bool, alone: bool) -> El {
     let label = name(x);
     let menu_key = format!("settings-project-menu-{}", x.id);
@@ -227,9 +211,6 @@ fn card<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, x: &Project, _oth
         return card.child(row().grow(1.0).shrink().min_w(0.0).gap(8.0).center_y().child(SettingsHost::project_badge(s, p, Some(x), &label)).child(field));
     }
     let dir = x.directory.clone();
-    // The button opens the project and covers the whole row, so its inset ring is the row's, as
-    // `.settings-project-card:has(> button:first-child:focus-visible)` draws it (opencode#64909);
-    // the menu's button sits over its end with a ring of its own.
     let open = row()
         .key("open")
         .role("button")
@@ -248,7 +229,6 @@ fn card<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, x: &Project, _oth
     card.child(open).child(rune::spacer()).child(super::project::options_with(s, p, x, &menu_key, 20.0, true))
 }
 
-/// A row's field lost focus: the rename is dropped, as a click away drops Desktop's.
 pub fn poll(s: &mut dyn SettingsHost) -> bool {
     let st = &s.settings_pages().project;
     if st.renaming.is_none() || st.rename.focused {

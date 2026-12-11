@@ -1,4 +1,3 @@
-//! The Desktop window as a host for the shared session timeline.
 
 use opencode_kit::client::Request;
 use opencode_kit::model::{Inbox, Transcript};
@@ -126,11 +125,6 @@ impl session_view::TimelineHost for App {
         self.subtree_busy(session)
     }
     fn timeline_busy(&self, t: &Transcript) -> bool {
-        // Unified busy definition (`App::subtree_busy` / `App::session_busy`): covers server
-        // running set (with `/api/session/active` retry and SSE overlay), queued/steered/compaction
-        // inbox work (`project-avatar-state.ts:98-114`), running or approval-waiting sub-agents,
-        // and unsettled-turn fallback before `/api/session/active` syncs, while keeping settled
-        // idle sessions idle (`message-timeline.tsx:468-483,549`, `turn-phase-machine.ts:57`).
         self.subtree_busy(&t.session)
     }
     fn working_label_for(&self, session: &str) -> Option<&'static str> {
@@ -141,8 +135,6 @@ impl session_view::TimelineHost for App {
     }
     fn run_state(&self, session: &str) -> session_view::run_state::SessionRunState {
         use session_view::run_state::{SessionRunState, derive};
-        // Liveness and stops each have one owner here (`App::subtree_busy`, `Stops`);
-        // this is where the tail reads them together.
         match derive(self, session) {
             SessionRunState::Interrupted if self.stops.pending(session) => SessionRunState::Stopping,
             run => run,
@@ -159,7 +151,6 @@ impl session_view::TimelineHost for App {
         None
     }
     fn subagents_awaited(&self, session: &str) -> usize {
-        // The capsule's count (`subagents::capsule`), once the session's own run is over.
         if self.session_busy(session) { 0 } else { self.running_subagents(session).len() }
     }
     fn session_revert(&self, session: &str) -> Option<&str> {
@@ -264,8 +255,6 @@ impl session_view::TimelineHost for App {
             r.send(req).ok();
         }
     }
-    /// Official `packages/app/src/session/composer/timeline-actions.ts:45`: child sessions hide
-    /// the Switch model action on error cards.
     fn can_switch_model(&self) -> bool {
         self.subagent_page().is_none()
     }
@@ -314,8 +303,6 @@ impl session_view::TimelineHost for App {
         true
     }
     fn continue_subagent(&mut self, child: &str, _tx: &mut Tx) {
-        // One more prompt in the stopped child's own history picks its run up where it ended
-        // (`packages/app/src/session/requests/model.ts:39,238`).
         self.resume_subagent(child);
     }
     fn can_open_session(&self) -> bool {
@@ -343,13 +330,9 @@ impl session_view::TimelineHost for App {
         self.pages.loading_older(session)
     }
     fn more_above(&self, session: &str) -> bool {
-        // The boot record's preview of a longer session: its older messages land above it once
-        // its server answers, so it is drawn as it will stand under them from the first frame.
         self.pages.more_above(session) || self.launch.cold_transcript.as_ref().is_some_and(|cold| cold.id == session && cold.older)
     }
     fn watch_scroll_top(&self, session: &str) -> Option<Box<dyn Fn(rune::ScrollPos)>> {
-        // `watch()` only clones an internal `Rc<Cell<f32>>`; read untracked so layout updates to
-        // `MESSAGE_NAV.view` / `page` during window resizes don't invalidate `timeline-fade`.
         let (pages, nav) = (self.pages.watch_top(session), self.kernel.slots.untracked(&crate::message_nav::MESSAGE_NAV).watch());
         Some(Box::new(move |at| {
             pages(at);
@@ -378,7 +361,6 @@ impl session_view::TimelineHost for App {
         self.kernel.slots.get(&crate::rewind::REWIND).menu_open_on(id)
     }
     fn inline_quotes(&self) -> bool {
-        // Enabled in every build channel (`opencode#66823`).
         true
     }
     fn quote_more_open(&self, id: &str) -> bool {

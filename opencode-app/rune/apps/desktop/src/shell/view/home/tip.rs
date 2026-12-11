@@ -1,8 +1,3 @@
-//! Provider connect hint at Home's foot (`providers/connect/tip.tsx`, `home/route.tsx`, #64885).
-//!
-//! Shown while no provider is connected and not dismissed within the last 30 days. State lives in
-//! `opencode_kernel::StateSlots` (never a process-wide thread-local) and writes to storage only
-//! when `s.persists()` is true.
 
 use std::cell::Cell;
 
@@ -10,9 +5,7 @@ use opencode_kernel::Slot;
 
 use super::*;
 
-/// `dismissalDuration`: 30 days in ms.
 const DISMISSAL_MS: i64 = 30 * 24 * 60 * 60 * 1000;
-/// `Persist.global("new-session.provider-tip")`.
 const GLOBAL: &str = "opencode.global.dat";
 const KEY: &str = "new-session.provider-tip";
 
@@ -45,9 +38,6 @@ pub fn dismiss(s: &mut App, tx: &mut Tx) {
     tx.animated();
 }
 
-/// `anyConnection`: returns `None` until the default location's integrations have loaded (unless a
-/// non-keyless model already confirms a connection), preventing a premature flash for Console/Go
-/// users while integrations are still loading.
 fn any_connection(s: &App) -> Option<bool> {
     let models = &s.composer_ext.pickers.models;
     let beyond_free = models.iter().any(|m| m.provider != "opencode");
@@ -58,7 +48,6 @@ fn any_connection(s: &App) -> Option<bool> {
     Some(list.iter().any(|i| !i.connections.is_empty()))
 }
 
-/// Bottom fade and centered hint over Home's scroller when nothing is connected.
 pub(super) fn tip(s: &App, p: &Pal) -> Vec<El> {
     if !visible(s) {
         return vec![];
@@ -122,13 +111,10 @@ pub(super) fn tip(s: &App, p: &Pal) -> Vec<El> {
     vec![fade, place]
 }
 
-/// The same hint at the new-session page's foot, without the fade (`new-session/view.tsx`'s
-/// `NewSessionTips`): Desktop shows it there as on Home.
 pub(crate) fn new_session(s: &App, p: &Pal) -> Option<El> {
     tip(s, p).pop()
 }
 
-/// Nothing connected, and not dismissed in the last 30 days.
 fn visible(s: &App) -> bool {
     let dismissed = s.kernel.slots.get(&PROVIDER_TIP).read();
     any_connection(s) == Some(false) && *s.now_ms - dismissed >= DISMISSAL_MS

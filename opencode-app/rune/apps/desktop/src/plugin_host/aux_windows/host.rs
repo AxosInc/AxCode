@@ -1,6 +1,3 @@
-//! Lightweight auxiliary Rune window host for plugin-contributed floating windows
-//! (`ctx:AddWindow`). Runs in `PluginAuxWindow` mode on `WindowSpec<App>` without adding
-//! any field to `struct App` (all per-window state lives in `opencode_kernel::Slot`).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -16,7 +13,6 @@ use crate::App;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::palette::pal;
 
-/// Per-auxiliary-window host configuration stored in `App::kernel.slots` (zero `App` fields).
 #[derive(Default)]
 pub struct AuxHostSlot {
     pub config: Option<AuxHostConfig>,
@@ -37,33 +33,26 @@ pub struct AuxHostConfig {
     pub live_scale: f32,
 }
 
-/// Kernel state slot present on auxiliary plugin windows.
 pub static AUX_HOST: opencode_kernel::Slot<AuxHostSlot> = opencode_kernel::Slot::new();
 
 thread_local! {
-    /// UI-thread mailbox of freshly rendered `El` subtrees keyed by process-wide unique `mailbox_key`.
     static MAILBOX: RefCell<HashMap<u64, El>> = RefCell::new(HashMap::new());
-    /// Active `(parent_app, optional_aux_waker)` while rendering an auxiliary window's JS `render`.
     static AUX_RENDER_CTX: RefCell<Option<(AppHandle<App>, Option<rune::Waker>)>> = const { RefCell::new(None) };
-    /// UI-thread fallback queue for any `cx::Request`s raised outside the UI trampoline.
     static PENDING_FORWARD: RefCell<HashMap<u64, Vec<(Rc<str>, crate::plugin_host::cx::Request)>>> =
         RefCell::new(HashMap::new());
 }
 
-/// Stores a freshly rendered `El` subtree for auxiliary window `mailbox_key`.
 pub(super) fn put_mailbox(mailbox_key: u64, tree: El) {
     MAILBOX.with(|m| {
         m.borrow_mut().insert(mailbox_key, tree);
     });
 }
 
-/// Takes the pending `El` subtree for `mailbox_key`, if one is waiting.
 #[cfg(not(target_arch = "wasm32"))]
 fn take_mailbox(mailbox_key: u64) -> Option<El> {
     MAILBOX.with(|m| m.borrow_mut().remove(&mailbox_key))
 }
 
-/// Drops any stashed `El` subtree and pending forwarded queues when an auxiliary window closes.
 pub(super) fn clear_mailbox(mailbox_key: u64) {
     MAILBOX.with(|m| {
         m.borrow_mut().remove(&mailbox_key);
@@ -73,7 +62,6 @@ pub(super) fn clear_mailbox(mailbox_key: u64) {
     });
 }
 
-/// Runs `f` with `(parent, aux_waker)` marked as the active auxiliary-window render context.
 pub(super) fn with_aux_render_context<R>(
     ctx: Option<(AppHandle<App>, Option<rune::Waker>)>,
     f: impl FnOnce() -> R,
@@ -89,17 +77,14 @@ pub(super) fn with_aux_render_context<R>(
     f()
 }
 
-/// Active `(parent_app, aux_waker)` when the current plugin render is building an auxiliary window.
 pub fn aux_render_context() -> Option<(AppHandle<App>, Option<rune::Waker>)> {
     AUX_RENDER_CTX.with(|cell| cell.borrow().clone())
 }
 
-/// Whether `app` is a lightweight plugin auxiliary window.
 pub fn is_aux(app: &App) -> bool {
     app.kernel.slots.try_get(&AUX_HOST).is_some_and(|s| s.config.is_some())
 }
 
-/// Owning parent window's `AppHandle<App>` when `app` is a plugin auxiliary window.
 pub fn parent_app(app: &App) -> Option<AppHandle<App>> {
     app.kernel
         .slots
@@ -108,7 +93,6 @@ pub fn parent_app(app: &App) -> Option<AppHandle<App>> {
         .map(|c| c.parent_app.clone())
 }
 
-/// Current DPI scale of an auxiliary window (live, updated from `Cx::env().scale`).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn aux_live_scale(app: &App) -> f32 {
     app.kernel
@@ -120,7 +104,6 @@ pub fn aux_live_scale(app: &App) -> f32 {
         .unwrap_or_else(|| crate::windows::view_scale(app))
 }
 
-/// Records which embed tab currently has keyboard/IME focus inside an auxiliary window.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn set_aux_focused_embed(app: &mut App, tab_id: Option<u64>) {
     if let Some(cfg) = app.kernel.slots.try_get_mut(&AUX_HOST).and_then(|s| s.config.as_mut()) {
@@ -128,7 +111,6 @@ pub fn set_aux_focused_embed(app: &mut App, tab_id: Option<u64>) {
     }
 }
 
-/// Safety-net forwarder for any `cx::Request`s raised by callbacks that bypassed the trampoline.
 pub fn forward_requests(app: &mut App) {
     let Some(parent) = parent_app(app) else { return };
     let asked = crate::plugin_host::cx::take_asked(app);
@@ -153,14 +135,12 @@ pub fn forward_requests(app: &mut App) {
     });
 }
 
-/// Minimal `poll` for auxiliary windows: stays completely idle unless woken by parent updates.
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn poll_aux(s: &mut App, now: f64, _tx: &mut Tx) -> bool {
     *s.clock = now;
     false
 }
 
-/// View function for a lightweight plugin auxiliary window.
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn view(s: &App, cx: &mut Cx<App>) -> El {
     match cx.system_contrast() {
@@ -183,7 +163,6 @@ pub(super) fn view(s: &App, cx: &mut Cx<App>) -> El {
         if let Some(tree) = take_mailbox(mailbox_key) {
             tree
         } else {
-            // Environment change (scale / color scheme) invalidated memo: ask parent to re-render.
             parent_miss.update(move |parent_app: &mut App, tx: &mut Tx| {
                 super::force_rerender(parent_app, &plugin_miss, &win_miss, mailbox_key, tx);
             });
@@ -234,7 +213,6 @@ pub(super) fn view(s: &App, cx: &mut Cx<App>) -> El {
     root
 }
 
-/// Parameters needed to spawn a native auxiliary OS window.
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) struct SpawnParams {
     pub mailbox_key: u64,
@@ -302,7 +280,6 @@ fn on_aux_ime(s: &mut App, ime: &rune::Ime, _: &mut Tx) -> bool {
     true
 }
 
-/// Spawns a lightweight native auxiliary Rune window and returns `(WindowHandle, AppHandle<App>)`.
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn spawn_os_window(params: SpawnParams) -> (WindowHandle, AppHandle<App>) {
     let SpawnParams {

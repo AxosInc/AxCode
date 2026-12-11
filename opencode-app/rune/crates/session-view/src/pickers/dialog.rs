@@ -1,13 +1,3 @@
-//! The model picker: Desktop's `DialogSelectModel` (`providers/models/select-dialog.tsx:629-1124`,
-//! `select-dialog.css`), a dialog centred over the scrim rather than a popover on the composer.
-//!
-//! - **The dialog** (`select-dialog.css:40-45`, `shell/commands/dialog.css:6-12`): 480 wide
-//!   and 480 tall, less 24 and 96 in a small window, 12 pt corners on `bg-base`, floating.
-//! - **The search** (`select-dialog.css:49-96`): Search models, with Connect an integration and
-//!   Manage models at its end, and a hairline under it.
-//! - **The list** (`select-dialog.css:98-187`): Favorites, Recent, then each provider, under
-//!   headers that stick for the whole list; 28 pt rows with the check before the name, and on
-//!   the lit row its effort, "Default ›", whose flyout ([`super::flyout`]) opens beside it.
 
 use opencode_kit::model::capitalize;
 use rune::{El, Icon, Span, Spring, Transition, Tx, col, el, icon, rich, row, text};
@@ -18,16 +8,9 @@ use crate::palette::{Elevate as _, Pal};
 use crate::popover::{self as pop, LIST};
 use crate::style::UI;
 
-/// `<Dialog size="large" fit>` (`select-dialog.tsx`): the large size, 32 short of a narrower window
-/// and 96 short of a shorter one (the scrim's padding). It fits its rows up to the size's
-/// height, its top edge where the full-height dialog's would be (`dialog.css:166-176`).
 const SIZE: crate::dialog::DialogSize = crate::dialog::DialogSize::Large;
-/// `search-list-empty`: "No model results" in the middle of 120 pt.
 const EMPTY_H: f32 = 120.0;
-/// `model-dialog-variant`: the lit row's effort is at most 120 wide.
 const VARIANT_W: f32 = 120.0;
-/// The favorite star after a model's name: smaller than the 16 pt slot, so it sits at the
-/// name's cap height rather than over it.
 const STAR: f32 = 12.0;
 
 static STAR_FILLED: Icon = Icon {
@@ -36,17 +19,11 @@ static STAR_FILLED: Icon = Icon {
     body: r#"<path d="M8 2.25L9.85 6L13.98 6.6L10.99 9.52L11.69 13.63L8 11.69L4.31 13.63L5.01 9.52L2.02 6.6L6.15 6Z" fill="currentColor" stroke="currentColor" stroke-linejoin="round"/>"#,
 };
 
-/// A favorite model's star, where it isn't already under Favorites (a search lists each model
-/// under its provider). Desktop's dialog shows no mark here, so a search can't tell which of a
-/// model's providers is the favorite without opening its flyout; this mark is Rune's addition.
 pub(super) fn favorite_star(p: &Pal) -> El {
     icon(&STAR_FILLED, STAR).key("favorite").color(p.icon_muted)
 }
 
-/// The scrim, the dialog and the lit model's flyout, while the model picker is open.
 pub fn layer<S: PickerHost>(s: &S, p: &Pal) -> Vec<El> {
-    // A press on the scrim closes it and hands focus back to the composer, as Desktop's picker
-    // does on an outside click.
     let scrim = col().key("picker-model-scrim").absolute(0.0, 0.0).w_full().h_full().px(16.0).py(48.0).center()
         .fill(p.scrim)
         .transition(Transition::none())
@@ -55,10 +32,6 @@ pub fn layer<S: PickerHost>(s: &S, p: &Pal) -> Vec<El> {
             tx.instant();
             s.close_picker(true);
         })
-        // Desktop's dialog: Tab cycles its search, Connect and Manage; Escape or a press outside
-        // closes it and the composer takes the keys back. The modal is the scrim rather than the
-        // dialog, as Desktop's overlay holds both, so the pointer over the scrim still reaches the
-        // flyout's watch (`hover::watch`) and the flyout drawn after it.
         .modal_tx(true, |s: &mut S, tx: &mut Tx| {
             tx.instant();
             if s.pickers().header_menu.is_open() {
@@ -67,7 +40,6 @@ pub fn layer<S: PickerHost>(s: &S, p: &Pal) -> Vec<El> {
                 s.close_picker(true);
             }
         })
-        // The size's box holds the fitting dialog at its top; the room under it is the scrim's.
         .child(col().key("picker-model-box").w_full().max_w(SIZE.width(f32::INFINITY)).h(SIZE.height(f32::INFINITY)).shrink().min_h(0.0).child(dialog(s, p)));
     let mut out = vec![hover::watch::<S>(scrim)];
     out.extend(flyout::view(s, p));
@@ -100,14 +72,12 @@ fn dialog<S: PickerHost>(s: &S, p: &Pal) -> El {
         .transition(Transition::none())
         .motion(Spring::NONE)
         .instant_changes()
-        // Presses on its own space stay in it, off the scrim.
         .on_press(|_: &mut S| {})
         .on_key(|s: &mut S, ev, tx| workspace::header_menu_key(s, ev, tx))
         .child(pop::search_row(p, "picker-search-row", field, trailing))
         .child(list(s, p))
 }
 
-/// The results under its search, as tall as their rows up to the dialog's height.
 fn list<S: PickerHost>(s: &S, p: &Pal) -> El {
     let pk = s.pickers();
     let items = s.picker_items();
@@ -144,9 +114,6 @@ fn list<S: PickerHost>(s: &S, p: &Pal) -> El {
     hover::scroll::<S>(list.build("picker-scroll", f32::MAX).shrink().min_h(0.0))
 }
 
-/// A model's row (`select-dialog.tsx:911-979`, `select-dialog.css:177-218`): its check slot, its
-/// name with the query marked, its provider after it in Favorites and Recent, Free and Latest,
-/// and on the lit row the effort it would run with and a chevron. A press picks it.
 fn model_row<S: PickerHost>(s: &S, p: &Pal, item: &Item, lit: bool, selected: bool, query: &str) -> El {
     let key = item.key.clone();
     let pick = key.clone();
@@ -155,7 +122,6 @@ fn model_row<S: PickerHost>(s: &S, p: &Pal, item: &Item, lit: bool, selected: bo
         None => text(item.label.clone()),
     };
     let starred = item.group != FAVORITES && s.pickers().prefs.is_favorite(&key);
-    // The Free group's header already says so (`select-dialog.tsx:1136`).
     let show_free_badge = item.free && item.group != FREE;
     let words = row().key("name").grow(1.0).shrink().min_w(0.0).gap(6.0).center_y()
         .child(name.key("label").font(UI).color(p.text).shrink().truncate())
@@ -173,8 +139,6 @@ fn model_row<S: PickerHost>(s: &S, p: &Pal, item: &Item, lit: bool, selected: bo
             .child(text(label.clone()).font(UI).color(p.muted).shrink().truncate())
             .child(icon(&ic::CHEVRON_RIGHT, pop::SLOT).mirror_in_rtl().color(p.icon_muted).offset(0.0, 0.5))
     });
-    // `Role::ListBoxOption` is a leaf in Rune's accessibility tree, so include budget, provider
-    // note, tags, and current effort in the row's accessible description.
     let mut desc_parts: Vec<&str> = Vec::new();
     if starred {
         desc_parts.push(opencode_i18n::t!("rune.model.favorited"));
@@ -216,14 +180,9 @@ fn model_row<S: PickerHost>(s: &S, p: &Pal, item: &Item, lit: bool, selected: bo
     if !desc_parts.is_empty() {
         r = r.description(desc_parts.join(", "));
     }
-    // The pointer on it, and its hover change (not `on_hover`: its commit would animate the
-    // highlight from row to row), are the flyout's (`hover::row`).
     hover::row::<S>(r, &key).children(flyout::anchor(s, &key))
 }
 
-/// Where the query first shows in a model's name, ignoring case: the one stretch Desktop's
-/// `SearchHighlight` marks (`search-list.tsx:385-411`). None when it isn't there as typed, or
-/// when lowercasing moves the name's offsets.
 fn search_match(name: &str, query: &str) -> Option<std::ops::Range<usize>> {
     let needle = query.trim().to_lowercase();
     let hay = name.to_lowercase();
@@ -233,9 +192,6 @@ fn search_match(name: &str, query: &str) -> Option<std::ops::Range<usize>> {
     hay.find(&needle).map(|at| at..at + needle.len())
 }
 
-/// A `ghost-muted` button at the search's end (`select-dialog.tsx:1010-1034`): it closes the
-/// dialog and opens Manage models, or hands Connect to the host. Its tooltip sits above it
-/// (`Tooltip placement="top" gutter={4}`).
 fn model_action<S: PickerHost>(p: &Pal, action: ModelAction) -> El {
     let (key, glyph) = match action {
         ModelAction::Connect => ("picker-connect", &ic::PLUS),

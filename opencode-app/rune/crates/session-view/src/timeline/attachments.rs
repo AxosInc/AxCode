@@ -1,8 +1,3 @@
-//! A sent prompt's attachments, over its bubble, as Desktop's user message draws them
-//! (`session-ui/src/message/message-content.tsx:505-648`, `message-part.css:26-125`,
-//! `attachment-card.css`): first the files it named by path (`metadata.attachments`) as cards,
-//! then its own files: an image as a 132×88 thumbnail that opens the viewer, anything else as a
-//! card that shows the file. 8 apart, wrapping, flush right in the bubble's `min(82%, 64ch)`.
 
 use std::borrow::Cow;
 use std::path::Path;
@@ -16,10 +11,8 @@ use crate::images::{Fetched, OUTLINE_PHOTO, Strip, opens};
 use crate::palette::Pal;
 use crate::style::BUBBLE_MAX;
 
-/// All image states share one footprint (OpenCode 26f2522e60, `message-part.css`, `message-content.tsx`).
 const THUMB: (f32, f32) = (132.0, 88.0);
 
-/// Whether prompt `id` has anything [`view`] draws.
 pub fn any(id: &str) -> bool {
     !model::user_files(id).is_empty() || !opencode_kit::mention::user_path_attachments(id).is_empty()
 }
@@ -31,7 +24,6 @@ pub fn view<S: TimelineHost>(s: &S, p: &Pal, id: &str) -> Option<El> {
         return None;
     }
     let mut items = row().key("attachments").w_frac(0.82).max_w(BUBBLE_MAX).gap(8.0).flex_wrap().justify_end().items_start();
-    // A file named by path shows as its card, its path on hover; the server reads it.
     for (i, r) in refs.iter().enumerate() {
         items = items.child(card(p, &r.name, type_label(&r.name)).key(format!("ref-{i}")).help(r.path.clone()));
     }
@@ -41,9 +33,6 @@ pub fn view<S: TimelineHost>(s: &S, p: &Pal, id: &str) -> Option<El> {
     Some(row().w_full().justify_end().child(items))
 }
 
-/// An image: its picture cropped to fill, with a 0.5 hairline over it, opening the viewer.
-/// Still loading it holds the same space; failed, the photo glyph in it, and a press
-/// asks again (`attachment-media-machine.ts`, `message-file.ts`).
 fn thumb<S: TimelineHost>(s: &S, p: &Pal, message: &str, files: &std::sync::Arc<[Attachment]>, i: usize) -> El {
     let f = &files[i];
     let store = s.media_store();
@@ -74,8 +63,6 @@ fn thumb<S: TimelineHost>(s: &S, p: &Pal, message: &str, files: &std::sync::Arc<
     }
 }
 
-/// Anything else: its card, titled by its file name with its type under it, that shows the
-/// file where it is, or saves it when it has no path here (`region.tsx` `openAttachment`).
 fn file_card<S: TimelineHost>(p: &Pal, i: usize, f: &Attachment) -> El {
     let name = opencode_kit::path::basename(&f.name).to_owned();
     let label = if f.mime == "application/pdf" { "PDF".to_owned() } else { type_label(&f.name) };
@@ -105,8 +92,6 @@ fn open<S: TimelineHost>(s: &mut S, f: &Attachment, tx: &mut Tx) {
     });
 }
 
-/// Unique source tool call IDs in a folded group whose results carry displayable images, in step
-/// order (`packages/session-ui/src/timeline-next/tools/context-group.tsx:370-373`).
 pub(super) fn group_tool_image_ids(steps: &[crate::turns::Step<'_>]) -> Vec<String> {
     let mut tools = Vec::new();
     for st in steps {
@@ -122,9 +107,6 @@ pub(super) fn group_tool_image_ids(steps: &[crate::turns::Step<'_>]) -> Vec<Stri
     tools
 }
 
-/// One combined gallery for all image-returning tool calls in a group, placed `--timeline-gap-s`
-/// (16 pt) below the group row's 6 pt bottom overhang (`timeline-next.css:757-759`,
-/// `context-group.tsx:370-373`).
 pub(super) fn tool_images<S: TimelineHost>(s: &S, p: &Pal, messages: &[Message], tools: &[String]) -> El {
     let find = |tool_id: &str| -> Option<&[Attachment]> {
         messages.iter().find_map(|m| {

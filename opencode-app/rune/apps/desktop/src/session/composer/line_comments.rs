@@ -1,4 +1,3 @@
-//! Desktop host adapter for `opencode-feature-annotations::line_comments` (`features/annotations`).
 
 pub use opencode_feature_annotations::line_comments::*;
 
@@ -232,7 +231,6 @@ impl App {
     }
 }
 
-/// Kernel feature registration for timeline/terminal quoting and code/diff line comments.
 pub struct AnnotationsFeature;
 
 impl Feature<App> for AnnotationsFeature {

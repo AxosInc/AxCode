@@ -1,7 +1,3 @@
-//! Grouped side tabs view (`packages/app/src/shell/titlebar/tab-groups-ui.tsx`, `tab-groups.css`,
-//! #64407): inline filter + grouping menu (`controls`), collapsible colored group headers, RTL-safe
-//! colored rails, direct tab rows (no shared-`TabDragState` cross-group bleed, no 0-height first-frame
-//! collapse), full 4-intent drag indicators/shifts, and horizontal tear-out support.
 
 use rune_kit::shell::{TabItemStatus, TabOrientation};
 
@@ -76,7 +72,6 @@ fn color_label(c: Hue) -> &'static str {
     }
 }
 
-/// Filter field and automatic grouping menu above the side tabs (`VerticalTabGroupsControls`).
 pub(super) fn controls(s: &App, p: &Pal) -> El {
     let st = tg::state(s);
     let placeholder = t!("tabs.groups.filter.placeholder");
@@ -167,14 +162,11 @@ fn open_grouping_menu(s: &mut App, tx: &mut Tx) {
     });
 }
 
-/// Grouped side tabs list; falls back to the plain `tab_strip` when ungrouped and unfiltered.
 pub(super) fn list(s: &App, p: &Pal) -> El {
     let items = tg::metas(s);
     let Some(groups) = tg::groups(s, &items) else {
         return crate::view::tab_strip::tab_strip(s, p, "tabs", TabOrientation::Vertical, None, None);
     };
-    // Share the exact visible-order helper with `App::nav_order()` without recomputing `metas`
-    // and `groups` a second time.
     let shortcuts = tg::visible_uids_from(s, &groups);
     let show_hints = crate::tab_hints::shown(s);
     let st = tg::state(s);
@@ -240,7 +232,6 @@ fn section(s: &App, p: &Pal, g: &Group, first: bool, nav_order: &[String], show_
             }
         }
         c = if grouped {
-            // Logical start rail (`pin(Some(8.0), ...)`) so RTL mirrors automatically.
             let rail = el()
                 .key("rail")
                 .pin(Some(8.0), Some(3.0), None, Some(5.0))
@@ -396,8 +387,6 @@ fn tab_row(s: &App, p: &Pal, g: &Group, t: &crate::tabs::Tab, tab_index: usize, 
         .press(p.pressed)
         .on_press_tx(move |s: &mut App, tx: &mut Tx| s.close_tab(&close_uid, tx))
         .child(icon(&ic::XMARK_SMALL, 14.0).color(p.icon_muted));
-    // Status mark and close button share the same 20×20 slot (`tab-nav.css:1-8, 40-50`),
-    // both positioned at (0, 0) so the hover close button never pushes the spinner aside.
     let mark_el = status_el.map(|m| {
         row()
             .key("mark")
@@ -532,11 +521,6 @@ fn open_group_menu(s: &mut App, key: &str, at: rune::PopupAnchor, tx: &mut Tx) {
     });
 }
 
-/// Builds a `drag::Event::Move` in the list's zoomed view-point coordinate space
-/// (`packages/app/src/shell/titlebar/tab-groups-ui.tsx`: `moveEvent.clientY - listRect.top`).
-/// `d.start_y` is element-local (`0..h`), whereas `on_layout_tx` rects and `d.window_point()`
-/// share zoomed view points; `drag::step` computes `content_y = y - list_top` and compensates
-/// `offset_y` for pre-slop and mid-drag scrolls via `press_top - list_top`.
 fn drag_move(s: &App, d: &Drag, now: f64) -> drag::Event {
     let pt = d.window_point();
     let (geometry, list_top) = if tg::state(s).drag.needs_geometry(d.dx, d.dy) {
@@ -582,7 +566,6 @@ fn tab_drag(
     d: &mut Drag,
     tx: &mut Tx,
 ) {
-    // Mouse-down selects tabs immediately on desktop (`ours.md` §5.8), before any drag starts.
     if d.phase == Phase::Down && !session_view::style::touch_controls() && s.current_tab().as_deref() != Some(uid) {
         s.select_tab(uid, tx);
     }
@@ -677,7 +660,6 @@ fn measure_geometry(s: &App) -> Option<drag::Geometry> {
 }
 
 rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
-    // Experimental Tab groups: side tabs grouped by project.
     ("sidebar-tab-groups-project", |s| {
         crate::scenes::open_scene(s);
         s.finish_stream();
@@ -686,7 +668,6 @@ rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
         s.settings.tab_groups = Some(true);
         tg::set_mode(s, Mode::Project);
     }),
-    // Experimental Tab groups: side tabs with two colored manual groups + ungrouped tabs.
     ("sidebar-tab-groups-manual", |s| {
         crate::scenes::open_scene(s);
         s.finish_stream();

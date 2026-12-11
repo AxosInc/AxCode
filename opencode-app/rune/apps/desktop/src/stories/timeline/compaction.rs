@@ -1,11 +1,3 @@
-//! The storybook's Compaction story (Timeline › Compaction): the conversation is summarised in a
-//! quiet divider, as Desktop's `quiet-compaction` draws it. Light gathers along its lines while it
-//! runs, then Compacting turns to Compacted. Variants: done, running, one a person asked for (as
-//! quiet), by the provider, ending inside its grace, opened, failed (the loud form), queued, and
-//! right under a model switch's divider after a prompt, over Working (Kit's capture, p265): the
-//! pair, then a variant switch makes a run of three; and one whose session page was read, already
-//! holding it settled, before its events arrived (Kit's capture, t1400: it showed twice). R
-//! replays, E ends the running one, F fails it, and G starts one that ends inside its grace.
 
 use opencode_kit::model::{Assistant, Compaction, CompactionStatus, Message, Part, Tokens};
 use rune::{Key, Play, Tx};
@@ -14,7 +6,6 @@ use serde_json::json;
 use crate::App;
 use crate::stories::{Trigger, emit, replay, sid};
 
-/// Done first, as the story opens on it.
 pub const VARIANTS: &[(&str, usize)] = &[
     ("Done", 2),
     ("Running", 1),
@@ -27,7 +18,6 @@ pub const VARIANTS: &[(&str, usize)] = &[
     ("After a model switch", 8),
     ("Page read first", 9),
 ];
-/// The variant whose compaction a person asked for (`/compact`).
 const MANUAL: usize = 5;
 const KNOBS: &[rune_knobs::Group] = &[rune_knobs::Group::new("Compaction", "stage", &[crate::knobs::ROW_GROWTH, crate::compaction::DIVIDER_GAP])];
 pub const KEYS: &[Trigger] = &[
@@ -49,7 +39,6 @@ pub const KEYS: &[Trigger] = &[
 
 const EVENT: &str = "evt_storycompaction";
 pub const ID: &str = "msg_storycompaction";
-/// "Page read first"'s compaction, whose id sorts after the prompt it follows, as the server's do.
 const LATE_EVENT: &str = "evt_zzzzzstorycompaction";
 const LATE: &str = "msg_zzzzzstorycompaction";
 const QUEUED: &str = "inb_storycompaction";
@@ -106,7 +95,6 @@ fn start(s: &mut App, tx: &mut Tx) {
     emit(s, "session.compaction.started", json!({ "eventID": EVENT, "reason": reason(s) }), tx);
 }
 
-/// The summary's next few words, while it runs.
 fn stream(s: &mut App, tx: &mut Play<App>) {
     let Some(c) = story(s) else { return };
     if c.status != CompactionStatus::Running || c.summary.len() >= SUMMARY.len() {
@@ -123,8 +111,6 @@ fn tokens() -> serde_json::Value {
     json!({ "input": 10_412, "output": 1_034, "reasoning": 96, "cache": { "read": 1_880, "write": 0 } })
 }
 
-/// A read of the session's latest page that lands before the compaction's events, holding it
-/// already settled, as the server had it.
 fn settled_page(s: &mut App) {
     let id = sid(s);
     let page = json!({ "data": [{ "id": LATE, "type": "compaction", "status": "completed", "reason": "auto", "summary": SUMMARY, "tokens": tokens(), "time": { "created": s.now_ms } }] });
@@ -155,13 +141,6 @@ fn story(s: &App) -> Option<&opencode_kit::model::Compaction> {
     })
 }
 
-// ---------------------------------------------------------------------------------------------
-// Timeline › Compacted summary: Kit's capture (p162). A quiet compaction with a summary several
-// screens long sits near the end of a timeline that's at its bottom. O folds it open or shut on
-// the tool group's spring with the end held, as Desktop's pinned timeline keeps it, S presses Page Down to scroll into
-// the open summary so the divider sticks to the top, and R replays: open and shut at the end,
-// open and shut again mid-glide so it springs back, then open, page down, and shut from the stuck
-// divider.
 
 pub const LONG_KEYS: &[Trigger] = &[
     replay(long_open),
@@ -171,8 +150,6 @@ pub const LONG_KEYS: &[Trigger] = &[
 
 pub const LONG: &str = "msg_zzlongcompaction";
 
-/// Ends session `session` with an automatic compaction whose summary runs several screens, then
-/// a prompt and its short answer.
 pub fn add_long_summary(s: &mut App, session: &str) {
     let Some(t) = s.transcripts.get_mut(session) else { return };
     let tokens = Tokens { input: 181_000, output: 4_300, ..Default::default() };
@@ -206,7 +183,6 @@ fn long_open(s: &mut App, tx: &mut Play<App>) {
 
 const LONG_KNOBS: &[rune_knobs::Group] = &[rune_knobs::Group::new("Fold", "stage", &[crate::disclosure::FOLD_SPEED, crate::disclosure::FOLD_FEATHER])];
 
-/// Pages the timeline down into the open summary, under its stuck divider, as Kit's Page Down does.
 fn scroll_in(_: &mut App, play: &mut Play<App>) {
     play.press(Key::PageDown);
 }

@@ -1,26 +1,3 @@
-//! Dictation through Hex: the mic in the composer's toolbar, or ⇧⌘M, records and puts the words
-//! at the caret, ready to edit. A press starts and a second press (or the stop) finishes;
-//! holding ⇧⌘M past `HOLD` talks until it comes up. Esc throws the recording away. Send or ⏎
-//! while it listens finishes and sends with the words, as the iOS app's Send does; otherwise
-//! nothing is sent.
-//!
-//! It looks like the OpenCode iOS app's composer: while it listens the mic is a quiet stop beside
-//! Send, which shows a spinner while the words come; "Preparing dictation…", the words so far,
-//! and what went wrong sit under the toolbar. `hex_client::dictate` runs each dictation on its
-//! own thread over whatever the running Hex offers (its capture API, on the microphone chosen in
-//! Hex, with the words so far where its model streams; on a Windows Hex from before that API, a
-//! live stream from the app's own microphone, which also sends the words so far). Hex pastes nothing,
-//! so the composer keeps its focus. An installed Hex that isn't running starts on the press.
-//!
-//! The mic shows while Hex is there (on Windows always, so a press without Hex offers its
-//! download). Headless runs, scenes, fixtures, and the storybook use a fake Hex unless `SEER_HEX`
-//! names an endpoint file, so they never open the microphone.
-//!
-//! Where Hex is costs the UI thread nothing, as Hex's own SDK does it (`connect()` reads the
-//! endpoint file when it connects): a press's thread finds Hex (`hex_client::dictate`). Only where
-//! the mic hides without Hex (off Windows) does the window need to know sooner; there the
-//! composer's first toolbar starts a watcher on Hex's folder, whose thread looks once and again
-//! only when the folder changes.
 
 #![forbid(unsafe_code)]
 
@@ -41,25 +18,15 @@ use machine::{Effect, Event, Phase, Rec, step};
 pub use view::{status, toolbar};
 use watch::Backend;
 
-/// Who Hex says is recording.
 const SOURCE: &str = "OpenCode";
-/// Holding the shortcut longer than this is push-to-talk: the recording ends when it comes up.
 pub(crate) const HOLD: f64 = 0.3;
-/// "Preparing dictation…" shows once Hex has taken this long to start, so a quick start shows
-/// nothing but the stop.
 pub(crate) const PREPARING_AFTER: f64 = 0.25;
 
-/// The fake's transcription time.
 const FAKE_TRANSCRIBE: f64 = 0.6;
-/// How long the words may take after the stop. Hex transcribes on this computer, a long
-/// dictation in a few seconds; past this it isn't coming: the words heard so far go into the
-/// draft and the line says it didn't finish, rather than a spinner that never ends.
 pub(crate) const FINISH_LIMIT: f64 = 30.0;
-/// The fake's start when the storybook asks for a slow one.
 const FAKE_SLOW_START: f64 = 1.2;
 pub const FAKE_WORDS: &str = "keep the retry budget as it is and add a test for the reconnect";
 
-/// Which submit shortcut ended a dictation recording.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SubmitKind {
     #[default]
@@ -69,23 +36,16 @@ pub enum SubmitKind {
     InPlace,
 }
 
-/// Host state and callbacks required by Hex voice dictation in the composer.
 pub trait DictationHost: opencode_kernel::AppEnv {
     fn dictation(&self) -> &Dictation;
     fn dictation_mut(&mut self) -> &mut Dictation;
-    /// Mutable access to the composer text editor for inserting dictated words at the caret.
     fn composer_mut(&mut self) -> &mut TextEdit;
-    /// Whether `ev` matches the host's configured Dictate shortcut (default ⇧⌘M).
     fn is_dictate_bind(&self, ev: &KeyEvent, tx: &Tx) -> bool;
-    /// Keycap labels for the Dictate shortcut tooltip (e.g. `["⇧", "⌘", "M"]`).
     fn dictate_keycaps(&self) -> Vec<String> {
         Vec::new()
     }
-    /// Hex's application support folder where `local-api.json` lives (`None` if unavailable).
     fn hex_support_dir(&self) -> Option<PathBuf>;
-    /// Window waker used by the Hex presence watcher and dictation thread.
     fn dictation_waker(&self) -> Option<Waker>;
-    /// Submits the composer prompt after dictation finishes when Send or Return ended recording.
     fn submit_prompt(&mut self, kind: SubmitKind, tx: &mut Tx);
 }
 
@@ -105,17 +65,12 @@ fn ensure_backend(host: &mut dyn DictationHost) {
 
 pub struct Dictation {
     pub(crate) backend: OnceCell<Backend>,
-    /// Where Hex is, when known (`Backend::watch`).
     pub(crate) presence: Option<Presence>,
-    /// This window's toolbar joined the watcher.
     pub(crate) watching: Cell<bool>,
     pub(crate) phase: Phase,
-    /// What Hex's threads heard, tagged with their recording.
     heard: Arc<Mutex<Vec<(Attempt, Heard)>>>,
     pub(crate) seq: Seq,
-    /// Seconds the fake takes to start.
     pub(crate) prepare: f64,
-    /// The fake never sends its words (the storybook's "never finishes", `SEER_FAKE_STALL`).
     stall: bool,
 }
 
@@ -151,7 +106,6 @@ impl Dictation {
         }
     }
 
-    /// The storybook's Hex, whatever the app runs on.
     pub fn fake() -> Dictation {
         Self::with(Backend::Fake)
     }
@@ -163,12 +117,10 @@ impl Dictation {
         }
     }
 
-    /// The microphone is open (or opening): starting or listening.
     pub fn recording(&self) -> bool {
         matches!(self.phase, Phase::Starting { .. } | Phase::Listening { .. })
     }
 
-    /// A recording is on: preparing, listening or finishing.
     pub fn active(&self) -> bool {
         self.rec().is_some()
     }
@@ -180,7 +132,6 @@ impl Dictation {
         }
     }
 
-    /// The mic shows while Hex is there, or always where a press offers its download.
     pub(crate) fn shows_mic(&self, backend: &Backend) -> bool {
         hex_client::MIC_WITHOUT_HEX
             || self.active()
@@ -188,28 +139,23 @@ impl Dictation {
             || self.presence.is_some_and(|p| p != Presence::Missing)
     }
 
-    /// The fake starts slowly from now on, as a Hex loading its model would.
     pub fn slow_fake(&mut self) {
         self.prepare = FAKE_SLOW_START;
     }
 
-    /// Configures how many seconds the fake backend takes to start (for storybook demos).
     pub fn set_fake_prepare(&mut self, secs: f64) {
         self.prepare = secs;
     }
 
-    /// Configures whether the fake backend stalls instead of delivering final words (for storybook demos).
     pub fn set_fake_stall(&mut self, stall: bool) {
         self.stall = stall;
     }
 
-    /// Enqueues fake `Heard` events for the current recording attempt (for storybook demos).
     pub fn push_fake_heard(&mut self, items: impl IntoIterator<Item = Heard>) {
         let attempt = self.seq.current();
         self.heard.lock().unwrap_or_else(|e| e.into_inner()).extend(items.into_iter().map(|h| (attempt, h)));
     }
 
-    /// Cancels any active recording thread and transitions into `Failed(why)`.
     pub fn fail(&mut self, why: Problem) {
         if let (_, Some(Effect::Cancel(cmd))) = step(self, Event::Fail(why)) {
             let _ = cmd.send(Cmd::Cancel).ok();
@@ -225,7 +171,6 @@ pub fn start(host: &mut dyn DictationHost) {
     run(host, Event::Toggle { now, held: false }, None);
 }
 
-/// Stops the microphone; the words land at the caret when Hex has them.
 pub fn stop(host: &mut dyn DictationHost) {
     if host.dictation().recording() {
         let now = host.clock();
@@ -237,14 +182,12 @@ pub fn cancel(host: &mut dyn DictationHost) {
     run(host, Event::Escape, None);
 }
 
-/// Toggles dictation from a toolbar press (non-generic handler for the mic/stop button).
 pub fn toggle(host: &mut dyn DictationHost, tx: &mut Tx) {
     tx.instant();
     let now = tx.clock();
     run(host, Event::Toggle { now, held: false }, Some(tx));
 }
 
-/// Clears a failed dictation error back to idle; true when an error was present.
 pub fn dismiss_error(host: &mut dyn DictationHost) -> bool {
     if !matches!(host.dictation().phase, Phase::Failed(_)) {
         return false;
@@ -252,10 +195,8 @@ pub fn dismiss_error(host: &mut dyn DictationHost) -> bool {
     step(host.dictation_mut(), Event::DismissError).0
 }
 
-/// Runs the fix action offered by a failed dictation status line.
 pub fn apply_fix(host: &mut dyn DictationHost, fix: Fix, tx: &mut Tx) {
     tx.instant();
-    // The fake (storybook, headless) opens nothing.
     let support = match resolve_backend(&*host) {
         Backend::Hex { support, .. } => support.clone(),
         Backend::Fake => return,
@@ -273,7 +214,6 @@ pub fn apply_fix(host: &mut dyn DictationHost, fix: Fix, tx: &mut Tx) {
     }
 }
 
-/// Steps the machine and carries out its effect; whether it took the event.
 fn run(host: &mut dyn DictationHost, event: Event, tx: Option<&mut Tx>) -> bool {
     ensure_backend(host);
     let (took, effect) = step(host.dictation_mut(), event);
@@ -311,7 +251,6 @@ fn run(host: &mut dyn DictationHost, event: Event, tx: Option<&mut Tx>) -> bool 
             }
         }
         Some(Effect::TimedOut { words, cancel }) => {
-            // Hex's thread is told to stop; a late answer is fenced off by the recording's attempt.
             if let Some(cmd) = cancel {
                 let _ = cmd.send(Cmd::Cancel).ok();
             }
@@ -322,8 +261,6 @@ fn run(host: &mut dyn DictationHost, event: Event, tx: Option<&mut Tx>) -> bool 
     took
 }
 
-/// Send or ⏎ (`kind` for ⌘⏎ / Alt+⏎): while it listens, finishes and sends with the words, as the
-/// iOS app's Send does; while the words come, waits for them. True when dictation took it.
 pub fn submit(host: &mut dyn DictationHost, kind: SubmitKind) -> bool {
     if dismiss_error(host) {
         return false;
@@ -332,7 +269,6 @@ pub fn submit(host: &mut dyn DictationHost, kind: SubmitKind) -> bool {
     run(host, Event::Submit { now, kind }, None)
 }
 
-/// ⇧⌘M starts or finishes; while a recording is on, Esc throws it away.
 pub fn key(host: &mut dyn DictationHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if host.is_dictate_bind(ev, tx) {
         if !tx.key_repeat() {
@@ -350,8 +286,6 @@ pub fn key(host: &mut dyn DictationHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     false
 }
 
-/// The shortcut's M coming up (with ⌘ still down, or after it): a hold past `HOLD` was
-/// push-to-talk, so the recording finishes.
 pub fn key_up(host: &mut dyn DictationHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let non_ascii = matches!(&ev.key, Key::Command(c) if !c.is_ascii())
         || matches!(&ev.key, Key::Text(t) if !t.is_ascii());
@@ -374,11 +308,8 @@ pub fn key_up(host: &mut dyn DictationHost, ev: &KeyEvent, tx: &mut Tx) -> bool 
     true
 }
 
-/// Each frame: looks for Hex, follows Hex's thread, and puts Hex's words at the caret.
 pub fn poll(host: &mut dyn DictationHost, now: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
-    // The watcher's look, once the toolbar has started it: one atomic load, no file. Written
-    // only when it moved, and nothing else is until a recording runs.
     if host.dictation().watching.get() {
         let presence = resolve_backend(&*host).watch(None);
         if presence != host.dictation().presence {
@@ -402,8 +333,6 @@ pub fn poll(host: &mut dyn DictationHost, now: f64, tx: &mut Tx) -> bool {
             .map(|(_, h)| h)
             .collect();
         let starting = matches!(d.phase, Phase::Starting { .. });
-        // The fake answers on its own clock: ready after `prepare`, words `FAKE_TRANSCRIBE` after
-        // the stop.
         let words_due = match &d.phase {
             Phase::Finishing { stopped, .. } if fake && !d.stall => Some(stopped + FAKE_TRANSCRIBE),
             _ => None,
@@ -423,8 +352,6 @@ pub fn poll(host: &mut dyn DictationHost, now: f64, tx: &mut Tx) -> bool {
             .unwrap_or_else(|| FAKE_WORDS.into());
         heard.push(Heard::Words(words));
     }
-    // On time for the slow-start line and the fake's next step; a Hex thread that can't wake
-    // the window (a press before its first frame) is looked at again soon.
     let mut next = if wakes { f64::INFINITY } else { now + 0.1 };
     if starting {
         next = next.min(since + PREPARING_AFTER);
@@ -451,7 +378,6 @@ pub fn poll(host: &mut dyn DictationHost, now: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-/// The words at the caret, replacing a selection, with a space from the text either side.
 fn insert(host: &mut dyn DictationHost, words: &str) {
     let words = words.trim();
     if words.is_empty() {

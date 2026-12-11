@@ -1,4 +1,3 @@
-//! Desktop `Power` JS service binding delegating to `opencode_plugin_runtime::power`.
 
 use std::rc::Rc;
 

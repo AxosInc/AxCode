@@ -1,5 +1,3 @@
-//! Overlay stack state machine ([`OverlayStack`]) and declarative layer/key/Escape dispatcher
-//! ([`OverlayDispatcher`]).
 
 mod dispatcher;
 mod resolve;

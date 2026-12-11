@@ -1,20 +1,10 @@
-//! Deleting worktrees from Settings › Worktrees, as Desktop's `settings/workspaces/delete-machine.ts`:
-//! one confirmation or one batch at a time. A single worktree's confirmation first checks its
-//! git status and sessions and deletes with force once that passes; Delete all and Delete
-//! without sessions check each worktree as they reach it and skip one that is active, linked to
-//! sessions or dirty, with a toast. A deleted row collapses over 150 ms, then stays hidden
-//! (`removed`) until the inventory drops it.
 
 use std::collections::BTreeSet;
 
-/// How long a deleted row takes to collapse (`WORKSPACE_COLLAPSE_MS`).
 pub const COLLAPSE_MS: i64 = 150;
-/// How long one worktree's check and removal may run (`WORKSPACE_DELETE_TIMEOUT_MS`).
 pub const DELETE_TIMEOUT_MS: i64 = 60_000;
-/// How long the single-worktree confirmation checks before it offers Retry (`WORKSPACE_INSPECT_TIMEOUT_MS`).
 pub const INSPECT_TIMEOUT_MS: i64 = 15_000;
 
-/// A worktree to delete (`WorkspaceTarget`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Target {
     pub key: String,
@@ -22,7 +12,6 @@ pub struct Target {
     pub project: String,
 }
 
-/// What the confirmation asked for (`WorkspaceDeleteScope`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
     One,
@@ -30,7 +19,6 @@ pub enum Scope {
     Unused,
 }
 
-/// A worktree's check (`WorkspaceDeleteInspection`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Inspection {
     pub active: bool,
@@ -38,7 +26,6 @@ pub struct Inspection {
     pub dirty: bool,
 }
 
-/// The single-worktree confirmation's check (`WorkspaceConfirmPreflight`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Preflight {
     Checking { attempt: u64 },
@@ -46,7 +33,6 @@ pub enum Preflight {
     Failed,
 }
 
-/// Why a worktree was skipped (`WorkspaceSkipReason`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Skip {
     Blocked(Inspection),
@@ -54,7 +40,6 @@ pub enum Skip {
     TimedOut,
 }
 
-/// One removal under way, and the worktrees after it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Run {
     pub attempt: u64,
@@ -62,7 +47,6 @@ pub struct Run {
     active: Option<String>,
     pub current: Target,
     queue: Vec<Target>,
-    /// The accepted single check, which the closing dialog keeps showing.
     confirmed: Option<(u64, Inspection)>,
 }
 
@@ -70,9 +54,7 @@ pub struct Run {
 pub enum Phase {
     #[default]
     Idle,
-    /// Delete all or Delete without sessions waits on its confirmation.
     ConfirmingMany { attempt: u64, scope: Scope, active: Option<String>, targets: Vec<Target> },
-    /// One worktree's confirmation, checking it.
     ConfirmingOne { attempt: u64, active: Option<String>, target: Target, preflight: Preflight },
     Deleting(Run),
     Collapsing(Run),
@@ -82,7 +64,6 @@ pub enum Phase {
 pub struct Machine {
     pub phase: Phase,
     issued: u64,
-    /// Rows that finished collapsing, hidden until the inventory drops them.
     pub removed: BTreeSet<String>,
 }
 
@@ -104,30 +85,24 @@ pub enum Event {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Effect {
-    /// Starts the check's timeout and reads git status and sessions.
     InspectRun { attempt: u64, directory: String, active: Option<String> },
     InspectStop { attempt: u64 },
-    /// Starts the attempt's timeout, then checks (unless forced) and removes the worktree.
     DeleteRun { attempt: u64, target: Target, force: bool, active: Option<String> },
     DeleteTimerStop { attempt: u64 },
     CollapseStart { attempt: u64 },
-    /// Refreshes the inventories after a worktree went.
     Finalize { target: Target },
     ToastSkipped { reason: Skip },
 }
 
 impl Machine {
-    /// A confirmation, check or removal is under way (`isWorkspaceDeleteBusy`).
     pub fn busy(&self) -> bool {
         !matches!(self.phase, Phase::Idle)
     }
 
-    /// Whether a confirmation modal is open.
     pub fn confirming(&self) -> bool {
         matches!(self.phase, Phase::ConfirmingMany { .. } | Phase::ConfirmingOne { .. })
     }
 
-    /// Whether row `key` shows Deleting, and whether it is collapsing (`workspaceRowView`).
     pub fn row(&self, key: &str) -> (bool, bool) {
         match &self.phase {
             Phase::Deleting(run) if run.current.key == key => (true, false),
@@ -137,8 +112,6 @@ impl Machine {
         }
     }
 
-    /// What the single-worktree dialog shows (`workspaceConfirmView`): checking, failed, can
-    /// delete, and the check's result.
     pub fn confirm_view(&self) -> (bool, bool, bool, Option<Inspection>) {
         match &self.phase {
             Phase::ConfirmingOne { preflight, .. } => match *preflight {
@@ -152,7 +125,6 @@ impl Machine {
     }
 }
 
-/// `transitionWorkspaceDelete`.
 pub fn step(state: Machine, event: Event) -> (Machine, Vec<Effect>) {
     if let Event::InventorySynced { keys } = &event {
         let mut state = state;

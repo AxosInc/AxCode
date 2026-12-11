@@ -1,8 +1,3 @@
-//! Pure-Rust desktop driver for the OpenCode server's `experimental.browser` v4 RPC protocol
-//! (`packages/gui-plugins/src/browser/{pane,pane-machine,machine,model}.ts`, `PRE-08` `#63500`).
-//!
-//! Lives in `StateSlots` (`BROWSER_RPC`, zero fields on `struct App`), wakes zero plugin VMs, and
-//! keeps every session's tab namespace (`tab_<uuid>`) isolated by construction.
 
 mod comes_back;
 mod exec;
@@ -67,11 +62,8 @@ pub(super) enum WorkerMsg {
         attempt: u64,
         outcome: AttachOutcome,
     },
-    /// The session's Location answered its plugin list (`AttachEffect::ListPlugins`): `any` when it names a plugin.
     PluginsListed { server_key: ServerKey, session_id: String, attempt: u64, any: bool },
-    /// Prewarmed binary WebSocket stream connected and now owns attachment liveness (`opencode#66217`).
     StreamActivated { server_key: ServerKey, session_id: String, attempt: u64 },
-    /// Liveness-owning binary WebSocket stream closed or was replaced (`opencode#66217`).
     StreamEnded { server_key: ServerKey, session_id: String, attempt: u64, replaced: bool, reason: String },
     CommandFetched {
         server_key: ServerKey,
@@ -98,19 +90,11 @@ pub(super) enum ServerRpcVerdict {
 
 pub struct BrowserRpcState {
     sessions: BTreeMap<(ServerKey, String), SessionAttachment>,
-    /// Sessions that attach while they stay open: the ones the person routed into on this window,
-    /// and the ones that ran in a tab nobody had opened (`comes_back::unopened`).
     routed_sessions: BTreeSet<(ServerKey, String)>,
-    /// The session on screen at the last poll: a change is the person coming to a session.
     on_screen: Option<(ServerKey, String)>,
-    /// Starts whose `POST /api/session` returned (`Incoming::PromptGate`), so `attach` never races
-    /// the create into `Blocked::Missing`. Pruned once the start leaves `app.queue.starts`.
     created_starts: BTreeSet<(ServerKey, String)>,
-    /// New-session starts holding their one prompt (`start_gate.rs`).
     start_waiters: Vec<StartWaiter>,
     sse_connected: BTreeMap<ServerKey, bool>,
-    /// Per-server endpoint capability verdict (`LegacyAllowed` stays sticky across empty
-    /// sessions/tab close/slow SSE until reconnect or `plugin.updated`).
     server_verdicts: BTreeMap<ServerKey, (Server, u64, ServerRpcVerdict)>,
     probe_gen: u64,
     mcp_suppressed: BTreeMap<ServerKey, (Server, BTreeSet<String>)>,
@@ -120,7 +104,6 @@ pub struct BrowserRpcState {
     waker: Option<Waker>,
     next_diag_scope: u64,
     ref_counter: u64,
-    /// App-wide single active trace owner (`Some(host_id)` while tracing; official `shared.trace`).
     pub(super) active_trace_host: Option<u64>,
     holds: hold::RpcHoldManager,
     wake: std::cell::Cell<hold::RpcWake>,
@@ -152,9 +135,6 @@ impl Default for BrowserRpcState {
     }
 }
 
-/// Whether legacy local `browser_*` MCP tools must be suppressed on `server_key` / `session_id`:
-/// per-session when `session_id` is known (only attached/reconnecting/`BrowserGrant::Held`
-/// sessions), falling back to fail-closed server suppression when `session_id` is `None`.
 pub fn is_mcp_browser_suppressed(app: &App, server_key: &ServerKey, session_id: Option<&str>) -> bool {
     if !app.live() {
         return false;
@@ -166,8 +146,6 @@ pub fn is_mcp_browser_suppressed(app: &App, server_key: &ServerKey, session_id: 
     }
 }
 
-/// Returns the owning `ServerKey` of any session tracked in `BROWSER_RPC` (including background
-/// remote-server sessions not currently active in the window).
 pub fn server_for_session(app: &App, session_id: &str) -> Option<ServerKey> {
     app.kernel
         .slots
@@ -178,7 +156,6 @@ pub fn server_for_session(app: &App, session_id: &str) -> Option<ServerKey> {
         .map(|(k, _)| k.clone())
 }
 
-/// Whether `session_id` on `server_key` has settled its attachment attempt for `BuiltinPromptGate`.
 #[allow(dead_code)]
 pub fn session_prompt_gate_settled(app: &App, server_key: &ServerKey, session_id: &str) -> bool {
     app.kernel
@@ -191,8 +168,6 @@ pub fn session_prompt_gate_settled(app: &App, server_key: &ServerKey, session_id
 
 use self::workers::{clear_base_connected, is_base_connected, mark_base_connected};
 
-/// Called when `/api/event` drops (`Incoming::StreamDown`) so stale connected bases and remote
-/// tunnels are cleared immediately.
 pub fn on_sse_disconnected(app: &mut App, server_key: &ServerKey) {
     if let Some(srv) = live_server_clone(app) {
         clear_base_connected(&srv.base);
@@ -206,7 +181,6 @@ pub fn on_sse_disconnected(app: &mut App, server_key: &ServerKey) {
     drain_start_waiters(app);
 }
 
-/// Called when `/api/event` opens or reconnects (`Incoming::Opened` / `Incoming::Reconnected`).
 pub fn on_sse_connected(app: &mut App, server_key: &ServerKey) {
     let srv = live_server_clone(app);
     if let Some(s) = &srv {
@@ -240,9 +214,6 @@ pub fn on_sse_connected(app: &mut App, server_key: &ServerKey) {
     sync_mcp_suppression(app);
 }
 
-/// Called when the server emits `plugin.updated` (`PRE-08` `#63500`): clears any cached server
-/// capability verdict and immediately re-probes `Unavailable` / `Unsupported` / `Backoff`
-/// attachments (or the server itself when no session is open) on `server_key`.
 pub fn on_plugin_updated(app: &mut App, server_key: &ServerKey) {
     let now = Instant::now();
     let mut pending_effects = Vec::new();
@@ -264,7 +235,6 @@ pub fn on_plugin_updated(app: &mut App, server_key: &ServerKey) {
     sync_mcp_suppression(app);
 }
 
-/// Routes an SSE `rpc.experimental.browser.control` frame to the owning attachment (`connectionID`).
 pub fn on_control_event(app: &mut App, server_key: &ServerKey, data: &Value) {
     let Some(conn_id) = data.get("connectionID").and_then(Value::as_str) else { return };
     let now = Instant::now();
@@ -285,7 +255,6 @@ pub fn on_control_event(app: &mut App, server_key: &ServerKey, data: &Value) {
     apply_batch_effects(app, pending_effects, None);
 }
 
-/// Called when `session.created`, `session.moved`, or `session.deleted` arrives over SSE.
 pub fn on_session_lifecycle(app: &mut App, server_key: &ServerKey, ty: &str, session_id: &str) {
     let event = match ty {
         "session.created" => AttachEvent::SessionCreated,
@@ -315,12 +284,10 @@ pub fn on_session_lifecycle(app: &mut App, server_key: &ServerKey, ty: &str, ses
     }
 }
 
-/// Main per-frame poll wired into `stage::REACT_PANELS` right after `browser.poll`.
 pub fn poll(app: &mut App, tx: &mut Tx) -> bool {
     let now = Instant::now();
     let mut changed = false;
 
-    // 1. Drain worker messages (attach outcomes & fetched commands).
     let msgs: Vec<WorkerMsg> = app.kernel.slots.untracked(&BROWSER_RPC).worker_rx.try_iter().collect();
     let mut pending_effects = Vec::new();
     let mut fetched_commands = Vec::new();
@@ -386,10 +353,8 @@ pub fn poll(app: &mut App, tx: &mut Tx) -> bool {
     }
     apply_batch_effects(app, pending_effects, None);
 
-    // 2. Reconcile open sessions against the active live server.
     changed |= reconcile_sessions(app, now);
 
-    // 3. Route CDP events into diagnostics, frames, and active trace/heap buffers.
     if app.workspace_panes.browser.host.has_cdp_events() {
         let events: Vec<_> = app.workspace_panes.browser.host.drain_cdp_events().collect();
         let mut oopif_enables: Vec<(u64, String)> = Vec::new();
@@ -440,7 +405,6 @@ pub fn poll(app: &mut App, tx: &mut Tx) -> bool {
                     let _ = host.send_typed_cdp(tab_id, "Target.setAutoAttach", auto_attach.clone(), Some(child_sid.clone()));
                 }
                 let _ = host.send_typed_cdp(tab_id, "Runtime.enable", serde_json::json!({}), Some(child_sid.clone()));
-                // An OOPIF's console and requests, as official enables them per session (`diagnostics.ts:231-238`).
                 let _ = host.send_typed_cdp(tab_id, "Log.enable", serde_json::json!({}), Some(child_sid.clone()));
                 let net = serde_json::json!({ "maxTotalBufferSize": 5_242_880, "maxResourceBufferSize": 1_048_576, "maxPostDataSize": 20_000 });
                 let _ = host.send_typed_cdp(tab_id, "Network.enable", net, Some(child_sid.clone()));
@@ -462,7 +426,6 @@ pub fn poll(app: &mut App, tx: &mut Tx) -> bool {
         }
     }
 
-    // 4. Start newly fetched commands & step in-flight commands without blocking the UI thread.
     if fetched_commands.is_empty() {
         let st = app.kernel.slots.untracked(&BROWSER_RPC);
         if st.sessions.is_empty() && st.holds.is_idle() {
@@ -504,8 +467,6 @@ pub fn poll(app: &mut App, tx: &mut Tx) -> bool {
             let retry_at = now + std::time::Duration::from_millis(25);
             earliest_wake = Some(earliest_wake.map_or(retry_at, |cur| cur.min(retry_at)));
         }
-        // Cleanly close any cancelled `close_on_fail` tabs queued during SSE `on_control_event`
-        // (eliminating ghost tabs in `session_tabs` and side-panel UI).
         if !att.pending_close_tabs.is_empty() {
             let sid = att.session_id.clone();
             for hid in std::mem::take(&mut att.pending_close_tabs) {
@@ -523,7 +484,6 @@ pub fn poll(app: &mut App, tx: &mut Tx) -> bool {
         if let Some(w) = exec::profile::poll_auto_stops(att, app, now) {
             earliest_wake = Some(earliest_wake.map_or(w, |cur| cur.min(w)));
         }
-        // Sync tab inventory changes while attached & bootstrap OOPIF/context CDP tracking.
         if att.attach.is_attached() {
             let (inv, hash) = att.sync_tabs(app);
             if app.workspace_panes.browser.host.engine_agent_tools() {
@@ -544,7 +504,6 @@ pub fn poll(app: &mut App, tx: &mut Tx) -> bool {
                 att.enqueue_state(&cid, inv, hash);
             }
         }
-        // Step attachment deadline / backoff timers.
         if let Some(deadline) = att.attach.next_deadline() {
             if now >= deadline {
                 let effs = att.attach.step(AttachEvent::Tick, now);
@@ -595,9 +554,6 @@ fn reconcile_sessions(app: &mut App, now: Instant) -> bool {
     };
     let active_server = crate::servers::runtime::active(app).clone();
 
-    // Match official (`packages/gui-plugins/src/browser/model.ts`, `machine.ts`): a session attaches
-    // when it is routed on screen or runs in a tab nobody has opened, and stays attached while it
-    // stays open. Skip new-session starts until `POST /api/session` returns (`created_starts`).
     let created_starts = {
         let st = app.kernel.slots.get_mut(&BROWSER_RPC);
         st.created_starts.retain(|(_, sid)| app.queue.starts.has(sid));
@@ -683,8 +639,6 @@ fn reconcile_sessions(app: &mut App, now: Instant) -> bool {
                 }
             }
             if !same_machine && engine_known && !engine_remote_proxy {
-                // Fail-closed security rule: never attach to remote servers when the running
-                // engine lacks `Ready.remote_proxy` confinement.
                 let effs = att.attach.step(AttachEvent::RequireRemoteProxy, now);
                 if !effs.is_empty() {
                     pending_effects.push((key, effs));
@@ -728,8 +682,6 @@ fn apply_batch_effects(
                 AttachEffect::StartAttach { attempt, connection_id } => {
                     workers::attach(att, attempt, connection_id, worker_tx.clone(), waker.clone());
                 }
-                // A Location the server has only just started lists no plugin until its plugins
-                // have loaded (`pane.ts` `loaded`, opencode#65720).
                 AttachEffect::ListPlugins { attempt } => workers::list_plugins(att, attempt, worker_tx.clone(), waker.clone()),
                 AttachEffect::AbortAttach { attempt } => {
                     if att.attach_abort.as_ref().is_some_and(|(a, _)| *a == attempt)
@@ -791,7 +743,5 @@ fn session_directory(app: &App, sid: &str, fallback: &str) -> String {
     {
         return info.directory.clone();
     }
-    // Wait until the session's real directory is known (`prompt-gate.ts:10`: `session.location !== undefined`)
-    // instead of attaching under `$HOME` before `Incoming::Sessions` arrives.
     fallback.to_owned()
 }

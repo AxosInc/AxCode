@@ -1,5 +1,3 @@
-//! Storybook stage (`⌘⇧D`) for `Files/Markdown file`: a Markdown file rendered, as source, and
-//! after following a link in it.
 
 use rune::{El, Play, Tx};
 

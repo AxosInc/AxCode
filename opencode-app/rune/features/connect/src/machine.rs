@@ -1,8 +1,3 @@
-//! One integration's sign-in, from loading its methods to a saved connection (Desktop's
-//! `providers/connect/machine.ts`). `attempt` names the async work a phase accepts results
-//! from, so an answer for work the dialog moved past is stale; a server attempt opened after
-//! the dialog moved on is closed again, and a credential saved meanwhile still reaches the
-//! catalogs.
 
 use std::rc::Rc;
 
@@ -10,14 +5,12 @@ use opencode_kit::integration::{Authorization, Integration, Method, MethodKind};
 
 use crate::form::{self, Answer};
 
-/// What the server describes for the integration.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Catalog {
     pub integration: Option<Integration>,
     pub methods: Vec<Method>,
 }
 
-/// What the picked method produced so far; it decides the view.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Signin {
     Key(Method),
@@ -49,8 +42,6 @@ pub enum EntryError {
     Rejected(String),
 }
 
-/// `ProviderPaste` (`providers/connect/machine.ts`). The editor owns the transient URL; queued
-/// status polls need the attempt ID but must not retain a copy of the URL the user pasted.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Paste {
     Unsupported,
@@ -66,7 +57,6 @@ pub enum Retry {
     Refresh(Signin),
 }
 
-/// Every phase after a method is picked.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sel {
     pub attempt: u32,
@@ -98,12 +88,9 @@ pub enum State {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {
-    /// A command's output so far.
     Pending(String),
     Complete,
-    /// The attempt is over on the server; a retry starts a new one.
     Failed(String),
-    /// The status request failed; the attempt may still be open on the server.
     Unreachable(String),
 }
 
@@ -167,7 +154,6 @@ pub enum Effect {
     Submit { attempt: u32, signin: Signin, value: String, answer: Option<Answer> },
     Paste { attempt: u32, attempt_id: String, value: String },
     Refresh { attempt: u32, method: Method },
-    /// Reloads the catalogs without reporting back, for a credential saved after the dialog moved on.
     Sync,
     Complete { method: Method },
 }
@@ -293,13 +279,11 @@ fn selected(state: &State, event: Event, catalog: Rc<Catalog>, at: u32) -> Trans
             (Event::Retry, Retry::Refresh(signin)) => refresh(s, signin.clone()),
             (Event::Retry, Retry::Poll(signin)) => {
                 let mut next = signin.clone();
-                // A paste reply can only settle its old attempt. Unlock the field on retry.
                 if let Signin::Browser { paste: p @ (Paste::Sending | Paste::Accepted), .. } = &mut next {
                     *p = Paste::Editing { open: Some(true), error: None };
                 }
                 poll(&s.at(s.attempt + 1), next)
             }
-            // The form was answered, so a retry goes straight back to the server.
             (Event::Retry, Retry::Start) => select(catalog, s.method, at + 1, Some(s.answer.clone().unwrap_or_default())),
             _ => same(state, vec![]),
         },
@@ -310,7 +294,6 @@ fn selected(state: &State, event: Event, catalog: Rc<Catalog>, at: u32) -> Trans
     }
 }
 
-/// What a screen shows for the state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Screen {
     Busy,
@@ -376,7 +359,6 @@ pub fn catalog(state: &State) -> Option<&Catalog> {
     }
 }
 
-/// The picked method, if any.
 pub fn method(state: &State) -> Option<&Method> {
     sel(state).and_then(|s| s.catalog.methods.get(s.method))
 }
@@ -385,19 +367,16 @@ pub fn authorization(state: &State) -> Option<&Authorization> {
     signin(state).and_then(Signin::auth)
 }
 
-/// A typed secret is on its way or the catalogs refresh: the form takes no second submit.
 pub fn submitting(state: &State) -> bool {
     matches!(state, State::Submitting(..) | State::Refreshing(..))
 }
 
-/// A browser sign-in the user may be finishing: a stray backdrop press mustn't drop it.
 pub fn authorizing(state: &State) -> bool {
     authorization(state).is_some() && matches!(state, State::Waiting(..) | State::Entering(..) | State::Submitting(..) | State::Refreshing(..))
 }
 
 fn select(catalog: Rc<Catalog>, index: usize, attempt: u32, answer: Option<Answer>) -> Transition {
     let method = catalog.methods[index].clone();
-    // An answered form already holds its hidden fields' defaults; one with nothing to ask answers itself.
     let created = if answer.is_some() || method.kind == MethodKind::Command { None } else { Some(form::create(&method.form)) };
     let resolved = match (answer, created) {
         (_, Some(form::State::Active(f))) => return (State::Form(Sel { attempt, catalog, method: index, answer: None }, *f), vec![]),
@@ -432,7 +411,6 @@ fn started(s: &Sel, event: Event) -> Transition {
         (Event::ExternalSaved { .. }, MethodKind::External) => refresh(s, Signin::External(method)),
         (Event::CommandStarted { id, .. }, MethodKind::Command) => poll(s, Signin::Command { method, attempt: id, output: String::new() }),
         (Event::OauthStarted { auth, .. }, MethodKind::Oauth) => {
-            // As `opencode auth login`: straight to the browser, no link to click first.
             let open = Effect::OpenBrowser { attempt_id: auth.attempt.clone(), url: auth.url.clone() };
             if auth.code {
                 return (State::Entering(s.clone(), Signin::Code { method, auth }, None), vec![open]);
@@ -481,7 +459,6 @@ fn polled(s: &Sel, signin: &Signin, event: Event) -> Transition {
             };
             (State::Waiting(s.clone(), next.clone()), vec![Effect::Poll { attempt: s.attempt, signin: next, delay: true }])
         }
-        // Only a browser attempt stays open on the server after its status request fails.
         Outcome::Unreachable(error) if matches!(signin, Signin::Browser { .. }) => (State::Failed(s.clone(), error, Retry::Poll(signin.clone())), vec![]),
         Outcome::Unreachable(error) | Outcome::Failed(error) => (State::Failed(s.clone(), error, Retry::Start), vec![]),
     }
@@ -497,7 +474,6 @@ fn refresh(s: &Sel, signin: Signin) -> Transition {
     (State::Refreshing(s.at(attempt), signin), vec![Effect::Refresh { attempt, method }])
 }
 
-/// Stops the work the state left running: its poll and any server attempt still open.
 pub fn cleanup(state: &State) -> Vec<Effect> {
     let signin = match state {
         State::Failed(_, _, Retry::Poll(s)) => Some(s),

@@ -1,6 +1,3 @@
-//! Private SQLite database snapshot helper for reading live browser cookie databases without
-//! acquiring locks or mutating the source browser's files (`profile/database.ts`), plus bounded
-//! no-symlink file reading and the startup persistence disk probe (`profile/probe.ts`).
 
 use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
@@ -15,17 +12,13 @@ use rusqlite::{Connection, OpenFlags};
 use super::{ImportFailure, PROBE_COOKIE_HOST, PROBE_COOKIE_NAME};
 
 const PREFIX: &str = "opencode-browser-import-";
-/// Hard upper bound per copied SQLite cookie database or WAL/journal sidecar (128 MiB).
 pub const MAX_COOKIE_DB_BYTES: u64 = 128 * 1024 * 1024;
 static NEXT_SNAP_ID: AtomicU64 = AtomicU64::new(1);
 
-/// Private scratch root where temporary SQLite copies live only for the duration of one read.
 pub struct SnapshotScratch {
     pub directory: PathBuf,
 }
 
-/// Every copy this process has in use, whichever `SnapshotScratch` made it: a sweep by one reader
-/// never removes another's.
 static LIVE: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
 
 fn live_insert(dir: &Path) {
@@ -42,14 +35,8 @@ fn live_remove(dir: &Path) {
     }
 }
 
-/// A copy whose maker left no claim (a build from before the claim) is swept only once it is this
-/// old: its process may still be reading it.
 const FOREIGN_SNAPSHOT_AGE: Duration = Duration::from_secs(600);
 
-/// This process's claim on its copies: an OS lock on `opencode-browser-import-<pid>.lock` in the
-/// scratch directory, taken before its first copy and held until the process ends, however it
-/// ends (the system closes the handle). A sweep that can take another process's lock knows that
-/// process is gone, and removes what it left at once.
 static CLAIM: Mutex<Option<File>> = Mutex::new(None);
 
 fn claim_path(scratch: &Path, pid: &str) -> PathBuf {
@@ -69,8 +56,6 @@ fn claim(scratch: &SnapshotScratch) {
     }
 }
 
-/// Whether the process `pid` that named a copy has ended: its claim is there and nobody holds it.
-/// A copy with no claim file says nothing (`FOREIGN_SNAPSHOT_AGE` decides).
 fn maker_gone(scratch: &Path, pid: &str) -> bool {
     OpenOptions::new().read(true).write(true).open(claim_path(scratch, pid)).is_ok_and(|file| file.try_lock().is_ok())
 }
@@ -80,7 +65,6 @@ impl SnapshotScratch {
         Self { directory }
     }
 
-    /// Default scratch directory inside the app's own private state dir (never shared `/tmp`).
     pub fn default_dir() -> PathBuf {
         crate::profile::try_shared_profile_dir()
             .and_then(|p| p.parent().map(|d| d.join("import-scratch")))
@@ -88,15 +72,12 @@ impl SnapshotScratch {
     }
 }
 
-/// Maps an OS I/O error opening/copying another browser's cookie DB to `ImportFailure`.
 pub fn io_failure(err: &io::Error) -> ImportFailure {
     if err.kind() == io::ErrorKind::PermissionDenied {
         return ImportFailure::Access;
     }
     #[cfg(windows)]
     {
-        // ERROR_SHARING_VIOLATION (32) or ERROR_LOCK_VIOLATION (33): Chromium holds `Cookies`
-        // open without sharing while running on Windows.
         if matches!(err.raw_os_error(), Some(32 | 33)) {
             return ImportFailure::Locked;
         }
@@ -113,8 +94,6 @@ pub fn io_failure(err: &io::Error) -> ImportFailure {
     ImportFailure::Read
 }
 
-/// Opens a regular, non-symlink file read-only (with `O_NOFOLLOW | O_NONBLOCK` on Unix) and
-/// verifies the open handle's own metadata is a regular file within `max_bytes`.
 fn open_regular_nofollow(path: &Path, max_bytes: u64) -> Result<File, ImportFailure> {
     let lmeta = fs::symlink_metadata(path).map_err(|e| io_failure(&e))?;
     if lmeta.file_type().is_symlink() || !lmeta.is_file() || lmeta.len() > max_bytes {
@@ -135,7 +114,6 @@ fn open_regular_nofollow(path: &Path, max_bytes: u64) -> Result<File, ImportFail
     Ok(file)
 }
 
-/// Reads a regular, non-symlink file into memory, capped strictly at `max_bytes` on the open handle.
 pub fn read_regular_bounded(path: &Path, max_bytes: u64) -> Result<Vec<u8>, ImportFailure> {
     let file = open_regular_nofollow(path, max_bytes)?;
     let mut buf = Vec::new();
@@ -149,8 +127,6 @@ pub fn read_regular_bounded(path: &Path, max_bytes: u64) -> Result<Vec<u8>, Impo
     Ok(buf)
 }
 
-/// Copies a regular, non-symlink file into `dst` (created with mode `0o600` on Unix), capped at
-/// `max_bytes` directly on the open read handle.
 fn copy_regular_bounded(src: &Path, dst: &Path, max_bytes: u64) -> Result<(), ImportFailure> {
     let mut reader = open_regular_nofollow(src, max_bytes)?.take(max_bytes.saturating_add(1));
     let mut opts = OpenOptions::new();
@@ -168,8 +144,6 @@ fn copy_regular_bounded(src: &Path, dst: &Path, max_bytes: u64) -> Result<(), Im
     Ok(())
 }
 
-/// Copies `file` (and optional `-wal`, `-shm`, `-journal` sidecars) into a `0o700` private
-/// subdirectory of `scratch`, runs `read(&conn)` on the copy, and deletes the copy unconditionally.
 pub fn snapshot_database<T, F>(
     file: &Path,
     scratch: &SnapshotScratch,
@@ -202,7 +176,6 @@ where
         copy_regular_bounded(&PathBuf::from(src), &PathBuf::from(dst), MAX_COOKIE_DB_BYTES).ok();
     }
 
-    // Open read-write on our private copy so SQLite can replay any copied `-wal` frames cleanly.
     let conn = Connection::open_with_flags(&copy, OpenFlags::SQLITE_OPEN_READ_WRITE)
         .or_else(|_| Connection::open_with_flags(&copy, OpenFlags::SQLITE_OPEN_READ_ONLY))
         .map_err(|_| ImportFailure::Read)?;
@@ -211,9 +184,6 @@ where
     result
 }
 
-/// Copies the regular, non-symlink files of `directory` (not its `LOCK`, not subdirectories) into
-/// a `0o700` private subdirectory of `scratch`, at most `max_bytes` in all, runs `read` on the copy,
-/// and deletes the copy unconditionally: a LevelDB folder read without touching the live one.
 pub fn snapshot_directory<T>(
     directory: &Path,
     scratch: &SnapshotScratch,
@@ -232,15 +202,10 @@ pub fn snapshot_directory<T>(
     if meta.file_type().is_symlink() || !meta.is_dir() {
         return Err(ImportFailure::Read);
     }
-    // The folder is copied file by file while its owner may still write it: a log flushed and
-    // deleted mid-copy leaves a copy that reads as empty, and rusty-leveldb does not notice a
-    // missing log. So the folder's files and sizes are listed before and after each copy, and a
-    // copy is read only when nothing changed in between; three changed copies fail.
     for _ in 0..3 {
         let before = listing(directory)?;
         let mut left = max_bytes;
         for (name, _) in &before {
-            // A live log may grow while it is copied: each copy is held to what the budget has left.
             let copy = dir.join(name);
             copy_regular_bounded(&directory.join(name), &copy, left)?;
             left = left.saturating_sub(fs::metadata(&copy).map_or(left, |m| m.len()));
@@ -255,7 +220,6 @@ pub fn snapshot_directory<T>(
     Err(ImportFailure::Read)
 }
 
-/// The regular files of `directory` other than `LOCK`, with their sizes, by name.
 fn listing(directory: &Path) -> Result<Vec<(std::ffi::OsString, u64)>, ImportFailure> {
     let mut files: Vec<(std::ffi::OsString, u64)> = fs::read_dir(directory)
         .map_err(|e| io_failure(&e))?
@@ -267,11 +231,6 @@ fn listing(directory: &Path) -> Result<Vec<(std::ffi::OsString, u64)>, ImportFai
     Ok(files)
 }
 
-/// Sweeps the non-symlink copies no read uses, left behind by a process that ended during a read
-/// (`profile/database.ts:62-86` `sweepSnapshots`): this process's own, those of a process whose
-/// claim is free, and those with no claim once they are old. Then the claims of processes that
-/// are gone. It touches nothing but entries of the copies' own name in `scratch`. The app runs it
-/// once after its launch too, as Desktop does at its start (`profile/index.ts:102`).
 pub fn sweep_snapshots(scratch: &SnapshotScratch) {
     let Ok(entries) = fs::read_dir(&scratch.directory) else {
         return;
@@ -308,7 +267,6 @@ pub fn sweep_snapshots(scratch: &SnapshotScratch) {
     }
 }
 
-/// Removes a snapshot copy and forgets it once its read is over.
 struct Cleanup(PathBuf);
 
 impl Drop for Cleanup {
@@ -317,13 +275,6 @@ impl Drop for Cleanup {
         live_remove(&self.0);
     }
 }
-/// Checks whether the short-lived `PROBE_COOKIE` actually reached Chromium's SQLite cookie DB on
-/// disk under `cache_dir` (`profile/probe.ts`).
-///
-/// Returns `true` if the probe cookie is found on disk OR if the DB cannot be read (e.g. Windows
-/// exclusive lock, matching upstream `read.length === 0 || read.some(c => c > 0)`). Returns `false`
-/// when a readable cookie DB exists on disk yet holds 0 rows for the flushed probe cookie (denied
-/// macOS Keychain or locked Linux keyring).
 pub fn probe_disk_cookies(cache_dir: &Path, scratch: &SnapshotScratch) -> bool {
     let candidates = [
         cache_dir.join("Network").join("Cookies"),

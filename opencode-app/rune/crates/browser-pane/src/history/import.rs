@@ -1,12 +1,3 @@
-//! Read-only browser history snapshot importer (`UP-106` `#65073`,
-//! `packages/gui-plugins/src/browser/profile/{history.ts,database.ts}`). Which browsers and
-//! profiles exist is `cookies::sources` (official `sources.ts`); this reads one profile's history.
-//!
-//! Safety invariants:
-//! - Called ONLY on explicit user action inside Settings > Browser, never on startup.
-//! - Copies the target SQLite database (+ `-wal` / `-shm` if present) into a private scratch dir
-//!   and opens the copy strictly read-only (`SQLITE_OPEN_READ_ONLY`, `PRAGMA query_only = ON`,
-//!   `PRAGMA temp_store = MEMORY`). Source profiles are never modified or locked.
 
 use std::collections::HashSet;
 use std::fs;
@@ -52,8 +43,6 @@ impl ImportEngine {
     }
 }
 
-/// Removes stale `opencode-hist-snap-*` directories left behind by an earlier process that exited
-/// mid-import.
 pub fn sweep_stale_import_dirs(scratch_base: &Path) {
     let Ok(entries) = fs::read_dir(scratch_base) else { return };
     let me = std::process::id();
@@ -95,10 +84,6 @@ fn random_scratch_suffix() -> String {
     format!("{stamp:x}")
 }
 
-/// Reads up to [`MAX_PAGES`] web history rows from `db_path` by copying it into a private scratch
-/// directory under `scratch_base` (or the OS temp dir if `None`) and opening the copy strictly
-/// read-only with defensive SQLite hardening (`SQLITE_DBCONFIG_DEFENSIVE`, `trusted_schema = OFF`,
-/// `SQLITE_LIMIT_*`, `type = 'table'` verification, and a 256 MiB file size cap).
 pub fn read_profile_history_in(
     engine: ImportEngine,
     db_path: &Path,
@@ -174,7 +159,6 @@ pub fn read_profile_history_in(
     }
 }
 
-/// Reads up to [`MAX_PAGES`] web history rows from `db_path` using the default scratch location.
 pub fn read_profile_history(engine: ImportEngine, db_path: &Path) -> Result<Vec<PageVisit>, String> {
     read_profile_history_in(engine, db_path, None)
 }
@@ -186,8 +170,6 @@ impl Drop for ScratchDir {
     }
 }
 
-/// Verifies `table` is a real base table (`type = 'table'` in `sqlite_master`), refusing views
-/// and virtual tables inside untrusted profile databases.
 fn is_real_table(conn: &Connection, table: &str) -> bool {
     conn.query_row(
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1 LIMIT 1",
@@ -318,4 +300,3 @@ fn collect_rows(conn: &Connection, select: &str, now: i64) -> Result<Vec<PageVis
     }
     Ok(out)
 }
-

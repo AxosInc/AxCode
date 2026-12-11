@@ -1,6 +1,3 @@
-//! Storybook story for the palette's message matches (`Search/Message matches`): ⌘K searching
-//! "stream", where sessions only their messages matched sit between one-line title matches, each
-//! with its line of context and its other matches as "+n", one of them running.
 
 use opencode_search::fulltext::{Kind, Snippet};
 use rune::{El, Play, TextEdit, Tx};
@@ -14,15 +11,11 @@ use crate::switcher::SWITCHER;
 const QUERY: &str = "stream";
 const MIN: i64 = 60_000;
 
-/// Which row is highlighted: the first, the running one, or the 43-minute one.
 const VARIANTS: &[(&str, usize)] = &[("Top row lit", 0), ("Running row lit", 1), ("Older row lit", 2), ("Session search (⇧⌘F)", 3), ("Home search", 4)];
 
-/// The title matches: a session, its title, and how long ago it changed.
 const TITLED: &[(&str, &str, i64)] =
     &[("ses_fx0001aaaaaaaaaaaaaaaaaa", "Fix flaky reconnect in the event stream", 0), ("ses_fx0005aaaaaaaaaaaaaaaaaa", "Stream backpressure question", 2 * 24 * 60)];
 
-/// Sessions only their messages match: the session, minutes ago, what matched, its line of
-/// context, whether it was cut before and after, and its other matches.
 const FOUND: &[(&str, i64, Kind, &str, bool, bool, usize)] = &[
     ("ses_fx0006aaaaaaaaaaaaaaaaaa", 3, Kind::AssistantReply, "https://ci.example.com/acme/lumen/actions/runs/48213/jobs/upstream-logs?attempt=3&step=upload-artifacts&filter=warnings", false, true, 14),
     ("ses_fx0003aaaaaaaaaaaaaaaaaa", 26, Kind::UserPrompt, "Re-read the stream handler you mean (the one that batches title updates); drafting an update that keeps", false, true, 4),
@@ -88,8 +81,6 @@ fn init(s: &mut App) {
     }
 }
 
-/// Home with its search panel, or an empty stage: the window's own overlay draws the palette,
-/// as ⌘K does.
 fn view(s: &App, p: &Pal) -> El {
     if *s.route == Route::Home {
         return rune::col().key("home-stage").w_full().h_full().child(crate::view::home(s, p, [720.0, 0.0], [0.0, 0.0]));

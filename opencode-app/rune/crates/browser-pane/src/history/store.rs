@@ -1,5 +1,3 @@
-//! Persistent SQLite browsing history store (`history.sqlite`) matching upstream
-//! `packages/gui-plugins/src/browser/history/store.ts`.
 
 use std::collections::HashMap;
 use std::fs;
@@ -13,7 +11,6 @@ use super::search::PageIndex;
 
 const FILE_NAME: &str = "history.sqlite";
 const PRUNE_ROOM: usize = 500;
-/// Cap stored pages per host so a single page cannot flood `pushState` URLs and evict real history.
 const MAX_PER_HOST: usize = 500;
 
 fn now_ms() -> i64 {
@@ -23,8 +20,6 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-/// Persistent SQLite history store holding up to [`MAX_PAGES`] web pages with lazy in-memory
-/// frecency indexing and `PRAGMA secure_delete = ON`.
 pub struct HistoryStore {
     conn: Connection,
     path: PathBuf,
@@ -32,7 +27,6 @@ pub struct HistoryStore {
 }
 
 impl HistoryStore {
-    /// Opens or initializes `<directory>/history.sqlite`.
     pub fn open(directory: &Path) -> Result<Self, String> {
         fs::create_dir_all(directory).map_err(|e| format!("create history dir: {e}"))?;
         #[cfg(unix)]
@@ -45,7 +39,6 @@ impl HistoryStore {
         Self::init(conn, path)
     }
 
-    /// Opens an in-memory history database (used by unattended fixture runs).
     pub fn open_in_memory() -> Result<Self, String> {
         let conn = Connection::open_in_memory().map_err(|e| format!("open memory history db: {e}"))?;
         Self::init(conn, PathBuf::new())
@@ -78,7 +71,6 @@ impl HistoryStore {
         &self.path
     }
 
-    /// Loads the in-memory index ahead of the first search and prunes if above [`MAX_PAGES`].
     pub fn prepare(&mut self) {
         if self.index.is_none() {
             let idx = self.ensure_index();
@@ -88,7 +80,6 @@ impl HistoryStore {
         }
     }
 
-    /// Returns how many web pages are currently stored.
     pub fn count(&self) -> usize {
         if let Some(idx) = &self.index {
             return idx.size();
@@ -99,7 +90,6 @@ impl HistoryStore {
             .unwrap_or(0)
     }
 
-    /// Searches stored history for `text`, returning up to `limit` frecency-ranked pages.
     pub fn search(&mut self, text: &str, limit: usize) -> Vec<FoundPage> {
         self.prepare();
         let now = now_ms();
@@ -130,7 +120,6 @@ impl HistoryStore {
         )
     }
 
-    /// Records a visit to `url`. Non-web/preview/credentialed URLs are silently ignored.
     pub fn visit(&mut self, url: &str, title: &str, typed: bool) {
         let Some(key) = page_key(url) else { return };
         let clean_title = page_title(title);
@@ -162,8 +151,6 @@ impl HistoryStore {
         }
     }
 
-    /// Keeps at most [`MAX_PER_HOST`] distinct pages for the host of `key`, pruning the oldest
-    /// entries for that host first so one page cannot evict the user's browsing history.
     fn cap_host(&mut self, key: &str) {
         let host = key.split('/').next().unwrap_or("");
         if host.is_empty() {
@@ -203,7 +190,6 @@ impl HistoryStore {
         }
     }
 
-    /// Updates a stored page's title without incrementing visit counts.
     pub fn retitle(&mut self, url: &str, title: &str) {
         let Some(key) = page_key(url) else { return };
         let next = page_title(title);
@@ -232,8 +218,6 @@ impl HistoryStore {
         }
     }
 
-    /// Merges imported pages from another browser (idempotent: takes `max(visits)`, `max(typed)`,
-    /// `max(visited)`). Returns how many distinct web pages were imported.
     pub fn add(&mut self, pages: &[PageVisit]) -> Result<usize, String> {
         let now = now_ms();
         let mut distinct: HashMap<String, PageVisit> = HashMap::new();
@@ -304,7 +288,6 @@ impl HistoryStore {
         Ok(imported)
     }
 
-    /// One-time migration of legacy `plugin.browser/history` JSON visits into `history.sqlite`.
     pub fn adopt(&mut self, legacy: &[(String, String)]) {
         let done = self
             .conn
@@ -344,7 +327,6 @@ impl HistoryStore {
         }
     }
 
-    /// Removes one page from history (e.g. Shift+Delete in the address bar).
     pub fn remove(&mut self, url: &str) -> bool {
         let Some(key) = page_key(url) else { return false };
         let id = self
@@ -363,7 +345,6 @@ impl HistoryStore {
         false
     }
 
-    /// Deletes every history row and reclaims freed pages (`PRAGMA secure_delete = ON` + `VACUUM`).
     pub fn clear(&mut self) -> Result<(), String> {
         self.conn.execute("DELETE FROM pages", []).map_err(|e| format!("clear history: {e}"))?;
         let _ = self.conn.execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");

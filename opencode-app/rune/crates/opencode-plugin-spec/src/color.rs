@@ -1,4 +1,3 @@
-//! A `Color` value: a semantic token, or a literal `#RRGGBB[AA]` from `ui.hex`.
 
 use std::borrow::Cow;
 
@@ -8,9 +7,7 @@ use crate::SemanticToken;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ColorSpec {
-    /// Follows the theme.
     Token(SemanticToken),
-    /// Straight-alpha RGBA.
     Rgba([u8; 4]),
 }
 
@@ -21,7 +18,6 @@ impl Default for ColorSpec {
 }
 
 impl ColorSpec {
-    /// A token name, or `#RGB`, `#RGBA`, `#RRGGBB` or `#RRGGBBAA`.
     pub fn parse(s: &str) -> Option<Self> {
         let Some(hex) = s.strip_prefix('#') else {
             return SemanticToken::parse(s).map(ColorSpec::Token);

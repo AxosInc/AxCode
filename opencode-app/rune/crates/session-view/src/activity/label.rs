@@ -1,8 +1,3 @@
-//! A group's label, named by what the agent did (`context-group.tsx`'s `activityLabel` and
-//! `workEvents`): its main mode, then what its other calls did. "Edited 2 files · 3 reads,
-//! 1 command", "Explored 4 files, 2 searches", "Started 1 shell · finished 1 shell". Subagents
-//! never count: each is a row of its own (anomalyco/opencode#64017). Every count comes from the
-//! steps' parts, never from the rows drawn (`timeline/facts.ts`' `summarize`, #65012).
 
 use std::collections::{HashMap, HashSet};
 
@@ -10,11 +5,6 @@ use super::events::{self, Event, Kind, Verb};
 use super::rules::{self, Layout, Mode};
 use crate::turns::Step;
 
-/// The label's words: the verb in muted ink, optional namespace chips, what it touched in base
-/// ink, and the rest (plus optional `used <chips>`) after a dot (`activity-label.ts`, `opencode#67341`).
-/// One semantically stable clause in an activity label (e.g. `read`, `search`, `command`,
-/// `edit`), keeping its node identity across mode promotions (`Explored -> Ran -> Edited`) so
-/// surviving clauses glide horizontally instead of tearing down and remounting the whole row.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Clause {
     pub id: String,
@@ -22,9 +12,6 @@ pub struct Clause {
     pub text: String,
 }
 
-/// One self-verbed train car (`Edited a.rs, b.rs`, `Ran 2 commands`, `Read 2 files, 1 search`).
-/// Every car keeps its own verb and never renames its clauses when a higher-priority car inserts
-/// in front of it, so surviving cars glide smoothly right as 100% rigid blocks.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Car {
     pub id: String,
@@ -43,12 +30,10 @@ pub struct Activity {
     pub other_clauses: Vec<Clause>,
     pub other_chips: Vec<String>,
     pub other_chips_verb: Option<String>,
-    /// Priority-ordered self-verbed train cars (`Edit -> Run -> Tool -> Explore -> Shells`).
     pub cars: Vec<Car>,
 }
 
 impl Activity {
-    /// The whole label, as its button names it.
     pub fn text(&self) -> String {
         let mut head_parts: Vec<&str> = Vec::new();
         if !self.verb.is_empty() { head_parts.push(&self.verb); }
@@ -68,8 +53,6 @@ impl Activity {
     }
 }
 
-/// The event a step is, where it is one: a subagent or background shell call, or a notice of
-/// one reporting back.
 pub fn step_event(st: &Step) -> Option<Event> {
     if let Some(t) = st.tool_ref() {
         return (rules::rule(t.name, t.input).layout == Layout::Event)
@@ -82,8 +65,6 @@ pub fn step_event(st: &Step) -> Option<Event> {
     }
 }
 
-/// What each background shell in a group did (`workEvents`): one that reports back in the group
-/// that started it counts once, as how it ended.
 pub fn work_events(steps: &[Step]) -> Vec<Event> {
     let launch = |st: &Step| st.tool_ref().and_then(|_| step_event(st));
     let launched: HashSet<(Kind, String)> = steps.iter().filter_map(launch).filter_map(|e| events::work_key(&e).map(|(k, id)| (k, id.to_owned()))).collect();
@@ -103,12 +84,8 @@ pub fn work_events(steps: &[Step]) -> Vec<Event> {
     }).collect()
 }
 
-/// The most consequential work names a group: changing files over running commands, and both
-/// over reading (`modePriority`).
 const PRIORITY: [Mode; 4] = [Mode::Edit, Mode::Run, Mode::Tool, Mode::Explore];
 
-/// Single-pass counts gathered across a group's direct calls and (under `full_codemode`) every
-/// nested `execute` call, avoiding O(N²) read deduplication and intermediate call vectors.
 #[derive(Default)]
 struct Counts<'s> {
     has_edit: bool,
@@ -201,10 +178,6 @@ impl<'s> Counts<'s> {
         }
     }
 
-    /// Expands an `execute` script's `metadata.toolCalls` directly into `self`
-    /// (`stepFacts`, `packages/session-ui/src/timeline/facts.ts:307-350`, `opencode#66650`):
-    /// `Bun.write` -> `edit`, `Bun.file` -> `read`, other `Bun` calls count nothing, and
-    /// Code Mode's shell has no background. Returns true if at least one nested call was counted.
     fn record_script_calls(&mut self, metadata: &'s serde_json::Value) -> bool {
         static EMPTY: serde_json::Value = serde_json::Value::Null;
         let Some(calls) = metadata["toolCalls"].as_array() else { return false };
@@ -225,7 +198,6 @@ impl<'s> Counts<'s> {
             } else {
                 tool
             };
-            // Code Mode's shell has no background (`facts.ts:343`), so evaluate rules with empty input.
             let rule = rules::rule(mapped, &EMPTY);
             self.record(mapped, input, &EMPTY, rule, true, true);
             any = true;
@@ -243,20 +215,15 @@ impl<'s> Counts<'s> {
     }
 }
 
-/// A group's activity label, or `None` for one with neither calls nor work that runs on.
 pub fn activity<'s>(steps: &[Step<'s>]) -> Option<Activity> {
     activity_with(steps, false)
 }
 
-/// Like [`activity`]; with `script_steps` (`full_codemode`, `opencode#66650`), a script counts
-/// as the calls it made rather than as itself, and an edit step leads only once its files have
-/// landed (`activity-label.ts:53-59`).
 pub fn activity_with<'s>(steps: &[Step<'s>], script_steps: bool) -> Option<Activity> {
     let work = work_events(steps);
     activity_with_work(steps, &work, script_steps)
 }
 
-/// Like [`activity_with`], reusing precomputed `work_events(steps)`.
 pub fn activity_with_work<'s>(steps: &[Step<'s>], work: &[Event], script_steps: bool) -> Option<Activity> {
     use opencode_i18n::{plural, t};
     let mut counts = Counts::default();
@@ -272,9 +239,6 @@ pub fn activity_with_work<'s>(steps: &[Step<'s>], work: &[Event], script_steps: 
             if counts.record_script_calls(t.metadata) {
                 non_fallback_calls = true;
             } else {
-                // A stepless script counts as itself only when nothing else in its group counts,
-                // other than its own script file changes (`withoutFallbacks`,
-                // `packages/session-ui/src/timeline/facts.ts:313-323`, `opencode#67428`).
                 fallback_scripts.push(t.id);
             }
             continue;
@@ -284,8 +248,6 @@ pub fn activity_with_work<'s>(steps: &[Step<'s>], work: &[Event], script_steps: 
     }
     let (buckets, _) = events::summarize_shells(work);
     let launched: Vec<String> = buckets.iter().map(|b| events::launch_count(b.verb, b.count)).collect();
-    // The files a script changed count as files where they are placed in the group, after direct
-    // edits (`activityFacts`), and name the group as edits do.
     let mut other_script_files = false;
     for st in steps {
         if let &Step::Change { script, file, .. } = st
@@ -301,8 +263,6 @@ pub fn activity_with_work<'s>(steps: &[Step<'s>], work: &[Event], script_steps: 
         counts.has_run = true;
         counts.runs += fallback_scripts.len();
     }
-    // Counting a script's steps, an edit step leads only once its files have landed
-    // (`packages/session-ui/src/timeline-next/tools/activity-label.ts:53-59`).
     let Some(mode) = PRIORITY.into_iter().find(|&m| {
         if m == Mode::Edit && script_steps {
             !counts.files.is_empty()
@@ -343,7 +303,6 @@ pub fn activity_with_work<'s>(steps: &[Step<'s>], work: &[Event], script_steps: 
         });
     };
     let files = &counts.files;
-    // Reads count as files where exploring names the group, and as reads beside other work.
     let explore = |main: bool| -> Vec<Clause> {
         let mut out = Vec::new();
         let mut add = |id: &str, n: usize, s: String| {
@@ -359,7 +318,6 @@ pub fn activity_with_work<'s>(steps: &[Step<'s>], work: &[Event], script_steps: 
         add("skill", counts.skills, plural!("ui.timeline.activity.skills", counts.skills));
         out
     };
-    // Commands are counted, never quoted: a command can be any length.
     let commands: Vec<Clause> = (counts.runs > 0)
         .then(|| Clause { id: "command".to_owned(), count: Some(counts.runs), text: plural!("ui.timeline.activity.commands", counts.runs) })
         .into_iter()
@@ -421,9 +379,6 @@ pub fn activity_with_work<'s>(steps: &[Step<'s>], work: &[Event], script_steps: 
     let chips = if mode == Mode::Tool { counts.direct_namespaces.clone() } else { Vec::new() };
     let other_chips = if mode != Mode::Tool { counts.direct_namespaces } else { Vec::new() };
     let other_chips_verb = (!other_chips.is_empty()).then(|| t!("ui.timeline.activity.usedOther").to_owned());
-    // Build self-verbed priority-ordered train cars: Edit -> Run -> Tool -> Explore -> Shells.
-    // Crucially, Explore keeps "Read 2 files, 1 search" (or "Explored 1 search" when 0 reads)
-    // untouched when Ran or Edited promotes in front — zero renames, zero verb swaps!
     let mut cars: Vec<Car> = Vec::new();
     if !files.is_empty() {
         let clauses = if files.len() <= 2 {

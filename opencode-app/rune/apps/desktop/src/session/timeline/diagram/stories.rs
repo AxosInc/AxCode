@@ -1,9 +1,3 @@
-//! A reply with a sequence diagram too wide for the column, for the storybook, the fixture and
-//! the motion gate.
-//!
-//! `--scene diagram-wide` puts it in the fixture session. The story (Timeline › Diagram full
-//! size) adds it again on R; O opens it, Z pinches in, P pans, 0 fits it, C closes, and A plays
-//! the lot.
 
 use opencode_kit::model::Message;
 use rune::{Key, KeyEvent, Mods, Play};
@@ -14,7 +8,6 @@ use crate::stories::{Story, Trigger, replay, sid};
 
 pub const ASK: &str = "Walk me through a checkout request, end to end.";
 
-/// Seven lanes with long names: far wider than the column.
 pub const WIDE: &str = "sequenceDiagram
   autonumber
   participant B as Browser on a laptop
@@ -44,7 +37,6 @@ pub fn reply() -> String {
 const ASK_ID: &str = "msg_zzwide0";
 const REPLY_ID: &str = "msg_zzwide1";
 
-/// Adds the question and the finished reply to the open session.
 pub fn add(s: &mut App) {
     s.finish_stream();
     let id = sid(s);
@@ -67,7 +59,6 @@ fn open(s: &mut App, tx: &mut Play<App>) {
     super::open_source(s, WIDE, tx);
 }
 
-/// A pinch in about the window's middle, as the fingers report it: small steps for half a second.
 fn pinch(_: &mut App, tx: &mut Play<App>) {
     for i in 0..30 {
         tx.after(i as f64 / 60.0, |s, tx| {
@@ -78,7 +69,6 @@ fn pinch(_: &mut App, tx: &mut Play<App>) {
     }
 }
 
-/// Two fingers dragging the diagram left and up for half a second.
 fn pan(_: &mut App, tx: &mut Play<App>) {
     for i in 0..30 {
         tx.after(i as f64 / 60.0, |s, tx| {
@@ -101,7 +91,6 @@ fn close(_: &mut App, tx: &mut Play<App>) {
     press(tx, Key::Escape);
 }
 
-/// Open, pinch in, pan, fit, close, with time to see each.
 fn all(s: &mut App, tx: &mut Play<App>) {
     again(s, tx);
     tx.after(0.8, open);

@@ -1,4 +1,3 @@
-//! Global idle desktop capture LRU cap across `experimental.browser` v4 sessions (Phase 3b).
 
 use std::collections::BTreeMap;
 
@@ -6,14 +5,8 @@ use opencode_kit::servers::ServerKey;
 
 use super::SessionAttachment;
 
-/// Maximum combined desktop-owned capture bytes across all sessions before oldest idle-session
-/// captures are evicted (64 MiB). Active-family and busy sessions are never evicted.
 pub(in super::super) const MAX_GLOBAL_IDLE_CAPTURE_BYTES: usize = 64 * 1024 * 1024;
 
-/// Enforces [`MAX_GLOBAL_IDLE_CAPTURE_BYTES`] across all sessions by evicting the oldest
-/// captures from idle sessions (sorted by oldest `last_activity`). Never evicts from any
-/// protected session (active routed family or busy session/subtree) or any session with
-/// active commands or recordings.
 pub(in super::super) fn prune_idle_captures(
     sessions: &mut BTreeMap<(ServerKey, String), SessionAttachment>,
     mut is_protected: impl FnMut(&str) -> bool,

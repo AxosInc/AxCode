@@ -1,7 +1,3 @@
-//! The connect dialog's effects against the server (Desktop's `providers/connect/controller.ts`):
-//! each request runs as a [`ConnectJob`] and its answer comes back as a [`ConnectReply`] applied
-//! via [`apply_reply`]. A window that can't write answers a write with the read-only message
-//! instead.
 
 use std::time::Duration;
 
@@ -17,22 +13,15 @@ use crate::machine::{Catalog, Effect as SignIn, Event as Answer, Outcome, Signin
 use crate::picker_reads::{self, PickerList, PickerRead};
 use crate::ConnectHost;
 
-/// How long the Console's workspace providers may take to show after a sign-in.
 const CONSOLE_SETTLE_TRIES: u32 = 20;
 
-/// A background server request, timer, or next-poll deferred reply scheduled by the host.
 #[derive(Clone, Debug)]
 pub enum ConnectJob {
-    /// Run `request` against the live [`Server`] after `delay` (`Duration::ZERO` for immediate),
-    /// then deliver the resulting [`ConnectReply`] via [`apply_reply`].
     Server { delay: Duration, request: ConnectRequest },
-    /// Wait `delay` (without hitting the server) and deliver `reply` via [`apply_reply`].
     Timer { delay: Duration, reply: ConnectReply },
-    /// Deliver `reply` on the next UI poll (e.g. a read-only write refusal or browser-open ack).
     Defer { reply: ConnectReply },
 }
 
-/// Off-thread server work executed by [`execute_request`].
 #[derive(Clone, Debug)]
 pub enum ConnectRequest {
     SyncCatalogs {
@@ -115,7 +104,6 @@ pub enum ConnectRequest {
     },
 }
 
-/// Result of a [`ConnectRequest`] or timer, applied on the UI thread by [`apply_reply`].
 #[derive(Clone, Debug)]
 pub enum ConnectReply {
     CatalogsSynced {
@@ -173,7 +161,6 @@ pub(crate) fn read_only() -> String {
     opencode_i18n::t!("rune.jobs.readOnly").to_owned()
 }
 
-/// Executes a [`ConnectRequest`] off the UI thread against the live [`Server`].
 pub fn execute_request(srv: &Server, request: ConnectRequest) -> ConnectReply {
     match request {
         ConnectRequest::SyncCatalogs { dir, after } => {
@@ -184,7 +171,6 @@ pub fn execute_request(srv: &Server, request: ConnectRequest) -> ConnectReply {
         ConnectRequest::LoadIntegration { session, provider, dir, attempt } => {
             let catalog = match srv.integration(&provider, dir.as_deref()) {
                 Ok(i) => Catalog { methods: i.connect_methods(), integration: Some(i) },
-                // One the server can't describe can still take an API key.
                 Err(_) => Catalog { integration: None, methods: vec![key_method()] },
             };
             ConnectReply::DialogResult {
@@ -201,10 +187,6 @@ pub fn execute_request(srv: &Server, request: ConnectRequest) -> ConnectReply {
                 MethodKind::External => srv.connect_external(&provider, dir.as_deref(), &method_id, answer.as_ref()).map(|()| Answer::ExternalSaved { attempt }),
                 _ => srv.oauth_connect(&provider, dir.as_deref(), &method_id, answer.as_ref()).map(|mut auth| {
                     if console {
-                        // The Console names the desktop app, and its return link would focus the window
-                        // that started the sign-in. That link is on OpenCode Desktop's scheme
-                        // (`opencode://console/authorized?window=`), which Rune doesn't take, so it opens
-                        // OpenCode Desktop if installed; the sign-in itself completes either way.
                         let ret = if window_id.is_empty() { String::new() } else { format!("&return_window={}", encode_query(&window_id)) };
                         let join = if auth.url.contains('?') { '&' } else { '?' };
                         auth.url = format!("{}{join}client_id=opencode-desktop{ret}", auth.url);
@@ -270,7 +252,6 @@ pub fn execute_request(srv: &Server, request: ConnectRequest) -> ConnectReply {
     }
 }
 
-/// Applies a completed [`ConnectReply`] back onto `host` on the UI thread.
 pub fn apply_reply(host: &mut dyn ConnectHost, reply: ConnectReply, tx: &mut Tx) {
     match reply {
         ConnectReply::CatalogsSynced { dir, read, after } => {
@@ -417,7 +398,6 @@ pub(crate) fn run_effect(host: &mut dyn ConnectHost, effect: Effect, scope: Opti
     }
 }
 
-/// Activates a stored credential outside an open Connect dialog (`opencode#66848`).
 pub(crate) fn activate_account(host: &mut dyn ConnectHost, provider_name: &str, account_id: &str, account_label: &str) {
     let provider_name = provider_name.to_owned();
     let account_label = account_label.to_owned();
@@ -552,8 +532,6 @@ fn run_sign_in(host: &mut dyn ConnectHost, session: u32, provider: String, effec
     }
 }
 
-/// Reads the catalogs after a sign-in. The Console's workspace providers can land after its
-/// grant, so its refresh (`tries`) reads again until they show or the tries run out.
 fn refresh_connection(host: &mut dyn ConnectHost, dir: Option<String>, provider: String, session: u32, attempt: u32, tries: Option<u32>) {
     catalog::sync_catalogs_with(
         host,
@@ -603,8 +581,6 @@ fn finish_refresh_connection(
     );
 }
 
-/// Recommended default model + variant applied right after signing in to a provider
-/// (`signInDefaults`, `packages/app/src/providers/connect/controller.ts:33,113-126`, `opencode#67447`).
 const SIGN_IN_DEFAULTS: &[(&str, &str, &str)] = &[("google-ai-plan", "gemini-4-hydrogen", "high")];
 
 fn sign_in_model(host: &dyn ConnectHost, provider: &str) -> Option<crate::dialog::ModelChoice> {
@@ -617,9 +593,6 @@ fn sign_in_model(host: &dyn ConnectHost, provider: &str) -> Option<crate::dialog
     Some(crate::dialog::ModelChoice { key: model.key, variant })
 }
 
-/// A signed-in Console workspace lists its own providers beside the free `opencode` one, or names
-/// the `opencode` one for itself (`<workspace> / OpenCode`) when it adds none (`consoleCatalogLoaded`
-/// in `packages/app/src/providers/catalog/console.ts`).
 fn console_loaded(host: &dyn ConnectHost) -> bool {
     catalog::provider_infos(host, crate::connect_dir(host)).unwrap_or_default().iter().any(|p| {
         p.integration.as_deref() == Some(CONSOLE)
@@ -661,7 +634,6 @@ fn key_method() -> Method {
     }
 }
 
-/// Percent-encodes a query parameter's value.
 fn encode_query(s: &str) -> String {
     s.bytes()
         .map(|b| match b {
@@ -671,7 +643,6 @@ fn encode_query(s: &str) -> String {
         .collect()
 }
 
-/// One status read of a browser sign-in or a command, in the words the dialog shows.
 fn poll(srv: &Server, provider: &str, dir: Option<&str>, signin: &Signin, console: bool) -> Outcome {
     if let Signin::Command { attempt, .. } = signin {
         return match srv.command_status(provider, attempt, dir) {

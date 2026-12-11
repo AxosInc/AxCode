@@ -1,5 +1,3 @@
-//! How a subagent call's row in the timeline is going: its latest steps, how long it has run,
-//! and how it ended (`session_view::subagent_card` draws it).
 
 pub mod calls;
 
@@ -12,28 +10,19 @@ use serde_json::Value;
 
 pub use session_view::subagent_card::{Run, State};
 
-/// Steps a row shows, newest last.
 const KEEP: usize = 3;
-/// Steps a session's log keeps, so a steered call's newest card still finds its own.
 const LOG: usize = 64;
-/// Ends a subagent's log keeps.
 const ENDS: usize = 16;
 
-/// Object-safe host boundary for live subagent row tracking, steered-call windowing, and
-/// shared whole-second run-clock ticking.
 pub trait AgentRowsHost: opencode_kernel::AppEnv {
     fn agent_rows(&self) -> &Live;
     fn agent_rows_mut(&mut self) -> &mut Live;
 
-    /// Metadata for session `id`, if loaded.
     fn session_info(&self, id: &str) -> Option<&SessionInfo>;
-    /// Loaded transcript for session `id`, if any.
     fn transcript(&self, id: &str) -> Option<&Transcript>;
-    /// Set of currently running session IDs.
     fn running_sessions(&self) -> &HashSet<String>;
 }
 
-/// How a live-observed subagent execution ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum RunOutcome {
     Succeeded,
@@ -53,8 +42,6 @@ impl RunOutcome {
     }
 }
 
-/// Live-observed execution state of a subagent session (absence means no live run observed or
-/// its end record expired). Running and ended are mutually exclusive in one map.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum LiveRun {
     Running { started_at: i64 },
@@ -67,35 +54,25 @@ enum LiveEvent {
     PruneExpired { now_ms: i64 },
 }
 
-/// What the event stream says about subagents beyond running or not.
 #[derive(Default)]
 pub struct Live {
-    /// Each session's latest steps, kept across its runs so each call's card finds its own.
     steps: HashMap<String, Log>,
-    /// When each subagent's latest run started while we watched; kept after it ends for step windows.
     began: HashMap<String, i64>,
-    /// Each subagent's current live execution state (running or recently ended).
     runs: HashMap<String, LiveRun>,
-    /// When each subagent's runs ended while we watched, and whether they failed, oldest first.
     pub(crate) ends: HashMap<String, Vec<(i64, bool)>>,
-    /// When each subagent call began, by its tool part, for calls made while we watched.
     pub called: HashMap<String, i64>,
-    /// The last poll's clock, to tell when a second has passed.
     polled: i64,
 }
 
 impl Live {
-    /// Records when subagent tool call `id` began (also used by steered-subagent stories).
     pub fn record_call(&mut self, id: String, at_ms: i64) {
         self.called.insert(id, at_ms);
     }
 
-    /// When subagent tool call `id` began, if observed live.
     pub fn call_started_at(&self, id: &str) -> Option<i64> {
         self.called.get(id).copied()
     }
 
-    /// When subagent session `id`'s current live run started, if observed live.
     pub fn started_at(&self, id: &str) -> Option<i64> {
         match self.runs.get(id) {
             Some(LiveRun::Running { started_at }) => Some(*started_at),
@@ -146,22 +123,18 @@ impl Live {
         }
     }
 
-    /// Drops `child`'s step log so its row reads steps from a freshly loaded transcript.
     pub fn forget_steps(&mut self, child: &str) {
         self.steps.remove(child);
     }
 }
 
-/// One session's latest steps and when each came, newest last, and the steps it let go of.
 #[derive(Default)]
 struct Log {
     list: Vec<(i64, String)>,
     dropped: usize,
-    /// When the newest step it let go of came.
     dropped_at: i64,
 }
 
-/// "Read backoff.ts", "Grep reconnect", "Shell bun test": a tool call as a one-line step.
 pub fn step_of(name: &str, input: &Value) -> String {
     let get = |k: &str| input[k].as_str().map(str::to_owned);
     let target = match name {
@@ -184,7 +157,6 @@ fn first_line(text: &str) -> Option<String> {
     text.lines().map(str::trim).find(|l| !l.is_empty()).map(|l| l.trim_start_matches(['#', '*', '-', ' ']).to_owned())
 }
 
-/// Keeps [`Live`] up to date from one event; true when what it shows changed.
 pub fn note_agent(host: &mut dyn AgentRowsHost, ty: &str, data: &Value, sid: &str) -> bool {
     let now_ms = host.now_ms();
     if ty == "session.tool.called"
@@ -194,7 +166,6 @@ pub fn note_agent(host: &mut dyn AgentRowsHost, ty: &str, data: &Value, sid: &st
     {
         host.agent_rows_mut().called.insert(id.to_owned(), now_ms);
     }
-    // A session we don't know yet may be a subagent that started while the link was down.
     if sid.is_empty() || host.session_info(sid).is_some_and(|i| i.parent.is_none()) {
         return false;
     }
@@ -216,7 +187,6 @@ pub fn note_agent(host: &mut dyn AgentRowsHost, ty: &str, data: &Value, sid: &st
         _ => return false,
     };
     let began = host.agent_rows().began.get(sid).copied().unwrap_or(i64::MIN);
-    // The same step again, in the same run.
     if host.agent_rows().steps.get(sid).and_then(|log| log.list.last()).is_some_and(|l| l.1 == step && l.0 >= began) {
         return false;
     }
@@ -230,15 +200,12 @@ pub fn note_agent(host: &mut dyn AgentRowsHost, ty: &str, data: &Value, sid: &st
     true
 }
 
-/// Drops `child`'s step log, so its row reads its steps from a freshly loaded page.
 pub fn forget_agent_steps(host: &mut dyn AgentRowsHost, child: &str) {
     if host.agent_rows().steps.contains_key(child) {
         host.agent_rows_mut().steps.remove(child);
     }
 }
 
-/// How call `call` in `parent`, which started `child` or sent it more work, is going: only
-/// its own share of the child's work when other calls name the same child (`calls.rs`).
 pub fn agent_run(host: &dyn AgentRowsHost, parent: &str, call: &str, child: Option<&str>, status: &ToolStatus) -> Run {
     let window = child.and_then(|c| calls::window(host, parent, call, c));
     if let (Some(c), Some(w)) = (child, &window)
@@ -250,14 +217,12 @@ pub fn agent_run(host: &dyn AgentRowsHost, parent: &str, call: &str, child: Opti
     let info = child.and_then(|c| host.session_info(c));
     let running = *status == ToolStatus::Running || child.is_some_and(|c| subtree_running(host, c));
     let ended = child.and_then(|c| host.agent_rows().ended_run(c)).filter(|_| !running);
-    // A call to an agent that had finished, before its new run starts.
     let waking = ended.is_some_and(|(at, _)| from.is_some_and(|f| at < f));
     let (running, ended) = (running || waking, ended.filter(|_| !waking));
     let failed = *status == ToolStatus::Error
         || ended.is_some_and(|(_, o)| o.is_failed())
         || info.and_then(|i| i.outcome.as_deref()) == Some("failed");
     let state = if running { State::Running } else if failed { State::Failed } else { State::Done };
-    // Its steps start with its own call or the child's latest run, whichever came later.
     let began = child.and_then(|c| host.agent_rows().began.get(c).copied());
     let since = from.max(began);
     let (steps, taken) = match child.and_then(|c| steps_in(host, c, since, None)).filter(|s| !s.0.is_empty()) {
@@ -280,10 +245,6 @@ pub fn agent_run(host: &dyn AgentRowsHost, parent: &str, call: &str, child: Opti
     Run { state, steps, taken, ms, result, error }
 }
 
-/// When `child`'s current run started, as Desktop dates it (`session/requests/background.ts`):
-/// the latest call to it (`call`, when it began running), else the child's creation. A long
-/// lived child that a newer call or message woke again started no earlier than it last went
-/// idle, and a start we saw live is exact.
 pub fn run_started(host: &dyn AgentRowsHost, child: &str, call: Option<i64>) -> i64 {
     let info = host.session_info(child);
     let created = info.map_or(0, |i| i.created);
@@ -292,18 +253,12 @@ pub fn run_started(host: &dyn AgentRowsHost, child: &str, call: Option<i64>) -> 
     created.max(idle).max(call.unwrap_or(0)).max(seen)
 }
 
-/// The clock running times count to: the host clock's last whole second. Every row, the
-/// subagent bar and the capsule's list tick together, exactly a second apart, whenever
-/// each run started.
 pub fn run_clock(host: &dyn AgentRowsHost) -> i64 {
     host.now_ms().div_euclid(1000) * 1000
 }
 
-/// Wakes the host once on each whole second of [`run_clock`] while the page shows a running
-/// time; true when one just passed.
 pub fn poll(host: &mut dyn AgentRowsHost, tx: &mut Tx) -> bool {
     let (now, last) = (host.now_ms(), host.agent_rows().polled);
-    // Only the second matters (below): the rows are written once a second, not every poll.
     if now.div_euclid(1000) != last.div_euclid(1000) {
         host.agent_rows_mut().polled = now;
     }
@@ -319,13 +274,9 @@ pub fn poll(host: &mut dyn AgentRowsHost, tx: &mut Tx) -> bool {
     second != last.div_euclid(1000)
 }
 
-/// `child`'s latest steps between `from` and `to` (either open), newest last, and how many
-/// came before them; None when we saw none.
 pub(crate) fn steps_in(host: &dyn AgentRowsHost, child: &str, from: Option<i64>, to: Option<i64>) -> Option<(Vec<String>, usize)> {
     let log = host.agent_rows().steps.get(child)?;
     let mine: Vec<&String> = log.list.iter().filter(|s| from.is_none_or(|f| s.0 >= f) && to.is_none_or(|t| s.0 < t)).map(|s| &s.1).collect();
-    // Steps the log let go of came before every step it kept: count them when the window
-    // reaches back past the newest of them.
     let dropped = if log.dropped > 0 && from.is_none_or(|f| f <= log.dropped_at) { log.dropped } else { 0 };
     let count = mine.len() + if mine.is_empty() { 0 } else { dropped };
     let shown: Vec<String> = mine[mine.len().saturating_sub(KEEP)..].iter().map(|s| (*s).clone()).collect();
@@ -333,7 +284,6 @@ pub(crate) fn steps_in(host: &dyn AgentRowsHost, child: &str, from: Option<i64>,
     Some((shown, count - n))
 }
 
-/// The child's last tool call since `from`.
 fn last_tool(host: &dyn AgentRowsHost, child: &str, from: Option<i64>) -> Option<String> {
     steps_of(host, child, from, None).find_map(|a| {
         a.parts.iter().rev().find_map(|p| match p {
@@ -343,7 +293,6 @@ fn last_tool(host: &dyn AgentRowsHost, child: &str, from: Option<i64>) -> Option
     })
 }
 
-/// The first line of the child's last answer between `from` and `to`.
 pub(crate) fn answer(host: &dyn AgentRowsHost, child: &str, from: Option<i64>, to: Option<i64>) -> Option<String> {
     steps_of(host, child, from, to).find_map(|a| {
         a.parts.iter().rev().find_map(|p| match p {
@@ -353,8 +302,6 @@ pub(crate) fn answer(host: &dyn AgentRowsHost, child: &str, from: Option<i64>, t
     })
 }
 
-/// The child's steps that began between `from` and `to`, newest first: all of them when
-/// both are open.
 pub(crate) fn steps_of<'a>(host: &'a dyn AgentRowsHost, child: &str, from: Option<i64>, to: Option<i64>) -> impl Iterator<Item = &'a Assistant> {
     let open = from.is_none() && to.is_none();
     let messages = host.transcript(child).map_or(&[][..], |t| &t.messages[..]);
@@ -364,22 +311,18 @@ pub(crate) fn steps_of<'a>(host: &'a dyn AgentRowsHost, child: &str, from: Optio
     })
 }
 
-/// `id` and its loaded parents, up to 32 steps.
 fn ancestors<'a>(host: &'a dyn AgentRowsHost, id: &'a str) -> impl Iterator<Item = &'a str> {
     std::iter::successors(Some(id), move |cur| host.session_info(cur)?.parent.as_deref()).take(33)
 }
 
-/// Whether `id` is `ancestor` or a session below it (up to 32 steps).
 fn descends(host: &dyn AgentRowsHost, id: &str, ancestor: &str) -> bool {
     ancestors(host, id).take(32).any(|cur| cur == ancestor)
 }
 
-/// Whether `id` or anything below it is running.
 fn subtree_running(host: &dyn AgentRowsHost, id: &str) -> bool {
     host.running_sessions().iter().any(|r| descends(host, r, id))
 }
 
-/// Whether the open page shows a running time: a subagent at or below it runs.
 fn run_times_shown(host: &dyn AgentRowsHost) -> bool {
     let Some(id) = host.active_session_id() else { return false };
     host.running_sessions().iter().any(|r| descends(host, r, id) && host.session_info(r).is_some_and(|i| i.parent.is_some()))

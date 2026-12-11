@@ -1,9 +1,3 @@
-//! Host modal helper dialogs for `Dialog:{Confirm,Alert,Prompt,Select}Async` (contract 1.14),
-//! matching official Desktop's `ctx.dialogs.{confirm,alert,prompt,select}`.
-//!
-//! State lives in an explicit state machine (`PromptDialogState`) stored inside an
-//! `opencode_kernel::Slot` registered by `PluginHostFeature` so `struct App` gains zero fields,
-//! and renders through `opencode_ui::widgets::sized_modal` with `DialogSize::Normal`.
 
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -29,12 +23,10 @@ const GROUP_LABEL: TextStyle = TextStyle::new(11.0, 530.0).lh(14.0).tracking(0.0
 
 pub(crate) static PROMPT_DIALOG: opencode_kernel::Slot<PromptDialogSlot> = opencode_kernel::Slot::new();
 
-/// Whether a host prompt/confirm/alert/select dialog is currently open.
 pub fn is_open(app: &App) -> bool {
     !matches!(app.kernel.slots.get(&PROMPT_DIALOG).state, PromptDialogState::Closed)
 }
 
-/// One option in `Dialog:SelectAsync`.
 #[derive(Clone, Debug)]
 pub struct SelectOption {
     pub value: String,
@@ -43,7 +35,6 @@ pub struct SelectOption {
     pub group: Option<String>,
 }
 
-/// Request queued by `Dialog:{Confirm,Alert,Prompt,Select}Async`.
 pub enum PromptDialogRequest {
     Confirm {
         plugin: Rc<str>,
@@ -100,7 +91,6 @@ impl PromptDialogRequest {
         }
     }
 
-    /// Resolves this request with its cancelled/dismissed value without opening a modal.
     pub fn cancel(self) {
         let (done, value) = self.cancel_resolution();
         done.complete(value);
@@ -135,7 +125,6 @@ impl PromptDialogRequest {
     }
 }
 
-/// The currently visible modal dialog payload.
 pub enum ActivePromptDialog {
     Confirm {
         plugin: Rc<str>,
@@ -240,8 +229,6 @@ impl ActivePromptDialog {
     }
 }
 
-/// Explicit state machine for host prompt/confirm/alert/select modals.
-/// `queue` and `return_focus` exist only while `Open`, so `Closed` can never hold queued dialogs.
 #[derive(Default)]
 pub enum PromptDialogState {
     #[default]
@@ -256,7 +243,6 @@ pub enum PromptDialogState {
 #[derive(Default)]
 pub struct PromptDialogSlot {
     pub state: PromptDialogState,
-    /// Scratch field returned by `TextInput::on_edit` only if a late input event arrives after close.
     scratch: TextEdit,
 }
 
@@ -288,7 +274,6 @@ pub enum PromptDialogEffect {
     OverlayClosed,
 }
 
-/// Pure transition function for `PromptDialogState`.
 pub fn step(state: &mut PromptDialogState, event: PromptDialogEvent) -> Vec<PromptDialogEffect> {
     let mut effects = Vec::new();
     match event {
@@ -396,7 +381,6 @@ fn advance_or_close(
     }
 }
 
-/// Opens (or queues) a host prompt/confirm/alert/select dialog.
 pub fn open(app: &mut App, req: PromptDialogRequest, tx: &mut Tx) {
     crate::plugin_host::requests::close_popover(app, tx);
     let return_focus = tx.focused().map(str::to_owned);
@@ -404,13 +388,11 @@ pub fn open(app: &mut App, req: PromptDialogRequest, tx: &mut Tx) {
     run_effects(app, effects, Some(tx));
 }
 
-/// Dismisses the active host prompt dialog (Escape / backdrop / cancel).
 pub fn dismiss(app: &mut App, tx: &mut Tx) {
     let effects = step(&mut app.kernel.slots.get_mut(&PROMPT_DIALOG).state, PromptDialogEvent::Cancel);
     run_effects(app, effects, Some(tx));
 }
 
-/// Cancels any open or queued prompt dialogs owned by `plugin` (plugin stop, reload, or disable).
 pub fn cancel_plugin(app: &mut App, plugin: &Rc<str>, tx: Option<&mut Tx>) {
     let effects = step(&mut app.kernel.slots.get_mut(&PROMPT_DIALOG).state, PromptDialogEvent::PluginStopped(plugin.clone()));
     run_effects(app, effects, tx);
@@ -434,8 +416,6 @@ fn run_effects(app: &mut App, effects: Vec<PromptDialogEffect>, mut tx: Option<&
                 changed = true;
             }
             PromptDialogEffect::OverlayContinued { return_focus, focus_key } => {
-                // `OverlayEvent::Escape` pops `OVERLAY_ID` before invoking `dismiss`, so re-push
-                // it when a queued dialog immediately takes over.
                 if !app.kernel.overlays.contains(OVERLAY_ID) {
                     opencode_kernel::AppOverlays::on_overlay_opened(app, OVERLAY_ID, return_focus);
                 }
@@ -470,7 +450,6 @@ fn step_tx(app: &mut App, event: PromptDialogEvent, tx: &mut Tx) {
     run_effects(app, effects, Some(tx));
 }
 
-/// Key handler registered with `OverlayDispatcher`.
 pub fn key(app: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let PromptDialogState::Open { active, .. } = &app.kernel.slots.get(&PROMPT_DIALOG).state else {
         return false;
@@ -525,7 +504,6 @@ pub fn key(app: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
 }
 
-/// Renders the active host prompt dialog using `DialogSize::Normal`.
 pub fn view(s: &App, p: &Pal, cx: &Cx<App>) -> Vec<El> {
     let PromptDialogState::Open { active, .. } = &s.kernel.slots.get(&PROMPT_DIALOG).state else {
         return Vec::new();

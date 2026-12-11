@@ -1,6 +1,3 @@
-//! The `Timeline` window-half service: ordered session turn summaries, active visible message
-//! anchor tracking, and programmatic scroll-to-message navigation with cross-session switching,
-//! history paging with deadlines, sticky header clearance, and optional pulse highlight.
 
 use std::cell::Cell;
 use std::hash::{Hash, Hasher};
@@ -21,11 +18,8 @@ use crate::App;
 use crate::plugin_host::cx::{self, Dep, Request};
 use crate::plugin_host::vm::Vmx;
 
-/// Duration of the subtle row pulse highlight after `Timeline.ScrollToMessage({ highlight: true })`.
 const PULSE_SECS: f64 = 1.5;
-/// Maximum older history pages fetched automatically while searching for an unloaded message.
 const MAX_HISTORY_PAGES: usize = 20;
-/// Maximum wall-clock seconds to wait for a session open or history page before abandoning seek.
 const SEEK_TIMEOUT_SECS: f64 = 8.0;
 
 #[derive(Clone, Debug, Default, serde::Deserialize)]
@@ -34,7 +28,6 @@ struct TimelineScrollOptions {
     highlight: Option<bool>,
 }
 
-/// Ordered turn summary returned by `Timeline.Turns`.
 pub struct TurnSummary {
     pub id: String,
     pub message_id: String,
@@ -45,19 +38,16 @@ pub struct TurnSummary {
     pub completed: bool,
 }
 
-/// Explicit state machine for programmatic timeline scroll-to-message navigation.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum TimelineNavState {
     #[default]
     Idle,
-    /// Switched to another session and waiting for its route/transcript to settle.
     Opening {
         session: String,
         message_id: String,
         highlight: bool,
         deadline: f64,
     },
-    /// Paging older history above the current top message until `message_id` arrives or timeout.
     Paging {
         session: String,
         message_id: String,
@@ -66,14 +56,11 @@ pub enum TimelineNavState {
         first_msg_id: Option<String>,
         deadline: f64,
     },
-    /// Assistant row revealed via `scroll_into_view_in`; placing below sticky header next frame
-    /// without touching `MESSAGE_NAV`'s user-prompt cursor.
     Placing {
         session: String,
         row_key: String,
         highlight: bool,
     },
-    /// Briefly highlighting `row_key` after landing.
     Pulsing {
         session: String,
         row_key: String,
@@ -169,14 +156,11 @@ pub fn step(state: &mut TimelineNavState, event: TimelineNavEvent) -> Option<Tim
 #[derive(Default)]
 pub struct TimelineNavSlot {
     pub state: TimelineNavState,
-    /// Last anchor hash seen by render-only `Dep::TimelineActive` readers.
     pub last_render_anchor: Cell<u64>,
 }
 
-/// Kernel-registered slot owning plugin timeline scroll paging and pulse highlight state.
 pub(crate) static TIMELINE_NAV: Slot<TimelineNavSlot> = Slot::new();
 
-/// Builds the `Timeline` JS service object.
 pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     let plugin = vmx.half.id.clone();
     method(ctx, obj, "Turns", |ctx, args| {
@@ -251,7 +235,6 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     lazy_signals(ctx, vmx, obj, "Timeline", &["Changed", "ActiveMessageChanged"])
 }
 
-/// Ordered user and assistant turn summaries for session `sid`.
 pub fn collect_turns(app: &App, sid: &str) -> Vec<TurnSummary> {
     let Some(t) = app.transcripts.get(sid) else {
         return Vec::new();
@@ -343,7 +326,6 @@ pub fn collect_turns(app: &App, sid: &str) -> Vec<TurnSummary> {
     out
 }
 
-/// O(1) version hash for `Dep::TimelineTurns(sid)` and `Timeline.Changed`.
 pub fn turns_version_for(app: &App, sid: &str) -> u64 {
     let mut h = std::hash::DefaultHasher::new();
     sid.hash(&mut h);
@@ -355,14 +337,11 @@ pub fn turns_version_for(app: &App, sid: &str) -> u64 {
     h.finish()
 }
 
-/// O(1) version hash for `Timeline.Changed` on the active session.
 pub fn turns_version(app: &App) -> u64 {
     let sid = app.active_session_id().unwrap_or_default();
     turns_version_for(app, sid)
 }
 
-/// Cheap O(1) anchor stamp read by `plugin_watched_stamp` and `surfaces_version` without ever
-/// projecting timeline rows on 120 Hz scroll ticks.
 pub fn active_anchor_stamp(app: &App) -> u64 {
     let mut h = std::hash::DefaultHasher::new();
     let Some(sid) = app.active_session_id() else {
@@ -389,7 +368,6 @@ pub fn active_anchor_stamp(app: &App) -> u64 {
     h.finish()
 }
 
-/// Returns the message id currently anchored or visible at the top of the active session timeline.
 pub fn active_message(app: &App) -> Option<String> {
     let sid = app.active_session_id()?;
     if let crate::message_nav::Cursor::Selected {
@@ -474,7 +452,6 @@ fn first_message_id(app: &App, sid: &str) -> Option<String> {
     app.transcripts.get(sid)?.messages.first().map(|m| m.id().to_owned())
 }
 
-/// Finds the first projected timeline row key representing `message_id` in session `sid`.
 fn find_row_for_message(app: &App, sid: &str, message_id: &str) -> Option<(String, bool)> {
     let t = app.transcripts.get(sid)?;
     let rows = session_view::timeline::rows(app, t);
@@ -526,7 +503,6 @@ fn apply_effect(effect: Option<TimelineNavEffect>, tx: &mut Tx) {
     }
 }
 
-/// Executes `Timeline.ScrollToMessage` (switching to `session_id` when known and not active).
 pub fn scroll_to_message(
     app: &mut App,
     session_id: String,
@@ -605,8 +581,6 @@ fn scroll_loaded(app: &mut App, sid: &str, message_id: &str, highlight: bool, tx
         apply_effect(eff, tx);
         return true;
     }
-    // Assistant or non-prompt row: reveal now and place under sticky header on the next frame
-    // without polluting `MESSAGE_NAV`'s user-prompt cursor.
     let scroll = format!("scroll-{sid}");
     tx.scroll_into_view_in(scroll, row_key.clone());
     let eff = step(
@@ -617,7 +591,6 @@ fn scroll_loaded(app: &mut App, sid: &str, message_id: &str, highlight: bool, tx
     true
 }
 
-/// Returns the currently pulse-highlighted timeline row key for `session`, if any.
 pub fn highlighted_row<'a>(app: &'a App, session: &str) -> Option<&'a str> {
     match &app.kernel.slots.get(&TIMELINE_NAV).state {
         TimelineNavState::Pulsing { session: s, row_key, .. } if s == session => {
@@ -627,15 +600,12 @@ pub fn highlighted_row<'a>(app: &'a App, session: &str) -> Option<&'a str> {
     }
 }
 
-/// Whether any running plugin surface currently depends on `Dep::TimelineActive`.
 pub fn has_render_reader(app: &App) -> bool {
     app.plugins
         .running()
         .any(|(_, p)| p.half.reads.borrow().values().any(|deps| deps.contains(&Dep::TimelineActive)))
 }
 
-/// Advances opening/paging/placing seeks, expires pulse highlights, and wakes render-only
-/// `Timeline.ActiveMessage()` readers when the visible anchor moves. Zero-cost when idle.
 pub fn poll(app: &mut App, tx: &mut Tx) -> bool {
     let mut changed = false;
     if has_render_reader(app) {

@@ -1,5 +1,3 @@
-//! Desktop host adapter for `opencode-feature-workspace-tools::fulltext`
-//! (`features/workspace-tools`).
 
 pub use opencode_feature_workspace_tools::fulltext::*;
 

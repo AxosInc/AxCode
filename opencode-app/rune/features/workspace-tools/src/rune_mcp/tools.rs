@@ -1,6 +1,3 @@
-//! The `rune` client MCP tools (`tools.rune.*` in Code Mode): the plugins' own. The browser
-//! plugin brings `browser_*`, the file plugin `open_file`, the terminal plugin `open_terminal`
-//! and the review plugin `open_diff` (`plugin_host::mcp_tools`).
 
 use std::sync::OnceLock;
 
@@ -9,7 +6,6 @@ use rune::Tx;
 
 use super::RuneMcpHost;
 
-/// Process-wide plugin MCP tool catalog callbacks registered once at startup by the host binary.
 #[derive(Clone, Copy)]
 pub struct ToolsProvider {
     pub catalog: fn() -> Vec<McpTool>,
@@ -31,8 +27,6 @@ const DEFAULT_PROVIDER: ToolsProvider = ToolsProvider {
 
 static PROVIDER: OnceLock<ToolsProvider> = OnceLock::new();
 
-/// Registers the host's process-wide MCP tool catalog and generation counter.
-/// Call once at startup before any [`super::RuneMcpHub`] connections open.
 pub fn configure(provider: ToolsProvider) {
     PROVIDER.set(provider).ok();
 }
@@ -45,7 +39,6 @@ pub fn generation() -> u64 {
     (PROVIDER.get().map_or(DEFAULT_PROVIDER, |p| *p).generation)()
 }
 
-/// Routes `call` to the plugin whose tool it names, in this window.
 pub(super) fn execute(host: &mut dyn RuneMcpHost, sid: &str, call: McpCall, tx: &mut Tx) {
     let name = call.name.clone();
     let caller = call.session_id.as_deref().filter(|s| !s.is_empty()).unwrap_or(sid);

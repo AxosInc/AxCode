@@ -1,64 +1,43 @@
-//! Dates and times in the current locale, as Desktop's `Intl.DateTimeFormat` and
-//! `Intl.RelativeTimeFormat` calls write them: month and weekday names, day periods, the locale's
-//! digits, hour cycle and calendar (Thai's Buddhist years, Persian's solar months), from the CLDR
-//! patterns `sync.ts` writes to `locales/intl`.
 
 use crate::{I18N, Key, PluralKey, key, plural_key, t};
 
-/// A wall-clock moment in its own time zone, as the platform reports local time.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Moment {
     pub year: i32,
-    /// 1–12.
     pub month: u32,
-    /// 1–31.
     pub day: u32,
-    /// 0–23.
     pub hour: u32,
     pub minute: u32,
-    /// Seconds east of UTC.
     pub offset: i32,
 }
 
 impl Moment {
-    /// 0 for Sunday through 6 for Saturday.
     pub fn weekday(&self) -> u32 {
         (days_from_civil(self.year, self.month, self.day) + 4).rem_euclid(7) as u32
     }
 
-    /// Days since 1970-01-01 of its calendar date.
     pub fn days(&self) -> i64 {
         days_from_civil(self.year, self.month, self.day)
     }
 }
 
-/// The `Intl.DateTimeFormat` options Desktop formats with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Style {
-    /// `{ timeStyle: "short" }`: `3:45 PM`, `15:45`.
     Time,
-    /// `{ month: "short", day: "numeric" }`: `Nov 3`, `3. Nov.`.
     MonthDay,
-    /// `{ day: "numeric", month: "short", year: "numeric" }`: `Nov 3, 2026`.
     MonthDayYear,
-    /// `{ dateStyle: "medium", timeStyle: "short" }`: `Nov 3, 2026, 3:45 PM`, `03.11.2026, 15:45`.
     DateTime,
-    /// `{ month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }`: `Nov 3, 3:45 PM`.
     MonthDayTime,
-    /// `MonthDayTime` with `year: "numeric"`: `Nov 3, 2026, 3:45 PM`.
     MonthDayYearTime,
-    /// `MonthDayTime` with `timeZoneName: "shortOffset"`: `Nov 3, 3:45 PM GMT-7`.
     MonthDayTimeZone,
 }
 
-/// A name's width: `Nov`, `November`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Width {
     Short,
     Long,
 }
 
-/// A `Intl.RelativeTimeFormat` unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unit {
     Second,
@@ -70,15 +49,11 @@ pub enum Unit {
     Year,
 }
 
-/// `at` in `style`, as `new Intl.DateTimeFormat(locale, style).format(at)` writes it.
 pub fn format(style: Style, at: Moment) -> String {
     format_in(I18N.locale(), style, at)
 }
 
-/// `at` in `style` in the locale at index `locale` (`crate::locales`), whatever the chosen one:
-/// `format_in(crate::system_locale(), …)` is Desktop's `toLocaleTimeString(undefined, …)`.
 pub fn format_in(locale: usize, style: Style, at: Moment) -> String {
-    // The system's locale need not be the one the app shows: its messages may still be in the bundle.
     #[cfg(bundle_assets)]
     crate::bundle::load(locale, crate::locales()[locale].id());
     let text = |key| I18N.text_in(locale, key);
@@ -117,7 +92,6 @@ pub fn format_in(locale: usize, style: Style, at: Moment) -> String {
     out
 }
 
-/// The name of `month` (1–12) of the locale's calendar on its own (`{ month: "short" }`).
 pub fn month_name(month: u32, width: Width) -> &'static str {
     let names = match width {
         Width::Short => t!("intl.date.months.short"),
@@ -126,7 +100,6 @@ pub fn month_name(month: u32, width: Width) -> &'static str {
     nth(names, month)
 }
 
-/// The name of `weekday` (0 for Sunday) on its own (`{ weekday: "short" }`).
 pub fn weekday_name(weekday: u32, width: Width) -> &'static str {
     let names = match width {
         Width::Short => t!("intl.date.weekdays.short"),
@@ -135,7 +108,6 @@ pub fn weekday_name(weekday: u32, width: Width) -> &'static str {
     nth(names, weekday % 7 + 1)
 }
 
-/// `yesterday`, `today` or `tomorrow` for -1, 0 and 1, as `{ numeric: "auto" }` names those days.
 pub fn relative_day(days: i64) -> Option<&'static str> {
     match days {
         -1 => Some(t!("intl.relative.day.yesterday")),
@@ -145,7 +117,6 @@ pub fn relative_day(days: i64) -> Option<&'static str> {
     }
 }
 
-/// `n` units from now, `3 days ago` or `in 3 days`, as `{ numeric: "always" }` writes it.
 pub fn relative(n: i64, unit: Unit) -> String {
     let (past, future) = unit_keys(unit);
     let key = if n < 0 { past } else { future };
@@ -154,7 +125,6 @@ pub fn relative(n: i64, unit: Unit) -> String {
     crate::render(template, &[("count", &crate::integer(count as i64))])
 }
 
-/// Days since 1970-01-01 of a proleptic Gregorian date (Howard Hinnant's `days_from_civil`).
 pub fn days_from_civil(year: i32, month: u32, day: u32) -> i64 {
     let (m, d) = (month as i64, day as i64);
     let y = year as i64 - i64::from(m <= 2);
@@ -164,7 +134,6 @@ pub fn days_from_civil(year: i32, month: u32, day: u32) -> i64 {
     era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
 }
 
-/// A style's pattern, and the month names and day periods it writes (when it writes them).
 fn style_keys(style: Style) -> (Key, Option<Key>, Option<Key>) {
     match style {
         Style::Time => (key!("intl.date.time"), None, Some(key!("intl.date.time.dayPeriods"))),
@@ -205,12 +174,10 @@ fn unit_keys(unit: Unit) -> (PluralKey, PluralKey) {
     }
 }
 
-/// The `n`th (1-based) of a `|`-separated list.
 fn nth(list: &'static str, n: u32) -> &'static str {
     list.split('|').nth(n.saturating_sub(1) as usize).unwrap_or("")
 }
 
-/// `text` with its ASCII digits in the locale's own (`۱۴۰۵`, `১২`).
 fn digits(locale: usize, text: String) -> String {
     let local: Vec<char> = I18N.text_in(locale, key!("intl.date.digits")).chars().collect();
     if local.len() != 10 || local[0] == '0' {
@@ -219,12 +186,10 @@ fn digits(locale: usize, text: String) -> String {
     text.chars().map(|c| c.to_digit(10).map_or(c, |d| local[d as usize])).collect()
 }
 
-/// The `shortOffset` zone: `GMT+0`, `GMT-7`, `GMT+5:30`.
 pub fn zone(offset: i32) -> String {
     zone_in(I18N.locale(), offset)
 }
 
-/// `zone` in the locale at index `locale`.
 fn zone_in(locale: usize, offset: i32) -> String {
     let text = |key| I18N.text_in(locale, key);
     if offset == 0 {
@@ -241,7 +206,6 @@ fn zone_in(locale: usize, offset: i32) -> String {
     crate::render(text(key!("intl.date.zone")), &[("offset", &offset as &dyn std::fmt::Display)])
 }
 
-/// `at`'s year, month and day in the locale's calendar.
 fn calendar_date(locale: usize, at: Moment) -> (i32, u32, u32) {
     match I18N.text_in(locale, key!("intl.date.calendar")) {
         "buddhist" => (at.year + 543, at.month, at.day),
@@ -250,7 +214,6 @@ fn calendar_date(locale: usize, at: Moment) -> (i32, u32, u32) {
     }
 }
 
-/// ICU's arithmetic Persian calendar (`persncal.cpp`), from days since 1970-01-01.
 fn persian(days: i64) -> (i32, u32, u32) {
     const MONTH_START: [i64; 12] = [0, 31, 62, 93, 124, 155, 186, 216, 246, 276, 306, 336];
     let since = days + 2_440_588 - 1_948_320;

@@ -1,8 +1,3 @@
-//! Draws Office pages and sheet viewports into their Rune effect slots: each page or sheet
-//! bitmap rendered by the `opencode-office-engine` sidecar is uploaded into an `Rgba8Unorm`
-//! texture on the window's GPU and blitted with `blit.wgsl`. While zooming, the previous bitmap
-//! stays visible (smoothly scaled by the linear sampler) until the sidecar delivers a fresh
-//! crisp rasterization at the new device-pixel size.
 
 use std::collections::HashMap;
 
@@ -11,7 +6,6 @@ use rune::render::{Instance, KIND_EFFECT};
 
 use super::registry;
 
-/// Maximum pixels per rendered texture, matching the sidecar's ceiling.
 const MAX_PIXELS: f64 = 4096.0 * 4096.0;
 
 #[derive(Default)]
@@ -25,7 +19,6 @@ struct Gpu {
     targets: HashMap<u32, Target>,
 }
 
-/// One page or sheet viewport's uploaded texture.
 struct Target {
     texture: wgpu::Texture,
     bind: wgpu::BindGroup,
@@ -53,12 +46,10 @@ struct SlotUniform {
 }
 
 impl OfficeCompositor {
-    /// Only while a page or sheet slot is on screen: otherwise the window's frame is Rune's own.
     pub fn draws_own(&self) -> bool {
         matches!(self.gpu, Some(Ok(_)))
     }
 
-    /// Uploads visible Office bitmaps and notifies the registry of each slot's device-pixel size.
     pub fn prepare<S>(&mut self, f: &mut Frame<'_, S>) -> bool {
         let key = f.device_key();
         self.prepare_inner(&f.rt.instances, f.device, f.queue, key)
@@ -152,7 +143,6 @@ impl OfficeCompositor {
         true
     }
 
-    /// Draws page slot `site` into the open render pass.
     pub fn draw(&mut self, pass: &mut wgpu::RenderPass<'_>, site: &rune::render::EffectSite<'_>, queue: &wgpu::Queue, device: &wgpu::Device) {
         let Some(Ok(gpu)) = self.gpu.as_mut() else { return };
         let Some(target) = gpu.targets.get(&site.mark) else { return };

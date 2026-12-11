@@ -1,6 +1,3 @@
-//! Consolidated navigation's pinned area (`packages/app/src/shell/titlebar/pinned-area.tsx`,
-//! `pinned-area.css`, #64668): loose pinned sessions and accordion-collapsible colored pin groups,
-//! rendered vertically in side tabs / List and horizontally as icon-only pinned tabs in top tabs.
 
 use rune_kit::shell::{TabItemStatus, TabOrientation};
 
@@ -10,23 +7,17 @@ use crate::session_menu::{Spot, Target, preferences};
 use crate::tabs::pins::{self, HiddenMark, PinColor, PinGroup, PinItem, PinRef};
 use opencode_i18n::t;
 
-/// `sessions-stack` (`packages/ui/src/icons/catalog.ts:393`): Home's glyph in every layout
-/// (`packages/app/src/shell/titlebar/titlebar.tsx:427,438`, `opencode#66594`).
 pub(crate) static SESSIONS_STACK: Icon = Icon {
     name: "sessions-stack",
     view: 16.0,
     body: r#"<path d="M3.5 3.5H12.5M1.5 5.5V12.5H14.5V5.5H12.5H3.5H1.5Z" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/>"#,
 };
 
-/// Home's label and glyph (`homeLabel`, `titlebar.tsx:405-445`, `opencode#66594`):
-/// Sessions under Consolidated, Home otherwise; always uses `sessions-stack`.
 pub(crate) fn home_label(s: &App) -> (&'static str, &'static Icon) {
     let label = if s.settings.navigation_prototype() { t!("sidebar.sessions") } else { t!("home.title") };
     (label, &SESSIONS_STACK)
 }
 
-/// Group marker colors matching `pinned-area.css` (`--pinned-group-bg` / `--pinned-group-border`)
-/// and `tab-groups.css` (`--tab-group-pill-border`).
 fn group_colors(c: PinColor, dark: bool) -> (Color, Color, Color) {
     use rune::{oklch, oklcha};
     let (h, bd, bl) = match c {
@@ -45,7 +36,6 @@ fn group_colors(c: PinColor, dark: bool) -> (Color, Color, Color) {
     }
 }
 
-/// 10×10 rounded-2 colored square (`[data-slot="pinned-group-rect"]`).
 fn group_square(c: PinColor, dark: bool) -> El {
     let (bg, border, _) = group_colors(c, dark);
     el().key("group-square")
@@ -70,8 +60,6 @@ fn hidden_dot(p: &Pal, mark: HiddenMark, vertical: bool) -> El {
         .a11y_hidden()
 }
 
-/// Consolidated side tabs: pinned area above, divider, then unpinned open tabs, in their groups
-/// under Settings › Group tabs (`titlebar.tsx:708-729`).
 pub(crate) fn side_tabs(s: &App, p: &Pal) -> El {
     let area = vertical(s, p, true);
     let groups = crate::tabs::auto_groups::groups(s);
@@ -103,13 +91,11 @@ pub(crate) fn side_tabs(s: &App, p: &Pal) -> El {
     col().key("consolidated").w_full().grow(1.0).shrink().min_h(0.0).child(scroll)
 }
 
-/// Vertical `PinnedArea` for side tabs (`divider = true`) and Consolidated List (`divider = false`).
 pub(crate) fn vertical(s: &App, p: &Pal, divider: bool) -> Option<El> {
     let nav_order = s.nav_order();
     vertical_with_nav(s, p, divider, &nav_order)
 }
 
-/// Vertical `PinnedArea` using a caller-supplied `nav_order` (shared with `recent_consolidated`).
 pub(crate) fn vertical_with_nav(s: &App, p: &Pal, divider: bool, nav_order: &[String]) -> Option<El> {
     let items = pins::visible_items(s);
     if items.is_empty() {
@@ -139,8 +125,6 @@ pub(crate) fn vertical_with_nav(s: &App, p: &Pal, divider: bool, nav_order: &[St
     Some(area)
 }
 
-/// Horizontal `PinnedArea` for top tabs (`pinned-area.tsx`, `orientation="horizontal"`):
-/// leading divider, icon-only pinned sessions and outlined groups, trailing divider.
 pub(crate) fn horizontal(s: &App, p: &Pal) -> Option<El> {
     if !(s.settings.navigation_prototype() || s.settings.new_navigation_enabled()) {
         return None;
@@ -241,7 +225,6 @@ fn vertical_session(s: &App, p: &Pal, r: &PinRef, nav_order: &[String], show_hin
         .hover(if d.active || marked { Color::TRANSPARENT } else { p.hover })
         .hover_motion(INSTANT, INSTANT)
         .on_press_tx(move |s: &mut App, tx: &mut Tx| pins::open_pin(s, &pin_click, tx))
-        // A middle click unpins it and closes its tab (`onMiddleClick`, opencode#66265).
         .closable_tab(move |s: &mut App, tx: &mut Tx| pins::close(s, &pin_close, tx))
         .on_secondary_press(move |s: &mut App, press: rune::PointerPress, tx: &mut Tx| open_pin_menu(s, &pin_ctx, press, tx))
         .child(el().size(16.0, 16.0).center().child(avatar))
@@ -250,7 +233,6 @@ fn vertical_session(s: &App, p: &Pal, r: &PinRef, nav_order: &[String], show_hin
         item = item.description(super::pins::muted_description(d.status));
     }
     if let Some(m) = mark {
-        // Matches `TabNavItem` (`pinned-area.tsx:545-565`, `tab-nav.css:1-8`): 20×20 slot 4 pt from end.
         item = item.child(el().key("status").size(20.0, 20.0).center().child(m));
     }
     item
@@ -291,7 +273,6 @@ fn horizontal_session(s: &App, p: &Pal, r: &PinRef, nav_order: &[String], show_h
         .hover(if d.active || marked { Color::TRANSPARENT } else { p.hover })
         .hover_motion(INSTANT, INSTANT)
         .on_press_tx(move |s: &mut App, tx: &mut Tx| pins::open_pin(s, &pin_click, tx))
-        // A middle click unpins it and closes its tab (`onMiddleClick`, opencode#66265).
         .closable_tab(move |s: &mut App, tx: &mut Tx| pins::close(s, &pin_close, tx))
         .on_secondary_press(move |s: &mut App, press: rune::PointerPress, tx: &mut Tx| open_pin_menu(s, &pin_ctx, press, tx))
         .child(lead);
@@ -301,16 +282,8 @@ fn horizontal_session(s: &App, p: &Pal, r: &PinRef, nav_order: &[String], show_h
     slot
 }
 
-/// A fold header's chevron and its turn (`transition-[transform,opacity]`: 150 ms, Tailwind's
-/// default ease).
 const CHEVRON: Curve = Curve::tween(0.15, Easing::cubic(0.4, 0.0, 0.2, 1.0));
 
-/// A header's chevron that shows with the pointer over the header's row or with the keyboard's
-/// focus on its toggle (the ancestor keyed `toggle`), fading over 150 ms, and always where the
-/// pointer cannot hover (`pinned-area.tsx:376`, `recent-sessions.tsx:1222-1225`: `opacity-0
-/// transition-[transform,opacity] group-hover/row:opacity-100
-/// group-focus-visible/toggle:opacity-100 [@media(hover:none)]:opacity-100`, opencode#66265).
-/// It turns over the same 150 ms.
 pub(super) fn group_chevron(p: &Pal, open: bool, toggle: &str) -> El {
     let chevron = icon(&ic::FILL_TRIANGLE_DOWN, 14.0)
         .color(p.icon_muted)
@@ -360,26 +333,15 @@ fn vertical_group(s: &App, p: &Pal, g: &PinGroup, nav_order: &[String], show_hin
         .center_y()
         .radius(6.0)
         .focus_inset(p)
-        // Commit without `tx.instant()` so the chevron rotates smoothly over 150 ms (`CHEVRON`,
-        // `packages/app/src/shell/titlebar/pinned-area.tsx:376`, `opencode#66265`).
         .on_press_tx(move |s: &mut App, _tx: &mut Tx| {
             pins::update(s, |d| d.toggle_group(&toggle_id));
         })
-        // A right-click opens the menu where the row's `⋯` does, as official's `Menu` (`bottom-end`).
         .on_secondary_press(move |s: &mut App, _: rune::PointerPress, tx: &mut Tx| open_group_menu(s, &ctx_id, ctx_key.clone().into(), rune::Align::End, tx))
-        // The toggle's fill follows the ROW's hover, the pointer over the row's menu button
-        // too (`pinned-area.tsx:350`: `group-hover/row:bg-v2-overlay-simple-overlay-hover`), and
-        // not the keyboard's focus, which draws the ring alone. It is a layer of the row's
-        // group: a hover colour on the toggle itself would make the toggle the group of what
-        // it holds.
         .child(el().key("hover").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(6.0).fill(p.hover).group_opacity(0.0, 1.0).a11y_hidden())
         .child(marker)
         .child(label_el)
         .child(group_chevron(p, open, &toggle_key));
 
-    // The menu button shows with the pointer over the row or with focus on itself
-    // (`pinned-area.tsx:417`: `opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100`).
-    // Only the pointer lights the row, so focus on the toggle doesn't show it.
 
     let dots = super::super::home::projects::icon_button(p, &menu_key, t!("navigation.group.options"), &ic::OUTLINE_DOTS, menu_open)
         .menu_button(menu_key.clone(), move |s: &mut App, tx: &mut Tx| open_group_menu(s, &trigger_id, trigger_key.clone().into(), rune::Align::End, tx));
@@ -390,7 +352,6 @@ fn vertical_group(s: &App, p: &Pal, g: &PinGroup, nav_order: &[String], show_hin
     let visible = pins::visible_in_group(s, g);
     if !visible.is_empty() {
         let mut sessions = col().key("sessions").w_full().pl(24.0).gap(3.0);
-        // Logical start rail (`inset-inline-start: 15.5px`), RTL-safe.
         sessions = sessions.child(el().key("rail").pin(Some(15.5), Some(2.0), None, Some(2.0)).w(1.0).radius(1.0).fill(p.border_muted).a11y_hidden());
         for r in visible {
             sessions = sessions.child(vertical_session(s, p, r, nav_order, show_hints));
@@ -424,16 +385,12 @@ fn horizontal_group(s: &App, p: &Pal, g: &PinGroup, nav_order: &[String], show_h
         .radius(6.0)
         .focus_inset(p)
         .hover(if menu_open { Color::TRANSPARENT } else { p.hover })
-        // Commit without `tx.instant()` so the chevron rotates smoothly over 150 ms (`CHEVRON`,
-        // `packages/app/src/shell/titlebar/pinned-area.tsx:376`, `opencode#66265`).
         .on_press_tx(move |s: &mut App, _tx: &mut Tx| {
             pins::update(s, |d| d.toggle_group(&toggle_id));
         })
-        // Top tabs open it under the group's start (official's hidden `Menu.Trigger`, `bottom-start`).
         .on_secondary_press(move |s: &mut App, _: rune::PointerPress, tx: &mut Tx| open_group_menu(s, &ctx_id, ctx_key.clone().into(), rune::Align::Start, tx))
         .child(marker);
     let trigger = if menu_open { trigger.fill(p.pressed) } else { trigger.help(g.name.clone()) };
-    // No gap between the group's square and its sessions (`pinned-area.tsx:390`, opencode#66343).
     let mut r = row()
         .key(format!("pin-group-h-{}", g.id))
         .center_y()
@@ -447,7 +404,6 @@ fn horizontal_group(s: &App, p: &Pal, g: &PinGroup, nav_order: &[String], show_h
 }
 
 fn open_pin_menu(s: &mut App, r: &PinRef, press: rune::PointerPress, tx: &mut Tx) {
-    // `pinned-area.tsx:546-562` (opencode#66576, opencode#67499): Rename, PinMenuItems, Mark read/unread, ---, Copy >, Export…, ---, Close tab.
     crate::session_menu::hydrate(s);
     let target = Target::on(&r.server, &r.session_id, Spot::Row);
     let (server, id) = (r.server.clone(), r.session_id.clone());
@@ -503,15 +459,12 @@ fn open_pin_menu(s: &mut App, r: &PinRef, press: rune::PointerPress, tx: &mut Tx
 
 fn open_group_menu(s: &mut App, group_id: &str, at: rune::PopupAnchor, align: rune::Align, tx: &mut Tx) {
     let Some(g) = pins::state(s).doc.groups().find(|g| g.id == group_id).cloned() else { return };
-    // `GroupEditor` (`pinned-area.tsx:449-489`): the group's name in a bare field, its square
-    // before it, then its colours as a radio list, then Ungroup and Unpin, 192 wide (`w-48`).
     let (lead_id, edit_id, rows_id, color_id, id) = (g.id.clone(), g.id.clone(), g.id.clone(), g.id.clone(), g.id.clone());
     let lead = move |s: &App, p: &Pal| {
         let color = pins::state(s).doc.groups().find(|g| g.id == lead_id).map(|g| g.color);
         color.map_or_else(el, |c| group_square(c, p.dark))
     };
     let rename = move |s: &mut App, name: &str, _: &mut Tx| pins::update(s, |d| d.rename_group(&edit_id, name.to_owned()));
-    // A colour is a radio row: it recolours the group and the menu stays open.
     let recolor = move |s: &mut App, choice: &str, _: &mut Tx| {
         if let Some(c) = choice.strip_prefix("color:").and_then(|c| PinColor::parse(Some(c))) {
             pins::update(s, |d| d.recolor_group(&color_id, c));
@@ -542,7 +495,6 @@ fn open_group_menu(s: &mut App, group_id: &str, at: rune::PopupAnchor, align: ru
 }
 
 rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
-    // Consolidated Tabs: one loose pinned session + one colored pin group (2 sessions), side tabs.
     ("sidebar-consolidated", |s| {
         crate::scenes::open_scene(s);
         s.finish_stream();
@@ -562,7 +514,6 @@ rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
             pins::update(s, |d| d.move_to_group(PinRef::new(server.clone(), third), "g1"));
         }
     }),
-    // Consolidated Tabs in Top tabs with horizontal pinned area & group outline.
     ("top-consolidated", |s| {
         crate::scenes::open_scene(s);
         s.finish_stream();

@@ -1,6 +1,3 @@
-//! Storybook: a tab dragged in from another window, over this window's strip. The tabs past the
-//! slot it would take step aside on the strip's reorder spring, the gap follows the pointer, and
-//! letting go puts the tab in the gap, in front.
 
 use rune::{El, Play, col};
 use rune_kit::shell::TabOrientation;
@@ -18,7 +15,6 @@ const KEYS: &[Trigger] = &[
     Trigger { key: 'd', label: "Let go", run: let_go },
 ];
 
-/// Where along the strip the dragged tab passes, as shares of its length.
 const PATH: &[(f64, f32)] = &[(0.3, 0.9), (0.6, 0.62), (0.9, 0.38), (1.2, 0.2), (1.5, 0.05), (1.9, 0.3)];
 
 fn scene(s: &mut App) {
@@ -33,12 +29,10 @@ pub(crate) fn roots(s: &App) -> Vec<Tab> {
     s.sessions.iter().filter(|x| x.parent.is_none()).map(|x| Tab::session(x.id.clone(), x.title.clone(), x.directory.clone())).collect()
 }
 
-/// The tab that comes in: the fixture's fourth session, never already on the strip.
 pub(crate) fn incoming(s: &App) -> Option<Tab> {
     roots(s).into_iter().find(|t| !s.tabs.iter().any(|x| x.id == t.id))
 }
 
-/// A point `share` of the way along the strip, across its middle.
 pub(crate) fn along(s: &App, share: f32) -> Option<[f32; 2]> {
     let r = s.window.strip?;
     Some(if s.fixture_run.variant == 1 { [r[0] + r[2] / 2.0, r[1] + share * r[3]] } else { [r[0] + share * r[2], r[1] + r[3] / 2.0] })

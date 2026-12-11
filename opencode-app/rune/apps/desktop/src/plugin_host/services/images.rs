@@ -1,8 +1,3 @@
-//! `Images` and `ui.image`: images a plugin loads from a source or hands over, held by the
-//! window's store (`plugin_host::images`), which reads and decodes them off the UI thread and
-//! steps each one's load machine in the host's poll. A render only reads where one stands
-//! (`Dep::Image`), so a surface at rest enters no VM; as an image lands or fails, the surfaces
-//! that drew it run again.
 
 use std::rc::Rc;
 
@@ -157,7 +152,6 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     Ok(())
 }
 
-/// An id the store handed back, None when it refused (0).
 fn handed(id: u32) -> Option<u32> {
     (id != 0).then_some(id)
 }
@@ -174,8 +168,6 @@ fn decode_max_size(ctx: &mut HostCtx<'_>, opts_val: Val) -> JsResult<Option<u32>
     Ok(max.filter(|&n| n > 0).map(|n| u32::try_from(n).unwrap_or(8192)))
 }
 
-/// Plugin `plugin`'s image from `src` (`Images.Load`): the web, the window's server, a data URL
-/// or a file of the plugin's folder.
 pub fn load_src(app: &App, plugin: &str, src: &str) -> u32 {
     load_src_scaled(app, plugin, src, None)
 }
@@ -237,7 +229,6 @@ fn load_workspace_image(
     None
 }
 
-/// File `path` of a plugin's folder: relative, and inside it.
 fn plugin_file(origin: Origin, path: &str) -> Option<Source> {
     let inside = !path.is_empty()
         && !path.starts_with('/')
@@ -255,8 +246,6 @@ fn plugin_file(origin: Origin, path: &str) -> Option<Source> {
     }
 }
 
-/// `ui.image(props, fallback?)`: the image fitted in its box over its placeholder, the fallback
-/// in its place once it failed, and the image viewer on a press with `preview`.
 pub fn node(a: &mut NodeArgs) -> Result<El, String> {
     cx::with_app(|app| {
         let plugin = cx::rendering().ok_or("ui.image draws only while a plugin renders")?;
@@ -298,7 +287,6 @@ pub fn node(a: &mut NodeArgs) -> Result<El, String> {
         }
         let pixels = state.and_then(Load::pixels);
         out = if placeholder.is_some() {
-            // Transparent pixels still show the placeholder underneath. Decode completion is not input.
             match pixels {
                 Some(pixels) => out.child(draw(
                     el().key("image").w_full().h_full().transition(Transition::none()),

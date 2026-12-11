@@ -1,37 +1,17 @@
-//! Fades on the active session's last lane: Working's words, a stopped turn's Interrupted, and
-//! the finished turn's Copy/Sources.
-//!
-//! Turn-end handoff choreography (160 ms total, 0.0 pt layout shift):
-//! - t = 0..90 ms: `Working` fades `1.0 -> 0.0` (`Easing::EXIT`, <18% by 60 ms, 0% at 90 ms).
-//! - t = 60..160 ms: `Copy`, `Sources`, and `Interrupted` fade `0.0 -> 1.0` (`Easing::EASE_OUT`).
-//! - Reverse guard: leaving `Copy` uses `0 ms` delay (`90 ms EXIT`), while re-entering `Working`
-//!   waits `60 ms` when `Copy` was visible on the same run.
 
 use std::cell::RefCell;
 
 use rune::{Anim, AnimExt as _, Curve, Easing, Live};
 
-/// How long an exiting status or footer element fades out (`Easing::EXIT`).
 pub(super) const FADE_OUT: f32 = 0.09;
-/// Delay before `Copy`, `Sources`, or `Interrupted` enters: equals `FADE_OUT` so `Working` is
-/// 100% gone before `Copy`'s icon appears at the exact same x = 0 footprint (zero ghost overlap).
 pub(super) const HANDOFF_DELAY: f32 = 0.09;
-/// How long an entering status or footer element fades in (`Easing::EASE_OUT`).
 pub(super) const FADE_IN: f32 = 0.14;
-/// Kept for callers asking for the leaving duration.
 pub(super) const FADE: f32 = FADE_OUT;
 
-/// The lane's fades.
 pub struct Fades {
-    /// Working's words + heading wrapper (`timeline::tail::status_row`).
     pub working: Fade,
-    /// The stopped turn's footer, Interrupted after Copy (`timeline::tail::turn_tail`).
     pub interrupted: Fade,
-    /// A finished turn's Copy + Sources chip, which show as the run ends (`timeline::tail::turn_tail`).
     pub footer: Fade,
-    /// Flight-synchronized visibility gate for `RowContent::PendingFooter`: held at `0.0` by
-    /// `Tx::launch_gated` while any prompt bubble is launching into the timeline, then released
-    /// to `1.0` the exact frame it settles so `Pending` never pops early or collides with a flight.
     pub pending_gate: Live<f32>,
 }
 
@@ -47,27 +27,21 @@ impl Default for Fades {
 }
 
 impl Fades {
-    /// Whether a fade has finished leaving by `now` and waits for [`Self::settle`].
     pub fn due(&self, now: f64) -> bool {
         self.leaving_until().is_some_and(|u| now >= u)
     }
-    /// True when no fade is currently leaving.
     pub fn resting(&self) -> bool {
         self.leaving_until().is_none()
     }
-    /// When the first fade still leaving finishes, on the app clock.
     pub fn leaving_until(&self) -> Option<f64> {
         [&self.working, &self.interrupted, &self.footer]
             .into_iter()
             .filter_map(|f| f.leaving_until())
             .reduce(f64::min)
     }
-    /// Ends the fades that are out by `now`. True when one did, so the lane builds again.
     pub fn settle(&mut self, now: f64) -> bool {
         self.working.settle(now) | self.interrupted.settle(now) | self.footer.settle(now)
     }
-    /// Opacity binding for `Pending`: fades out fast (70 ms) when a steer launches so the flying
-    /// bubble never crosses visible text, then fades in gently (140 ms) once the flight settles.
     pub fn binding_pending(&self) -> rune::live::Binding<f32> {
         self.pending_gate
             .smooth_with(Anim::from(Curve::tween(FADE_IN, Easing::EASE_OUT)))
@@ -75,7 +49,6 @@ impl Fades {
     }
 }
 
-/// One element's fade: its opacity track and where it stands.
 pub struct Fade {
     opacity: Live<f32>,
     state: RefCell<State>,
@@ -87,7 +60,6 @@ impl Default for Fade {
     }
 }
 
-/// Where a fade stands, for the lane `key` names (`"{session}\0{run_key}"`).
 #[derive(Clone, Debug, Default, PartialEq)]
 struct State {
     key: String,
@@ -99,7 +71,6 @@ enum Phase {
     #[default]
     Out,
     In,
-    /// Fading out until `until` on the app clock: it still draws.
     Leaving { until: f64 },
 }
 

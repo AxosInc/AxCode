@@ -1,4 +1,3 @@
-//! CLI for creating, applying, and inspecting `ocpatch-v1` binary delta patches.
 
 #![forbid(unsafe_code)]
 

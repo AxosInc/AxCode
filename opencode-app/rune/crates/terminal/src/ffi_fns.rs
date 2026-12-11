@@ -1,4 +1,3 @@
-//! Raw `extern "C"` function declarations and effect callback types for `libghostty-vt`.
 
 #![allow(non_camel_case_types, dead_code)]
 

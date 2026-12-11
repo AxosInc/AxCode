@@ -1,37 +1,24 @@
-//! A session's comment focus hand-off and its active comment, as Desktop's
-//! `transitionCommentFocus` (`app/src/composer/comment-focus-machine.ts`) runs it: a new comment,
-//! or a card opened from the composer, asks the view that shows its file to reveal it; that view
-//! acknowledges, or the request lapses after [`TIMEOUT`] so a view opened minutes later doesn't
-//! jump to an old comment. `active` marks the card the composer shows opened.
 
 use rune::machine::{Attempt, Effects, Seq};
 
-/// `COMMENT_FOCUS_TIMEOUT_MS`.
 pub const TIMEOUT: f64 = 5.0;
 
-/// `CommentTarget`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
     pub file: String,
     pub id: String,
 }
 
-/// `CommentFocusState` (a session's comments here live as long as the app, so no `disposed`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Focus {
     #[default]
     Idle,
-    /// Idle, with the card the composer marks opened.
     Active(Target),
-    /// The view that shows `target` reveals it, until `due`.
     Pending { attempt: Attempt, due: f64, target: Target, active: Option<Target> },
 }
 
 pub enum Event {
-    /// A view or a new comment asks for `target`; `None` is a view's acknowledgement
-    /// (`focus.set`).
     Set(Option<Target>, f64),
-    /// The user opened a comment from its card: reveal it and mark it active.
     Opened(Target, f64),
     Removed(Target),
     Reset,
@@ -43,7 +30,6 @@ pub enum Effect {
 }
 
 impl Focus {
-    /// The comment a view should reveal now (`commentFocusTarget`).
     pub fn target(&self) -> Option<&Target> {
         match self {
             Focus::Pending { target, .. } => Some(target),
@@ -51,7 +37,6 @@ impl Focus {
         }
     }
 
-    /// The card the composer marks opened (`commentActiveTarget`).
     pub fn active(&self) -> Option<&Target> {
         match self {
             Focus::Idle => None,
@@ -67,7 +52,6 @@ impl Focus {
         }
     }
 
-    /// When a pending request lapses, for the poll.
     pub fn deadline(&self) -> Option<(Attempt, f64)> {
         self.due()
     }

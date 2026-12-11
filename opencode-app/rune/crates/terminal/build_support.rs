@@ -1,4 +1,3 @@
-// Shared deterministic cache, file-lock, override, SHA256, child-timeout, and resilient HTTPS download helpers for `build.rs`.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -65,9 +64,6 @@ pub fn zig_dist_for_host(host: &str) -> Result<ZigDist, String> {
     }
 }
 
-// Zig's community mirrors, copied from https://ziglang.org/download/community-mirrors.txt on 22 Nov 2026.
-// A mirror serves `<mirror>/<archive name>`. Every byte is checked against the pinned SHA-256 above,
-// so a mirror can slow a build down but cannot change what it builds with.
 pub const ZIG_COMMUNITY_MIRRORS: &[&str] = &[
     "https://pkg.hexops.org/zig",
     "https://zigmirror.hryx.net/zig",
@@ -88,7 +84,6 @@ pub const ZIG_COMMUNITY_MIRRORS: &[&str] = &[
     "https://pkg.alexrp.com/zig",
 ];
 
-/// The official URL first, then every community mirror in a random order (so builds spread their load).
 pub fn zig_sources(dist: &ZigDist) -> Vec<String> {
     use std::hash::{BuildHasher, Hasher};
     let name = dist.url.rsplit('/').next().unwrap_or_default();
@@ -135,8 +130,6 @@ impl FetchPolicy {
         }
     }
 
-    /// The Zig toolchain (about 50 MB for macOS and Linux, 100 MB for Windows): each attempt moves to the next
-    /// source and resumes the same partial file, so a slow official server costs one attempt, not the build.
     pub fn for_zig(max_bytes: u64) -> Self {
         Self {
             max_attempts: 10,
@@ -176,7 +169,6 @@ pub fn sha256_file(path: &Path) -> Result<String, String> {
     Ok(hex)
 }
 
-/// Verifies the whole file at `path` against `expected_hex`, returning a single-line error on mismatch.
 pub fn verify_file_sha256(
     label: &str,
     url: &str,
@@ -358,10 +350,6 @@ fn run_single_attempt(
     AttemptOutcome::Done
 }
 
-/// Downloads one archive over HTTPS-only with per-stage timeouts, retries with exponential backoff,
-/// Range 206 resume on truncated/dropped transfers, whole-file SHA-256 verification before
-/// atomic rename into `dest_path`, and a strict total wall-clock budget. Each attempt uses the next
-/// of `urls` (all serve the same bytes); a source that fails for good is dropped from the rotation.
 pub fn fetch_verified_archive(
     label: &str,
     urls: &[String],
@@ -458,8 +446,6 @@ pub fn fetch_verified_archive(
     ))
 }
 
-/// Runs `cmd` while draining stdout/stderr on helper threads so pipes never stall, killing the
-/// child process if it exceeds `timeout`.
 pub fn run_command_with_timeout(
     cmd: &mut Command,
     timeout: Duration,
@@ -523,7 +509,6 @@ pub fn run_command_with_timeout(
     })
 }
 
-/// Validates an explicit `GHOSTTY_VT_LIB=/path/libghostty-vt.a` offline override.
 pub fn resolve_lib_override(raw: &Path) -> Result<PathBuf, String> {
     let meta = fs::metadata(raw).map_err(|e| {
         format!(
@@ -553,9 +538,6 @@ pub fn archive_present(path: &Path) -> bool {
     fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0)
 }
 
-/// Exclusive cross-process/cross-thread lock on `<cache_root>/.build.lock` (`flock` on Unix,
-/// `LockFileEx` on Windows). Both lock per open file, so two threads or processes opening the same
-/// lock file serialize cleanly, and closing the file releases the lock.
 pub struct CacheLock {
     file: File,
 }
@@ -598,9 +580,6 @@ impl Drop for CacheLock {
     }
 }
 
-/// Returns `archive_path` immediately on a warm cache hit without locking or downloading;
-/// on a miss, acquires `<cache_root>/.build.lock`, re-checks `archive_path`, and calls `produce`
-/// at most once to write `archive_path`.
 pub fn ensure_cached_archive(
     cache_root: &Path,
     archive_path: &Path,

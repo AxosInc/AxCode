@@ -1,4 +1,3 @@
-//! Panel polling, IME forwarding, and side/dock region keyboard shortcuts.
 
 use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -39,9 +38,6 @@ pub fn select_adjacent_side_tab(host: &mut dyn PanelsHost, offset: i32, tx: &mut
     false
 }
 
-/// The last tab a close is sliding shut, which `pane` draws until the region lands, so the
-/// flight shows what it closes rather than an empty pane.
-/// Input runs after the frame's poll, so a tab shown since then already hides it.
 pub fn closing_side_entry<'a>(
     host: &'a dyn PanelsHost,
     reg: &ResolvedRegion,
@@ -51,7 +47,6 @@ pub fn closing_side_entry<'a>(
     side_region_shut(host, &reg.session_id, Some(reg)).then_some(held)
 }
 
-/// `sid`'s side region is shut with nothing in it: no side tab, and no New tab on its way.
 fn side_region_shut(host: &dyn PanelsHost, sid: &str, reg: Option<&ResolvedRegion>) -> bool {
     let resolved;
     let reg = match reg {
@@ -85,10 +80,7 @@ fn tabs_check_stamp(host: &dyn PanelsHost) -> u64 {
     h.finish()
 }
 
-/// Polls panel animations, stored-tab rekeying/pruning (when any tab/panel input moved),
-/// and empty-side New tab sync. Native panels and plugins run as their own scheduled systems.
 pub fn poll_panels(host: &mut dyn PanelsHost, tx: &mut Tx) -> bool {
-    // A subagent's page reached with a strip of its own from an older build.
     let own = |routed: &&str| host.panel_session_id() != Some(*routed) && host.side().sessions.get(*routed).is_some_and(|st| !st.tab_state.tabs.all.is_empty());
     let adopt = host.active_session_id().filter(own).map(str::to_owned);
     let mut changed = adopt.is_some_and(|routed| adopt_child_strip(host, &routed));
@@ -133,10 +125,6 @@ pub fn poll_panels(host: &mut dyn PanelsHost, tx: &mut Tx) -> bool {
                     changed |= rekey_plugin(&mut st.tab_state.tabs, prov.plugin);
                 }
             }
-            // A plugin lists its tabs from what it kept for the session, and that is kept under
-            // the session's folder: while the server hasn't listed the routed session (a
-            // subagent's page at launch) its list is empty, and a tab it doesn't name isn't a
-            // closed one. The check runs again when the session is listed (`tabs_check_stamp`).
             if !routed_unlisted(host)
                 && panels.iter().any(|p| p.transient)
                 && let Some(reg) = resolve_side_region(host)
@@ -168,7 +156,6 @@ pub fn poll_panels(host: &mut dyn PanelsHost, tx: &mut Tx) -> bool {
             host.side().tabs_stamp.set(Some(after));
         }
     }
-    // A strip its last tab left (a terminal that exited) shows a New tab, as Desktop's does.
     changed |= sync_empty_side(host);
     changed
 }
@@ -206,18 +193,15 @@ pub fn panels_key(host: &mut dyn PanelsHost, ev: &KeyEvent, tx: &mut Tx) -> bool
         return false;
     }
 
-    // 1. Toggle side region: ⌥⌘B or Desktop's ⇧⌘R (`review.toggle`).
     if Bind::SideToggle.matches_tx(ev, tx) {
         toggle_side_region(host, tx);
         return true;
     }
 
-    // 2. The panels' commands (Toggle terminal, New terminal, Open review; chords in `keymap`).
     if host.handle_panel_command_key(ev, tx) {
         return true;
     }
 
-    // 3. ⌘J toggles `SessionPane::Bottom` when bottom tabs exist.
     if Bind::BottomToggle.matches_tx(ev, tx)
         && resolve_side_region(host).is_some_and(|r| r.strip.iter().any(|e| e.pane == SessionPane::Bottom))
     {
@@ -230,8 +214,6 @@ pub fn panels_key(host: &mut dyn PanelsHost, ev: &KeyEvent, tx: &mut Tx) -> bool
         return false;
     }
 
-    // 4. Active panels' own scoped key handlers (e.g. Browser's ⌘L, ⌘R, ⇧⌘C, or Terminal's keys),
-    // and the native views plugin panels place.
     if host.handle_panel_key(ev, tx) {
         return true;
     }
@@ -240,7 +222,6 @@ pub fn panels_key(host: &mut dyn PanelsHost, ev: &KeyEvent, tx: &mut Tx) -> bool
         return false;
     }
 
-    // 5. Side-region tab strip shortcuts when focus is in the side/bottom tab strip.
     if is_close_key {
         let Some(sid) = host.panel_session_id().map(str::to_owned) else { return false };
         let pane = host.side().active_pane_focus;
@@ -316,7 +297,6 @@ pub fn panels_key(host: &mut dyn PanelsHost, ev: &KeyEvent, tx: &mut Tx) -> bool
     false
 }
 
-/// The nearest other tab in `offset`'s direction, wrapping (`adjacentTabKey`).
 fn adjacent(order: &[&str], current: Option<&str>, offset: i32) -> Option<String> {
     let n = order.len() as i32;
     let Some(index) = current.and_then(|c| order.iter().position(|k| *k == c)) else {
@@ -333,8 +313,6 @@ fn needs_rekey_plugin(tabs: &SessionTabs, plugin: &str) -> bool {
     tabs.all.iter().any(|k| k.starts_with(&old))
 }
 
-/// Moves plugin `plugin`'s tabs stored under the host's old `plugin` panel
-/// (`plugin:<plugin>.<panel>`, `plugin:<plugin>.<panel>/<instance>`) to its own namespace.
 fn rekey_plugin(tabs: &mut SessionTabs, plugin: &str) -> bool {
     let old = format!("plugin:{plugin}.");
     let new_key = |k: &str| -> Option<String> {

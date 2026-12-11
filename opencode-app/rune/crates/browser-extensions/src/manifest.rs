@@ -1,14 +1,3 @@
-//! Manifest parsing, `__MSG_*__` localization, verified raster icon reading, match-pattern
-//! algebra, compatibility classification, and strict Chrome version comparison.
-//!
-//! Mirrors upstream `packages/gui-plugins/src/browser/profile/{extensions,compatibility,extension-api/match-pattern}.ts`
-//! with stricter guarantees for Rune Desktop (Chromium 156):
-//! - MV2 classified `Unsupported(ManifestV2)` (Chromium 156 refuses MV2).
-//! - Strict Chrome dotted-integer version validation (1–4 segments, ASCII digits only).
-//! - Surfaces `proxy`, `declarativeNetRequest*`, `management`, `externally_connectable`, and
-//!   `web_accessible_resources` in review grants (where upstream omits them).
-//! - Handles port-wildcard all-sites patterns (`https://*:*/*`, `*://*:443/*`).
-//! - Sniffs icon magic bytes AND raster header dimensions (`1..=1024`) via bounded non-symlink reads.
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
@@ -30,17 +19,11 @@ const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 const MAX_LIST_ITEMS: usize = 256;
 const MAX_ITEM_CHARS: usize = 256;
 
-/// Native Chromium permissions still refused at install/load because they bypass the extension
-/// host boundary (`debugger` attaches CDP to any tab; `proxy` MITMs all traffic).
-/// `nativeMessaging`, `downloads`, and `management` are stripped from Chromium's C++
-/// `PermissionsData` at load time (with fail-closed post-load verification) and answered by dead
-/// stubs, so extensions declaring them install as `Partial` matching official Electron.
 pub const DISALLOWED_REQUIRED_PERMS: &[&str] = &[
     "debugger",
     "proxy",
 ];
 
-/// Parsed fields of an extension's `manifest.json` (`extensions.ts:15-44`).
 #[derive(Clone, Debug)]
 pub struct Manifest {
     pub manifest_version: u32,
@@ -76,16 +59,12 @@ pub enum IconSpec {
     Sized(HashMap<String, String>),
 }
 
-/// Parses raw `manifest.json` text (stripping UTF-8 BOM if present).
-/// Enforces valid Chrome dotted-integer `version` and sanitizes/bounds permission & host lists.
 pub fn parse_manifest(raw: &str) -> Option<Manifest> {
     let val: Value = serde_json::from_str(raw.trim_start_matches('\u{feff}')).ok()?;
     let obj = val.as_object()?;
     let manifest_version = u32::try_from(obj.get("manifest_version")?.as_u64()?).ok()?;
     let name = obj.get("name")?.as_str()?.to_owned();
     let version = obj.get("version")?.as_str()?.trim().to_owned();
-    // Enforce strict Chrome dotted-integer version (prevents bidi/newline UI spoofing and
-    // zero-coercion downgrade bypasses).
     parse_version(&version)?;
     let default_locale = obj.get("default_locale").and_then(Value::as_str).map(str::to_owned);
     let key = obj.get("key").and_then(Value::as_str).map(str::to_owned);
@@ -165,7 +144,6 @@ pub fn parse_manifest(raw: &str) -> Option<Manifest> {
     })
 }
 
-/// Reads and parses `dir/manifest.json` using a bounded non-symlink handle (`<= 1 MiB`).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn read_manifest(dir: &Path) -> Option<Manifest> {
     let bytes = crate::integrity::read_regular_file_bounded(&dir.join("manifest.json"), MAX_MANIFEST_BYTES)?;
@@ -173,7 +151,6 @@ pub fn read_manifest(dir: &Path) -> Option<Manifest> {
     parse_manifest(text)
 }
 
-/// Resolves a `__MSG_key__` display name from `_locales/<default_locale>/messages.json`.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn display_name(dir: &Path, manifest: &Manifest) -> String {
     let Some(key) = manifest.name.strip_prefix("__MSG_").and_then(|s| s.strip_suffix("__")) else {
@@ -211,7 +188,6 @@ pub fn display_name(dir: &Path, manifest: &Manifest) -> String {
     extension_label(&manifest.name)
 }
 
-/// Sanitizes extension-supplied labels for browser-owned surfaces (single line, no bidi/control, <= 128 chars).
 pub fn extension_label(text: &str) -> String {
     sanitize_label_capped(text, 128)
 }
@@ -258,8 +234,6 @@ pub fn extension_page_url(id: &str, file: &str) -> Option<String> {
     Some(format!("chrome-extension://{id}/{clean}"))
 }
 
-/// Strictly parses a Chrome dotted-integer extension version (1–4 segments, ASCII digits only,
-/// each `<= 9` digits, total length `<= 32`). Returns `None` on non-numeric or malformed input.
 pub fn parse_version(s: &str) -> Option<[u32; 4]> {
     let trimmed = s.trim();
     if trimmed.is_empty() || trimmed.len() > 32 {
@@ -277,17 +251,12 @@ pub fn parse_version(s: &str) -> Option<[u32; 4]> {
     (count >= 1).then_some(out)
 }
 
-/// Compares strict Chrome dotted numeric versions (`a.b.c.d`); returns `None` if either version
-/// string is invalid (never silently coerces invalid segments to `0`).
 pub fn compare_versions(a: &str, b: &str) -> Option<Ordering> {
     let pa = parse_version(a)?;
     let pb = parse_version(b)?;
     Some(pa.cmp(&pb))
 }
 
-/// Permissions supported natively in CEF 156 or via our extension host shim (`compatibility.ts:14-33`
-/// minus `management`, `proxy`, `declarativeNetRequestFeedback`, and MV3 `webRequest*`, which are
-/// stripped in C++ so extensions can never observe `Default` agent tabs or bypass Rune guards).
 const SUPPORTED_PERMS: &[&str] = &[
     "activeTab",
     "alarms",
@@ -337,7 +306,6 @@ const FEATURE_ORDER: &[ExtensionFeature] = &[
     ExtensionFeature::Other,
 ];
 
-/// Classifies extension compatibility for Rune Desktop's Chromium 156 engine (`compatibility.ts:93-120`).
 pub fn extension_compatibility(manifest: &Manifest) -> ExtensionCompatibility {
     let mut declared = HashSet::new();
     for perm in manifest.permissions.iter().chain(manifest.optional_permissions.iter()) {
@@ -422,9 +390,6 @@ fn permission_feature(perm: &str) -> Option<ExtensionFeature> {
     })
 }
 
-/// Deduplicated, breadth-sorted host patterns from `host_permissions`, `permissions`, and
-/// `content_scripts[].matches` (`compatibility.ts:130-142`). Never truncates — `parse_manifest`
-/// fails closed if any source list exceeds `MAX_LIST_ITEMS`.
 pub fn review_hosts(manifest: &Manifest) -> Vec<String> {
     let mut set = HashSet::new();
     for item in manifest
@@ -452,8 +417,6 @@ fn host_breadth(pattern: &str) -> u8 {
     }
 }
 
-/// Matches `<all_urls>`, `*://*/*`, `https://*/*`, AND port-wildcard equivalents like
-/// `https://*:*/*` and `*://*:443/*`.
 pub fn is_all_sites_pattern(pattern: &str) -> bool {
     if pattern == "<all_urls>" {
         return true;
@@ -470,9 +433,6 @@ pub fn is_all_sites_pattern(pattern: &str) -> bool {
     host == "*"
 }
 
-/// High-level access badges for the extension list & review dialog (`compatibility.ts:144-161`,
-/// plus Rune Desktop's additional disclosures for `proxy`, `declarativeNetRequest*`, `management`,
-/// `externally_connectable`, and `web_accessible_resources`).
 pub fn extension_access(manifest: &Manifest) -> Vec<ExtensionAccess> {
     let sites = review_hosts(manifest);
     let all = sites.iter().any(|p| is_all_sites_pattern(p));
@@ -523,8 +483,6 @@ pub fn extension_access(manifest: &Manifest) -> Vec<ExtensionAccess> {
     out
 }
 
-/// Whether match pattern `granted` covers every URL covered by `requested` (`match-pattern.ts:43-54`).
-/// Bounded on pattern length (`<= 256` bytes) to guarantee zero worst-case CPU DoS.
 pub fn covers_pattern(granted: &str, requested: &str) -> bool {
     if granted.len() > MAX_ITEM_CHARS || requested.len() > MAX_ITEM_CHARS {
         return false;
@@ -721,9 +679,6 @@ fn parse_web_accessible_resources(v: Option<&Value>) -> Option<Vec<String>> {
     Some(out)
 }
 
-/// Strictly validates a security-relevant manifest string array: NEVER silently truncates.
-/// Returns `None` (refusing the package) if the field is not an array, exceeds `MAX_LIST_ITEMS`,
-/// or contains any non-string, overlong (`> MAX_ITEM_CHARS`), empty, or control/bidi element.
 fn checked_string_array(v: Option<&Value>) -> Option<Vec<String>> {
     let Some(v) = v.filter(|v| !v.is_null()) else {
         return Some(Vec::new());

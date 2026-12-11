@@ -1,5 +1,3 @@
-//! Extension-filtered frame-tree parser for `browser.frames` and target inspection
-//! (`packages/gui-plugins/src/browser/chromium.ts:2035-2075`).
 
 use std::collections::HashSet;
 
@@ -18,14 +16,10 @@ pub struct FrameInfo {
 
 #[derive(Clone, Debug, Default)]
 pub struct ParsedFrameTree {
-    /// Allowed page frames only (every extension frame and its subtree is omitted).
     pub frames: Vec<FrameInfo>,
-    /// Frame IDs excluded because they (or an ancestor) belong to a browser extension.
     pub extension_frame_ids: HashSet<String>,
 }
 
-/// Parses a CDP `Page.getFrameTree` result, stripping any extension-originated frame and its
-/// descendants so agent tools can never list, snapshot, evaluate, or wait inside extension UI.
 pub fn parse_frame_tree(result: &Value) -> ParsedFrameTree {
     let mut out = ParsedFrameTree::default();
     if let Some(root) = result.get("frameTree") {

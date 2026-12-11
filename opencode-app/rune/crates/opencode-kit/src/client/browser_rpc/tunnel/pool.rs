@@ -1,9 +1,3 @@
-//! Per-origin plain HTTP/1.1 keep-alive connection pool and response-framing forwarder for
-//! [`super::proxy::TunnelProxy`] (`packages/plugin-browser/src/proxy.ts:35-360`).
-//!
-//! Strictly scoped to one attachment's proxy: sockets are keyed by canonicalized `host:port`,
-//! never shared across origins or attachments, and evicted immediately on error, abort, reset,
-//! or idle timeout.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{ErrorKind, Read, Write};
@@ -41,7 +35,6 @@ struct PoolInner {
     origins: BTreeMap<String, OriginBucket>,
 }
 
-/// Per-origin LIFO idle connection pool scoped to one [`super::proxy::TunnelProxy`].
 pub(super) struct OriginPool {
     inner: Mutex<PoolInner>,
 }
@@ -63,7 +56,6 @@ impl OriginPool {
         format!("{}:{}", target.host.to_ascii_lowercase(), target.port)
     }
 
-    /// Pops the newest non-expired reusable idle stream for `origin` (LIFO), closing any stale ones.
     pub fn acquire(&self, origin: &str) -> Option<UpstreamStream> {
         let now = Instant::now();
         let mut stale = Vec::new();
@@ -97,8 +89,6 @@ impl OriginPool {
         picked
     }
 
-    /// Returns a clean idle stream to `origin`'s LIFO pool, evicting LRU origins and oldest
-    /// per-origin sockets beyond caps.
     pub fn release(&self, origin: &str, stream: UpstreamStream) {
         if !stream.is_reusable() {
             stream.close_or_reset();
@@ -140,7 +130,6 @@ impl OriginPool {
         }
     }
 
-    /// Immediately evicts and closes every idle pooled socket across all origins.
     pub fn clear(&self) {
         let drained: Vec<UpstreamStream> = {
             let mut g = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
@@ -170,16 +159,11 @@ impl OriginPool {
 }
 
 pub(super) enum ForwardOutcome {
-    /// Response completed cleanly; `keep_client_alive` says whether the local TCP connection can
-    /// accept another HTTP/1.1 request.
     Done { keep_client_alive: bool },
-    /// Failed before any response byte was sent to the client (caller sends 502 with message).
     BadGateway(String),
-    /// Failed after response bytes started flowing (caller closes the client connection).
     MidStreamClosed,
 }
 
-/// Forwards one plain HTTP/1.1 request using per-origin keep-alive pooling.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn forward_http_pooled(
     ctx: &ProxyCtx,
@@ -196,8 +180,6 @@ pub(super) fn forward_http_pooled(
     let head = build_forwarded_head(req, url, false, content_length, true);
     let wants_close = client_wants_close(req);
 
-    // Try a pooled idle socket first; if an idempotent zero-body request fails before any
-    // response byte is received (stale keep-alive socket), evict it and redial once.
     let mut from_pool = false;
     let mut stream = if let Some(pooled) = ctx.pool.acquire(&origin) {
         from_pool = true;
@@ -255,7 +237,6 @@ pub(super) fn forward_http_pooled(
             }
         };
 
-        // Forward any 1xx interim responses (e.g. 103 Early Hints) and read the final head.
         let mut current = resp_head;
         while (100..200).contains(&current.status) && current.status != 101 {
             if client.write_all(&current.raw_for_interim).is_err() {

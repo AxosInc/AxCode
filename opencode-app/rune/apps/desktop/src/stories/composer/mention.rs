@@ -1,7 +1,3 @@
-//! The storybook's Mentions story (Composer › Mentions): a sent prompt whose bubble shows a badge
-//! for each kind of mention (agent, skill, file, folder, reference, session), and a draft in the
-//! composer with the same badges. P lands the prompt again, R replays. Also Timeline › Session
-//! mention.
 
 use crate::stories::fixture_ids::SIXTH as OTHER;
 use rune::{Play, TextEdit, Tx};
@@ -20,7 +16,6 @@ fn open(s: &mut App, tx: &mut Play<App>) {
     prompt(s, tx);
 }
 
-/// "Ask @explore and @opencode about @src/stream.rs in @src/ui/, like @<session> did".
 pub(crate) fn draft() -> TextEdit {
     let mut e = TextEdit::new("");
     e.insert("Ask ");
@@ -37,7 +32,6 @@ pub(crate) fn draft() -> TextEdit {
     e
 }
 
-/// The sent prompt: its text and the mentions the server records for it.
 fn prompt(s: &mut App, tx: &mut Tx) {
     let text = format!("Have @explore use @opencode on @src/stream.rs, @src/ui/ and @docs, as in @session:{OTHER}");
     let at = |m: &str| {
@@ -63,9 +57,6 @@ fn prompt(s: &mut App, tx: &mut Tx) {
     );
 }
 
-/// Timeline › Session mention (p279): Kit's prompt naming a known session and one this window
-/// hasn't loaded, with the stale offsets a local echo once left (`the @WORK …`, five bytes at
-/// 4). Each reads as one badge, its title or short id; pressing one opens that session.
 pub const SESSION_KEYS: &[Trigger] = &[replay(open_sessions)];
 
 fn open_sessions(s: &mut App, tx: &mut Play<App>) {

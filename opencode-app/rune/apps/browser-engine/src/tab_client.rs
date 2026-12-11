@@ -78,34 +78,24 @@ wrap_frame_handler! {
     }
 }
 
-/// `extra_info` for a new browser: born print-gated, every frame's context locks `window.print`
-/// in the renderer before any page script (`opencode_browser_engine_helper::lock_print`), which
-/// no CDP-attached script can race (#662-B1).
 pub fn print_gate_info(gated: bool) -> Option<DictionaryValue> {
     let dict = cef::dictionary_value_create().filter(|_| gated)?;
     dict.set_bool(Some(&CefString::from("opencode.print_gated")), 1);
     Some(dict)
 }
 
-/// Chrome's own browser commands a key can reach (`cef_command_ids.h`). Official's Electron has none
-/// of them, so a key the pane passes to the page (Ctrl+P / S / U / O / H / J / D / T / W / R,
-/// Ctrl+1..9, F1, F5, F11, F12, Ctrl+Shift+I / J / C / M, Shift+Esc) reaches the page and nothing
-/// else: print (whose native dialog stops the whole engine), save page, view source, DevTools, help,
-/// fullscreen, reload, open file, history, downloads, bookmark, task manager, tab and location commands.
 const REFUSED_COMMANDS: [i32; 36] = [
-    33002, 33007, 33009, // IDC_RELOAD, _BYPASSING_CACHE, _CLEARING_CACHE
-    34014, 34015, 34016, 34017, // IDC_NEW_TAB, IDC_CLOSE_TAB, IDC_SELECT_NEXT_TAB, IDC_SELECT_PREVIOUS_TAB
-    34018, 34019, 34020, 34021, 34022, 34023, 34024, 34025, 34026, // IDC_SELECT_TAB_0..7, IDC_SELECT_LAST_TAB
-    34030, // IDC_FULLSCREEN
-    35000, 35002, 35003, 35004, 35007, // IDC_BOOKMARK_THIS_TAB, IDC_VIEW_SOURCE, IDC_PRINT, IDC_SAVE_PAGE, IDC_BASIC_PRINT
-    39001, // IDC_FOCUS_LOCATION
-    40000, 40004, 40005, 40006, 40007, // IDC_OPEN_FILE, IDC_DEV_TOOLS, _CONSOLE, IDC_TASK_MANAGER, IDC_DEV_TOOLS_DEVICES
-    40010, 40012, 40019, 40023, 40237, // IDC_SHOW_HISTORY, IDC_SHOW_DOWNLOADS, IDC_HELP_PAGE_VIA_KEYBOARD, IDC_DEV_TOOLS_INSPECT, _TOGGLE
-    40286, 40287, 40288, // IDC_TASK_MANAGER_SHORTCUT, _CONTEXT_MENU, _MAIN_MENU
+    33002, 33007, 33009,
+    34014, 34015, 34016, 34017,
+    34018, 34019, 34020, 34021, 34022, 34023, 34024, 34025, 34026,
+    34030,
+    35000, 35002, 35003, 35004, 35007,
+    39001,
+    40000, 40004, 40005, 40006, 40007,
+    40010, 40012, 40019, 40023, 40237,
+    40286, 40287, 40288,
 ];
 
-// Refuses `REFUSED_COMMANDS` on every tab (WS-6, #681: the pane keeps those chords with the page, as
-// official does). A page's own `window.print()` is not a command: it is gated per tab kind (#662).
 wrap_command_handler! {
     pub struct TabCommandHandler;
 

@@ -1,8 +1,3 @@
-//! Desktop host adapter for `opencode-feature-open-in` (`features/open-in`).
-//!
-//! Opening files or folders in local editors/terminals is native-only (`can_open` is always
-//! `false` on `wasm32`); on `wasm32` the feature crate is omitted while `open_external` and
-//! `App::open_in_path` (used by Copy path in the file viewer) remain active.
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use opencode_feature_open_in::*;
@@ -92,7 +87,6 @@ impl OpenInHost for App {
     }
 }
 
-/// Current selected Open-in app (`(label, icon, busy)`), or `None` on `wasm32`.
 pub(crate) fn current_info(s: &App) -> Option<(&'static str, &'static str, bool)> {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -106,8 +100,6 @@ pub(crate) fn current_info(s: &App) -> Option<(&'static str, &'static str, bool)
     }
 }
 
-/// Current Open-in app `(id, label)` when local opening is available and a non-file-manager app is
-/// selected (for the header location card's folder submenu).
 pub(crate) fn current_non_finder(s: &App) -> Option<(String, &'static str)> {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -125,7 +117,6 @@ pub(crate) fn current_non_finder(s: &App) -> Option<(String, &'static str)> {
     }
 }
 
-/// Installed `(id, label)` apps exposed to plugins (`Workspace:OpenInApps`).
 pub(crate) fn apps_for_plugin(s: &App) -> Vec<(&'static str, &'static str)> {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -138,8 +129,6 @@ pub(crate) fn apps_for_plugin(s: &App) -> Vec<(&'static str, &'static str)> {
     }
 }
 
-/// Reveals an absolute local fixed-drive `abs_path` in the system file manager (selecting the
-/// item; never executes or opens with the default app; no-op on `wasm32`).
 pub(crate) fn reveal_abs(s: &mut App, abs_path: String) {
     #[cfg(not(target_arch = "wasm32"))]
     s.kernel.slots.get_mut(&OPEN_IN).reveal_local(abs_path);
@@ -148,7 +137,6 @@ pub(crate) fn reveal_abs(s: &mut App, abs_path: String) {
 }
 
 impl App {
-    /// Opening only works where the server shares this machine's files.
     pub fn can_open_in(&self) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -160,7 +148,6 @@ impl App {
         }
     }
 
-    /// Revealing a local file in the OS file manager works on every native desktop OS (Windows, macOS, Linux).
     pub fn can_reveal_outside(&self) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -172,9 +159,6 @@ impl App {
         }
     }
 
-    /// Resolves and pins a known-local workspace root directory once per process (shared across
-    /// all windows; returning the verified physical path, never the raw symlink/junction alias).
-    /// Returns `None` on remote servers, `wasm32`, refused paths, or past the fail-closed cap.
     pub fn pinned_local_root(&self, raw_dir: &str) -> Option<String> {
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -190,9 +174,6 @@ impl App {
         }
     }
 
-    /// Process-wide local root pin for callers that already verified the target session belongs
-    /// to this machine's sidecar (e.g. `browser_file_roots` for a parked sidecar tab while a
-    /// remote server is checked out).
     pub fn pinned_sidecar_root_status(&self, raw_dir: &str) -> browser_policy::LocalWorkspaceRoot {
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -216,8 +197,6 @@ impl App {
         }
     }
 
-    /// Why session `sid`'s folder is refused for browser previews as too broad (`$HOME` or a
-    /// filesystem/system/broad-home root), if any.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn broad_workspace_refusal(&self, sid: Option<&str>) -> Option<browser_policy::Refusal> {
         let dir = self.link_directory(sid?);
@@ -240,8 +219,6 @@ impl App {
         }
     }
 
-    /// Returns the broad-workspace refusal when decoded local `target` lies inside session `sid`'s
-    /// broad folder (used only to pick accurate refusal copy; never grants file access).
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn broad_workspace_refusal_for_path(
         &self,
@@ -264,13 +241,11 @@ impl App {
         None
     }
 
-    /// The app last picked (Desktop's `plugin.file` `openInApp`).
     pub fn load_open_in(&mut self) {
         #[cfg(not(target_arch = "wasm32"))]
         load(self);
     }
 
-    /// `rel` in the open session's directory.
     pub fn open_in_path(&self, rel: &str) -> Option<String> {
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -289,7 +264,6 @@ impl App {
         }
     }
 
-    /// Opens `rel` in `app` (the file manager reveals it) and remembers the choice.
     pub fn open_in_app(&mut self, app: &str, rel: &str, remember: bool) {
         #[cfg(not(target_arch = "wasm32"))]
         open_app(self, app, rel, remember);
@@ -297,8 +271,6 @@ impl App {
         let _ = (app, rel, remember);
     }
 
-    /// [`App::open_in_app`]; with `reveal` false the file manager opens a folder `rel` rather than
-    /// show it selected in its parent, as the toolbar's button and menu do.
     pub fn open_in_app_as(&mut self, app: &str, rel: &str, remember: bool, reveal: bool) {
         #[cfg(not(target_arch = "wasm32"))]
         open_app_as(self, app, rel, remember, reveal);
@@ -306,9 +278,6 @@ impl App {
         let _ = (app, rel, remember, reveal);
     }
 
-    /// `Workspace:OpenIn`: opens `path` (absolute, or inside the open session's folder) in `app`,
-    /// where the server the window works against shares this machine's files; a file shows
-    /// selected in the file manager.
     pub fn open_in_at(&mut self, app: &str, path: &str) {
         #[cfg(not(target_arch = "wasm32"))]
         open_at(self, app, path);
@@ -322,14 +291,11 @@ impl App {
     }
 }
 
-/// Desktop's `OpenInAppMenuItemsV2`: "Open in" over each app with its mark (the current one
-/// checked, from the toolbar), then Copy path.
 #[cfg(not(target_arch = "wasm32"))]
 fn menu(s: &App, with_current: bool) -> Menu {
     let apps = menu_options(s, with_current)
         .into_iter()
         .map(|opt| Item::new(opt.item_id, opt.label).app_icon(opt.icon).checked(opt.checked));
-    // menu-v2 content is at least 160 pt wide (`menu.css`).
     Menu::new(opencode_i18n::t!("plugin.file.open.in"))
         .min_width(160.0)
         .group(opencode_i18n::t!("plugin.file.open.in"))
@@ -338,9 +304,6 @@ fn menu(s: &App, with_current: bool) -> Menu {
         .item(Item::new("copy", opencode_i18n::t!("plugin.file.open.copyPath")).weak_icon(&ic::COPY))
 }
 
-/// Right-click on a tree row: the apps (the file manager revealing the row), and Copy path. A
-/// file of this computer's drags out of the row too, to Explorer, a browser or a chat app, or
-/// back into the composer (`rune::DragItem::within_app`).
 pub fn context(row: El, rel: String) -> El {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -367,10 +330,6 @@ pub fn context(row: El, rel: String) -> El {
     }
 }
 
-/// The toolbar's split button for `rel` (`split-button-v2`): 28 pt tall with 6 pt corners and a
-/// 1 pt `border-muted` ring; the remembered app's 16 pt mark opens it, the chevron lists the rest.
-/// While a launch runs both halves fade to half and the mark turns to the loader. Nothing where
-/// opening isn't possible.
 pub fn button(s: &App, p: &Pal, key: &'static str, rel: &str) -> Option<El> {
     #[cfg(target_arch = "wasm32")]
     {
@@ -379,11 +338,6 @@ pub fn button(s: &App, p: &Pal, key: &'static str, rel: &str) -> Option<El> {
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        // No app is handed a file outside the session's folder (#294, #855), here as on the
-        // file's own toolbar (`features/files/src/viewer/toolbar.rs` `open_in_button`). Official
-        // offers Open in for such a file, but not for a skill's virtual file, which is on no disk
-        // (`packages/gui-plugins/src/file/open-in-app.tsx:101-107`): the first is ours' difference
-        // since #294, not a new one.
         if !s.can_open_in() || crate::files::data::is_outside(rel) {
             return None;
         }
@@ -458,7 +412,6 @@ pub fn button(s: &App, p: &Pal, key: &'static str, rel: &str) -> Option<El> {
     }
 }
 
-/// Kernel feature registration for Open in app detection and launch polling.
 #[cfg(not(target_arch = "wasm32"))]
 pub struct OpenInFeature;
 
@@ -471,7 +424,6 @@ impl Feature<App> for OpenInFeature {
     fn register(&self, builder: &mut KernelBuilder<App>) {
         builder.register_slot(&OPEN_IN);
         builder.add_setup("open_in.waker", |s, w| s.kernel.slots.get_mut(&OPEN_IN).set_waker(w));
-        // Precaution: shares `App::toast` with `inbox.sends`.
         builder
             .schedule(crate::tick::stage::INGEST_PAGES, "open_in.poll", |s, _, _| poll(s))
             .after("inbox.sends");

@@ -1,4 +1,3 @@
-//! Side, split, and bottom pane state mutations (open, close, select, move, toggle, reopen).
 
 use std::collections::HashSet;
 
@@ -19,7 +18,6 @@ use super::{
     session_side_mut, shown_new_tab, side_open, side_stored_open,
 };
 
-/// Begins a background open (`BackgroundOpen::Active`) and snapshots current keyboard focus.
 pub fn begin_keeping_keyboard(host: &mut dyn PanelsHost) {
     let composer_focused = host.composer_focused();
     let side = host.side_mut();
@@ -31,7 +29,6 @@ pub fn begin_keeping_keyboard(host: &mut dyn PanelsHost) {
     side.background_open.step(BackgroundOpenEvent::Begin(saved));
 }
 
-/// Ends the active background open and restores the focus snapshot saved by [`begin_keeping_keyboard`].
 pub fn end_keeping_keyboard(host: &mut dyn PanelsHost) {
     let saved = {
         let side = host.side_mut();
@@ -45,9 +42,6 @@ pub fn end_keeping_keyboard(host: &mut dyn PanelsHost) {
     host.set_composer_focused(saved.composer_focused);
 }
 
-/// Runs `open`, which shows a tab for someone other than the user (an agent's tool), leaving
-/// the keyboard where it was: now, and when the tab's panel hears at the next poll that it
-/// was selected, as a restored tab's does.
 pub fn keeping_keyboard<H: PanelsHost, R>(host: &mut H, open: impl FnOnce(&mut H) -> R) -> R {
     begin_keeping_keyboard(host);
     let out = open(host);
@@ -55,11 +49,6 @@ pub fn keeping_keyboard<H: PanelsHost, R>(host: &mut H, open: impl FnOnce(&mut H
     out
 }
 
-/// Lands `tx` at once if showing a pane tab did not change which panes are visible (`was`);
-/// else animates it, so the pane flies on `SIDE_SPRING` even from a poll, whose commit Rune
-/// otherwise lands at once, and after the poll's later systems ([`super::flight`]). Callers
-/// that may call `tx.instant()` after showing a tab (a scroll to a line) finish again with the
-/// `was` they began with.
 pub fn finish_show_pane_tab(host: &dyn PanelsHost, was: (bool, bool), tx: &mut Tx) {
     if panes_shown(host) == was {
         tx.instant();
@@ -69,17 +58,12 @@ pub fn finish_show_pane_tab(host: &dyn PanelsHost, was: (bool, bool), tx: &mut T
     super::flight::step(host, super::flight::PaneFlightEvent::Opened);
 }
 
-/// Lands a tab shown with `show` at once when its pane was already on screen, as switching
-/// tabs does; a pane it opens flies on `SIDE_SPRING`, as the region's toggle does.
 pub fn show_pane_tab<H: PanelsHost>(host: &mut H, tx: &mut Tx, show: impl FnOnce(&mut H)) {
     let was = panes_shown(host);
     show(host);
     finish_show_pane_tab(host, was, tx);
 }
 
-/// The session a panel of strip `strip` hears of: the routed one while that strip is on the page
-/// (a subagent draws on its root's strip, and Desktop's panels get the routed session:
-/// `panels.tsx` `panelInput(view)`), else the strip's own.
 fn view_session(host: &dyn PanelsHost, strip: &str) -> String {
     match host.active_session_id() {
         Some(routed) if host.panel_session_id() == Some(strip) => routed.to_owned(),
@@ -87,9 +71,6 @@ fn view_session(host: &dyn PanelsHost, strip: &str) -> String {
     }
 }
 
-/// A subagent's own strip, as builds before its page showed its root's kept one: its tabs join
-/// the strip its page shows now, once, after the root's own, so an update loses no tab. True
-/// when it had any.
 pub fn adopt_child_strip(host: &mut dyn PanelsHost, child: &str) -> bool {
     let root = host.panel_root(child).to_owned();
     if root == child || host.side().sessions.get(child).is_none_or(|own| own.tab_state.tabs.all.is_empty()) {
@@ -109,8 +90,6 @@ pub fn adopt_child_strip(host: &mut dyn PanelsHost, child: &str) -> bool {
     true
 }
 
-/// Sets the side region's open state: shared across sessions while `sharedSidePanel` is on
-/// (`tabs.tsx` `setRegion`, #64950), otherwise per-session.
 fn set_side_open(side: &mut super::SideState, shared: bool, sid: &str, open: bool) {
     if shared {
         side.shared_open = Some(open);
@@ -164,8 +143,6 @@ pub fn open_side_new_tab(host: &mut dyn PanelsHost, pane: SessionPane) -> String
 pub fn dismiss_side_new_tab(host: &mut dyn PanelsHost, new_id: &str) {
     let Some(sid) = host.panel_session_id().map(str::to_owned) else { return };
     host.side_mut().adding.retain(|n| n.id != new_id);
-    // Desktop's `dismiss` empties the region only when the strip holds no tab in any pane and
-    // no New tab is left (`new-tab-machine.ts`); with a bottom tab the side region stays open.
     let strip_empty = resolve_side_region(host).is_none_or(|r| r.strip.is_empty());
     let any_new = host.side().adding.iter().any(|n| n.session_id == sid);
     if strip_empty && !any_new {
@@ -176,7 +153,6 @@ pub fn dismiss_side_new_tab(host: &mut dyn PanelsHost, new_id: &str) {
     }
 }
 
-/// Toggles the right-hand side region on its smooth spring (`⌥⌘B`, `⇧⌘R`, or header toggle).
 pub fn toggle_side_region(host: &mut dyn PanelsHost, tx: &mut Tx) {
     host.wake_panel_launchers();
     let Some(sid) = host.panel_session_id().map(str::to_owned) else { return };
@@ -184,10 +160,6 @@ pub fn toggle_side_region(host: &mut dyn PanelsHost, tx: &mut Tx) {
     let was_open = side_stored_open(host);
     let shared = host.shared_side_panel();
     if was_open {
-        // Closing gives focus back to the prompt when it was in the region (`panels.tsx`
-        // `toggle`'s `giveBackFocus`), rather than to nothing.
-        // The toggle in the region's strip belongs to the session: its focus goes to the header's
-        // copy that takes its place (`panels.tsx`, opencode#65308).
         if tx.focused() == Some("side-toggle") {
             tx.focus_when_shown("side-toggle", tx.focus_visible());
         } else if host.side().focus.is_focused() {
@@ -213,11 +185,8 @@ pub fn toggle_side_region(host: &mut dyn PanelsHost, tx: &mut Tx) {
         side.new_tab_focus = NewTabFocus::Requested { pane: SessionPane::Side, token };
         side.close_guard.step(CloseTabGuardEvent::RegionOpened);
     }
-    // Opening moves focus into it (`panels.tsx` `toggle`): the prompt gives up the keyboard
-    // below, and without this nothing had it, so a reader heard nothing.
     tx.focus_when_shown("side-panel", tx.focus_visible());
 
-    // An empty strip shows a New tab at once rather than on the next frame's poll.
     if sync_empty_side(host) {
         host.set_composer_focused(false);
         return;
@@ -233,12 +202,6 @@ pub fn toggle_side_region(host: &mut dyn PanelsHost, tx: &mut Tx) {
     }
 }
 
-/// Desktop's New tab `sync` (`new-tab-machine.ts`): a side region open with nothing in its
-/// strip, hidden tabs included, shows a New tab once per such span. That covers opening it
-/// empty and its last tab leaving without closing it (a terminal that exits). A side region
-/// whose only tabs are in the bottom pane shows the empty pane, as Desktop's does.
-/// Whether the server hasn't listed the routed session yet (a subagent's page at launch): what a
-/// plugin keeps for it can't be read, so the tabs it lists for it aren't known.
 pub fn routed_unlisted(host: &dyn PanelsHost) -> bool {
     host.is_live() && host.active_session_id().is_some_and(|id| host.session_directory(id).is_none_or(str::is_empty))
 }
@@ -250,17 +213,14 @@ pub fn sync_empty_side(host: &mut dyn PanelsHost) -> bool {
     if candidate && host.side().empty_span.within(&id) {
         return false;
     }
-    // Pinned tabs fill the strip without being stored.
     let open_empty = candidate && resolve_side_region(host).is_none_or(|r| r.strip.is_empty());
     if !host.side().empty_span.moves(&id, open_empty) || !host.side_mut().empty_span.step(&id, open_empty) {
         return false;
     }
     let woke = host.wake_panel_launchers();
-    // One left from an earlier opening shows again rather than being joined by another.
     if shown_new_tab(host, &id, SessionPane::Side, None).is_some() {
         return woke;
     }
-    // Focus stays where it is, as Desktop's does: a terminal exiting doesn't take it.
     let side = host.side_mut();
     let new = NewTabEntry {
         id: format!("new:{}", side.next_new_serial),
@@ -288,7 +248,6 @@ pub fn toggle_bottom_region(host: &mut dyn PanelsHost) {
     }
 }
 
-/// Opens or focuses `key` (`"{plugin}:{tab_id}"`) in `session_id` (defaults to active session).
 pub fn open_side_tab_for_session(
     host: &mut dyn PanelsHost,
     session_id: &str,
@@ -297,7 +256,6 @@ pub fn open_side_tab_for_session(
     preview: bool,
     first: bool,
 ) {
-    // A child session's tabs are its root's (`PanelsHost::panel_root`).
     let strip = host.panel_root(session_id).to_owned();
     let session_id = strip.as_str();
     if let Some((plugin, _)) = split_panel_key(key) {
@@ -354,21 +312,17 @@ pub fn open_side_tab_for_session(
         }
     }
 
-    // The tab's panel and the narrow window's view hear of the session on the page.
     let view = view_session(host, session_id);
     if let Some((plugin, tab_id)) = split_panel_key(key)
         && let Some(prov) = find_panel(host, plugin)
     {
         prov.focus(host, &view, tab_id, false);
     }
-    // A background open (`keeping_keyboard`) keeps the narrow-screen view while leaving the pane
-    // revealed for when the window widens (`packages/app/src/runtime/plugin/host-apis.tsx:793-806`).
     if !host.side().background_open.is_active() && host.place_narrow(&view, key, was) && shared {
         host.side_mut().shared_open = was_shared;
     }
 }
 
-/// Hides the pane showing `key` (Desktop's `layout.hide`): the bottom pane, or the side region.
 pub fn hide_side_tab(host: &mut dyn PanelsHost, key: &str, tx: &mut Tx) {
     let Some(sid) = host.panel_session_id().map(str::to_owned) else { return };
     let is_bottom = host
@@ -387,10 +341,6 @@ pub fn hide_side_tab(host: &mut dyn PanelsHost, key: &str, tx: &mut Tx) {
     }
 }
 
-/// Desktop's `layout.open(key, session, { tab: "select" })`: adds `key` at the strip's end
-/// when it isn't there, without replacing a preview tab, selects it, and shows its pane. A
-/// new tab lands in `target`, else beside its plugin's last tab, else in its panel's default
-/// pane.
 pub fn show_side_tab(host: &mut dyn PanelsHost, session_id: &str, key: &str, target: Option<SessionPane>) {
     let strip = host.panel_root(session_id).to_owned();
     let session_id = strip.as_str();
@@ -435,15 +385,12 @@ pub fn show_side_tab(host: &mut dyn PanelsHost, session_id: &str, key: &str, tar
         }
     }
 
-    // The tab's panel and the narrow window's view hear of the session on the page.
     let view = view_session(host, session_id);
     if let Some((plugin, tab_id)) = split_panel_key(key)
         && let Some(prov) = find_panel(host, plugin)
     {
         prov.focus(host, &view, tab_id, false);
     }
-    // A background open (`keeping_keyboard`) keeps the narrow-screen view while leaving the pane
-    // revealed for when the window widens (`packages/app/src/runtime/plugin/host-apis.tsx:793-806`).
     if !host.side().background_open.is_active() && host.place_narrow(&view, key, was) && shared {
         host.side_mut().shared_open = was_shared;
     }
@@ -463,10 +410,8 @@ pub fn open_side_tab(
 
 pub fn select_side_tab(host: &mut dyn PanelsHost, key: &str, tx: &mut Tx) {
     let Some(sid) = host.panel_session_id().map(str::to_owned) else { return };
-    // Switching tabs is always instant (rules.md).
     tx.instant();
     host.side_mut().menu.close_tab_menu();
-    // A plugin's field in the tab left behind gives up the keyboard, as the app's own do.
     host.blur_panel_fields();
     host.on_side_tab_selected(key);
     let pane = {
@@ -484,8 +429,6 @@ pub fn select_side_tab(host: &mut dyn PanelsHost, key: &str, tx: &mut Tx) {
         side.close_guard.step(CloseTabGuardEvent::RegionOpened);
         p
     };
-    // A tab picked past the strip's edge, by a key or a click on its visible part, scrolls
-    // into view, as Desktop's focused trigger does.
     tx.scroll_into_view_in(
         format!("side-tab-scroll-{}", pane.name()),
         format!("side-tab-{}", crate::view::safe_id(key)),
@@ -532,7 +475,6 @@ pub fn promote_preview_tab(host: &mut dyn PanelsHost, key: &str) {
 
 pub fn close_side_tab(host: &mut dyn PanelsHost, key: &str, tx: &mut Tx) {
     let Some(sid) = host.panel_session_id().map(str::to_owned) else { return };
-    // The tab's panel hears of the session it drew for.
     let view = view_session(host, &sid);
     host.side_mut().menu.close_tab_menu();
     let reg = resolve_side_region(host);
@@ -541,7 +483,6 @@ pub fn close_side_tab(host: &mut dyn PanelsHost, key: &str, tx: &mut Tx) {
         return;
     }
 
-    // Capture ClosedSideTab before removing the tab so the provider can still read its URL/state.
     let now_ms = host.now_ms();
     let closed_record = entry.as_ref().and_then(|e| {
         let info = e.provider.closed_info(host, &view, &e.tab);
@@ -584,9 +525,6 @@ pub fn close_side_tab(host: &mut dyn PanelsHost, key: &str, tx: &mut Tx) {
         e.provider.close(host, &view, &e.tab.id, tx);
     }
 
-    // As Desktop's region `close`: the bottom pane shuts with its last tab, and the side region
-    // only once the whole strip is empty with no New tab left in its side pane. A side pane
-    // whose last tab closed while the bottom pane holds one stays open on the empty pane.
     let next_reg = resolve_side_region(host);
     let strip_empty = next_reg.as_ref().is_none_or(|r| r.strip.is_empty());
     let side_new = host.side().adding.iter().any(|n| n.session_id == sid && n.pane != SessionPane::Bottom);
@@ -598,8 +536,6 @@ pub fn close_side_tab(host: &mut dyn PanelsHost, key: &str, tx: &mut Tx) {
         side.focus.blur();
     }
     if strip_empty && !side_new && side_stored_open(host) {
-        // The side region slides shut on its spring; a side tab it closed stays on screen
-        // until it lands.
         let at = host.clock();
         let shared = host.shared_side_panel();
         let effects = {
@@ -618,7 +554,6 @@ pub fn close_side_tab(host: &mut dyn PanelsHost, key: &str, tx: &mut Tx) {
     if was_pane == SessionPane::Bottom {
         return;
     }
-    // Remaining tabs close the gap at once (docs/kit-design.md: immediate).
     tx.instant();
     let next_focus = next_reg
         .as_ref()

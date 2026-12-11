@@ -1,5 +1,3 @@
-//! Right-clicking in the timeline: an image's items (Copy Image, Save Image As…, Open in
-//! Preview), which a host puts before a message's own (`TimelineHost::context_menu`).
 
 use std::path::Path;
 
@@ -13,8 +11,6 @@ pub const COPY: &str = "image-copy";
 pub const SAVE: &str = "image-save";
 pub const OPEN: &str = "image-open";
 
-/// What a right-click landed on: message `message` in `session`, an image, or an image in a
-/// message (`image` and `message` both set).
 #[derive(Clone, Debug, Default)]
 pub struct MenuAt {
     pub session: Option<String>,
@@ -22,7 +18,6 @@ pub struct MenuAt {
     pub image: Option<Dragged>,
 }
 
-/// The image items, in order, as `(id, title)`.
 pub fn items() -> [(&'static str, &'static str); 3] {
     let open = if cfg!(target_arch = "wasm32") {
         opencode_i18n::t!("rune.image.open")
@@ -36,8 +31,6 @@ pub fn items() -> [(&'static str, &'static str); 3] {
     [(COPY, opencode_i18n::t!("rune.image.copy")), (SAVE, opencode_i18n::t!("rune.image.save")), (OPEN, open)]
 }
 
-/// `e` opens the timeline's menu for `at` on a right-click, in the open session unless `at`
-/// names one.
 pub fn on<S: TimelineHost>(e: El, at: MenuAt) -> El {
     e.on_secondary_press(move |s: &mut S, press: PointerPress, tx: &mut Tx| {
         let mut at = at.clone();
@@ -48,19 +41,15 @@ pub fn on<S: TimelineHost>(e: El, at: MenuAt) -> El {
     })
 }
 
-/// `e`, an image showing `d`, opens its menu on a right-click, with message `message`'s items
-/// after its own when it sits in one.
 pub fn on_image<S: TimelineHost>(e: El, d: Dragged, message: Option<&str>) -> El {
     on::<S>(e, MenuAt { session: None, message: message.map(str::to_owned), image: Some(d) })
 }
 
-/// `e`, message `message`'s face, opens its menu on a right-click.
 pub fn on_message<S: TimelineHost>(e: El, session: &str, message: &str) -> El {
     let session = (!session.is_empty()).then(|| session.to_owned());
     on::<S>(e, MenuAt { session, message: Some(message.to_owned()), image: None })
 }
 
-/// A read-only host's menu: the image's items, at the pointer; nothing for a message alone.
 pub fn open_default<S: TimelineHost>(_s: &mut S, at: MenuAt, press: PointerPress, tx: &mut Tx) {
     let Some(d) = at.image else { return };
     let menu = items().into_iter().fold(PopupMenu::new(), |m, (id, title)| m.item(PopupItem::new(id, title)));
@@ -71,7 +60,6 @@ pub fn open_default<S: TimelineHost>(_s: &mut S, at: MenuAt, press: PointerPress
     });
 }
 
-/// Runs image item `id` on `d`. False when `id` isn't an image item.
 pub fn run<S: TimelineHost>(s: &mut S, d: &Dragged, id: &str, tx: &mut Tx) -> bool {
     match id {
         COPY => {
@@ -107,8 +95,6 @@ pub fn run<S: TimelineHost>(s: &mut S, d: &Dragged, id: &str, tx: &mut Tx) -> bo
     true
 }
 
-/// What Copy Image puts on the clipboard: the picture as PNG (macOS adds TIFF), and its file,
-/// so Messages, Slack and Preview paste the image and Finder pastes the file.
 pub fn clipboard<S: TimelineHost>(s: &S, d: &Dragged) -> Option<ClipboardContent> {
     let store = s.media_store();
     let (bytes, _) = store.image_bytes(d)?;
@@ -133,16 +119,10 @@ fn to_png(bytes: &[u8]) -> Option<Vec<u8>> {
     Some(out.into_inner())
 }
 
-/// Safely reveals `path` in the file manager instead of executing it with the OS default handler.
-/// Never invokes bare `explorer <path>` or `/usr/bin/open <path>`.
 pub fn open_with_system(path: &Path) {
     let _ = reveal_with_system(path);
 }
 
-/// Shows `path` selected in the file manager through `browser_policy::reveal_in_file_manager`
-/// (`SHOpenFolderAndSelectItems` on Windows, `/usr/bin/open -R --` on macOS, `xdg-open` parent
-/// on Linux) after full local fixed-drive and no-reparse-point verification. Never touches UNC,
-/// mapped drives, `subst`-to-UNC, symlinks/junctions, or autofs mounts.
 pub fn reveal_with_system(path: &Path) -> bool {
     if rune::is_headless() {
         return false;
@@ -156,9 +136,6 @@ pub fn reveal_with_system(path: &Path) -> bool {
     }
 }
 
-/// Sniffs `bytes` against an explicit allow-list of non-scriptable raster image MIME types so
-/// the `wasm32` web build never opens attacker-controlled `image/svg+xml` or active HTML in a
-/// same-origin `blob:` tab.
 #[cfg(target_arch = "wasm32")]
 fn safe_raster_mime(bytes: &[u8]) -> Option<&'static str> {
     match super::drag::sniff_image_ext(bytes)? {
@@ -183,4 +160,3 @@ mod web {
         pub fn open_image_blob(bytes: &[u8], mime: &str);
     }
 }
-

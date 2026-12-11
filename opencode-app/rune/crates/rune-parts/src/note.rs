@@ -1,22 +1,14 @@
-//! A whole note or chat reply, cut into prose, ```` ```ui ```` outlines and other fences.
-//!
-//! While a reply streams, `streaming` keeps the half-written last line out of fences, so an
-//! outline only grows by whole lines and an unclosed trailing fence already draws as its part.
 
 use crate::outline::{Node, parse_outline};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Block {
-    /// Markdown between fences, as written.
     Prose { line: usize, text: String },
-    /// `src` is the outline as written, `nodes` its parse.
     Ui { line: usize, src: String, nodes: Vec<Node>, open: bool },
-    /// Any other fence (code, `interface`, `mermaid`…), left to the surface.
     Fence { line: usize, lang: String, body: String, open: bool },
 }
 
 impl Block {
-    /// The note line the block starts on (the fence line for fences), 1-based.
     pub fn line(&self) -> usize {
         match self {
             Block::Prose { line, .. } | Block::Ui { line, .. } | Block::Fence { line, .. } => *line,
@@ -24,7 +16,6 @@ impl Block {
     }
 }
 
-/// ```` ``` ```` or `~~~` (three or more) at most three spaces in: the marker and the info string.
 pub(crate) fn fence_open(line: &str) -> Option<(char, usize, &str)> {
     let t = line.trim_start_matches(' ');
     if line.len() - t.len() > 3 {

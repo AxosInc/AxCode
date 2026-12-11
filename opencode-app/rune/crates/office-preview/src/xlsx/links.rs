@@ -1,14 +1,8 @@
-//! Where a sheet's link goes (`@betteroffice/xlsx` `hyperlinks`, `spreadsheet.tsx` `sheetLinkUrl`
-//! and `links.ts` `externalUrl`): a web or mail address the host may open, or a cell of a sheet.
 
 pub use betteroffice_xlsx::HyperlinkRegion;
 
-/// A link's web or mail address (`sheetLinkUrl`): the engine's check (`safeExternalHyperlink`,
-/// which lets `tel:` through and adds the link's location as the fragment), then the schemes the
-/// host opens (`externalUrl`: http, https and mailto), normalized as a URL's `href`.
 pub fn link_url(link: &HyperlinkRegion) -> Option<String> {
     let href = link.external_target.as_deref()?;
-    // `sanitizeHref`: tabs and line breaks go anywhere, controls and spaces before it.
     let probe: String = href.chars().filter(|c| !matches!(c, '\t' | '\n' | '\r')).collect();
     let probe = probe.trim_start_matches(|c: char| c <= ' ').trim_end_matches(|c: char| c <= ' ');
     let colon = probe.find(':')?;
@@ -21,7 +15,6 @@ pub fn link_url(link: &HyperlinkRegion) -> Option<String> {
     let mut url = match scheme.as_str() {
         "mailto" => format!("mailto:{}", encode(rest)),
         _ => {
-            // A web address needs its host (`new URL` throws without one).
             let after = rest.strip_prefix("//").or_else(|| rest.strip_prefix("\\\\"))?;
             let end = after.find(['/', '\\', '?', '#']).unwrap_or(after.len());
             let host = &after[..end];
@@ -40,8 +33,6 @@ pub fn link_url(link: &HyperlinkRegion) -> Option<String> {
     Some(url)
 }
 
-/// A link's place in the workbook (`parseHyperlinkLocation`): "Sheet2!B3", "'My sheet'!$A$1" or
-/// "C4" on `current`; its sheet's name and zero-based row and column.
 pub fn link_location(location: &str, current: &str) -> Option<(String, [u32; 2])> {
     let target = location.strip_prefix('#').unwrap_or(location);
     let (sheet, address) = match target.rfind('!') {
@@ -68,8 +59,6 @@ pub fn link_location(location: &str, current: &str) -> Option<(String, [u32; 2])
     (!sheet.is_empty()).then(|| (sheet, [row - 1, col - 1]))
 }
 
-/// Percent-encodes what a URL's path, query and fragment can't hold as it is: spaces, controls,
-/// quotes, angle brackets, backticks and non-ASCII.
 fn encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {

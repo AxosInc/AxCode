@@ -1,6 +1,3 @@
-//! Native portion of the device preview (`#63819`, `viewport-layout.ts`, `viewport-handles.tsx`,
-//! `bar.css:172-282`). CEF receives the displayed surface's actual window-point bounds; the
-//! requested CSS dimensions travel separately in the protocol (`HostMsg::Emulate`).
 use super::{App, Dep, El, NodeArgs, col, cx, later, p as pal_of, scope, with_app};
 use browser_pane::device::{Device, Profile};
 use opencode_plugin_runtime::js::{HostCtx, JsError, JsResult, Val, arg_val, method, record};
@@ -8,7 +5,6 @@ use opencode_ui::focus::FocusExt as _;
 use opencode_ui::palette::Elevate as _;
 use rune::{Cursor, Drag, Phase, Tx, el};
 
-/// Grip gutter around the fixed viewport frame (`--viewport-grip: 14px`).
 const GRIP: f32 = 14.0;
 
 pub(super) fn methods(ctx: &mut HostCtx<'_>, obj: Val, id: u64) -> JsResult<()> {
@@ -41,8 +37,6 @@ pub(super) fn methods(ctx: &mut HostCtx<'_>, obj: Val, id: u64) -> JsResult<()> 
         }))
     });
     method(ctx, obj, "SetViewport", move |ctx, args| {
-        // The channels the browser plugin offers the device toolbar in (`App.Channel` local or
-        // dev, which an unnamed channel such as a PR build's maps to).
         if !matches!(
             crate::plugin_host::services::app::channel(),
             opencode_plugin_spec::Channel::Local | opencode_plugin_spec::Channel::Dev
@@ -167,7 +161,6 @@ pub(super) fn frame(a: &NodeArgs, app: &App, id: u64, surface: El) -> El {
                 .label_static(opencode_i18n::t!("plugin.browser.viewport.dimensions"))
                 .size(GRIP, GRIP)
                 .pin(None, None, Some(-GRIP), Some(-GRIP))
-                // `nwse-resize`, `nesw-resize` right to left (`packages/gui-plugins/src/browser/bar.css:268-271`).
                 .cursor(match opencode_i18n::direction() {
                     opencode_i18n::Direction::Ltr => Cursor::ResizeNwse,
                     opencode_i18n::Direction::Rtl => Cursor::ResizeNesw,
@@ -202,8 +195,6 @@ pub(super) fn frame(a: &NodeArgs, app: &App, id: u64, surface: El) -> El {
         })
     };
 
-    // Responsive mode (`bar.css:195-204` `[data-resizable]`): 14 pt right + bottom gutters with
-    // interactive width/height/corner drag handles around the auto-sized viewport.
     let Some(d) = device else {
         let resp_w = (area_w - GRIP).max(1.0);
         let resp_h = (area_h - GRIP).max(1.0);

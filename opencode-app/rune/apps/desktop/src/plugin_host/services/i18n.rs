@@ -1,4 +1,3 @@
-//! Desktop `I18n` service adapter over `opencode_plugin_runtime::i18n`.
 
 use std::rc::Rc;
 
@@ -18,8 +17,6 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     lazy_signals(ctx, vmx, obj, "I18n", &["Changed"])
 }
 
-/// The interface language changed: every plugin of the window forgets the strings it
-/// remembered, and its surfaces draw again.
 pub fn locale_changed(app: &crate::App) {
     for (_, p) in app.plugins.running() {
         if let Some(script) = p.script() {

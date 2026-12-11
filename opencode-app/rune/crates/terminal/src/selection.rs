@@ -1,4 +1,3 @@
-//! Selection operations and selection text/HTML formatting for [`VtCore`].
 
 use std::ffi::c_int;
 
@@ -17,8 +16,6 @@ impl VtCore {
         self.selection_changed = true;
         match op {
             SelectionOp::Clear => {
-                // SAFETY: `self.term` was created in `VtCore::new` and is freed only in `Drop`;
-                // `NULL` clears the active selection for `GHOSTTY_TERMINAL_OPT_SELECTION`.
                 unsafe {
                     let _ = ffi::ghostty_terminal_set(
                         self.term,
@@ -30,7 +27,6 @@ impl VtCore {
             }
             SelectionOp::All => {
                 let mut sel = GhosttySelection::default();
-                // SAFETY: `self.term` is live and `sel` has `size` initialized via `Default`.
                 if unsafe { ffi::ghostty_terminal_select_all(self.term, &mut sel) }
                     == GHOSTTY_SUCCESS
                 {
@@ -45,7 +41,6 @@ impl VtCore {
                     '?' as u32, '`' as u32, '$' as u32,
                 ];
                 let mut gref = GhosttyGridRef::default();
-                // SAFETY: `self.term` is live and `gref` has `size` initialized via `Default`.
                 if unsafe { ffi::ghostty_terminal_grid_ref(self.term, pt.to_ffi(), &mut gref) }
                     == GHOSTTY_SUCCESS
                 {
@@ -56,9 +51,6 @@ impl VtCore {
                         boundary_codepoints_len: WORD_BOUNDARIES.len(),
                     };
                     let mut sel = GhosttySelection::default();
-                    // SAFETY: `self.term` is live, `opts.grid_ref` was just produced by
-                    // `self.term` with no intervening mutation, `WORD_BOUNDARIES` is valid for
-                    // `WORD_BOUNDARIES.len()` `u32` elements, and `opts`/`sel` have `size` set.
                     if unsafe { ffi::ghostty_terminal_select_word(self.term, &opts, &mut sel) }
                         == GHOSTTY_SUCCESS
                     {
@@ -68,7 +60,6 @@ impl VtCore {
             }
             SelectionOp::Line(pt) => {
                 let mut gref = GhosttyGridRef::default();
-                // SAFETY: `self.term` is live and `gref` has `size` initialized via `Default`.
                 if unsafe { ffi::ghostty_terminal_grid_ref(self.term, pt.to_ffi(), &mut gref) }
                     == GHOSTTY_SUCCESS
                 {
@@ -80,9 +71,6 @@ impl VtCore {
                         semantic_prompt_boundary: false,
                     };
                     let mut sel = GhosttySelection::default();
-                    // SAFETY: `self.term` is live, `opts.grid_ref` was just produced by
-                    // `self.term` with no intervening mutation, `whitespace == NULL` with
-                    // `whitespace_len == 0` selects Ghostty's defaults, and `opts`/`sel` are sized.
                     if unsafe { ffi::ghostty_terminal_select_line(self.term, &opts, &mut sel) }
                         == GHOSTTY_SUCCESS
                     {
@@ -97,11 +85,9 @@ impl VtCore {
             } => {
                 let mut sref = GhosttyGridRef::default();
                 let mut eref = GhosttyGridRef::default();
-                // SAFETY: `self.term` is live and `sref` has `size` initialized via `Default`.
                 let ok_s =
                     unsafe { ffi::ghostty_terminal_grid_ref(self.term, start.to_ffi(), &mut sref) }
                         == GHOSTTY_SUCCESS;
-                // SAFETY: `self.term` is live and `eref` has `size` initialized via `Default`.
                 let ok_e =
                     unsafe { ffi::ghostty_terminal_grid_ref(self.term, end.to_ffi(), &mut eref) }
                         == GHOSTTY_SUCCESS;
@@ -129,8 +115,6 @@ impl VtCore {
             SelectionOp::Nudge { dx, dy } => {
                 let Some(sel) = self.selection_points() else { return };
                 let (mut cols, mut bar) = (0u16, GhosttyTerminalScrollbar::default());
-                // SAFETY: `self.term` is live and each out-pointer matches its key's C type
-                // (`uint16_t*`, `GhosttyTerminalScrollbar*`).
                 unsafe {
                     let _ = ffi::ghostty_terminal_get(self.term, GHOSTTY_TERMINAL_DATA_COLS, (&mut cols as *mut u16).cast());
                     let _ = ffi::ghostty_terminal_get(self.term, GHOSTTY_TERMINAL_DATA_SCROLLBAR, (&mut bar as *mut GhosttyTerminalScrollbar).cast());
@@ -147,15 +131,11 @@ impl VtCore {
         }
     }
 
-    /// The selection's two ends as (column, row from the top of the scrollback), and whether
-    /// it's a block.
     fn selection_points(&self) -> Option<SelectionPoints> {
         if !self.has_selection {
             return None;
         }
         let mut sel = GhosttySelection::default();
-        // SAFETY: `self.term` is live and `sel` has `size` initialized via `Default` for
-        // `GHOSTTY_TERMINAL_DATA_SELECTION`.
         if unsafe { ffi::ghostty_terminal_get(self.term, GHOSTTY_TERMINAL_DATA_SELECTION, (&mut sel as *mut GhosttySelection).cast()) } != GHOSTTY_SUCCESS {
             return None;
         }
@@ -168,22 +148,16 @@ impl VtCore {
 
     fn screen_point(&self, p: GridPoint) -> Option<(u16, u32)> {
         let mut gref = GhosttyGridRef::default();
-        // SAFETY: `self.term` is live and `gref` has `size` initialized via `Default`.
         (unsafe { ffi::ghostty_terminal_grid_ref(self.term, p.to_ffi(), &mut gref) } == GHOSTTY_SUCCESS).then_some(())?;
         self.ref_point(&gref)
     }
 
     fn ref_point(&self, r: &GhosttyGridRef) -> Option<(u16, u32)> {
         let mut c = GhosttyPointCoordinate::default();
-        // SAFETY: `self.term` is live, `r` is a fresh untracked `GhosttyGridRef` obtained from
-        // `self.term` with no intervening mutation, and `&mut c` is a valid out-pointer.
         (unsafe { ffi::ghostty_terminal_point_from_grid_ref(self.term, r, GHOSTTY_POINT_TAG_SCREEN, &mut c) } == GHOSTTY_SUCCESS).then_some((c.x, c.y))
     }
 
     fn apply_selection(&mut self, sel: &GhosttySelection) {
-        // SAFETY: `self.term` is live, `sel` contains fresh untracked grid refs from `self.term`
-        // with no intervening mutation, and `ghostty_terminal_set` copies them immediately into
-        // tracked state.
         unsafe {
             let _ = ffi::ghostty_terminal_set(
                 self.term,
@@ -198,7 +172,6 @@ impl VtCore {
         self.selection_as(GHOSTTY_FORMATTER_FORMAT_PLAIN)
     }
 
-    /// The selection as HTML, its colours and styles inline, for pasting into documents.
     pub fn selected_html(&self) -> Option<String> {
         self.selection_as(GHOSTTY_FORMATTER_FORMAT_HTML)
     }
@@ -208,8 +181,6 @@ impl VtCore {
             return None;
         }
         let mut sel = GhosttySelection::default();
-        // SAFETY: `self.term` is live and `sel` has `size` initialized via `Default` for
-        // `GHOSTTY_TERMINAL_DATA_SELECTION`.
         if unsafe {
             ffi::ghostty_terminal_get(
                 self.term,
@@ -223,16 +194,12 @@ impl VtCore {
         let opts = GhosttyTerminalSelectionFormatOptions {
             size: std::mem::size_of::<GhosttyTerminalSelectionFormatOptions>(),
             emit,
-            // A line the terminal wrapped copies as the one line the program wrote.
             unwrap: true,
             trim: true,
             selection: &sel,
         };
         let mut ptr: *mut u8 = std::ptr::null_mut();
         let mut len = 0usize;
-        // SAFETY: `self.term` is live, `opts.selection` points to the fresh stack `sel` with no
-        // intervening mutation, `NULL` selects the default allocator, and `&mut ptr`/`&mut len`
-        // are valid out-pointers.
         if unsafe {
             ffi::ghostty_terminal_selection_format_alloc(
                 self.term,
@@ -246,9 +213,6 @@ impl VtCore {
         {
             return None;
         }
-        // SAFETY: `ghostty_terminal_selection_format_alloc` succeeded with non-null `ptr`, so
-        // `ptr` points to `len` initialized bytes allocated with the default allocator (`NULL`);
-        // we copy them before releasing once via `ghostty_free(NULL, ptr, len)`.
         let text = unsafe {
             let s = String::from_utf8_lossy(std::slice::from_raw_parts(ptr, len)).into_owned();
             ffi::ghostty_free(std::ptr::null(), ptr, len);

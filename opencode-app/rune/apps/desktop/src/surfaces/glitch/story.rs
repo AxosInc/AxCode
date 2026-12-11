@@ -1,7 +1,3 @@
-//! The storybook's Rewind story (Dev › Rewind): a card slides in and, just after it settles, blips
-//! 18 pt down for one frame and back, the kind of glitch nobody can point at once it's gone. The
-//! window then freezes on that frame, with the card outlined and the jump red on the track.
-//! R replays; F freezes again.
 
 use rune::{El, Play, col, el, text};
 
@@ -12,7 +8,6 @@ use crate::view::{UI, UI_MED, UI_SMALL};
 
 const KEYS: &[Trigger] = &[replay(open), Trigger { key: 'f', label: "Freeze", run: |s, _| freeze_on_jump(s) }];
 
-/// Where the card rests, and how far the blip throws it.
 const REST: f32 = 180.0;
 const BLIP: f32 = 18.0;
 
@@ -34,14 +29,12 @@ fn open(s: &mut App, p: &mut Play<App>) {
         p.instant();
     });
     p.after(1.4, |s, _| freeze_on_jump(s));
-    // Steps back over the jump a frame at a time, then selects the stretch after it again.
     for (i, d) in [-3i32, -2, -1, 0, 1, 2].into_iter().enumerate() {
         p.after(2.0 + 0.3 * i as f64, move |s, _| step_to(s, d));
     }
     p.after(4.0, |s, _| select_jump(s));
 }
 
-/// Shows the frame `d` frames from the first jump.
 fn step_to(s: &mut App, d: i32) {
     let Some(scrub) = s.diag.glitch.scrub_mut() else { return };
     let Some(clip) = scrub.clip().cloned() else { return };
@@ -49,13 +42,11 @@ fn step_to(s: &mut App, d: i32) {
     scrub.seek((k as i32 + d).max(0) as usize, false);
 }
 
-/// Freezes the window on the first jump, with the stretch after it selected.
 fn freeze_on_jump(s: &mut App) {
     super::freeze(s);
     select_jump(s);
 }
 
-/// Selects the eight frames after the first jump, with Kit's note.
 fn select_jump(s: &mut App) {
     let Some(scrub) = s.diag.glitch.scrub_mut() else { return };
     let Some(clip) = scrub.clip().cloned() else { return };

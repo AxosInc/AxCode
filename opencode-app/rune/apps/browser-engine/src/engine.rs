@@ -1,4 +1,3 @@
-//! Multi-tab CEF OSR manager inside the sidecar process.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering};
@@ -22,7 +21,6 @@ use crate::wire::{
     CursorKind, EngineMsg, HostMsg, PointerBtn, PreviewSpec, TabSnapshot,
 };
 
-/// Opaque page background (ARGB) for pages that specify none. macOS uses Rune's dark base.
 const BASE_COLOR: u32 = if cfg!(target_os = "macos") { 0xFF11_1318 } else { 0xFFFF_FFFF };
 
 pub(crate) struct ManagedTab {
@@ -52,11 +50,9 @@ pub(crate) struct ManagedTab {
     pub(crate) prompts: Arc<crate::prompts::TabPrompts>,
     menu: Arc<crate::menu::TabMenuState>,
     download_gen: u64,
-    /// Download generations carried over from prior hibernation cycles so real `CloseTab` cleans them up.
     prior_download_gens: Vec<u64>,
     download_alive: Arc<AtomicBool>,
     context: crate::wire::ContextKind,
-    /// Last seen `loading`, so a finished load marks its side of the cookie mirror dirty.
     last_loading: bool,
     generation: u64,
     deferred_initial: Arc<AtomicBool>,
@@ -64,7 +60,6 @@ pub(crate) struct ManagedTab {
     held_buttons: u32,
     pub(crate) render_mode: lifecycle::TabRenderMode,
     pub(crate) awake: Arc<AtomicBool>,
-    /// Linux: whether it's currently visible in a desktop pane, to reopen it so on transport reset.
     #[cfg(target_os = "linux")]
     shown: bool,
     #[cfg(any(windows, target_os = "linux"))]
@@ -73,7 +68,6 @@ pub(crate) struct ManagedTab {
 
 pub struct EngineManager {
     tabs: HashMap<u64, ManagedTab>,
-    /// Preserved download generations for hibernated tabs until woken or permanently closed.
     hibernated_downloads: HashMap<u64, Vec<u64>>,
     visible_tabs: HashSet<u64>,
     unthrottled_tabs: HashSet<u64>,
@@ -92,42 +86,27 @@ pub struct EngineManager {
     next_ext_tab_id: u64,
     pub(super) next_cdp_id: Arc<AtomicI32>,
     next_eref: u64,
-    /// Agent commands waiting, in arrival order, for their tab's `WebAuthn.enable` reply.
     passkey_held: Vec<HostMsg>,
-    default_locked: bool, // `context::lock_chrome_services` held on `Default`
+    default_locked: bool,
     pub(super) ext_clipboard_write_ids: Arc<Mutex<std::collections::HashSet<String>>>,
     pub(super) registered_ext_ids: Arc<Mutex<std::collections::HashSet<String>>>,
-    /// The app's scheme, once it said (`HostMsg::SetColorScheme`).
     dark: Option<bool>,
-    /// The user's home directory, for filtering overly broad workspace `file_roots`.
     home: Option<String>,
-    /// The pages' downloads, in the profile's `opencode-page-downloads` folder.
     downloads: Arc<crate::downloads::Downloads>,
-    /// Engine profile directory holding `opencode-page-downloads` and `opencode-page-uploads`.
     profile_dir: std::path::PathBuf,
-    /// Shared prompt-handling toggle (`Hello.prompts`) and monotonic ID counter.
     prompt_shared: crate::prompts::PromptShared,
-    /// Tracks persistent `"Always"` and per-tab `"Allow this time"` site permissions.
     permissions: Arc<crate::permissions::PermissionTracker>,
-    /// Isolated `oc-preview://` grant & async remote/artifact proxy registry.
     previews: Arc<PreviewRegistry>,
-    /// Shared pool of isolated `CefRequestContext`s for previews and remote servers.
     contexts: crate::context::ContextPool,
-    /// `CefCookieManager` list/import/delete/probe/clear and the two-way remote cookie mirror.
     cookies: crate::cookies::CookieController,
-    /// The `Default` profile's cache path, where the startup probe cookie is verified on disk.
     profile_cache: String,
-    /// Windows: the D3D11 device frames are copied on; None renders on the CPU instead.
     #[cfg(windows)]
     gpu: Option<Arc<crate::d3d_frames::Gpu>>,
-    /// Linux: dmabufs, read-back or CPU paints once they can't work, and where tabs report a
-    /// failed frame (`crate::Event::FramesFailed`).
     #[cfg(target_os = "linux")]
     transport: crate::dmabuf_frames::Transport,
 }
 
 impl EngineManager {
-    /// Windows: `gpu` is the D3D11 device frames are copied on (None renders on the CPU).
     pub fn new(
         out_tx: crate::output::Output,
         downloads: crate::downloads::DownloadRoots,
@@ -143,7 +122,6 @@ impl EngineManager {
             crate::permissions::scrub_legacy_content_settings(&global);
             crate::context::disable_non_proxied_udp(&global);
         }
-        // Chrome services official lacks, off on `Default` too; else `Default` tabs are refused (N9).
         let default_locked = cef::request_context_get_global_context().is_some_and(|g| crate::context::lock_chrome_services(&g));
         let ext_clipboard_write_ids = Arc::new(Mutex::new(extensions.as_ref().map(|e| e.clipboard_write_ext_ids()).unwrap_or_default()));
         let registered_ext_ids = Arc::new(Mutex::new(extensions.as_ref().map(|e| e.registered_ext_ids()).unwrap_or_default()));
@@ -306,8 +284,6 @@ impl EngineManager {
                 is_popup,
                 ext_open_request_id,
             } => {
-                // Raw `file://` is banned unconditionally engine-wide; local workspace previews use
-                // isolated `oc-preview://` grants instead of `file_roots`.
                 self.open_tab(
                     tab_id,
                     &url,
@@ -361,14 +337,12 @@ impl EngineManager {
                     })
                 {
                     if is_preview {
-                        // A preview tab stays inside its isolated context; web navigations open in a normal context.
                         let _ = self.out_tx.send(EngineMsg::Refused {
                             tab_id,
                             reason: browser_policy::Refusal::Workspace.code().to_owned(),
                         });
                         return true;
                     }
-                    // Popups stay strictly on their own `chrome-extension://<id>/` origin.
                     if is_popup {
                         let own = crate::extensions::manifest::extension_id_from_url(&snap_url);
                         let target = crate::extensions::manifest::extension_id_from_url(&url);
@@ -419,8 +393,6 @@ impl EngineManager {
                                 }
                             }
                             Err("browser.proxy.required") => {
-                                // Transient proxy suspension: hold navigation & report refusal
-                                // without destroying the user's open page.
                                 let _ = self.out_tx.send(EngineMsg::Refused {
                                     tab_id,
                                     reason: "browser.proxy.required".to_owned(),
@@ -455,7 +427,6 @@ impl EngineManager {
             }
             HostMsg::Reload { tab_id, ignore_cache } => {
                 self.ensure_tab_unfrozen(tab_id);
-                // A reload while waiting on the initial sign-in copy lets the held URL satisfy it (`navigation-turn.ts:51`).
                 if self.cookies.is_tab_gated(tab_id) { return true; }
                 if let Some(t) = self.tabs.get(&tab_id) {
                     if self.contexts.is_tab_ready(tab_id) {
@@ -481,8 +452,6 @@ impl EngineManager {
                     let _ = self.out_tx.send(EngineMsg::TabUpdate { tab: s.clone() });
                 }
             }
-            // The pages' `prefers-color-scheme` follows the app's scheme, not the system's: the
-            // context's Chrome colour scheme doesn't reach windowless pages, DevTools emulation does.
             HostMsg::SetColorScheme { dark } => {
                 self.dark = Some(dark);
                 for t in self.tabs.values() { self.send_color_scheme(&t.host, dark); }
@@ -530,8 +499,6 @@ impl EngineManager {
                 }
             }
             HostMsg::MouseButton { tab_id, x, y, button, up, clicks, mods } => {
-                // The person's press takes the tab back before the click reaches the page, so a
-                // file picker this click opens is theirs (official `policy.ts:121-125`).
                 if !up {
                     self.focused_tab = Some(tab_id);
                     self.set_user_reclaimed(tab_id, true);
@@ -682,7 +649,6 @@ impl EngineManager {
             }
             HostMsg::ResetPermission { origin, kind } => {
                 self.permissions.reset_profile_permission(&origin, kind);
-                // No unused media-gate Allow outlives a change to the site's permissions.
                 self.tabs.values().for_each(|t| t.prompts.clear_media_gate_allows());
             }
             HostMsg::SyncSitePermissions { entries } => {
@@ -699,9 +665,6 @@ impl EngineManager {
             }
             HostMsg::AnswerDownloadSave { tab_id, id, path } => {
                 let ready = self.tabs.contains_key(&tab_id) && self.contexts.is_tab_ready(tab_id);
-                // A tab whose first navigation became this download has nothing to show once the
-                // download has its place or was cancelled (official `chromium.ts:1076-1083`); the app
-                // closes it if a page opened it (`closesUnshown`, `window-open.ts`).
                 if self.downloads.answer_save(tab_id, id, path.as_deref(), ready)
                     && let Some(t) = self.tabs.get(&tab_id)
                     && !t.is_popup
@@ -839,8 +802,6 @@ impl EngineManager {
                         }
                     }
                     Ok(crate::context::ProxyUpdate::Suspended(tabs)) => {
-                        // Transient proxy loss: keep live tabs & unsaved state intact while blocking
-                        // every request/CDP/menu/navigation fail-closed until a new proxy arrives.
                         for tid in tabs {
                             self.cookies.cancel_tab_gate(tid);
                             self.downloads.cancel_pending_saves_for_tab(tid);
@@ -945,7 +906,6 @@ impl EngineManager {
         is_popup: bool,
         ext_open_request_id: Option<u64>,
     ) {
-        // Cleanly release any prior browser/grant/context on duplicate `tab_id` before opening.
         if let Some(prev) = self.tabs.remove(&tab_id) {
             self.permissions.on_tab_closed(tab_id);
             self.release_preview(tab_id, prev.preview.as_ref());
@@ -964,7 +924,6 @@ impl EngineManager {
                 ext.on_tab_closed(tab_id);
             }
         }
-        // Normalize legacy `isolated: true` into a dedicated per-tab `ContextKind::Private`.
         let mut effective_context = if isolated_flag && context.is_default() && preview_spec.is_none() {
             crate::wire::ContextKind::Private
         } else {
@@ -984,7 +943,6 @@ impl EngineManager {
             let (grant, internal, display) = match self.previews.create_grant(tab_id, spec, self.home.as_deref()) {
                 Ok(v) => v,
                 Err(code) => {
-                    // Fail closed immediately — never fall through to `Default` context!
                     let _ = self.out_tx.send(EngineMsg::Refused {
                         tab_id,
                         reason: code.to_owned(),
@@ -1046,8 +1004,6 @@ impl EngineManager {
                 });
                 return;
             }
-            // Only tabs opened directly on an extension URL may navigate main frames inside that
-            // extension's origin; regular web tabs keep `allowed_ext_list` empty.
             allowed_ext_list = matched_ext.clone().into_iter().collect();
             is_allowed_ext_url = matched_ext;
             let target_url = if is_allowed_ext_url.is_some() {
@@ -1294,8 +1250,6 @@ impl EngineManager {
 
         let browser_settings = crate::clipboard_gate::browser_settings(BASE_COLOR, is_preview || agent_driven);
 
-        // Hard fail-closed invariant: an isolated or preview tab must NEVER open without a
-        // dedicated `CefRequestContext` (falling back to `None` would open it inside `Default`).
         if ((effective_context.is_isolated() || is_preview) && req_ctx.is_none()) || (req_ctx.is_none() && !self.default_locked) {
             self.release_preview(tab_id, preview_grant.as_ref());
             self.release_tab_context(tab_id);
@@ -1306,7 +1260,6 @@ impl EngineManager {
             return;
         }
 
-        // Tell ExtensionHost what kind of OSR target CEF is about to create synchronously.
         self.expect_ext_tab_target(isolated, is_preview, is_popup, is_allowed_ext_url.as_deref());
 
         let Some(browser) = cef::browser_host_create_browser_sync(
@@ -1346,8 +1299,6 @@ impl EngineManager {
             });
             return;
         };
-        // Initial visibility, FPS throttling, and GPU frame ring release are applied
-        // uniformly via `self.on_tab_opened` right after insertion into `self.tabs`.
 
         let cdp_id_map = Arc::new(Mutex::new(HashMap::new()));
         let cdp_ledger = Arc::new(Mutex::new(crate::cdp_ledger::EngineCdpLedger::with_registered_exts(self.registered_ext_ids.clone())));
@@ -1365,7 +1316,6 @@ impl EngineManager {
             self.extensions.is_some(), self.events.clone(), self.out_tx.clone(),
         );
         let cdp_reg = host.add_dev_tools_message_observer(Some(&mut observer));
-        // Extension tabs/popups use `arm_extension_tab` (`ExtensionDeferred`, #695-B1) so gates keep `Page`/`Runtime` while `Target.setAutoAttach` waits for any web commit.
         let mut arm = if is_popup || is_allowed_ext_url.is_some() { cdp_ledger.lock().unwrap().arm_extension_tab() } else { cdp_ledger.lock().unwrap().arm() };
         arm.extend(passkeys.attach_messages(None));
         arm.extend(media_gate.attach_messages(None));
@@ -1383,7 +1333,6 @@ impl EngineManager {
         if let Some(dark) = self.dark {
             self.send_color_scheme(&host, dark);
         }
-        // Only consume preserved hibernated download generations after browser creation succeeds.
         let prior_download_gens = self.hibernated_downloads.remove(&tab_id).unwrap_or_default();
         self.tabs.insert(
             tab_id,

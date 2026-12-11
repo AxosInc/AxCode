@@ -1,14 +1,6 @@
-//! Files copying to a remote server before a send can name them, Desktop's `transitionUploads`
-//! (`packages/app/src/composer/attachments/upload-machine.ts`): each upload has its own id and the
-//! attempt it started with, so an answer for an upload that was cancelled changes nothing. An
-//! upload is `queued` until its body starts moving, `sending` while it moves, and `sent` once all
-//! of it has gone and it waits on the server's answer. Only `sending` can stall: a body that
-//! stops advancing for [`STALL`] fails instead of holding sends back. While any is listed,
-//! sending waits.
 
 use rune::machine::{Attempt, Effects, Seq};
 
-/// `UPLOAD_STALL_TIMEOUT_MS`.
 pub const STALL: f64 = 60.0;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -23,13 +15,11 @@ pub struct Upload {
 }
 
 impl Upload {
-    /// `uploadPercent`: how much has gone, rounded down; all of an empty file.
     pub fn percent(&self) -> u32 {
         if self.size == 0 { 100 } else { ((self.loaded as f64 / self.size as f64) * 100.0).floor() as u32 }
     }
 }
 
-/// `UploadEntry.transfer`; a moving body carries the time it stalls at.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Transfer {
     Queued,
@@ -37,46 +27,34 @@ pub enum Transfer {
     Sent,
 }
 
-/// `UploadMachineState`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Uploads {
     #[default]
     Idle,
-    /// Never empty, in start order.
     Uploading(Vec<Upload>),
 }
 
 pub enum Event<'a> {
     Started { id: &'a str, name: &'a str, mime: &'a str, size: u64 },
-    /// The body has gone this far by `now` (`upload.progress`).
     Progress { attempt: Attempt, loaded: u64, now: f64 },
     Succeeded { attempt: Attempt },
     Failed { attempt: Attempt },
-    /// The window clock reached `now`: a body that stopped moving by then has stalled
-    /// (`upload.timed-out`).
     Tick { now: f64 },
     Cancelled { id: &'a str },
 }
 
-/// Why an upload was turned down (`upload.reject`'s error).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reject {
     Failed,
-    /// `UPLOAD_TIMED_OUT`: it carries no words of its own.
     TimedOut,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Effect {
-    /// Starts the copy for this attempt (`upload.run`).
     Run(Attempt),
-    /// The stall timer: wake then (`timer.reset`).
     WakeAt(f64),
-    /// Stops the copy, whatever it answers ignored (`upload.abort`).
     Abort(Attempt),
-    /// Its answer lands in the composer, or nothing for a cancelled one (`upload.resolve`).
     Resolve(Attempt),
-    /// Its failure shows (`upload.reject`).
     Reject(Attempt, Reject),
 }
 
@@ -92,7 +70,6 @@ impl Uploads {
         matches!(self, Uploads::Idle)
     }
 
-    /// When the first moving body stalls.
     pub fn next_stall(&self) -> Option<f64> {
         self.list().iter().filter_map(|u| if let Transfer::Sending { stall } = u.transfer { Some(stall) } else { None }).min_by(f64::total_cmp)
     }
@@ -121,7 +98,6 @@ pub fn step(seq: &mut Seq, state: &mut Uploads, event: Event<'_>) -> Effects<Eff
             }
             effects
         }
-        // A cancelled upload settles without its work, which may wait where it can't see the abort.
         Event::Cancelled { id } => finish(&mut list, |u| u.id == id, |a| vec![Effect::Abort(a), Effect::Resolve(a)]),
     };
     *state = if list.is_empty() { Uploads::Idle } else { Uploads::Uploading(list) };

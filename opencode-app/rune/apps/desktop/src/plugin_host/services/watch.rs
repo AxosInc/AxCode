@@ -1,8 +1,3 @@
-//! The host signals that follow app state rather than an event: `Sessions.Changed`,
-//! `Sessions.RoutedChanged`, `Models.Changed`, `Theme.Changed`, `I18n.Changed`,
-//! `App.LocaleChanged`, `Server.Connected`, `Servers.Changed`, each store's, contract's and
-//! editor's `Changed`, an editor's `FocusChanged`, and `Browser.Changed`. Each poll compares what a signal follows with what it last saw and fires on a
-//! change; a plugin that made none of them costs one map lookup.
 
 use std::hash::{Hash, Hasher};
 
@@ -19,9 +14,6 @@ fn hash(v: impl Hash) -> u64 {
     h.finish()
 }
 
-/// Inputs of `session_version`. A change outside the transcript can affect several rows
-/// (in particular a running child's ancestors or its family's cost). Cell identity matters
-/// as well as version: checking out a server swaps its cells into the window.
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct SessionInputs {
     server: opencode_kit::servers::ServerKey,
@@ -33,7 +25,6 @@ impl SessionInputs {
     fn read(app: &App) -> Self {
         let slots = &app.kernel.slots;
         Self {
-            // Polling a parked server checks out and restores these cells within one turn.
             server: crate::servers::runtime::active(app).clone(),
             shared: [
                 Stamp::of(&app.sessions),
@@ -50,7 +41,6 @@ impl SessionInputs {
     }
 }
 
-/// Fires plugin `i`'s watched signals whose state moved. True when any fired.
 pub fn fire_watched(app: &App, i: usize, vm: u64) -> bool {
     let half = app.plugins.list[i].half.clone();
     let names: Vec<String> = half.signals.borrow().keys().filter(|(v, _)| *v == vm).map(|(_, n)| n.clone()).collect();
@@ -96,7 +86,6 @@ pub fn fire_watched(app: &App, i: usize, vm: u64) -> bool {
                 }
             } else {
                 let running_ancestors = running_ancestors(app);
-                // Snapshot every version before dispatching the first change.
                 let versions: Vec<_> = app
                     .sessions
                     .iter()
@@ -106,7 +95,6 @@ pub fn fire_watched(app: &App, i: usize, vm: u64) -> bool {
             }
             continue;
         }
-        // Each page whose address, title or loading moved, or that closed, by its id.
         if name == "Browser.Changed" {
             let include_find = half.is_builtin("browser");
             let pages = super::super::native::browser::pages(app, include_find);
@@ -197,12 +185,8 @@ pub fn fire_watched(app: &App, i: usize, vm: u64) -> bool {
     fired
 }
 
-/// What signal `name` of plugin `plugin` follows, as a version, and the payload it fires with.
-/// `Sessions.Changed`, which follows each session apart, isn't one.
 fn observe(app: &App, plugin: &str, name: &str) -> Option<(u64, Data)> {
     match name {
-        // The routed session, and whether its data has loaded: a window routed at launch
-        // (a restored tab) knows the id before the session, which `Routed` returns only then.
         "Sessions.RoutedChanged" => {
             let id = app.active_session_id();
             Some((hash((id, id.is_some_and(|id| app.session(id).is_some()))), id.map_or(Data::Nil, |id| session_data(app, id))))
@@ -253,9 +237,6 @@ fn observe(app: &App, plugin: &str, name: &str) -> Option<(u64, Data)> {
             let visible = super::app_meta::window_visible(app);
             Some((u64::from(visible), Data::Bool(visible)))
         }
-        // The event connection of the server the window works against (the routed tab's): it
-        // fires as that connection drops or comes back, and with the new one's state as the
-        // window moves to another server.
         "Server.Connected" => {
             let connected = app.live() && !crate::reconnect::down(app);
             Some((hash((app.server_key(), connected)), Data::Bool(connected)))
@@ -303,9 +284,6 @@ fn observe(app: &App, plugin: &str, name: &str) -> Option<(u64, Data)> {
     }
 }
 
-/// Records post-handler stamps for a plugin editor's `Changed` (and the browser's
-/// `AddressSelectionChanged`) after synchronous `input_changed` dispatch so the next poll does not
-/// fire a duplicate change or a spurious caret-moved event after `SetAddressSelection`.
 pub fn sync_editor_watches(app: &App, p: &crate::plugin_host::Plugin, index: usize) {
     let changed = format!("editor.{index}.Changed");
     let mut seen = p.half.seen.borrow_mut();
@@ -319,8 +297,6 @@ pub fn sync_editor_watches(app: &App, p: &crate::plugin_host::Plugin, index: usi
     }
 }
 
-/// Running sessions and their ancestors (up to 32 levels), precomputed once per bulk
-/// `Sessions.Changed` sweep so each catalog session checks a set instead of walking parents.
 pub(super) fn running_ancestors(app: &App) -> std::collections::HashSet<&str> {
     let mut out = std::collections::HashSet::new();
     for r in app.running.iter() {
@@ -331,9 +307,6 @@ pub(super) fn running_ancestors(app: &App) -> std::collections::HashSet<&str> {
     out
 }
 
-/// Takes what signal `name` of plugin half `half` follows as it is when the plugin connects to
-/// it, so a change between its setup and the next poll (a launch's routed session loading)
-/// fires it rather than becoming its first value.
 pub fn baseline(app: &App, half: &crate::plugin_host::Half, name: &str) {
     let mut seen = half.seen.borrow_mut();
     if name == "Sessions.Changed" {
@@ -369,7 +342,6 @@ pub fn baseline(app: &App, half: &crate::plugin_host::Half, name: &str) {
     }
 }
 
-/// A session as `Data`, the record `Sessions:Get` returns.
 pub fn session_data(app: &App, id: &str) -> Data {
     let Some(info) = app.session(id) else { return Data::Nil };
     let busy = app.subtree_running(&info.id);

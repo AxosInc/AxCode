@@ -1,26 +1,9 @@
-//! Native fallback for Settings › Preferences › Updates (`packages/gui-plugins/src/updater/section.tsx`
-//! + `action.ts`).
-//!
-//! Shown ONLY while the bundled `updater` plugin has not produced its own live section on
-//! `page_id == "general"` (normally a single frame while `updater` wakes from `Dormant`, `boot.later`,
-//! or `Life::Loading`, or until recovery/reload if `updater` is `Life::Errored`), and NEVER when the
-//! user disabled `updater` or launched with `--no-plugins`.
-//!
-//! Neither control is inert:
-//! - The **Release notes** switch reads and writes the exact same `plugin.updater` / `releaseNotes`
-//!   store row (`{"enabled": bool}`) that `plugins/updater/init.js` reads and watches.
-//! - The **Check now** / **Install and restart** button mirrors `action.ts` (`Check now` disabled
-//!   while `state_view` is `None` / `View::Starting`; `Updates unavailable` disabled when `disabled`;
-//!   enabled actions wake `updater` when possible or invoke `opencode_feature_updater::{check_with,
-//!   install_with}` directly with the same loading/outcome toasts).
 
 use rune::{El, Tx};
 
 use crate::App;
 use crate::palette::Pal;
 
-/// Appends the native Updates fallback section when `updater` has not produced its live section,
-/// logging one deduplicated diagnostic line naming every gating state.
 pub(super) fn maybe_push(app: &App, p: &Pal, sections: &mut Vec<El>) {
     if crate::plugin_host::has_live_settings_section(app, "updater", "general") {
         return;
@@ -89,8 +72,6 @@ fn install_on_quit_enabled() -> bool {
         .unwrap_or(false)
 }
 
-/// Why updates are off: the isolated-run text when the updater said so (`ISOLATED`), else the
-/// package-manager text `action.ts` shows.
 fn disabled_description(error: Option<&str>) -> String {
     #[cfg(not(target_arch = "wasm32"))]
     if error == Some(opencode_feature_updater::ISOLATED) {

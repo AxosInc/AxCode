@@ -1,5 +1,3 @@
-//! What a host tells the pickers, and what they do with it: the selection, the lists, picking,
-//! and the keys.
 
 use opencode_kit::model::{ModelRef, capitalize};
 use rune::{El, Key, KeyEvent, TextEdit, Tx};
@@ -10,86 +8,54 @@ use crate::composer::ComposerHost;
 use crate::palette::Pal;
 use crate::popover::{self as pop, Nav, cycle, nav_tx};
 
-/// Host hooks for the agent, model and effort pickers. The provided methods are the pickers'
-/// behaviour; a host overrides only the hooks above them.
 pub trait PickerHost: ComposerHost {
-    /// The host's localized budget label and whether the model has reached its cap.
     fn model_budget(&self, _key: &str) -> Option<(String, bool)> { None }
-    /// Remaining budget in US dollars for `key` (`provider:id`), for the composer model trigger badge (`opencode#66845`).
     fn model_budget_left(&self, _key: &str) -> Option<f64> { None }
-    /// OpenCode workspace header data (active sign-in accounts, Go badge, Go usage meter) for the
-    /// model picker (`opencode#66848`, `opencode#66849`).
     fn picker_workspace_header(&self) -> Option<super::WorkspaceHeaderInfo> { None }
-    /// Switches the active OpenCode account from the model picker's account menu (`opencode#66848`).
     fn picker_activate_account(&mut self, _account_id: &str, _label: &str, _tx: &mut Tx) {}
-    /// Opens Connect for OpenCode from the model picker (`accounts == false`: Add account;
-    /// `accounts == true`: Manage accounts, `opencode#66848`).
     fn picker_connect_opencode(&mut self, _accounts: bool, _tx: &mut Tx) {}
-    /// Opens the Usage dialog from the Go usage meter popover (`opencode#66849`).
     fn picker_view_usage(&mut self, _tx: &mut Tx) {}
-    /// Current wall-clock timestamp in Unix milliseconds (for formatting Go usage reset countdowns).
     fn picker_now_ms(&self) -> i64 { super::wall_ms() }
     fn pickers(&self) -> &Pickers;
     fn pickers_mut(&mut self) -> &mut Pickers;
 
-    /// Where picks are kept: the open session's id, a new session's draft's own id, or "draft".
     fn picker_scope(&self) -> String;
-    /// A new session, which starts with what the toolbar shows.
     fn picker_draft(&self) -> bool {
         false
     }
-    /// What the server last said the open session runs with (either part may be empty).
     fn picker_running(&self) -> Option<Selection>;
-    /// Whether the open session has a staged revert (`packages/app/src/composer/submit.ts`
-    /// `applySelection`: committing a revert can move the session's model, so it must be re-applied).
     fn picker_reverted(&self) -> bool {
         false
     }
-    /// The model when neither the session nor its agent names one.
     fn picker_fallback_model(&self) -> Option<ModelRef> {
         None
     }
-    /// On a subagent's page: its session id and what it runs with. A reply to it always names
-    /// its agent and model, so it carries on as itself.
     fn picker_subagent(&self) -> Option<(String, Selection)> {
         None
     }
-    /// The picks kept for `scope` changed: a host that keeps them across a relaunch writes
-    /// them (`selection-machine.ts` `persist.write`).
     fn picker_changed(&mut self, _scope: &str) {}
-    /// Whether the toolbar shows the agent's picker.
     fn picker_show_agent(&self) -> bool {
         true
     }
-    /// A key the model search field doesn't use, for the host's own shortcuts.
     fn picker_search_key(&mut self, _ev: &KeyEvent, _tx: &mut Tx) -> bool {
         false
     }
 
-    /// Lets a live host refresh a partial list or notify plugins without delaying the dialog or its input.
     fn picker_model_opening(&mut self, _tx: &mut Tx) {}
-    /// Lets a live host sync or retry the active workspace's agent catalog before listing agents.
     fn picker_agent_opening(&mut self, _tx: &mut Tx) {}
 
-    /// The buttons beside the model search, in order: Manage models opens here; a host that can
-    /// connect a provider puts Connect first.
     fn picker_model_actions(&self) -> Vec<ModelAction> {
         vec![ModelAction::Manage]
     }
-    /// Connect was pressed; the list has closed.
     fn picker_model_action(&mut self, _action: ModelAction, _tx: &mut Tx) {}
-    /// Opens the unpaid free-model dialog (`DialogSelectModelUnpaid`, `#64927`) when no paid
-    /// provider is connected; returns `true` when the host handled the open.
     fn picker_open_unpaid(&mut self, _tx: &mut Tx) -> bool {
         false
     }
 
-    /// A provider's mark beside its name in the narrow window's model drawer.
     fn picker_provider_mark(&self, _p: &Pal, _provider: &str) -> Option<El> {
         None
     }
 
-    /// The project picker's rows (a host without one lists none).
     fn picker_projects(&self) -> Vec<Item> {
         Vec::new()
     }
@@ -101,9 +67,6 @@ pub trait PickerHost: ComposerHost {
         None
     }
 
-    /// What the session runs with now: the agent and model the server last said, or for a new
-    /// session the first agent with its configured model. A model the server did not name
-    /// runs with the effort it inherits (`selection-machine.ts` `selectVariant`).
     fn durable(&self) -> Selection {
         let pk = self.pickers();
         let info = self.picker_running();
@@ -122,19 +85,10 @@ pub trait PickerHost: ComposerHost {
         }
     }
 
-    /// `pick` with the effort its model inherits now, when it chose none: the saved effort
-    /// and the configured one may have changed since it was kept (`composer/selection.ts`
-    /// `variant.current`).
     fn with_inherited(&self, pick: Selection) -> Selection {
         self.pickers().resolve_selection(pick, self.picker_draft())
     }
 
-    /// What the next prompt switches the session to (`packages/app/src/composer/submit.ts`
-    /// `applySelection`): compares the composer's displayed selection against what the server
-    /// actually stores on the session (`picker_running`), never against client-side fallback
-    /// defaults (`durable`). When the server session has no model pinned (`session.model = null`),
-    /// differs from the composer, has a staged revert, or lags a recent switch from this client,
-    /// the composer's selection goes out so the server pins and runs the exact model shown.
     fn picked_choice(&self) -> (Option<String>, Option<ModelRef>) {
         if let Some((id, info)) = self.picker_subagent() {
             let picked = self.pickers().selections.get(&id);
@@ -178,7 +132,6 @@ pub trait PickerHost: ComposerHost {
                 std::iter::once(Item::new("default", opencode_i18n::t!("common.default")))
                     .chain(variants.into_iter().flat_map(|m| &m.variants).map(|v| Item::new(v.clone(), capitalize(v)))).collect()
             }
-            // Its speeds by name, as the efforts are (`composer/model.ts` `speed.options`).
             Kind::Speed => pk.speeds(&selection.model.key()).into_iter()
                 .map(|(id, _)| if id == speed::STANDARD { Item::new(id, capitalize(opencode_i18n::t!("composer.speed.standard"))) } else { Item::new(id.clone(), capitalize(&id)) }).collect(),
             Kind::Project => self.picker_projects(),
@@ -189,24 +142,17 @@ pub trait PickerHost: ComposerHost {
         self.pickers().open().map_or_else(Vec::new, |kind| self.picker_items_for(kind))
     }
 
-    /// The effort the model `key` would run with if picked now: "" for its default, or none
-    /// when it has no efforts to choose.
     fn model_effort(&self, key: &str) -> Option<String> {
         let pk = self.pickers();
         let m = pk.models.iter().find(|m| m.key == key).filter(|m| !m.variants.is_empty())?;
         let s = self.selection();
-        // A model's speeds share its effort (`models.tsx` `getVariant`).
         let current = pk.standard_key(&s.model.key()) == key;
         let effort = pk.staged.get(key).cloned()
             .or_else(|| current.then(|| s.model.variant.clone()))
-            // Any other model's is the one it would inherit (`select-dialog.tsx` `variant`).
             .unwrap_or_else(|| pk.inherited_effort(&s.agent, &m.key, self.picker_draft()));
-        // A session can say "default" for no choice, as the effort trigger reads it.
         Some(if effort == "default" { String::new() } else { effort })
     }
 
-    /// Moves the model `key`'s staged effort `step` along Default and its efforts; false when it
-    /// has none.
     fn step_effort(&mut self, key: &str, step: i64) -> bool {
         let Some(now) = self.model_effort(key) else { return false };
         let Some(m) = self.pickers().models.iter().find(|m| m.key == key) else { return false };
@@ -217,33 +163,22 @@ pub trait PickerHost: ComposerHost {
         true
     }
 
-    /// Stars or unstars a model (⌘F on the highlighted row, or Favorite in its flyout).
     fn toggle_favorite(&mut self, key: &str, by_pointer: bool) {
         let pk = self.pickers_mut();
         pk.prefs.toggle_favorite(key);
-        // The row moves between groups; the highlight goes with it, and typing still searches.
-        // From the keys the list follows the row to its new place; a press in the flyout
-        // leaves the list where it is, as a row the pointer lit is not scrolled to when the
-        // list reorders (official `search-list.tsx` `setActive(key, "pointer")`, opencode#65649).
         if by_pointer { pk.point(key.to_owned()) } else { pk.activate(key.to_owned()) }
         pk.search.focused = pk.open() == Some(Kind::Model);
     }
 
-    /// Whether the selected model has an effort to choose: Desktop shows the picker (with
-    /// "Default" for no choice) for any model that has variants.
     fn has_effort(&self) -> bool {
         let m = self.selection().model;
         self.pickers().models.iter().find(|x| x.id == m.id && x.provider == m.provider).is_some_and(|x| !x.variants.is_empty())
     }
 
-    /// Whether the selected model has other speeds: its speed command is offered only then, so
-    /// nothing about speeds shows for the rest (`composer/commands.tsx`).
     fn has_speeds(&self) -> bool {
         !self.pickers().speeds(&self.selection().model.key()).is_empty()
     }
 
-    /// Whether the toolbar shows the speed's picker: not at the standard speed, so it adds nothing
-    /// to the composer until the speed command chooses one (`editor.tsx`).
     fn speed_shown(&self) -> bool {
         self.has_speeds() && self.picker_current(Kind::Speed) != speed::STANDARD
     }
@@ -251,7 +186,6 @@ pub trait PickerHost: ComposerHost {
     fn picker_current(&self, kind: Kind) -> String {
         let s = self.selection();
         match kind {
-            // The row that stands for the model at any of its speeds (`select-dialog.tsx` `current`).
             Kind::Model => self.pickers().standard_key(&s.model.key()),
             Kind::Speed => self.pickers().speed_of(&s.model.key()),
             Kind::Agent => s.agent,
@@ -359,18 +293,11 @@ pub trait PickerHost: ComposerHost {
         let mut selected = self.selection();
         let session = self.picker_scope();
         let draft = self.picker_draft();
-        // An open session's selection owns the effort it shows, whatever is saved or
-        // configured later (`selection.tsx` `set`); a draft's goes on inheriting until one is
-        // chosen (`composer/selection.ts` `set`).
         if !draft { selected.effort = Effort::Chosen; }
-        // What an agent that names no model runs with (`composer/selection.ts` `key`).
         let fallback = (kind == Kind::Agent).then(|| self.picker_fallback_model()).flatten();
         let pk = self.pickers_mut();
         match kind {
             Kind::Model => {
-                // A model runs at the speed last used with it. Another speed of the same model
-                // keeps what the selection holds; another model starts with no effort chosen
-                // (`composer/selection.ts` `set`).
                 let key = &pk.standard_key(key);
                 let target = pk.remembered_speed(key);
                 let Some(m) = pk.models.iter().find(|m| m.key == target).cloned() else { return false };
@@ -390,29 +317,16 @@ pub trait PickerHost: ComposerHost {
                 }
             }
             Kind::Agent => {
-                // Picking the agent already shown changes nothing (`selection-machine.ts`
-                // `editSelection`).
                 if selected.agent == key { return true; }
-                // In an open session the agent it leaves keeps the model and effort it showed,
-                // for when it is picked again (`selection-machine.ts` `editSelection`). A draft
-                // keeps only a model that was picked for the agent, which the pick remembered
-                // (`composer/selection.ts`: the agent's `prompt.model`, none when nothing was).
                 if !draft {
                     let left = Choice { model: selected.model.clone(), effort: Effort::Chosen };
                     pk.choices.entry(session.clone()).or_default().insert(selected.agent.clone(), left);
                 }
                 match pk.choices.get(&session).and_then(|c| c.get(key)).cloned() {
-                    // The model the agent last had here comes back as it was. One a draft
-                    // remembered has no effort of its own, also in the session the draft
-                    // started (`composer/selection.ts` `remembered`).
                     Some(c) => {
                         selected.model = c.model;
                         selected.effort = if draft { Effort::Inherited } else { c.effort };
                     }
-                    // An agent new here runs with its own model, else with the one a session
-                    // nobody chose a model for starts with: the config's, a recent one or the
-                    // first (`composer/selection.ts` `key`, `selection.tsx` `key`). The model
-                    // on screen was the other agent's, so it does not stay. No effort is chosen.
                     None => {
                         if let Some(m) = pk.agent_models.get(key).cloned().or(fallback) {
                             selected.model = m;
@@ -428,9 +342,6 @@ pub trait PickerHost: ComposerHost {
                 let standard = pk.standard_key(&selected.model.key());
                 pk.prefs.set_variant(&standard, &selected.model.variant);
             }
-            // The same model at another speed, remembered for when it is picked again
-            // (`composer/selection.ts` `speed.set`). A chosen effort goes with it; an inherited
-            // one is asked again for the speed it moves to (opencode#66107).
             Kind::Speed => {
                 let now = selected.model.key();
                 let Some((_, target)) = pk.speeds(&now).into_iter().find(|(id, _)| id == key) else { return false };
@@ -442,8 +353,6 @@ pub trait PickerHost: ComposerHost {
         }
         if selected.effort == Effort::Inherited {
             selected.model.variant = pk.inherited_effort(&selected.agent, &selected.model.key(), draft);
-            // An open session keeps what that came to (`selection.tsx` `set`: "A session
-            // selection owns its variant even when preferences change in another session").
             if !draft { selected.effort = Effort::Chosen; }
         }
         if draft && kind != Kind::Agent { pk.remember_draft_pick(&session, &selected); }
@@ -469,7 +378,6 @@ pub trait PickerHost: ComposerHost {
 
     fn choose_picker_tx(&mut self, key: &str, tx: &mut Tx) {
         let Some(kind) = self.pickers().open() else { return };
-        // Never accept a stale, filtered-out item or a non-option (including empty results).
         if !self.picker_items().iter().any(|i| i.key == key) { return; }
         if kind == Kind::Project {
             if key != ADD_PROJECT_KEY { self.close_picker_with(menu::CloseReason::Picked, tx); }
@@ -481,9 +389,6 @@ pub trait PickerHost: ComposerHost {
         self.close_picker_with(menu::CloseReason::Picked, tx);
     }
 
-    /// A picker's keys. Opening it (unless it has an entrance to play) and moving in it land in
-    /// the keystroke. (Not closing: an instant unmount of the focused search field drops the focus
-    /// handed back to the composer.)
     fn picker_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
         let was = self.pickers().open();
         let used = picker_keys(self, ev, tx);
@@ -491,14 +396,11 @@ pub trait PickerHost: ComposerHost {
             let open = self.pickers().open();
             if open == was || open == Some(Kind::Model) { tx.instant(); } else { pop::motion::opening(self.knobs(), tx); }
         } else if used && was.is_some() {
-            // The trigger lets go of its open look at once, as Desktop's button-v2 has no transition.
             tx.color_motion(rune::Spring::NONE);
         }
         used
     }
 
-    /// ⌘. and ⇧⌘D: the next (or previous) agent or variant, picked directly without opening the
-    /// menu or moving keyboard focus (`composer/commands.tsx:152-160`).
     fn cycle_picker(&mut self, kind: Kind, backwards: bool, tx: &mut Tx) {
         if kind == Kind::Agent {
             self.picker_agent_opening(tx);
@@ -512,7 +414,6 @@ pub trait PickerHost: ComposerHost {
     }
 }
 
-/// Groups `models` by provider id in the order each provider first appears.
 fn group_by_provider<'a>(models: Vec<&'a Model>) -> Vec<(String, Vec<&'a Model>)> {
     let mut out: Vec<(String, Vec<&'a Model>)> = Vec::new();
     for m in models {
@@ -524,20 +425,7 @@ fn group_by_provider<'a>(models: Vec<&'a Model>) -> Vec<(String, Vec<&'a Model>)
     out
 }
 
-/// The model list, as Desktop's (`packages/app/src/providers/models/picker-sections.ts`
-/// `pickerSections`, `select-dialog.tsx`): with no search, Favorites then Recent lead it, each
-/// only when it has a model (with their provider after the name), and their models leave their
-/// provider's group, so none is listed twice. Console workspace providers list together at the
-/// first managed provider's position (even when a search hides the workspace root). Free models
-/// leave their provider for a group of their own, always last (both when browsing and searching).
-///
-/// A search lists what it finds, best first and ties by name as Desktop lists them, each
-/// provider's models together: [`search::score`] finds a typo as well as a word (t1389).
-///
-/// With no search, each provider's shown models go by name and the providers in Desktop's
-/// order (`select-dialog.tsx:85-98`, `:496`): its popular ones first, then the rest by name.
 fn model_items(pk: &Pickers) -> Vec<Item> {
-    // Rows are grouped by the provider's id; the header says its name.
     let console = super::workspace::console_provider_group(pk);
     let note_name = |m: &Model| -> String {
         match &console {
@@ -552,7 +440,6 @@ fn model_items(pk: &Pickers) -> Vec<Item> {
     };
     let searching = !pk.search.text.trim().is_empty();
     let (favorites, recent, raw_groups) = if searching {
-        // A model's speeds are not rows of their own (`models.tsx` `listed`).
         let mut hits: Vec<(i64, &Model)> = pk.models.iter()
             .filter(|m| m.speed.is_none() && pk.visible(m))
             .filter_map(|m| {
@@ -564,10 +451,7 @@ fn model_items(pk: &Pickers) -> Vec<Item> {
         (Vec::new(), Vec::new(), group_by_provider(hits.into_iter().map(|(_, m)| m).collect()))
     } else {
         let prefs = &pk.prefs;
-        // Hidden models stay out of Favorites and Recent (`picker-sections.ts`, `select-dialog.tsx`, `opencode#67756`).
         let find = |k: &String| pk.models.iter().find(|m| &m.key == k && m.speed.is_none() && pk.visible(m));
-        // Saved entries may name a model at any of its speeds; the lists show each model once
-        // (`models.tsx` `recent`, `favorite`).
         let once = |keys: &[String]| keys.iter().map(|k| pk.standard_key(k)).fold(Vec::new(), |mut out: Vec<String>, k| { if !out.contains(&k) { out.push(k); } out });
         let (favorites, recent) = (once(&prefs.favorites), once(&prefs.recent));
         let recent: Vec<&Model> = recent.iter().filter(|k| !favorites.contains(k)).filter_map(find).collect();
@@ -614,11 +498,8 @@ fn model_items(pk: &Pickers) -> Vec<Item> {
     super::workspace::apply_workspace_grouping(pk, out)
 }
 
-/// Desktop's `popularProviders` (`providers/catalog/order.ts`), which lead the list in this order.
-// `packages/app/src/providers/catalog/order.ts` (`opencode#66736`).
 const POPULAR: [&str; 10] = ["opencode-go", "opencode", "google-ai-plan", "openai", "anthropic", "claude-agent", "github-copilot", "google", "openrouter", "vercel"];
 
-/// Where a model's provider goes: a popular one by its place, the rest after them by name.
 pub(super) fn provider_rank(m: &Model) -> (usize, String) {
     match POPULAR.iter().position(|p| *p == m.provider) {
         Some(at) => (at, String::new()),
@@ -633,7 +514,6 @@ fn picker_keys<S: PickerHost>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
         let is_space = matches!(&ev.key, Key::Text(t) if t == " ") && ev.mods == Default::default();
         match nav_tx(ev, tx) {
             Some(Nav::Close) => s.close_picker_with(menu::CloseReason::Escape, tx),
-            // In the model dialog Tab moves on to Connect and Manage, as Desktop's does.
             Some(Nav::Leave) if open == Kind::Model => return false,
             Some(Nav::Leave) => s.close_picker_with(menu::CloseReason::Tab, tx),
             Some(Nav::Step(step)) => {
@@ -670,12 +550,9 @@ fn picker_keys<S: PickerHost>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 if let Some(key) = s.picker_active() { s.toggle_favorite(&key, false); }
                 s.model_list_keyed();
             }
-            // As in Desktop's list: ← → change the lit model's effort, or while searching edit
-            // the query until the arrows have moved through the results (`select-dialog.tsx:897-908`).
             None if matches!(ev.key, Key::Left | Key::Right) && ev.mods == Default::default()
                 && open == Kind::Model && (s.pickers().search.text.is_empty() || s.pickers().hover.navigated) => {
                 let Some(key) = s.picker_active() else { return false };
-                // Right to left, ← is forward (`select-dialog.tsx:904`).
                 let step = match (ev.key == Key::Right, opencode_i18n::direction()) {
                     (true, opencode_i18n::Direction::Ltr) | (false, opencode_i18n::Direction::Rtl) => 1,
                     (false, opencode_i18n::Direction::Ltr) | (true, opencode_i18n::Direction::Rtl) => -1,
@@ -689,14 +566,11 @@ fn picker_keys<S: PickerHost>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 }
                 s.flyout_event(hover::machine::Event::Highlight { id: &key, option: Some(0) }, tx);
             }
-            // Add project (`project.open`, which Desktop binds while its location dialog shows).
             None if open == Kind::Project && crate::keymap::Bind::OpenProject.matches_tx(ev, tx) => s.picker_choose_project(ADD_PROJECT_KEY, tx),
             None => return open != Kind::Model,
         }
         return true;
     }
-    // A focused trigger opens its list on the arrows too, as Kobalte's `MenuTrigger.onKeyDown`
-    // does (`ArrowDown` focuses the first row, `ArrowUp` the last).
     let toolbar_focus = [Kind::Agent, Kind::Model, Kind::Effort, Kind::Speed].into_iter().find(|k| tx.focused() == Some(k.key()));
     if matches!(ev.key, Key::Down | Key::Up) && ev.mods == Default::default()
         && let Some(kind) = toolbar_focus {

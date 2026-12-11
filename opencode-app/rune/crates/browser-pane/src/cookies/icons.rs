@@ -1,20 +1,11 @@
-//! The installed application of each browser `sources::list_sources` names, and its icon as the
-//! OS draws it (official `profile/sources.ts:183-233` `applications`, `:535-605` `windowsIcons` /
-//! `windowsAppPaths`, `profile/index.ts:693-712` `applicationIcons`): the executable's own 64 px
-//! icon on Windows, the bundle's icon on macOS. Linux has no single file that carries a browser's
-//! icon, so it has none there and the row keeps the globe, as official's does.
 
 use std::path::{Path, PathBuf};
 
-/// A browser's icon: straight-alpha RGBA pixels (Windows) or an encoded PNG (macOS).
 pub enum AppIcon {
     Rgba { width: u32, height: u32, pixels: Vec<u8> },
     Png(Vec<u8>),
 }
 
-/// Where the browser `source_id` is installed, if anywhere this knows to look. On Windows only a
-/// path on a local drive counts (`local_disk`): a UNC or device path would make reading its icon
-/// sign in to another machine over SMB.
 pub fn application(source_id: &str) -> Option<PathBuf> {
     let found = candidates(source_id).into_iter().find(|p| local_disk(p) && p.is_file());
     #[cfg(windows)]
@@ -22,7 +13,6 @@ pub fn application(source_id: &str) -> Option<PathBuf> {
     found
 }
 
-/// The icon of the application at `path`; `None` when the OS has none for it.
 pub fn application_icon(path: &Path) -> Option<AppIcon> {
     #[cfg(windows)]
     return windows_icon(path);
@@ -98,7 +88,6 @@ fn candidates(_id: &str) -> Vec<PathBuf> {
     Vec::new()
 }
 
-/// A path on a local drive (`C:\..`, `\\?\C:\..`), never `\\host\share` or a device: elsewhere true.
 fn local_disk(path: &Path) -> bool {
     #[cfg(windows)]
     {
@@ -112,7 +101,6 @@ fn local_disk(path: &Path) -> bool {
     }
 }
 
-/// The program names Windows registers an install path under (`sources.ts:567-577`).
 #[cfg(windows)]
 fn app_path_name(id: &str) -> Option<&'static str> {
     Some(match id {
@@ -129,10 +117,6 @@ fn app_path_name(id: &str) -> Option<&'static str> {
     })
 }
 
-/// The program's "App Paths" entry, the user's first, then the machine's, as official reads them
-/// (`sources.ts:583-605`: `foreach($h in 'HKCU:','HKLM:')`; per-user installs such as Chrome's
-/// register under HKCU). It counts only when it names `name` on a local drive (`local_disk`): the
-/// user-writable HKCU key could otherwise point at `\\host\share\chrome.exe`.
 #[cfg(windows)]
 #[allow(unsafe_code)]
 fn windows_app_path(name: &str) -> Option<PathBuf> {
@@ -143,8 +127,6 @@ fn windows_app_path(name: &str) -> Option<PathBuf> {
     [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE].into_iter().find_map(|hive| {
         let mut buf = vec![0u16; 1024];
         let mut bytes = (buf.len() * 2) as u32;
-        // SAFETY: `buf` holds `bytes` writable bytes for the duration of the call, and the key and
-        // value names are valid NUL-terminated wide strings.
         let status = unsafe {
             RegGetValueW(hive, &key, PCWSTR::null(), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr().cast()), Some(&mut bytes))
         };
@@ -159,8 +141,6 @@ fn windows_app_path(name: &str) -> Option<PathBuf> {
     })
 }
 
-/// The executable's own 64 px icon (`PrivateExtractIcons`), which a row draws at 20 px and stays
-/// sharp at 2x (`sources.ts:538-553`).
 #[cfg(windows)]
 #[allow(unsafe_code)]
 fn windows_icon(path: &Path) -> Option<AppIcon> {
@@ -178,23 +158,19 @@ fn windows_icon(path: &Path) -> Option<AppIcon> {
     let mut name = [0u16; 260];
     name[..wide.len()].copy_from_slice(&wide);
     let mut icons = [HICON::default()];
-    // SAFETY: `name` is a NUL-terminated MAX_PATH buffer and `icons` has room for the one icon asked for.
     let got = unsafe { PrivateExtractIconsW(&name, 0, SIZE, SIZE, Some(&mut icons), None, 0) };
     let icon = icons[0];
     if got == 0 || got == u32::MAX || icon.is_invalid() {
         return None;
     }
     let mut info = ICONINFO::default();
-    // SAFETY: `icon` is a live icon handle and `info` is a valid out pointer.
     let ok = unsafe { GetIconInfo(icon, &mut info) }.is_ok();
     let pixels = ok.then(|| {
         let mut bm = BITMAP::default();
-        // SAFETY: `hbmColor` is the icon's colour bitmap and `bm` is large enough for a `BITMAP`.
         let read = unsafe { GetObjectW(HGDIOBJ(info.hbmColor.0), size_of::<BITMAP>() as i32, Some((&mut bm as *mut BITMAP).cast())) };
         if read == 0 || bm.bmWidth <= 0 || bm.bmHeight <= 0 {
             return None;
         }
-        // An icon asked for at 64 is never larger than 256; anything else is not trusted to size a buffer.
         let (w, h) = (bm.bmWidth, bm.bmHeight);
         if !(1..=256).contains(&w) || !(1..=256).contains(&h) {
             return None;
@@ -211,21 +187,17 @@ fn windows_icon(path: &Path) -> Option<AppIcon> {
             ..Default::default()
         };
         let mut bgra = vec![0u8; len];
-        // SAFETY: a memory DC compatible with the screen; deleted below.
         let dc = unsafe { CreateCompatibleDC(None) };
         if dc.is_invalid() {
             return None;
         }
-        // SAFETY: `bgra` holds `w * h` 32-bit pixels, the size `bmi` describes, for the call.
         let lines = unsafe { GetDIBits(dc, info.hbmColor, 0, h as u32, Some(bgra.as_mut_ptr().cast()), &mut bmi, DIB_RGB_COLORS) };
-        // SAFETY: `dc` came from `CreateCompatibleDC` above and is deleted once.
         unsafe {
             let _ = DeleteDC(dc);
         }
         if lines != h {
             return None;
         }
-        // An icon drawn without an alpha channel is opaque where it draws.
         let has_alpha = bgra.chunks_exact(4).any(|p| p[3] != 0);
         for p in bgra.chunks_exact_mut(4) {
             p.swap(0, 2);
@@ -235,8 +207,6 @@ fn windows_icon(path: &Path) -> Option<AppIcon> {
         }
         Some(AppIcon::Rgba { width: w as u32, height: h as u32, pixels: bgra })
     });
-    // SAFETY: the bitmaps `GetIconInfo` created belong to this call and the icon to `PrivateExtractIcons`;
-    // each is released once.
     unsafe {
         if ok {
             let _ = DeleteObject(HGDIOBJ(info.hbmColor.0));
@@ -247,12 +217,6 @@ fn windows_icon(path: &Path) -> Option<AppIcon> {
     pixels.flatten()
 }
 
-/// The bundle's own icon: the `.icns` its `Info.plist` names (`CFBundleIconFile`, a plain file name
-/// in `Contents/Resources`, else `AppIcon` or the only `.icns` there), as the PNG it holds closest to
-/// 64 px. The bundle is read through its real path, as official reads Safari's
-/// (`/Applications/Safari.app` is a symlink); every file in it through a bounded, non-symlink,
-/// non-blocking regular-file read (`database::read_regular_bounded`): `Info.plist` at most 1 MiB, the
-/// `.icns` at most 16 MiB.
 #[cfg(target_os = "macos")]
 fn bundle_icon(path: &Path) -> Option<AppIcon> {
     use super::database::read_regular_bounded;
@@ -270,7 +234,6 @@ fn bundle_icon(path: &Path) -> Option<AppIcon> {
             let start = rest.find("<string>")? + "<string>".len();
             let end = rest[start..].find("</string>")?;
             let name = rest[start..start + end].trim().to_owned();
-            // A plain file name only: no separator, no `..`, nothing hidden.
             let plain = !name.is_empty() && !name.contains('/') && !name.contains('\\') && !name.starts_with('.');
             plain.then(|| if name.ends_with(".icns") { name } else { format!("{name}.icns") })
         });
@@ -293,7 +256,6 @@ fn bundle_icon(path: &Path) -> Option<AppIcon> {
     icns_png(&data).map(AppIcon::Png)
 }
 
-/// A PNG's width and height from its `IHDR`, when the header is well formed.
 #[cfg(target_os = "macos")]
 fn png_size(png: &[u8]) -> Option<(u32, u32)> {
     let ihdr = png.get(8..24)?;
@@ -304,8 +266,6 @@ fn png_size(png: &[u8]) -> Option<(u32, u32)> {
     let h = u32::from_be_bytes(ihdr[12..16].try_into().ok()?);
     Some((w, h))
 }
-/// The PNG entry of an `.icns` file closest to 64 px, preferring larger: `ic12` (64), `ic07`
-/// (128), `ic13` (256), `ic08` (256), `ic11` (32), `ic09` (512).
 #[cfg(target_os = "macos")]
 fn icns_png(data: &[u8]) -> Option<Vec<u8>> {
     const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
@@ -328,7 +288,6 @@ fn icns_png(data: &[u8]) -> Option<Vec<u8>> {
         .iter()
         .find_map(|want| {
             entries.iter().find(|(k, body)| {
-                // Decoded later off the PNG alone: only sizes an icon has (`IHDR` 1..=1024 each way).
                 *k == &want[..] && body.starts_with(PNG) && png_size(body).is_some_and(|(w, h)| (1..=1024).contains(&w) && (1..=1024).contains(&h))
             })
         })

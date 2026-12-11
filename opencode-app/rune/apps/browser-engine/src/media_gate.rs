@@ -1,16 +1,3 @@
-//! Camera / microphone gate matching official `packages/gui-plugins/src/browser/media-gate.ts`
-//! plus passive audio-playback detection (HTMLMediaElement & Web Audio API) for tab hibernation
-//! protection without hijacking speaker output via `CefAudioHandler`.
-//!
-//! Blink reads the capabilities of every microphone before it asks the browser for permission
-//! (`UserMediaProcessor::SetupAudioInput`), and on macOS reading them opens the device, so the
-//! system would ask whether OpenCode may use it before the site's bar appears. The page's
-//! `getUserMedia` therefore asks the pane first through a hidden CDP binding and reaches Blink
-//! only after the user's Allow. The engine then lets the same origin's following CEF media
-//! request through without a second bar (`TabPrompts::take_media_gate_allow`).
-//!
-//! Like the passkey gate, every CDP message produced inside a `DevToolsMessageObserver` callback
-//! is returned for the ledger's outbox, never sent re-entrantly.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
@@ -21,13 +8,8 @@ use serde_json::{Value, json};
 
 use crate::wire::PermissionKind;
 
-/// Internal CDP message IDs for gate answers (swallowed by the passkey-range reply check in
-/// `cdp_ledger.rs`, below `frame_authority::INTERNAL_ID_BASE`).
 const MEDIA_GATE_ID_BASE: i32 = 1_550_000_000;
 
-/// The page-side wrapper (`media-gate.ts:31-66`) plus passive audio playback tracking.
-/// `binding` is taken from the page and deleted before any page script runs; `answer` is the
-/// function the engine releases held `getUserMedia` calls through.
 pub fn media_gate_script(binding: &str, answer: &str) -> String {
     let binding_json = serde_json::to_string(binding).unwrap_or_else(|_| "\"_b\"".to_owned());
     let answer_json = serde_json::to_string(answer).unwrap_or_else(|_| "\"_a\"".to_owned());
@@ -251,8 +233,6 @@ enum BindingPayload {
     Ask { id: u32, audio: bool, video: bool },
 }
 
-/// A held `getUserMedia` the pane must decide: who asks, for which devices, and the two CDP
-/// messages that answer it (allow, deny) in the asking execution context.
 pub struct MediaAsk {
     pub origin: Option<String>,
     pub kinds: Vec<PermissionKind>,
@@ -260,24 +240,18 @@ pub struct MediaAsk {
     pub deny_msg: String,
 }
 
-/// Result of observing one CDP event in [`TabMediaGate::observe_event`].
 #[derive(Default)]
 pub struct MediaGateOutcome {
     pub consumed: bool,
     pub ask: Option<MediaAsk>,
-    /// `Some(audible)` whenever combined `snap.audible` (`capture || playback`) transitioned.
     pub snap_audible_changed: Option<bool>,
-    /// `Some(audible)` whenever sound playback (`ExtTab.audible`) transitioned.
     pub playback_audible_changed: Option<bool>,
 }
 
 #[derive(Default)]
 struct ContextState {
-    /// `(session_id, execution_context_id)` -> origin.
     contexts: HashMap<(String, i64), String>,
-    /// Active camera/microphone capture from CEF `DisplayHandler::on_media_access_change`.
     capture: bool,
-    /// `(session_id, execution_context_id)` pairs actively playing audio.
     playback_contexts: HashSet<(String, i64)>,
 }
 
@@ -308,8 +282,6 @@ impl TabMediaGate {
         }
     }
 
-    /// Updates active camera/microphone capture state and returns `Some(audible)` when the
-    /// tab's combined `snap.audible` state changed (not forwarded to `ExtTab.audible`).
     pub fn set_capture(&self, active: bool) -> Option<bool> {
         let mut st = self.state.lock().unwrap();
         let prev = st.is_snap_audible();
@@ -318,8 +290,6 @@ impl TabMediaGate {
         (next != prev).then_some(next)
     }
 
-    /// Clears capture and playback tracking (on main-frame navigation or renderer crash).
-    /// Returns `(was_snap_audible, was_playback_audible)`.
     pub fn reset_audible(&self) -> (bool, bool) {
         let mut st = self.state.lock().unwrap();
         let was_snap = st.is_snap_audible();
@@ -338,7 +308,6 @@ impl TabMediaGate {
         payload.to_string()
     }
 
-    /// Installs the binding and wrapper on the root session (`None`) or a paused OOPIF session.
     pub fn attach_messages(&self, session_id: Option<&str>) -> Vec<String> {
         vec![
             self.binding_msg(session_id),
@@ -350,8 +319,6 @@ impl TabMediaGate {
         ]
     }
 
-    /// `Runtime.addBinding` for the wrapper's channel. A `Runtime.disable` on the session drops it
-    /// (as for the passkey gate, #438), so the engine sends it again after each one it sends.
     pub fn binding_msg(&self, session_id: Option<&str>) -> String {
         self.build_cdp("Runtime.addBinding", json!({ "name": self.binding }), session_id)
     }
@@ -365,8 +332,6 @@ impl TabMediaGate {
         )
     }
 
-    /// Observes a CDP event. Returns consumed status, any held `getUserMedia` ask, and whether
-    /// `snap.audible` or `ExtTab.audible` transitioned.
     pub fn observe_event(&self, method: &str, params: &Value, session_id: Option<&str>) -> MediaGateOutcome {
         let sid = session_id.unwrap_or("").to_owned();
         match method {
@@ -459,7 +424,6 @@ impl TabMediaGate {
                         if id == 0 || (!audio && !video) {
                             return MediaGateOutcome { consumed: true, ..Default::default() };
                         }
-                        // A call from a context the gate never saw has no origin and is refused.
                         let origin = self
                             .state
                             .lock()

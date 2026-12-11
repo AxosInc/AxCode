@@ -1,7 +1,3 @@
-//! The egg's sound in a browser: Desktop's own Web Audio graph (`pin-sound.ts`), node for node,
-//! so the page plays exactly what Desktop's Chromium plays, with the random numbers each sound drew
-//! from the egg's stream (`sound::ask`) where Desktop's call `Math.random`. The context is made on the first
-//! sound after the page has had a person's input, and never while the page is hidden.
 
 use std::cell::{Cell, RefCell};
 
@@ -21,7 +17,6 @@ struct Audio {
 
 thread_local! {
     static SHARED: RefCell<Option<Audio>> = const { RefCell::new(None) };
-    /// The numbers the sound being built draws.
     static DRAWS: Cell<Fork> = const { Cell::new(Fork::Unseeded) };
 }
 
@@ -34,13 +29,11 @@ pub fn play(s: Sound) {
     });
 }
 
-/// A running graph, or nothing when the browser would block it or the page hasn't been used.
 fn audio(shared: &mut Option<Audio>) -> Option<&mut Audio> {
     let window = web_sys::window()?;
     if window.document().is_none_or(|d| d.hidden()) {
         return None;
     }
-    // `navigator.userActivation?.hasBeenActive`: absent in older browsers, which then stay quiet.
     let activation = js_sys::Reflect::get(&window.navigator(), &"userActivation".into()).ok().filter(|v| v.is_object())?;
     if !js_sys::Reflect::get(&activation, &"hasBeenActive".into()).ok().is_some_and(|v| v.is_truthy()) {
         return None;
@@ -109,7 +102,6 @@ struct Pebble {
     thud: Option<f64>,
 }
 
-/// One pebble click: band-passed noise with a resonant body and an optional low thud.
 fn pebble(a: &Audio, at: f64, p: Pebble) -> Result<(), JsValue> {
     let c = &a.context;
     let source = c.create_buffer_source()?;
@@ -170,7 +162,6 @@ fn sound(a: &Audio, cue: Cue) -> Result<(), JsValue> {
     }
 }
 
-/// The wordmark rising in: a gritty stone slide sweeping across with pebbles settling under it.
 fn sweep(a: &Audio, duration: f64, reverse: bool) -> Result<(), JsValue> {
     let c = &a.context;
     let at = c.current_time() + 0.02;

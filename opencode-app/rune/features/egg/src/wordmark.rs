@@ -1,23 +1,9 @@
-//! The new-session wordmark and the lodger that lives in its final "e", Desktop's
-//! `new-session/wordmark-machine.ts` state for state. `Board` is the static pin board (Desktop's
-//! Storybook `pins` start; never shown in the app) with no lodger. Pulling the lodger out (`Drag`)
-//! either snaps it back (`Snap`) or pops the pin board out (`Show`); from its perch (`Idle`) it can
-//! be carried (`Carry`) back into the hole (`Pack`), dropped on the composer to play Brick Breaker
-//! (`Game`), or let go to hop home (`Hop`, `Return`).
-//!
-//! `board` says the pin board is mounted (Desktop holds its handle while it is). `cue` counts the
-//! timed steps of an animation already run, so each runs once. In `Game`, `ball` follows the ball
-//! after Brick Breaker ends: it flies home (`Returning`), then waits there (`Landed`) until Brick
-//! Breaker finishes its exit and unmounts.
 
 use rune::machine::Effects;
 
-/// Pulling the lodger further than this, in logo units, pops every pin out into the pin board.
 pub const LODGER_POP: f64 = 26.0;
-/// A carried lodger released closer than this to where it was picked up hops in place.
 const LODGER_TAP: f64 = 4.0;
 
-/// The pin board's mounted handle, which the machine only holds and hands over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Board;
 
@@ -57,15 +43,11 @@ pub enum Event {
     BoardMounted,
     Grab,
     DragSlip { reduced_motion: bool },
-    /// `near_hole`: the lodger, its drop point or the pointer is within the "e" hole's pull.
     Release { distance: f64, near_hole: bool, reduced_motion: bool },
-    /// Sent only when the carried lodger reaches the hole or crosses the composer's edge.
     CarryFrame { in_hole: bool, over: bool, reduced_motion: bool },
     CueStep { phase: Phase, cue: u8 },
     Settled { phase: Phase },
-    /// Brick Breaker ended and sent the ball home.
     BallDone,
-    /// Brick Breaker finished its exit and unmounts.
     GameDone,
 }
 
@@ -88,7 +70,6 @@ impl State {
     }
 }
 
-/// `transitionWordmark`.
 pub fn step(state: &mut State, event: Event) -> Effects<Effect> {
     let effects = if event == Event::GameDone && matches!(state, State::Game { .. }) { Effects::one(Effect::FocusComposer) } else { Effects::none() };
     *state = next(*state, event);
@@ -131,7 +112,6 @@ fn next(state: State, event: Event) -> State {
             return match state {
                 State::Show { board, cue: at } if phase == Phase::Show && cue > at => State::Show { board, cue },
                 State::Hop { board, cue: at } if phase == Phase::Hop && cue > at => State::Hop { board, cue },
-                // The pin board unmounts once the last pin slots back in.
                 State::Pack { board, cue: at } if phase == Phase::Pack && cue > at => State::Pack { board: if cue >= 2 { None } else { board }, cue },
                 s => s,
             };
@@ -188,8 +168,6 @@ fn settle(state: State, phase: Phase) -> State {
     }
 }
 
-/// How the pin board enters, and whether it is closing, while it is mounted: from the moment the
-/// lodger pops it out until the last pin slots back into the "e".
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PinBoardSel {
     pub sweep: bool,
@@ -215,7 +193,6 @@ pub fn flat_visible(state: State) -> bool {
     }
 }
 
-/// Where the lodger can be grabbed: in the "e" counter, on its perch beside the board, or nowhere.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Grip {
     Hidden,
@@ -231,7 +208,6 @@ pub fn grip(state: State) -> Grip {
     }
 }
 
-/// Carried, returning, or in play, the lodger crosses the composer, so it is lifted above it.
 pub fn lifted(state: State) -> bool {
     match state {
         State::Game { ball, .. } => ball != Ball::Landed,
@@ -250,7 +226,6 @@ pub fn animating(state: State) -> bool {
     }
 }
 
-/// The lodger follows the pointer and can be grabbed only while it rests.
 pub fn can_interact(state: State) -> bool {
     matches!(state, State::Hidden | State::Idle { .. })
 }

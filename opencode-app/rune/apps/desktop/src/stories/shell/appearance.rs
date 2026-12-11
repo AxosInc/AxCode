@@ -1,6 +1,3 @@
-//! The storybook's Settings › Appearance story: the Appearance rows alone, in each variant's
-//! theme. T paints the next theme, M opens the real theme menu, U and C switch to the next UI
-//! and code font (the whole window follows), R replays.
 
 use rune::{El, Play, Tx, col};
 

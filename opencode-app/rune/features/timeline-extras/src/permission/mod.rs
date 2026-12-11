@@ -1,6 +1,3 @@
-//! The permission dock's reply orchestration (`permission-machine.ts`) and a question form's
-//! reply orchestration (`question::reply`, `question-machine.ts`). A reply the server refuses,
-//! or one that takes too long, gives the dock back with a toast.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -15,21 +12,17 @@ use crate::question::reply::{self as form, Action};
 
 pub mod reply;
 
-/// Identifies which dock reply state machine timed out after its request deadline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReplyTimeoutKind {
     Permission,
     Form,
 }
 
-/// The replies the docks have sent or are sending, by request id.
 #[derive(Default)]
 pub struct Sent(pub HashMap<String, Request>);
 
 pub struct Request {
     kind: Kind,
-    /// Answers the worker still owes for replies called off (`Abort`): they're dropped when
-    /// they come, as Desktop's aborted fetch never answers.
     owed: u32,
 }
 
@@ -39,8 +32,6 @@ enum Kind {
 }
 
 impl Sent {
-    /// Whether request `id`'s reply is on its way or taken (`isPermissionResponding`,
-    /// `isQuestionBusy`): the dock's buttons are off.
     pub fn busy(&self, id: &str) -> bool {
         self.0.get(id).is_some_and(|r| match &r.kind {
             Kind::Permission(reply) => !matches!(reply, reply::Reply::Idle { .. }),
@@ -48,23 +39,18 @@ impl Sent {
         })
     }
 
-    /// Whether permission `id` is answered (`isPermissionReplied`): it doesn't come back before
-    /// the server's `permission.replied` drops it.
     pub fn replied(&self, id: &str) -> bool {
         self.0.get(id).is_some_and(|r| matches!(r.kind, Kind::Permission(reply::Reply::Replied)))
     }
 
-    /// Whether request `id` has an active or answered reply entry.
     pub fn contains(&self, id: &str) -> bool {
         self.0.contains_key(id)
     }
 
-    /// Removes request `id` once settled by the server or forgotten locally.
     pub fn remove(&mut self, id: &str) -> bool {
         self.0.remove(id).is_some()
     }
 
-    /// Drops all tracked reply entries (e.g. when replaying a storybook scene).
     pub fn clear(&mut self) {
         self.0.clear();
     }
@@ -78,83 +64,62 @@ impl Sent {
     }
 }
 
-/// Object-safe host boundary for permission and question-form reply orchestration.
 pub trait PermissionHost: opencode_kernel::AppFeedback {
     fn permission_sent(&self) -> &Sent;
     fn permission_sent_mut(&mut self) -> &mut Sent;
 
-    /// Returns the session ID owning pending request `id`, if `id` is pending.
     fn pending_session(&self, id: &str) -> Option<String>;
 
-    /// Returns the location directory associated with pending request `id` (used for global
-    /// forms with `sessionID == "global"`, `packages/client/src/solid/data.ts:2320-2352`).
     fn pending_directory(&self, _id: &str) -> Option<String> {
         None
     }
 
-    /// Currently visible permission request (none when a question is open or auto-accept is on).
     fn permission_asked(&self) -> Option<Pending> {
         None
     }
 
-    /// Active dock face id: open question form id, else visible permission id.
     fn dock_face(&self) -> Option<String> {
         self.permission_asked().map(|p| p.id().to_owned())
     }
 
-    /// Whether a reply can leave now: a live server that takes writes.
     fn writes_open(&self) -> bool;
 
-    /// Whether permission replies succeed immediately without a server (storybook stage or fixture).
     fn answers_permission_at_once(&self) -> bool {
         false
     }
 
-    /// Whether form replies settle immediately without a server (storybook stage).
     fn settles_form_at_once(&self) -> bool {
         false
     }
 
-    /// Dispatches a server write; returns `false` when disconnected or unable to send.
     fn write(&mut self, write: Write) -> bool;
 
-    /// Schedules a timeout callback after `delay` that invokes [`reply_timed_out`].
     fn schedule_reply_timeout(&mut self, kind: ReplyTimeoutKind, id: String, attempt: Attempt, delay: Duration);
 
-    /// Removes an answered permission from pending lists and marks its notification answered,
-    /// while keeping its `Replied` entry in [`Sent`] until `permission.replied` arrives.
     fn on_permission_replied(&mut self, id: &str);
 
-    /// Forgets request `id` completely (pending, requests, question answers, sent entry, notifications).
     fn forget_request(&mut self, id: &str);
 
-    /// Formats a server [`WireError`] into a user-facing reason.
     fn format_wire_error(&self, err: &WireError) -> String {
         err.to_string()
     }
 }
 
-/// The permission the open page shows: none while a question stands in the composer's place
-/// or auto-accept answers them.
 pub fn permission_asked(host: &dyn PermissionHost) -> Option<Pending> {
     host.permission_asked()
 }
 
-/// What stands in the composer's place, by id: the question's form, else a permission.
 pub fn dock_face(host: &dyn PermissionHost) -> Option<String> {
     host.dock_face()
 }
 
-/// Whether a permission or question dock currently stands in the composer's place.
 pub fn dock_shown(host: &dyn PermissionHost) -> bool {
     host.dock_face().is_some()
 }
 
-/// The dock's Deny, Allow always or Allow once (`decide`).
 pub fn reply_permission(host: &mut dyn PermissionHost, id: &str, decision: &str) {
     let Some(session) = host.pending_session(id) else { return };
     if !host.answers_permission_at_once() && !host.writes_open() {
-        // Says why nothing can be sent.
         host.write(Write::Permission { session, request: id.to_owned(), decision: decision.to_owned() });
         return;
     }
@@ -168,11 +133,9 @@ pub fn reply_permission(host: &mut dyn PermissionHost, id: &str, decision: &str)
     permission_effects(host, id, effects);
 }
 
-/// Sends form `id`'s answers, or dismisses it.
 pub fn send_form(host: &mut dyn PermissionHost, id: &str, action: Action) {
     let Some(session) = host.pending_session(id) else { return };
     if !host.settles_form_at_once() && !host.writes_open() {
-        // Says why nothing can be sent.
         let directory = (session == "global").then(|| host.pending_directory(id)).flatten();
         host.write(Write::CancelForm { session, form: id.to_owned(), directory });
         return;
@@ -187,7 +150,6 @@ pub fn send_form(host: &mut dyn PermissionHost, id: &str, action: Action) {
     form_effects(host, id, &session, effects);
 }
 
-/// Applies a scheduled reply timeout for `kind` / `id` / `attempt`.
 pub fn reply_timed_out(host: &mut dyn PermissionHost, kind: ReplyTimeoutKind, id: &str, attempt: Attempt) {
     match kind {
         ReplyTimeoutKind::Permission => permission_step(host, id, reply::Event::TimedOut { attempt }),
@@ -195,10 +157,6 @@ pub fn reply_timed_out(host: &mut dyn PermissionHost, kind: ReplyTimeoutKind, id
     }
 }
 
-/// The worker's answer to request `id`'s reply: taken, or refused with `error`. A
-/// permission the server no longer has counts as answered (`isPermissionNotFoundError` in
-/// `packages/app/src/session/requests/model.ts:273`, detected on the typed `WireError` in
-/// [`failed`]).
 pub fn reply_answered(host: &mut dyn PermissionHost, id: &str, result: Result<(), &str>) {
     if !host.permission_sent().contains(id) {
         return;
@@ -234,33 +192,24 @@ pub fn reply_answered(host: &mut dyn PermissionHost, id: &str, result: Result<()
     }
 }
 
-/// Whether `e` means the server no longer holds this permission request
-/// (`isPermissionNotFoundError`, `packages/app/src/session/requests/model.ts:273`,
-/// `packages/client/src/solid/data.ts:569`). Checked on the typed `WireError` rather than the
-/// formatted toast text, which omits the HTTP status code when the server includes a message.
 fn is_permission_not_found(e: &WireError) -> bool {
     match &e.kind {
         WireKind::Status { tag: Some(tag), .. } => tag == "PermissionNotFoundError",
-        // Untagged 404 from a legacy server; never swallow `LocationNotFoundError` / `SessionNotFoundError`.
         WireKind::Status { status: 404, tag: None, .. } => true,
         _ => false,
     }
 }
 
-/// Whether `e` means the server already removed or settled this form
-/// (`isFormNotFoundError` / `isFormAlreadySettledError`, `packages/client/src/solid/data.ts:492`).
 fn is_form_already_gone(e: &WireError) -> bool {
     match &e.kind {
         WireKind::Status { tag: Some(tag), .. } => {
             matches!(tag.as_str(), "FormNotFoundError" | "FormAlreadySettledError")
         }
-        // Untagged 404 from a legacy server; never swallow `LocationNotFoundError` / `SessionNotFoundError`.
         WireKind::Status { status: 404, tag: None, .. } => true,
         _ => false,
     }
 }
 
-/// Extracts the permission/form request id from a failed reply or cancel wire error path.
 pub fn failed_request_id(e: &WireError) -> Option<&str> {
     let path = e.path.split('?').next().unwrap_or(e.path.as_str());
     match e.method {
@@ -274,8 +223,6 @@ pub fn failed_request_id(e: &WireError) -> Option<&str> {
     .map(|(_, id)| id)
 }
 
-/// A failed write from the server's worker: a dock's reply the server refused. False when it
-/// isn't one.
 pub fn failed(host: &mut dyn PermissionHost, e: &WireError) -> bool {
     let Some(id) = failed_request_id(e).map(str::to_owned) else {
         return false;
@@ -301,7 +248,6 @@ pub fn failed(host: &mut dyn PermissionHost, e: &WireError) -> bool {
     true
 }
 
-/// Sample `permission.asked` payload used by the `"permission"` scene.
 pub fn scene_permission_ask(session_id: &str) -> Value {
     json!({
         "id": "per_scene_bash",
@@ -344,7 +290,6 @@ fn permission_effects(host: &mut dyn PermissionHost, id: &str, effects: Effects<
             }
         }
     }
-    // An answered request leaves the dock at once, without waiting for `permission.replied`.
     if host.permission_sent().replied(id) {
         host.on_permission_replied(id);
     }
@@ -363,7 +308,6 @@ fn form_effects(host: &mut dyn PermissionHost, id: &str, session: &str, effects:
     for effect in effects {
         match effect {
             form::Effect::Send { attempt, action } => {
-                // A story's form is settled at once, as the server would.
                 if host.settles_form_at_once() {
                     host.forget_request(id);
                     return;

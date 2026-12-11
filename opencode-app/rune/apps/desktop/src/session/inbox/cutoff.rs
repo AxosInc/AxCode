@@ -1,8 +1,3 @@
-//! Per-server inbox session cutoffs (`packages/app/src/shell/titlebar/inbox-cutoff.ts`, `opencode#67442`).
-//!
-//! Already-connected servers start at `0` (no cutoff) on first initialization so existing inbox
-//! items do not vanish on upgrade. Servers added afterwards start at `now_ms` so their older
-//! settled and archived sessions do not flood the inbox.
 
 use std::collections::BTreeMap;
 
@@ -10,9 +5,6 @@ use opencode_kit::model::SessionInfo;
 
 use crate::App;
 
-/// Reconciles persisted per-server inbox cutoffs against the currently listed server scopes.
-///
-/// Returns `Some(next)` only when the map changed (and at least one server scope is known).
 pub fn reconcile(
     current: Option<&BTreeMap<String, i64>>,
     scopes: &[String],
@@ -36,8 +28,6 @@ pub fn reconcile(
     next
 }
 
-/// Reconciles `App`'s persisted per-server cutoffs once restore has hydrated.
-/// Returns `true` when any cutoff was added or initialized.
 pub fn reconcile_app(s: &mut App) -> bool {
     let hydrated = s.kernel.slots.get(&crate::restore::RESTORE).hydrated();
     if !hydrated {
@@ -63,13 +53,10 @@ pub fn reconcile_app(s: &mut App) -> bool {
     true
 }
 
-/// Looks up the persisted cutoff for `server`'s scope, if any.
 pub fn for_server(s: &App, server: &opencode_kit::servers::ServerKey) -> Option<i64> {
     s.kernel.slots.get(&crate::restore::RESTORE).inbox_server_cutoffs.as_ref()?.get(server.scope().as_str()).copied()
 }
 
-/// Whether a settled session passes its server's inbox cutoff.
-/// `None` or `Some(0)` means no cutoff.
 pub fn passes(session: &SessionInfo, since: Option<i64>, cutoff: Option<i64>) -> bool {
     let Some(cutoff) = cutoff.filter(|&c| c > 0) else {
         return true;
@@ -78,8 +65,6 @@ pub fn passes(session: &SessionInfo, since: Option<i64>, cutoff: Option<i64>) ->
     activity >= cutoff
 }
 
-/// Whether an archived session passes its server's inbox cutoff.
-/// `None` or `Some(0)` means no cutoff.
 pub fn archived_passes(session: &SessionInfo, cutoff: Option<i64>) -> bool {
     let Some(cutoff) = cutoff.filter(|&c| c > 0) else {
         return true;

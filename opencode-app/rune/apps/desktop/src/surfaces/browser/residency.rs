@@ -1,4 +1,3 @@
-//! Desktop Tier 2 CDP Freeze, Tier 3 Hibernation triggers/blockers, and seamless user/extension wake.
 
 use std::time::Duration;
 
@@ -7,13 +6,10 @@ use rune::time::Instant;
 
 use crate::App;
 
-/// How long an eligible hidden browser tab stays unfrozen before Tier 2 CDP Freeze triggers.
 pub const FREEZE_AFTER: Duration = Duration::from_secs(120);
 
-/// How long an eligible hidden/frozen browser tab stays inactive before Tier 3 Hibernation triggers.
 pub const HIBERNATE_AFTER: Duration = Duration::from_secs(15 * 60);
 
-/// Pure eligibility predicate for Tier 2 CDP Freeze on `tab_id`.
 pub fn can_freeze_tab(app: &App, tab_id: u64) -> bool {
     let browser = &app.workspace_panes.browser;
     let host = &browser.host;
@@ -60,7 +56,6 @@ pub fn can_freeze_tab(app: &App, tab_id: u64) -> bool {
     !has_media_grant
 }
 
-/// Pure eligibility predicate for Tier 3 Hibernation (`HostMsg::HibernateTab`) on `tab_id`.
 pub fn can_hibernate_tab(app: &App, tab_id: u64, for_session_close: bool) -> bool {
     let browser = &app.workspace_panes.browser;
     let host = &browser.host;
@@ -76,7 +71,6 @@ pub fn can_hibernate_tab(app: &App, tab_id: u64, for_session_close: bool) -> boo
     {
         return false;
     }
-    // Hard blockers (apply even on session close / archive).
     if t.loading || t.prompts.waiting_on_user() || t.refusal.is_some() {
         return false;
     }
@@ -102,11 +96,8 @@ pub fn can_hibernate_tab(app: &App, tab_id: u64, for_session_close: bool) -> boo
         return false;
     }
     if for_session_close {
-        // Explicit session close/archive intentionally hibernates `ContextKind::Private` and
-        // `RemoteServer` tabs too (matching official `pane-machine.ts` `release-pages` disposal).
         return true;
     }
-    // Additional blockers for idle background hibernation while the session stays open.
     if host.visible_tabs().contains(&tab_id) || t.audible || t.inspecting {
         return false;
     }
@@ -128,7 +119,6 @@ pub fn can_hibernate_tab(app: &App, tab_id: u64, for_session_close: bool) -> boo
     if matches!(t.context, ContextKind::Private) {
         return false;
     }
-    // Keep the last live tab of an open `RemoteServer` at Tier 2 Freeze so remote cookies survive.
     if let ContextKind::RemoteServer { server_id, .. } = &t.context {
         let has_other_live = host.tabs().iter().any(|other| {
             other.id != tab_id
@@ -144,9 +134,6 @@ pub fn can_hibernate_tab(app: &App, tab_id: u64, for_session_close: bool) -> boo
 }
 
 impl App {
-    /// Canonical Tier 3 hibernation: ensures `tab_id` is hidden, tears down its CEF browser via
-    /// `BrowserHost::hibernate_tab`, revokes any in-flight preview fetch binding, and notifies
-    /// `browser::rpc::on_tab_hibernated` (clearing frames/refs and bumping generation ON HIBERNATE).
     pub fn hibernate_browser_tab(&mut self, tab_id: u64) -> bool {
         let can_attempt = {
             let host = &self.workspace_panes.browser.host;
@@ -194,10 +181,6 @@ impl App {
         in_open_tab || is_routed
     }
 
-    /// Hibernates eligible live browser tabs belonging to session `sid` and its subagent family
-    /// (matching official `pane-machine.ts` `session.presence { listed: false }` -> `release-pages`),
-    /// skipping any child subagent whose own tab or family route is still open.
-    /// Preserves `BrowserTab` metadata and strip entries so `reopen_tab` and Undo Archive restore them.
     pub fn hibernate_browser_tabs_for_session(&mut self, sid: &str) {
         let candidates: Vec<u64> = self
             .workspace_panes
@@ -217,9 +200,6 @@ impl App {
         }
     }
 
-    /// Called from `App::rest`: hibernates any remaining live browser tabs whose owning session
-    /// is neither open in `self.tabs` nor currently routed (catches tabs that were busy/loading
-    /// when their session tab closed and later became idle).
     pub fn hibernate_orphaned_browser_tabs(&mut self) {
         let host = &self.workspace_panes.browser.host;
         if !host.has_live_sidecar() || !host.engine_tab_hibernation() {
@@ -240,8 +220,6 @@ impl App {
         }
     }
 
-    /// Returns `false` when `tab_id` is a remote/artifact preview whose owning server is offline
-    /// or signed out so callers never spawn a CEF browser into a sticky 403.
     pub(super) fn preview_server_ready_for_wake(&self, tab_id: u64) -> bool {
         let needs_server = self
             .workspace_panes
@@ -263,8 +241,6 @@ impl App {
         self.preview_server_for(sid).is_some()
     }
 
-    /// Re-establishes `PreviewTabBinding` if a live preview tab lost its binding (e.g. after
-    /// server sign-out/reconnect) before issuing a user reload.
     pub fn ensure_preview_binding(&mut self, tab_id: u64) {
         let needs_bind = self
             .workspace_panes
@@ -279,9 +255,6 @@ impl App {
         }
     }
 
-    /// Wakes a hibernated browser tab at its preserved URL and context, re-establishing any
-    /// `PreviewTabBinding` for isolated preview/artifact tabs first. Fails closed without spawning
-    /// a CEF browser when a remote/artifact preview's owning server is signed out or offline.
     pub fn wake_browser_tab(&mut self, tab_id: u64, focused: bool) -> bool {
         let is_preview = self
             .workspace_panes
@@ -303,7 +276,6 @@ impl App {
         woke
     }
 
-    /// Wakes a hibernated non-preview browser tab directly to `url` in `context`.
     pub fn wake_browser_tab_to_url(
         &mut self,
         tab_id: u64,
@@ -317,9 +289,6 @@ impl App {
             .wake_tab_to_url(tab_id, url, context, focused)
     }
 
-    /// Freezes eligible `Hidden` tabs reaching [`FREEZE_AFTER`] and hibernates eligible
-    /// `Hidden`/`Frozen` tabs reaching [`HIBERNATE_AFTER`]. Read-only fast exit when disconnected
-    /// or when no tab is due so `Tracked<BrowserPane>` is never dirtied needlessly.
     pub fn tick_browser_residency(&mut self) {
         let host = &self.workspace_panes.browser.host;
         if !host.has_live_sidecar() || !host.engine_tab_hibernation() {
@@ -347,8 +316,6 @@ impl App {
             return;
         }
         for tab_id in to_hibernate {
-            // Re-check right before hibernating so the last live tab of an open `RemoteServer`
-            // context is preserved even if multiple tabs cross `HIBERNATE_AFTER` on the same tick.
             if can_hibernate_tab(self, tab_id, false) {
                 self.hibernate_browser_tab(tab_id);
             }
@@ -358,9 +325,6 @@ impl App {
         }
     }
 
-    /// Earliest deadline at which an eligible hidden/frozen browser tab reaches [`FREEZE_AFTER`]
-    /// or [`HIBERNATE_AFTER`]. Strictly gated on `has_live_sidecar() && engine_tab_hibernation()`
-    /// and eligibility predicates so it never spins.
     pub fn browser_residency_wake(&self) -> Option<Instant> {
         let host = &self.workspace_panes.browser.host;
         if !host.has_live_sidecar() || !host.engine_tab_hibernation() {
@@ -372,8 +336,6 @@ impl App {
             if let Some(since) = t.residency().hidden_since()
                 && can_freeze_tab(self, t.id)
             {
-                // `tick_browser_residency` already ran on this turn; if a due tab could not
-                // transition yet, back off 1 s instead of spinning at 40 Hz.
                 let at = (since + FREEZE_AFTER).max(now + Duration::from_secs(1));
                 earliest = Some(earliest.map_or(at, |cur| cur.min(at)));
             }
@@ -387,8 +349,6 @@ impl App {
         earliest
     }
 
-    /// Processes queued `EngineMsg::ExtensionWakeTab` requests emitted when an extension targets
-    /// a discarded (hibernated) tab via `chrome.tabs.{update, reload, highlight}`.
     pub fn drain_extension_wake_tabs(&mut self) -> bool {
         if !self.workspace_panes.browser.host.has_pending_ext_wakes() {
             return false;
@@ -402,7 +362,6 @@ impl App {
         let mut changed = false;
         for req in wakes {
             let state = self.workspace_panes.browser.host.tab(req.tab_id).and_then(|t| {
-                // Re-verify desktop-side that the tab is still extension-visible before acting.
                 if t.prompts.agent_driven || t.context.is_isolated() || t.preview.is_some() {
                     return None;
                 }

@@ -1,6 +1,3 @@
-//! The window's frame: Rune's own, with what the app paints into effect slots at their places in
-//! it. Office pages (`office::compositor`) and the new-session Easter egg (`egg::gpu`) each own
-//! their marks. A frame with neither on screen is exactly Rune's default frame.
 
 use rune::compose::Frame;
 

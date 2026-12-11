@@ -1,7 +1,3 @@
-//! The `ctx` a plugin half's setup receives: `GetService`, lazy `services`, `CreateSignal`,
-//! `CreateEditor`, `BindHotState`, the `Add*` contribution methods of its half, and its
-//! `Disposing` signal. Spec decoding and contribution storage delegate to
-//! `opencode_plugin_runtime::contribs`.
 
 use std::rc::Rc;
 use std::sync::OnceLock;
@@ -28,9 +24,6 @@ return (function(make, redraw) {
 });
 "#;
 
-/// Installs a lazy `ctx.services` getter whose per-service properties call `GetService(name)`
-/// on first access and self-replace with the cached service object, so destructuring
-/// (`const { Server, Layout, I18n } = ctx.services`) never eagerly boots unused services.
 const LAZY_SERVICES_JS: &str = r#"
 return (function(ctx, namesCsv, getService) {
   Object.defineProperty(ctx, "services", {
@@ -88,7 +81,6 @@ fn service_names_csv(kind: Kind) -> &'static str {
     })
 }
 
-/// Builds the `ctx` JS object for VM `vmx`.
 pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, hot: &JsObj) -> JsResult<Val> {
     let obj = ctx.new_object(32);
     let half = &vmx.half;
@@ -121,8 +113,6 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, hot: &JsObj) -> JsResult<Val>
         &[obj, names_csv, get_service],
     )?;
 
-    // A plugin's own signal is how it says what it draws changed: each fire redraws its
-    // surfaces, as `Contribution.Refresh` does (`crate::plugin_host::poll`).
     let signal = vmx.script_signal.clone();
     if half.owns_redraw {
         let owner = Rc::downgrade(half);
@@ -208,7 +198,6 @@ fn add(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, kind: ContributionKind, spec_val: V
     contribution(ctx, vmx, kind, id)
 }
 
-/// The `Contribution` an `Add*` returns: `Withdraw` takes it out, `Refresh` redraws it.
 fn contribution(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, kind: ContributionKind, id: String) -> JsResult<Val> {
     let handle = ctx.new_object(3);
     let (v, gone) = (vmx.clone(), id.clone());

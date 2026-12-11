@@ -1,5 +1,3 @@
-//! `ui.officePages` and `ui.officeSheet`: the host's Office views (`crate::office`) for an
-//! `OfficeDocument` the plugin opened with `Office:OpenAsync`.
 
 use opencode_plugin_runtime::ui_nodes;
 use rune::{El, TextStyle, col, text};
@@ -82,7 +80,6 @@ fn render_failed(p: &Pal, reason: &str) -> El {
         .child(text(reason.to_owned()).font(TextStyle::new(12.0, 400.0).lh(18.0)).color(p.muted).wrap().wrap_anywhere().selectable(true).max_w(520.0))
 }
 
-/// The `document` prop's id.
 fn document(a: &NodeArgs) -> Result<u64, String> {
     match a.data("document") {
         Some(Data::Map(m)) => match m.get("id") {

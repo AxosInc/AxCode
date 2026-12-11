@@ -1,10 +1,3 @@
-//! The storybook's Subagent rows story (Timeline › Subagent rows): agents start one after
-//! another and work through their steps; the first finishes, the newest fails, and the rest
-//! finish later, each reporting back to the open session as the server does. Under Reports the
-//! open session sends the first a follow-up, then one finishes, one fails and one is stopped,
-//! and an agent with no task named starts.
-//! S starts another, F finishes the oldest, E fails the newest, X stops the oldest, U sends the
-//! oldest running a follow-up, R replays.
 
 use opencode_kit::model::{Assistant, Finished, Message, Notice, NoticeKind, Outcome, Part, SessionInfo, ToolStatus, Transcript};
 use rune::{Play, Tx};
@@ -13,8 +6,6 @@ use serde_json::json;
 use crate::App;
 use crate::stories::{Trigger, emit, replay, sid};
 
-/// How many agents the story starts, three first. Under Working, one agent runs in a turn that
-/// is still working, so Working sits under its card.
 pub const VARIANTS: &[(&str, usize)] = &[("3 agents", 1), ("1 agent", 0), ("6 agents", 2), ("Under Working", 3), ("Reports", 4)];
 const COUNTS: [usize; 5] = [1, 3, 6, 1, 3];
 
@@ -27,10 +18,8 @@ pub const KEYS: &[Trigger] = &[
     Trigger { key: 'u', label: "Follow up with the oldest", run: |s, tx| follow_up(s, tx) },
 ];
 
-/// Seconds between one agent's steps.
 const STEP: f64 = 0.9;
 
-/// Each agent's task and the tool calls it works through, as (tool, input field, value).
 type Agent = (&'static str, &'static str, &'static [(&'static str, &'static str, &'static str)]);
 const AGENTS: &[Agent] = &[
     ("general", "Review the reconnect change", &[("read", "filePath", "src/net/backoff.ts"), ("read", "filePath", "src/net/backoff.test.ts"), ("shell", "description", "Run the net tests"), ("grep", "pattern", "retryBudget")]),
@@ -41,7 +30,6 @@ const AGENTS: &[Agent] = &[
     ("explore", "Check the event stream for frames dropped under load", &[("read", "filePath", "src/net/events.ts"), ("grep", "pattern", "onFrame"), ("webfetch", "url", "https://example.com/sse-spec")]),
 ];
 
-/// What each agent answers when it finishes.
 const ANSWERS: &[&str] = &[
     "Looks right; one nit on the retry cap in backoff.ts",
     "7 callers; two skip the backoff",
@@ -55,13 +43,10 @@ fn child(k: usize) -> String {
     format!("ses_story_agent_{k:02}")
 }
 
-/// The story's agents so far, in the order they started.
 fn started(s: &App) -> Vec<String> {
     (0..).map(child).take_while(|c| s.session(c).is_some()).collect()
 }
 
-/// The agents start a beat apart and step along. At 4.5 s the oldest finishes and the newest
-/// fails, so one of each shows from 5.4 s until the rest finish at 9 s.
 fn open(s: &mut App, tx: &mut Play<App>) {
     s.finish_stream();
     let n = COUNTS[s.fixture_run.variant.min(4)];
@@ -101,7 +86,6 @@ fn open(s: &mut App, tx: &mut Play<App>) {
     }
 }
 
-/// The last answer in the open session, where its calls go.
 fn last_answer<'a>(s: &'a mut App, parent: &str) -> Option<&'a mut Assistant> {
     let t = s.transcripts.get_mut(parent)?;
     t.messages.iter_mut().rev().find_map(|m| match m {
@@ -110,8 +94,6 @@ fn last_answer<'a>(s: &'a mut App, parent: &str) -> Option<&'a mut Assistant> {
     })
 }
 
-/// The open session starts writing a call to the next agent: "Delegating agent…" until
-/// [`spawn`] starts it.
 pub fn delegate(s: &mut App, tx: &mut Tx) {
     let parent = sid(s);
     let k = started(s).len();
@@ -130,19 +112,15 @@ pub fn delegate(s: &mut App, tx: &mut Tx) {
     tx.wake_after(std::time::Duration::ZERO);
 }
 
-/// Whether a call [`delegate`] started is still being written.
 pub fn delegating(s: &mut App) -> bool {
     let parent = sid(s);
     last_answer(s, &parent).is_some_and(|a| a.parts.iter().any(|p| matches!(p, Part::Tool { status: ToolStatus::Pending, .. })))
 }
 
-/// The open session calls another agent in the background: its card joins the timeline (or the
-/// call [`delegate`] started is written), and its session starts running.
 pub fn spawn(s: &mut App, tx: &mut Tx) {
     spawn_as(s, tx, true);
 }
 
-/// [`spawn`], with the agent's task named in its call or (`titled` false) not.
 fn spawn_as(s: &mut App, tx: &mut Tx, titled: bool) {
     let parent = sid(s);
     let k = started(s).len();
@@ -180,7 +158,6 @@ fn spawn_as(s: &mut App, tx: &mut Tx, titled: bool) {
     emit(s, "session.execution.started", json!({ "sessionID": id }), tx);
 }
 
-/// Each running agent moves on to its next step.
 pub fn advance(s: &mut App, tx: &mut Tx) {
     for (k, id) in started(s).into_iter().enumerate() {
         if !s.running.contains(&id) {
@@ -195,7 +172,6 @@ pub fn advance(s: &mut App, tx: &mut Tx) {
     }
 }
 
-/// The oldest running agent answers and finishes.
 pub fn finish_oldest(s: &mut App, tx: &mut Tx) {
     let all = started(s);
     if let Some(k) = all.iter().position(|c| s.running.contains(c)) {
@@ -212,7 +188,6 @@ pub fn finish_oldest(s: &mut App, tx: &mut Tx) {
     }
 }
 
-/// The newest running agent stops on an error.
 pub fn fail_newest(s: &mut App, tx: &mut Tx) {
     let all = started(s);
     if let Some(k) = all.iter().rposition(|c| s.running.contains(c)) {
@@ -222,7 +197,6 @@ pub fn fail_newest(s: &mut App, tx: &mut Tx) {
     }
 }
 
-/// The oldest running agent is stopped.
 pub fn stop_oldest(s: &mut App, tx: &mut Tx) {
     let all = started(s);
     if let Some(k) = all.iter().position(|c| s.running.contains(c)) {
@@ -232,7 +206,6 @@ pub fn stop_oldest(s: &mut App, tx: &mut Tx) {
     }
 }
 
-/// The open session sends agent `k` a follow-up: a subagent call naming its session.
 pub fn follow_up(s: &mut App, tx: &mut Tx) {
     let parent = sid(s);
     let all = started(s);
@@ -253,7 +226,6 @@ pub fn follow_up(s: &mut App, tx: &mut Tx) {
     tx.wake_after(std::time::Duration::ZERO);
 }
 
-/// Agent `k` reports back to the open session, as the server's synthetic message does.
 fn report(s: &mut App, k: usize, outcome: Outcome) {
     let parent = sid(s);
     let (agent, title, _) = AGENTS[k % AGENTS.len()];

@@ -1,8 +1,3 @@
-//! Settings › Extensions (`packages/app/src/settings/providers/extensions.tsx`): the server's
-//! MCPs (with OpenCode Console manage/connect links, override badges, status dots, and switches),
-//! package/local plugins (with explicit Check for updates / per-plugin Update controls that hide
-//! quietly on older servers), and skills (with Console links for virtual `skill://` skills),
-//! under pill tabs (`anomalyco/opencode#63125`, `#64511`, `#64525`, `#64527`).
 
 use std::collections::HashSet;
 
@@ -24,10 +19,8 @@ use super::{BODY, ExtensionsTab, LINE, NAME, Page, catalog_with, header_with, pa
 use crate::host::SettingsHost;
 use crate::jobs::{SettingsJob, SettingsRequest};
 
-/// A tab's label: 13 on 16 at 440.
 const TAB: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0).tracking(-0.04);
 
-/// Ephemeral state held by Settings › Extensions for the selected server.
 pub struct State {
     pub server: ServerKey,
     pub active_dir: Option<String>,
@@ -35,7 +28,6 @@ pub struct State {
     pub skills: Option<Vec<SkillInfo>>,
     pub sources: ConsoleSources,
     pub updates: UpdateState,
-    /// Servers whose `/api/plugin/{check,update}` answered 404/405/501; cleared on reconnect.
     pub unsupported_update_servers: HashSet<ServerKey>,
 }
 
@@ -53,7 +45,6 @@ impl Default for State {
     }
 }
 
-/// Reads the server's plugins, skills, MCPs, integrations, and Console extension sources.
 pub fn load(s: &mut dyn SettingsHost) {
     let key = s.settings_pages().server.key.clone();
     let active_dir = s.active_session_directory();
@@ -78,7 +69,6 @@ pub fn load(s: &mut dyn SettingsHost) {
     }));
 }
 
-/// Steps the plugin-update state machine and executes its returned side effects.
 pub fn dispatch_update(s: &mut dyn SettingsHost, event: UpdateEvent, _tx: &mut Tx) {
     let server = s.settings_pages().extensions.server.clone();
     let effects = plugin_update::step(&mut s.settings_pages_mut().extensions.updates, event);
@@ -112,7 +102,6 @@ pub fn dispatch_update(s: &mut dyn SettingsHost, event: UpdateEvent, _tx: &mut T
     }
 }
 
-/// Called on `plugin.updated` SSE: refreshes the plugin list when Settings › Extensions is open.
 pub fn on_plugin_updated(s: &mut dyn SettingsHost) {
     if !s.settings_open() || s.settings_pages().page != Page::Extensions {
         return;
@@ -121,8 +110,6 @@ pub fn on_plugin_updated(s: &mut dyn SettingsHost) {
     s.spawn_job(SettingsJob::ActiveServer(SettingsRequest::ReloadPlugins { server }));
 }
 
-/// Called on `skill.updated` SSE: refreshes the skill list when Settings › Extensions is open
-/// (`packages/client/src/solid/data.ts:1522-1540`, `opencode#66813`).
 pub fn on_skill_updated(s: &mut dyn SettingsHost) {
     if !s.settings_open() || s.settings_pages().page != Page::Extensions {
         return;
@@ -131,7 +118,6 @@ pub fn on_skill_updated(s: &mut dyn SettingsHost) {
     s.spawn_job(SettingsJob::ActiveServer(SettingsRequest::ReloadSkills { server }));
 }
 
-/// Called on `config.updated` SSE: refreshes Console extension sources when Extensions is open.
 pub fn on_config_updated(s: &mut dyn SettingsHost) {
     if !s.settings_open() || s.settings_pages().page != Page::Extensions {
         return;
@@ -141,8 +127,6 @@ pub fn on_config_updated(s: &mut dyn SettingsHost) {
     s.spawn_job(SettingsJob::ActiveServer(SettingsRequest::ReloadConsoleSources { server, active_dir }));
 }
 
-/// Clears cached `Unsupported` update state for `server` on reconnect so an upgraded server can
-/// advertise plugin updates again without restarting the app.
 pub fn on_server_reconnected(s: &mut dyn SettingsHost, server: &ServerKey) {
     let st = &mut s.settings_pages_mut().extensions;
     let removed = st.unsupported_update_servers.remove(server);
@@ -195,7 +179,6 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
     page(p, "settings-extensions-page", header_with(p, t!("settings.tab.extensions"), t!("settings.extensions.description"), super::servers::switcher(s, p)), body)
 }
 
-/// Pill tabs (`tabs-v2` pill in `.settings-subtabs`).
 fn tabs<H: SettingsHost + 'static>(p: &Pal, on: ExtensionsTab) -> El {
     let mut list = row().key("settings-extensions-tabs").role("tablist").focus_group().w_full().max_w(280.0).gap(6.0).pb(8.0);
     for (tab, id, label) in [
@@ -253,7 +236,6 @@ fn plugins_header_actions<H: SettingsHost + 'static>(s: &H, p: &Pal) -> El {
     row().gap(12.0).center_y().child(manage(p)).children(check_btn)
 }
 
-/// `.settings-extension-link`: underlined in `text-accent`, `text-accent-hover` under the pointer.
 fn skills_link<H: SettingsHost + 'static>(p: &Pal) -> El {
     let words = t!("settings.extensions.addSkills");
     const URL: &str = "https://opencode.ai/docs/skills";
@@ -266,7 +248,6 @@ fn skills_link<H: SettingsHost + 'static>(p: &Pal) -> El {
         .on_link(|s: &mut H, url: &str, tx: &mut Tx| crate::open_external(s, url, tx))
 }
 
-/// `.settings-extension-row`: 56 pt tall with its rule. The last row has no rule.
 fn extension_row(p: &Pal, key: String, lead: El, name: El, badge: Option<El>, trailing: Option<El>, last: bool) -> El {
     let r = row()
         .key(key)

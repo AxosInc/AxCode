@@ -1,14 +1,3 @@
-//! Explicit state machine for non-HTML `preview` RPC requests (invoked by `browser.tabs.open({ path })`).
-//!
-//! Matches official `packages/gui-plugins/src/browser/model.ts` (`entry.previews`, lines 40-41,
-//! 307-310, 428-440), `packages/gui-plugins/src/file/renderer.tsx:666-672` (`files.sync(...,
-//! { force: true })` + `layout.open(..., { background: true })`), and
-//! `packages/app/src/runtime/plugin/host-apis.tsx:793-806`:
-//! - When the target session is on screen with a known workspace directory, opens the file tab in
-//!   the Files viewer immediately without stealing keyboard focus or switching narrow-screen view.
-//! - When another session is on screen (or the session directory is not yet populated), queues
-//!   distinct workspace-relative paths on the session attachment and flushes them as soon as the
-//!   user returns to that session.
 
 use std::collections::VecDeque;
 use std::path::Path;
@@ -22,32 +11,24 @@ use serde_json::json;
 use super::session::SessionAttachment;
 use crate::{App, Route};
 
-/// Upper bound on queued off-screen file previews per session attachment.
 const MAX_PENDING_PREVIEWS: usize = 64;
 
 const REFUSED_MSG: &str = "The workspace file is outside this session's workspace or cannot be read.";
 const MISSING_MSG: &str = "The workspace file no longer exists or cannot be read by this session.";
 
-/// Non-HTML agent previews waiting for their session to come on screen.
 #[derive(Default)]
 pub(super) enum PendingPreviews {
     #[default]
     Empty,
-    /// Non-empty FIFO queue of distinct workspace-relative paths.
     Queued(VecDeque<String>),
 }
 
-/// Inputs driving [`PendingPreviews`].
 pub(super) enum PreviewEvent {
-    /// Agent requested `preview` for a validated non-HTML workspace file.
     Requested { path: String, on_screen: bool, case_insensitive: bool },
-    /// The attachment's session is on screen with a known workspace directory.
     SessionReady,
-    /// The attachment was disposed.
     Reset,
 }
 
-/// Effects returned by [`PendingPreviews::step`] for the caller to run.
 pub(super) enum PreviewEffect {
     None,
     Open(Vec<String>),
@@ -73,7 +54,6 @@ impl PendingPreviews {
                 PreviewEffect::Open(paths)
             }
             PreviewEvent::Requested { path, on_screen: false, case_insensitive } => {
-                // Keep original queue position on duplicate, matching official `model.ts:439`.
                 match self {
                     Self::Empty => {
                         let mut q = VecDeque::with_capacity(1);
@@ -114,9 +94,6 @@ fn workspace_uses_windows(dir: &str) -> bool {
     if dir.is_empty() { cfg!(windows) } else { root_is_windows(dir) }
 }
 
-/// Whether `raw_path` targets an HTML document after trimming, stripping `?`/`#`, and
-/// percent-decoding any `file:` URL so encoded/trailing-space HTML paths never enter the
-/// non-HTML Files path.
 pub(super) fn is_html_preview_request(att: &SessionAttachment, app: &App, raw_path: &str) -> bool {
     let trimmed = raw_path.trim();
     let win_rules = workspace_uses_windows(session_dir(att, app));
@@ -129,8 +106,6 @@ pub(super) fn is_html_preview_request(att: &SessionAttachment, app: &App, raw_pa
     is_html_path(clean)
 }
 
-/// Whether `att`'s session is currently routed on screen on its own server with its workspace
-/// directory populated (official `packages/gui-plugins/src/browser/model.ts:308, 433`).
 pub(super) fn is_on_screen_ready(app: &App, att: &SessionAttachment) -> bool {
     matches!(&*app.route, Route::Session { server, id } if *server == att.server_key && id == &att.session_id)
         && app
@@ -138,9 +113,6 @@ pub(super) fn is_on_screen_ready(app: &App, att: &SessionAttachment) -> bool {
             .is_some_and(|info| !info.directory.is_empty())
 }
 
-/// Decodes a `file://` URL using the workspace's OS rules (`win_rules`) rather than the client's
-/// `cfg!(windows)`, accepting empty or `localhost` authority (`resolve-link.ts:97`) and rejecting
-/// remote hosts, NUL bytes, and control characters.
 fn decode_file_url_for(trimmed: &str, win_rules: bool) -> Option<String> {
     let rest = trimmed.get(..7).filter(|s| s.eq_ignore_ascii_case("file://")).map(|_| &trimmed[7..])?;
     let slash = rest.find('/')?;
@@ -222,7 +194,6 @@ fn match_workspace_root(att: &SessionAttachment, app: &App, dir: &str, candidate
     None
 }
 
-/// Normalizes and validates a non-HTML `preview` path against `att`'s session directory.
 fn resolve_file_preview_path(att: &SessionAttachment, app: &App, raw_path: &str) -> Result<(String, String), &'static str> {
     let dir = session_dir(att, app);
     let win_rules = workspace_uses_windows(dir);
@@ -259,7 +230,6 @@ fn resolve_file_preview_path(att: &SessionAttachment, app: &App, raw_path: &str)
             (dir.to_owned(), rel)
         }
     };
-    // Defense in depth: never let a post-normalization HTML path enter the non-HTML Files path.
     if is_html_path(&rel) {
         return Err(REFUSED_MSG);
     }
@@ -269,8 +239,6 @@ fn resolve_file_preview_path(att: &SessionAttachment, app: &App, raw_path: &str)
     Ok((matched_root, rel))
 }
 
-/// Handles a non-HTML `preview` RPC command: opens immediately when on screen, otherwise queues
-/// until the user returns to `att`'s session.
 pub(super) fn request(att: &mut SessionAttachment, app: &mut App, raw_path: &str, tx: &mut Tx) -> Outcome {
     let (_, rel) = match resolve_file_preview_path(att, app, raw_path) {
         Ok(resolved) => resolved,
@@ -287,7 +255,6 @@ pub(super) fn request(att: &mut SessionAttachment, app: &mut App, raw_path: &str
     Outcome::ok(json!({ "path": raw_path }), Vec::new())
 }
 
-/// Flushes any queued non-HTML previews once `att`'s session is routed on screen and ready.
 pub(super) fn flush(att: &mut SessionAttachment, app: &mut App, tx: &mut Tx) -> bool {
     if !att.pending_previews.has_queued() || !is_on_screen_ready(app, att) {
         return false;
@@ -308,11 +275,7 @@ fn apply_effect(app: &mut App, sid: &str, effect: PreviewEffect, tx: &mut Tx) ->
     }
 }
 
-/// Opens `path` directly in the Files viewer with `background: true` semantics (keeping keyboard
-/// focus and narrow-screen view) and refreshes any already-loaded copy so agent edits are not stale.
 fn open_preview_file(app: &mut App, sid: &str, path: &str, tx: &mut Tx) {
-    // Note: the Office plugin (`plugins/microsoft-office/init.js`) caches opened
-    // `.docx`/`.xlsx`/`.pptx` documents by `(path, kind, directory)` independently of `ws.docs`.
     let force_refresh = crate::files::prepare_preview_reload(app, sid, path);
     app.keeping_keyboard(|s| {
         s.open_workspace_file_viewer(sid, path, false, None, false, tx);

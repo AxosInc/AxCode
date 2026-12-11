@@ -1,4 +1,3 @@
-//! Per-row shaped `rune::GridRow` cache and vector-art / span builder for terminal screens.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -11,12 +10,9 @@ use terminal::{CellFlags, RenderedCell, TerminalRow, TerminalSnapshot, Underline
 use crate::TerminalPane;
 use crate::draw::{draw_cell_art, draw_special_underline};
 
-/// Rows key: the terminal row's id and content hash, the font and cell, and the theme.
 type RowKey = (u128, u64, (u8, u32, u32, u32, u32), bool);
 
 thread_local! {
-    /// Each terminal's shaped rows from its last frame, by tab: a row that is still on screen
-    /// unchanged is handed back to the grid as it was.
     static GRID_ROWS: RefCell<HashMap<String, HashMap<RowKey, Rc<GridRow>>>> = RefCell::new(HashMap::new());
 }
 
@@ -34,7 +30,6 @@ pub(super) fn build_rows(
     slot_rows: usize,
 ) -> Vec<Rc<GridRow>> {
     GRID_ROWS.with_borrow_mut(|cache| {
-        // A closed terminal's rows go with it.
         cache.retain(|id, _| {
             id == tab_id || pane.workspaces.values().any(|ws| ws.tabs.iter().any(|t| &t.id == id))
         });
@@ -59,9 +54,6 @@ pub(super) fn build_rows(
     })
 }
 
-/// A terminal row as the grid draws it: background and selection runs, the narrow cells' text
-/// in one styled line, cells that must sit exactly on their column (wide, emoji, other scripts)
-/// on their own, and box drawing, curly and double underlines and strikethrough as vectors.
 fn grid_row(
     row_data: &TerminalRow,
     p: &Pal,
@@ -105,8 +97,6 @@ fn grid_row(
             line_text.push(' ');
             continue;
         }
-        // Wide glyphs, emoji and other scripts sit exactly on their cells, so a fallback font's
-        // advances can't move the columns after them.
         if cell.width != 1 || !is_grid_safe_monospaced(&cell.grapheme) {
             line_text.push(' ');
             if !cell.grapheme.is_empty() && cell.grapheme != " " {
@@ -158,7 +148,6 @@ fn grid_row(
         sp.end > sp.start
     });
 
-    // A line the terminal wrapped at the edge reads on into the next row as one line.
     let mut row = GridRow::new(line_text, line_spans, base_style).wraps(row_data.wrapped);
     for span in &row_data.bg_spans {
         if let Some(bg) = span.color {

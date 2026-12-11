@@ -1,6 +1,3 @@
-//! Styling (`backgroundColor`, `InsertCss` / `RemoveCss`), bidirectional messaging
-//! (`PostMessage` / `Embeds.Message`), and screenshot capture (`CaptureAsync`) for plugin-owned
-//! isolated web embeds.
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::rc::Rc;
@@ -32,36 +29,24 @@ use super::{caller_identity, defer_to_owner};
 use crate::plugin_host::services::with_app;
 use crate::App;
 
-/// Maximum CSS bytes for a single `InsertCss` or `opts.css` stylesheet (256 KiB).
 pub const MAX_EMBED_CSS_BYTES: usize = 256 * 1024;
-/// Maximum combined CSS bytes across all stylesheets on one embed (1 MiB).
 pub const MAX_TOTAL_CSS_BYTES_PER_EMBED: usize = 1024 * 1024;
-/// Maximum concurrent stylesheets tracked per embed.
 pub const MAX_CSS_PER_EMBED: usize = 64;
-/// Maximum serialized JSON payload for `Embeds:PostMessage` (1 MiB).
 pub const MAX_EMBED_MSG_BYTES: usize = 1024 * 1024;
-/// Maximum queued outbound messages buffered while an embed is still loading.
 pub const MAX_PENDING_OUTBOUND_MSGS: usize = 32;
-/// Maximum queued inbound `Embeds.Message` items retained before oldest eviction.
 #[cfg(not(target_arch = "wasm32"))]
 pub const MAX_INBOUND_EMBED_MESSAGES: usize = 256;
-/// Maximum raw base64 characters accepted from `Page.captureScreenshot` (16 MiB).
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_CAPTURE_BASE64_BYTES: usize = 16 * 1024 * 1024;
-/// Maximum decoded PNG bytes accepted from `Page.captureScreenshot` (12 MiB).
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_CAPTURE_DECODED_BYTES: usize = 12 * 1024 * 1024;
-/// Maximum screenshot side in pixels (matches Rune atlas cap).
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_CAPTURE_SIDE: u32 = 8192;
-/// Maximum decoded RGBA byte footprint for a captured screenshot (64 MiB).
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_CAPTURE_PIXEL_BYTES: usize = 64 * 1024 * 1024;
-/// Polling cadence for draining `window.opencode.postMessage` when a plugin listens to `Embeds.Message`.
 #[cfg(not(target_arch = "wasm32"))]
 const MSG_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
-/// Resolves an embed's optional `ColorSpec` into a `rune::Color` for the active color scheme.
 pub fn resolve_bg_color(spec: ColorSpec, dark: bool) -> rune::Color {
     match spec {
         ColorSpec::Token(tok) => {
@@ -91,7 +76,6 @@ fn eval_fire_and_forget(app: &mut App, tab_id: u64, expr: String) {
     app.workspace_panes.browser.host.send_cdp(tab_id, "Runtime.evaluate".to_owned(), params, None).ok();
 }
 
-/// Injects or updates a scoped `<style data-opencode-embed-css="...">` tag inside embed tab `tab_id`.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn dispatch_insert_css(app: &mut App, tab_id: u64, css_key: &str, css: &str) {
     let (Ok(key_js), Ok(css_js)) = (serde_json::to_string(css_key), serde_json::to_string(css)) else {
@@ -103,7 +87,6 @@ pub fn dispatch_insert_css(app: &mut App, tab_id: u64, css_key: &str, css: &str)
     eval_fire_and_forget(app, tab_id, expr);
 }
 
-/// Removes a previously injected `<style data-opencode-embed-css="...">` tag from embed tab `tab_id`.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn dispatch_remove_css(app: &mut App, tab_id: u64, css_key: &str) {
     let Ok(key_js) = serde_json::to_string(css_key) else { return };
@@ -113,7 +96,6 @@ pub fn dispatch_remove_css(app: &mut App, tab_id: u64, css_key: &str) {
     eval_fire_and_forget(app, tab_id, expr);
 }
 
-/// Applies `opts.backgroundColor` to the embed document root to prevent Chromium's default white canvas.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn dispatch_background_color(app: &mut App, tab_id: u64, color: ColorSpec) {
     let dark = app.plugins.dark.get();
@@ -125,7 +107,6 @@ pub fn dispatch_background_color(app: &mut App, tab_id: u64, color: ColorSpec) {
     eval_fire_and_forget(app, tab_id, expr);
 }
 
-/// Dispatches an `opencode:message` CustomEvent with JSON `detail` into embed tab `tab_id`.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn dispatch_post_message(app: &mut App, tab_id: u64, payload_json: &str) {
     let expr = format!(
@@ -134,12 +115,8 @@ pub fn dispatch_post_message(app: &mut App, tab_id: u64, payload_json: &str) {
     eval_fire_and_forget(app, tab_id, expr);
 }
 
-/// Re-applies background color, tracked CSS sheets, message bridge, and queued outbound messages
-/// once an embed document transitions to `Ready`.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn sync_ready_embed(app: &mut App, embed_id: &str) {
-    // Check sidecar liveness BEFORE marking `synced_ready = true` or draining `pending_messages`
-    // so an embed whose sidecar reconnects later does not lose initial CSS or queued messages.
     if !app.workspace_panes.browser.host.has_live_sidecar() {
         return;
     }
@@ -175,8 +152,6 @@ const BRIDGE_INSTALL_JS: &str = "(() => {    if (!window.__opencodeBridge) {    
 #[cfg(not(target_arch = "wasm32"))]
 const BRIDGE_DRAIN_JS: &str = "(() => {    if (!window.__opencodeBridge) {        const q = [];        let bytes = 0;        const MAX_TOTAL = 1048576;        const post = (p) => {            try {                const s = JSON.stringify(p);                if (typeof s !== 'string' || s.length > MAX_TOTAL) return;                while ((q.length >= 64 || bytes + s.length > MAX_TOTAL) && q.length > 0) {                    bytes -= q.shift().length;                }                q.push(s);                bytes += s.length;            } catch (_) {}        };        const drain = () => {            const out = q.splice(0, 64);            bytes = 0;            for (const s of q) bytes += s.length;            return out;        };        window.__opencodeBridge = { q, post, drain };        window.opencode = Object.assign(window.opencode || {}, { postMessage: post });        window.addEventListener('opencode:send', (e) => post(e.detail));        return [];    }    return window.__opencodeBridge.drain ? window.__opencodeBridge.drain() : window.__opencodeBridge.q.splice(0, 64);})()";
 
-/// Polls the in-page message bridge ONLY for mounted `Ready` embeds whose owning plugin VM has
-/// subscribed to `Embeds.Message`. Zero timers or CDP traffic when unused.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn poll_message_bridges(app: &mut App, now: Instant) -> Option<Instant> {
     if !app.workspace_panes.browser.host.has_live_sidecar() {
@@ -263,8 +238,6 @@ fn has_message_listener(app: &App, plugin_id: &str, vm_id: Option<u64>) -> bool 
     })
 }
 
-/// Decodes the JSON string array returned by `BRIDGE_DRAIN_JS` into `Vec<Data>`, enforcing
-/// a cumulative byte budget so a hostile page cannot flood host RAM in a single drain.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn decode_drained_messages(reply: Result<serde_json::Value, serde_json::Value>) -> Vec<Data> {
     let Ok(v) = reply else { return Vec::new() };
@@ -336,8 +309,6 @@ return (function(sig, delta) {
 });
 "#;
 
-/// Builds the tracked `Embeds.Message` signal proxy so the host polls the JS bridge ONLY
-/// while at least one listener is actively connected to this VM's `Embeds.Message` signal.
 pub fn build_message_signal(
     ctx: &mut HostCtx<'_>,
     vmx: &std::rc::Rc<crate::plugin_host::vm::Vmx>,
@@ -374,12 +345,10 @@ pub fn build_message_signal(
     )
 }
 
-/// Drains all inbound `Embeds.Message` payloads queued for delivery to plugin VMs.
 pub fn take_messages(app: &mut App) -> Vec<(std::rc::Rc<str>, Option<u64>, String, Data)> {
     std::mem::take(&mut app.kernel.slots.get_mut(&super::machine::EMBEDS).inbound_messages)
 }
 
-/// Async handler for `Embeds.CaptureAsync(id) -> ImageId?`.
 pub fn capture_async(ctx: &mut HostCtx<'_>, args: &[Val], done: Completer) -> JsResult<()> {
     let embed_id = arg_str(ctx, args, 0)?;
     #[cfg(target_arch = "wasm32")]
@@ -437,8 +406,6 @@ pub fn capture_async(ctx: &mut HostCtx<'_>, args: &[Val], done: Completer) -> Js
     }
 }
 
-/// Finishes an in-flight `Embeds:CaptureAsync` CDP screenshot reply, validating liveness and
-/// decoded pixel bounds before storing in the plugin's `Images` store.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn finish_capture(
     app: &mut App,
@@ -447,7 +414,6 @@ pub fn finish_capture(
     reply: Result<serde_json::Value, serde_json::Value>,
     done: Completer,
 ) {
-    // Re-evaluate tab freeze policy so an offscreen embed unfrozen for capture refreezes promptly.
     app.sync_visible_browser_tabs();
     let still_live = app.plugins.list.iter().any(|pl| {
         pl.half.id == *plugin_id && pl.running() && pl.script().and_then(|sc| sc.vm_id()) == vm_id
@@ -484,7 +450,6 @@ pub fn finish_capture(
     }
 }
 
-/// Inspects a PNG IHDR header to ensure dimensions stay within atlas and pixel-byte caps.
 #[cfg(not(target_arch = "wasm32"))]
 fn has_valid_png_dimensions(bytes: &[u8]) -> bool {
     const PNG_SIG: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10];

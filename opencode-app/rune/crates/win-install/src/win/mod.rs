@@ -1,5 +1,3 @@
-//! The install's registration on Windows: what `register` writes, `refresh` updates after an
-//! update, and `unregister` takes away.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -17,26 +15,18 @@ pub use process::{close_running, running_under};
 pub use receipt::{RECEIPT, has_receipt, installed_by_setup, write_receipt};
 use scheme::{SchemeWrite, may_write_scheme, same_path};
 
-/// Where the setup installs `p` by default: `%LOCALAPPDATA%\Programs\<folder>`.
 pub fn default_root(p: &Product) -> Option<PathBuf> {
     Some(folders::user_programs()?.join(p.folder()))
 }
 
-/// Other builds of the app installed for the user, which share its settings and caches.
 pub fn other_installs(p: &Product) -> Vec<String> {
     registry::other_entries(p)
 }
 
-/// The root `p`'s uninstall entry names, when it's installed.
 pub fn installed_root(p: &Product) -> Option<PathBuf> {
     registry::entry_root(p)
 }
 
-/// Registers the install at `root`: the Start menu shortcut (and, when asked, the desktop
-/// shortcut), the uninstall entry, the app's URL scheme and its notification identity. Only the
-/// setup and the updater write registration; at launch the registered install only puts its own
-/// scheme back when it went missing (`repair_scheme`). Returns what it
-/// changed besides, for the log: `opencode://` handed back when an earlier build had taken it.
 pub fn register(p: &Product, root: &Path, desktop_shortcut: bool) -> Result<Vec<String>, String> {
     let exe = root.join(EXE);
     if !exe.is_file() {
@@ -58,9 +48,6 @@ pub fn register(p: &Product, root: &Path, desktop_shortcut: bool) -> Result<Vec<
     Ok(done)
 }
 
-/// After an update put a new version in `root`: its version and size in Apps & features, its
-/// notification identity, and `opencode://` handed back if an earlier build took it. Does nothing
-/// when `root` isn't `p`'s registered install (a portable copy, a development build).
 pub fn refresh(p: &Product, root: &Path) -> Result<Vec<String>, String> {
     if !registry::entry_root(p).is_some_and(|r| same_path(&r, root)) {
         return Ok(Vec::new());
@@ -75,10 +62,6 @@ pub fn refresh(p: &Product, root: &Path) -> Result<Vec<String>, String> {
     Ok(done)
 }
 
-/// Where a running copy stands: the registered install (`root` is its folder), which the setup
-/// named for toasts, or another copy (a zip, a build folder, a harness run). It only reads: a
-/// launch writes no registration, so a copy's toasts show under whatever the setup (or, for a
-/// proof, its script) registered for its id. Call it off the UI thread, after the first frame.
 pub fn settle_identity(p: &Product, root: &Path) -> Identity {
     if registry::entry_root(p).is_some_and(|r| same_path(&r, root)) {
         return Identity::Installed;
@@ -86,12 +69,6 @@ pub fn settle_identity(p: &Product, root: &Path) -> Identity {
     Identity::Copy
 }
 
-/// The registered install's URL scheme, put back when it went missing or now starts another
-/// program, as OpenCode Desktop registers its scheme at every launch
-/// (`app.setAsDefaultProtocolClient`) besides its installer. Only the install the uninstall entry
-/// names writes it, under its own name and outside a scratch `RUNE_DIRS_ROOT` run: another copy
-/// (a zip, a build folder, a harness run, the exe renamed) never touches the user's registration
-/// (`scheme::may_write_scheme`). Returns what it changed, for the log. Call it off the UI thread.
 pub fn repair_scheme(p: &Product, root: &Path) -> Option<String> {
     let exe = root.join(EXE);
     let running = std::env::current_exe().ok();
@@ -114,19 +91,12 @@ pub fn repair_scheme(p: &Product, root: &Path) -> Option<String> {
     Some(format!("pointed {}:// at {}", p.scheme(), exe.display()))
 }
 
-/// What `settle_identity` found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Identity {
-    /// The registered install: its scheme and toast identity are the setup's.
     Installed,
-    /// Another copy.
     Copy,
 }
 
-/// Takes away everything `register` wrote outside `root`: the shortcuts (and a taskbar pin to the
-/// app), the uninstall entry, the app's scheme while it still points into `root`, `opencode://`
-/// when an earlier build had taken it, and the notification identity and toasts. Returns what it
-/// changed, for the log.
 pub fn unregister(p: &Product, root: &Path) -> Vec<String> {
     let mut done = Vec::new();
     let exe = root.join(EXE);
@@ -148,15 +118,12 @@ pub fn unregister(p: &Product, root: &Path) -> Vec<String> {
     done
 }
 
-/// Takes the app's toasts out of the notification center, which keeps them after the app goes.
 fn clear_notifications(p: &Product) -> bool {
     use windows::UI::Notifications::ToastNotificationManager;
     let id = windows::core::HSTRING::from(p.id());
     ToastNotificationManager::History().and_then(|h| h.ClearWithId(&id)).is_ok()
 }
 
-/// Removes `dir` and everything in it, retrying while a scanner or an exiting process still
-/// holds a file. True once it's gone.
 pub fn remove_dir(dir: &Path) -> bool {
     for _ in 0..40 {
         if std::fs::remove_dir_all(dir).is_ok() || !dir.exists() {
@@ -171,8 +138,6 @@ fn link_name(p: &Product) -> String {
     format!("{}.lnk", p.name())
 }
 
-/// Renames the Start menu and desktop shortcuts from the pre-"Infinite" label, so an in-app
-/// update that only swaps the install folder does not leave the old name beside the new one.
 fn rename_legacy_shortcuts(p: &Product) {
     let legacy = p.name().replace(" Infinite", "");
     if legacy == p.name() {
@@ -192,7 +157,6 @@ fn rename_legacy_shortcuts(p: &Product) {
     }
 }
 
-/// What the install takes on disk, for Apps & features.
 fn size_kb(root: &Path) -> u32 {
     fn walk(dir: &Path) -> u64 {
         std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| match e.metadata() {

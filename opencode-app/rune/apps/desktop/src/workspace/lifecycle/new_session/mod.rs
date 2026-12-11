@@ -1,12 +1,3 @@
-//! Starting a session from the new-session page. Send shows the new session at once, its prompt
-//! the first message with the start's status line under it, while the start runs its phases
-//! (Desktop's `new-session/machine.ts`): a new worktree is made first, then the folder's MCP
-//! toggles in flight settle, then the server creates the session and takes the prompt
-//! (`Write::StartAs`, through the outbox). The id is chosen here, as Desktop does, so nothing
-//! swaps when the server's copy lands. Any server proof that the session exists (create ack,
-//! streamed event, session snapshot, or outbox admission) promotes the pending start immediately;
-//! Stop/Escape cancels it back to the draft tab; a phase that fails or runs out of time rolls back
-//! with the prompt restored in the composer.
 use std::collections::{HashMap, HashSet};
 
 use crate::pickers::PickerHost as _;
@@ -18,104 +9,64 @@ use rune::machine::{Attempt, Seq};
 use crate::send_failed::{Phase, Sent};
 use crate::{App, Route, Source};
 
-/// Outlasts the 10 minutes `POST /api/worktree` may take to run the project's setup script, so
-/// the phase only ends a create whose answer stalled after that (`NEW_SESSION_WORKTREE_TIMEOUT_MS`).
 const WORKTREE_SECS: f64 = 11.0 * 60.0;
-/// Waiting for the folder's MCP toggles (60 s each) to settle (`NEW_SESSION_MCP_TIMEOUT_MS`).
 const MCP_SECS: f64 = 2.0 * 60.0;
-/// Upper bound for `Start::Creating` without any server confirmation: outlasts a slow 30 s create +
-/// 30 s prompt exchange plus reconnect/receipt checks so a dropped reply channel or unreachable
-/// service never strands `"Starting session"` forever.
 const SESSION_SECS: f64 = 2.0 * 60.0;
-/// Cap on remembered cancelled start IDs so late `Incoming::Created` / `SendFailed` replies cannot
-/// grow unboundedly.
 const CANCELLED_CAP: usize = 64;
 
-/// The prompt a start waits to send: its outbox row (Preparing from Enter, so a kill while the
-/// worktree is made or the MCP servers settle loses nothing; Desktop holds it in memory).
 #[derive(Clone)]
 struct Held {
     id: String,
 }
 
-/// Whether a quiet `Request::Lookup` probe is already in flight to reconcile a `Start::Creating`
-/// whose create ack may have been dropped (e.g. during a service restart or reconnect).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Reconcile {
     Idle,
     Probing,
 }
 
-/// A session on screen that the server may not have yet (`NewSessionStartState`). It shows
-/// while its worktree is made (`worktree`), while its folder's MCP toggles settle (`mcp`) and
-/// while the server creates it (`session`), and either lands (`promote_start`: takes server proof
-/// from the create ack, first streamed event, session snapshot, or outbox admission) or rolls back
-/// (`tab.rollback`: the draft tab comes back with the words).
 #[derive(Clone)]
 enum Start {
-    /// Making a worktree of `project` from the checkout `project_directory`.
     Worktree { attempt: Attempt, draft: Option<String>, project_directory: String, held: Held, due: f64 },
-    /// Waiting for the MCP toggles in flight in `directory` (`waiting`); `failed` once one of
-    /// them failed. `created`: the worktree this start made.
     Mcp { attempt: Attempt, draft: Option<String>, held: Held, directory: String, created: bool, waiting: Vec<Attempt>, failed: bool, due: f64 },
-    /// Being created in `directory`, in place of draft tab `draft`.
     Creating { directory: String, draft: Option<String>, created: bool, held: Option<Held>, reconcile: Reconcile, due: f64 },
 }
 
-/// Where a start's session runs.
 pub(crate) enum Place {
     Existing(String),
     New { project: String, from: String, branch: Option<String> },
 }
 
 enum Event {
-    /// `toggling`: the MCP toggles in flight in an existing folder.
     Begin { place: Place, draft: Option<String>, held: Held, toggling: Vec<Attempt>, now: f64 },
     WorktreeMade { attempt: Attempt, result: Result<String, String>, now: f64 },
-    /// One of the folder's MCP toggles ended.
     McpSettled { directory: String, toggle: Attempt, ok: bool, now: f64 },
-    /// The server proved the session exists (create ack, SSE event, snapshot, or outbox receipt).
     Created,
-    /// The start failed permanently (server rejection, outbox failure, or `session.deleted`).
     Failed,
-    /// The user cancelled the pending start (Stop or Escape).
     Cancel,
-    /// Reconcile a `Creating` start against the server via `Request::Lookup`.
     Probe { force: bool },
-    /// `Request::Lookup` answered 404 (`Incoming::LookupMissing`).
     Missing { has_pending_write: bool },
     Tick { now: f64 },
 }
 
-/// Why a start rolled back, as its toast says (`TITLES`, `toast`, `toast.timed-out`).
 #[derive(Debug, PartialEq)]
 enum Why {
-    /// User cancelled, `session.deleted`, or another controller already reported the failure.
     Quiet,
     Failed { title: &'static str, message: String },
     TimedOut { title: &'static str },
 }
 
 enum Effect {
-    /// `worktree.create`.
     CreateWorktree { attempt: Attempt, project: String, from: String, branch: Option<String> },
-    /// `session.create`: the outbox takes the prompt for `directory`.
     Create { directory: String, held: Held },
-    /// Ask the server quietly whether `session` exists (`Request::Lookup`).
     Lookup,
-    /// The server has it: read what opening it would.
     Promote,
-    /// Back to the draft tab it replaced, in `directory`, with the words (`held`, when the
-    /// outbox still holds them). A worktree this start made becomes the draft's folder.
     Rollback { directory: String, draft: Option<String>, held: Option<Held>, worktree: bool, why: Why },
 }
 
 #[derive(Default)]
 pub struct Starts {
     starts: HashMap<String, Start>,
-    /// Session IDs whose pending start was cancelled or timed out while a create write may still
-    /// have been in flight, so a late `Incoming::Created` interrupts the orphaned server run
-    /// instead of hijacking the restored draft tab and a late `SendFailed` stays quiet.
     cancelled: HashSet<String>,
     seq: Seq,
 }
@@ -144,7 +95,6 @@ impl Starts {
         self.cancelled.insert(session.to_owned());
     }
 
-    /// The pending session's status line (`viewNewSessionStart`).
     pub fn status(&self, session: &str) -> Option<&'static str> {
         match self.starts.get(session)? {
             Start::Worktree { .. } => Some(opencode_i18n::t!("session.new.worktree.creating")),
@@ -152,8 +102,6 @@ impl Starts {
         }
     }
 
-    /// Where the pending session will run (`viewNewSessionStart(state).directory`, #65190):
-    /// the project root stands in while a new worktree is created, then the target worktree.
     pub fn directory(&self, session: &str) -> Option<&str> {
         match self.starts.get(session)? {
             Start::Worktree { project_directory, .. } => Some(project_directory.as_str()),
@@ -161,7 +109,6 @@ impl Starts {
         }
     }
 
-    /// When the next phase's time runs out.
     fn due(&self) -> Option<f64> {
         self.starts
             .values()
@@ -185,9 +132,7 @@ impl Starts {
                 self.prepare(session, attempt, draft, held, directory, false, toggling, now)
             }
             (Some(Start::Worktree { attempt, draft, held, .. }), Event::WorktreeMade { attempt: a, result, now }) if a == attempt => match result {
-                // A new worktree has no MCP toggles in flight.
                 Ok(directory) => self.prepare(session, attempt, draft, held, directory, true, Vec::new(), now),
-                // No worktree: the draft comes back in the folder its session showed in.
                 Err(message) => {
                     let why = Why::Failed { title: opencode_i18n::t!("prompt.toast.worktreeCreateFailed.title"), message };
                     vec![Effect::Rollback { directory: String::new(), draft, held: Some(held), worktree: false, why }]
@@ -240,7 +185,6 @@ impl Starts {
                     vec![Effect::Rollback { directory, draft, held, worktree: created, why }]
                 }
             }
-            // A phase's time only ends that phase; a later phase has its own.
             (Some(Start::Worktree { draft, held, due, .. }), Event::Tick { now }) if now + 1e-9 >= due => {
                 let why = Why::TimedOut { title: opencode_i18n::t!("prompt.toast.worktreeCreateFailed.title") };
                 vec![Effect::Rollback { directory: String::new(), draft, held: Some(held), worktree: false, why }]
@@ -262,7 +206,6 @@ impl Starts {
         }
     }
 
-    /// Skips the MCP phase when no toggle in the folder is in flight (`prepare`).
     #[allow(clippy::too_many_arguments)]
     fn prepare(&mut self, session: &str, attempt: Attempt, draft: Option<String>, held: Held, directory: String, created: bool, toggling: Vec<Attempt>, now: f64) -> Vec<Effect> {
         if toggling.is_empty() {
@@ -284,19 +227,13 @@ impl Starts {
 pub const FAILED: &str = "Couldn't start the session";
 
 impl App {
-    /// Shows session `id`, which the server is about to create in the new-session page's
-    /// folder with the toolbar's agent and model, as the open page. It switches at once, as any
-    /// session opens; the caller adds the prompt. The draft's id, or None when no draft showed.
     fn show_start(&mut self, id: &str, directory: &str, tx: &mut Tx) -> Option<String> {
         let selection = self.selection();
-        // The models the draft's agents were given go with the session
-        // (`new-session/composer-adapter.ts` `choices: model.remembered()`).
         let from = self.picker_scope();
         self.composer_ext.pickers.promote_draft(&from, id);
         crate::pickers::saved::save(self, &from);
         crate::pickers::saved::save(self, id);
         let mut info = SessionInfo {
-            // Provisional until `started` takes the server's create response.
             created: *self.now_ms,
             updated: *self.now_ms,
             id: id.into(),
@@ -307,14 +244,11 @@ impl App {
         };
         info.project = self.project_for_session(&info).map(|p| p.id.clone()).unwrap_or_default();
         self.sessions.insert(0, info);
-        // The draft's tab becomes the session's, where it stands.
         let draft = self.promote_draft(id, directory);
         self.open_now(id, tx);
         draft
     }
 
-    /// A start that can't journal (a fixture or a read-only window): the session shows, and a
-    /// live one waits for the server's answer to the write already sent.
     pub(crate) fn start(&mut self, id: &str, tx: &mut Tx) {
         let directory = self.draft_dir().to_owned();
         let draft = self.show_start(id, &directory, tx);
@@ -326,9 +260,6 @@ impl App {
         }
     }
 
-    /// Send on the new-session page, live: the session shows and its start runs its phases,
-    /// holding `sent` and `prompt` until the server is asked to create it. False (the draft
-    /// stays) when the outbox couldn't take a start that needed no phase.
     pub(crate) fn begin_start(&mut self, id: &str, sent: Sent, prompt: Prompt, tx: &mut Tx) -> bool {
         let place = self.start_place();
         let directory = match &place {
@@ -340,8 +271,6 @@ impl App {
             Place::New { .. } => Vec::new(),
         };
         let held = Held { id: sent.id.clone() };
-        // A start with nothing to wait for journals at once, as before, so a write the outbox
-        // refuses leaves the draft where it is.
         if !matches!(place, Place::New { .. }) && toggling.is_empty() {
             if !self.enqueue_prompt(sent, Write::StartAs { session: id.to_owned(), directory: directory.clone(), prompt }) {
                 return false;
@@ -352,7 +281,6 @@ impl App {
             self.queue.starts.starts.insert(id.to_owned(), Start::Creating { directory, draft, created: false, held: Some(held), reconcile: Reconcile::Idle, due });
             return true;
         }
-        // Its row first: a start that has to wait keeps its words in the outbox from now on.
         let write = match &place {
             Place::New { project, from, branch } => Write::StartInNewWorktree { session: id.to_owned(), project: project.clone(), from: from.clone(), branch: branch.clone(), prompt },
             Place::Existing(d) => Write::StartAs { session: id.to_owned(), directory: d.clone(), prompt },
@@ -367,7 +295,6 @@ impl App {
         true
     }
 
-    /// One of the folder `directory`'s MCP toggles ended (`mcp::mcp_settled`).
     pub(crate) fn start_mcp_settled(&mut self, directory: &str, toggle: Attempt, ok: bool, tx: &mut Tx) {
         let waiting: Vec<String> = self.queue.starts.starts.iter().filter(|(_, s)| matches!(s, Start::Mcp { directory: d, .. } if d == directory)).map(|(id, _)| id.clone()).collect();
         let now = *self.clock;
@@ -377,8 +304,6 @@ impl App {
         }
     }
 
-    /// Each frame: reconciles pending starts against outbox/transcript state and rolls back any
-    /// phase whose timer ran out.
     pub(crate) fn start_timers(&mut self, tx: &mut Tx) {
         if self.queue.starts.is_empty() {
             return;
@@ -397,9 +322,6 @@ impl App {
         }
     }
 
-    /// Reconciles `Start::Creating` entries against already-arrived server truth and outbox state
-    /// so a lost create ack (service restart, dropped HTTP response, receipt check acceptance, or
-    /// `Operation::Start` downgraded to `Operation::Send`) can never strand `"Starting session"`.
     fn reconcile_starts(&mut self, tx: &mut Tx) {
         let creating: Vec<(String, Option<String>)> = self
             .queue
@@ -452,9 +374,6 @@ impl App {
         }
     }
 
-    /// Reconnect / stream open: quietly probes the server (`Request::Lookup`) for every pending
-    /// `Start::Creating` so a session created before the drop promotes even if the create ack was
-    /// lost and the session falls outside `Request::Sessions`.
     pub(crate) fn reconnected_starts(&mut self, tx: &mut Tx) {
         let ids: Vec<String> = self
             .queue
@@ -469,8 +388,6 @@ impl App {
         }
     }
 
-    /// `Incoming::LookupMissing` for a pending `Start::Creating`: if the durable outbox still has
-    /// a live create write waiting to run, keep waiting; otherwise roll back cleanly.
     pub(crate) fn start_lookup_missing(&mut self, id: &str, tx: &mut Tx) -> bool {
         if !self.queue.starts.has(id) {
             return false;
@@ -482,10 +399,6 @@ impl App {
         acted
     }
 
-    /// Cancels a pending start on Stop / Escape: rolls back to the draft tab with the prompt
-    /// restored. If server-side activity is already present, promotes the start instead of
-    /// discarding the session (returning `false` when the session is actively running so `App::stop`
-    /// proceeds immediately to interrupt it).
     pub(crate) fn cancel_start(&mut self, sid: &str, tx: &mut Tx) -> bool {
         if !self.queue.starts.has(sid) {
             return false;
@@ -501,7 +414,6 @@ impl App {
         true
     }
 
-    /// Server emitted `session.deleted` for a session still in `queue.starts`: roll back quietly.
     pub(crate) fn start_deleted(&mut self, sid: &str, tx: &mut Tx) -> bool {
         if !self.queue.starts.has(sid) {
             return false;
@@ -511,8 +423,6 @@ impl App {
         true
     }
 
-    /// A late `Incoming::Created` for a start the user already cancelled (or that timed out):
-    /// stop the orphaned run on the server and record the session without hijacking the draft tab.
     pub(crate) fn handle_cancelled_created(&mut self, info: SessionInfo) -> bool {
         if !self.queue.starts.take_cancelled(&info.id) {
             return false;
@@ -528,8 +438,6 @@ impl App {
     fn start_effects(&mut self, id: &str, effects: Vec<Effect>, tx: &mut Tx) {
         for effect in effects {
             match effect {
-                // The request isn't cut off when the phase ends: that could stop the project's
-                // setup script midway. A worktree it makes after that stays, and lists.
                 Effect::CreateWorktree { attempt, project, from, branch } => {
                     let (session, key) = (id.to_owned(), crate::servers::runtime::active(self).clone());
                     self.job(move |srv| {
@@ -552,7 +460,6 @@ impl App {
                 }
                 Effect::Create { directory, held } => {
                     self.set_start_directory(id, &directory);
-                    // Its row goes from Preparing to Waiting, on to the folder the session runs in.
                     self.release_prepared(&held.id, Some(directory));
                 }
                 Effect::Lookup => {
@@ -585,7 +492,6 @@ impl App {
         }
     }
 
-    /// Where the open draft's session runs: a new worktree of its project, or its folder.
     fn start_place(&self) -> Place {
         match self.draft_project().filter(|_| self.draft_creates()) {
             Some(project) => Place::New { project: project.id.clone(), from: project.directory.clone(), branch: self.draft_base().map(str::to_owned) },
@@ -593,15 +499,11 @@ impl App {
         }
     }
 
-    /// `Incoming::Created` (or `Incoming::Info` / `Incoming::Sessions`) for a start: the server
-    /// has the session. Takes the server's details and reads what opening it would have.
     pub(crate) fn started(&mut self, info: SessionInfo, tx: &mut Tx) {
         let id = info.id.clone();
         self.promote_start(&id, Some(info), tx);
     }
 
-    /// Promotes a `Start::Creating` entry once the server proves session `id` exists (from the
-    /// create ack, a streamed event, a session/page/inbox/active snapshot, or outbox admission).
     pub(crate) fn promote_start(&mut self, id: &str, info: Option<SessionInfo>, tx: &mut Tx) -> bool {
         if !matches!(self.queue.starts.step(id, Event::Created).first(), Some(Effect::Promote)) {
             return false;
@@ -631,9 +533,6 @@ impl App {
         true
     }
 
-    /// `Incoming::SendFailed` for a start: the session goes (the server has deleted whatever it
-    /// made), and the new-session page comes back with the prompt in its composer. False when
-    /// `session` isn't starting.
     pub(crate) fn start_failed(&mut self, session: &str, prompt: &str, error: &opencode_kit::wire_error::WireError, tx: &mut Tx) -> bool {
         let effects = self.queue.starts.step(session, Event::Failed);
         let Some(Effect::Rollback { directory, draft, worktree, .. }) = effects.into_iter().next() else { return false };
@@ -643,8 +542,6 @@ impl App {
         true
     }
 
-    /// `tab.rollback`: the session goes and the draft tab comes back, with its words in the
-    /// composer. A worktree this start made becomes the draft's folder.
     #[allow(clippy::too_many_arguments)]
     fn roll_back_start(&mut self, session: &str, directory: String, draft: Option<String>, held: Option<Held>, worktree: bool, why: Why, tx: &mut Tx) {
         let directory = if worktree { directory } else { self.session(session).map(|i| i.directory.clone()).unwrap_or(directory) };
@@ -660,7 +557,6 @@ impl App {
         self.inboxes.remove(session);
         self.running.remove(session);
         let draft = draft.unwrap_or_else(crate::tabs::draft_id);
-        // The draft's agents get their models back.
         self.composer_ext.pickers.demote_session(session, &draft);
         crate::pickers::saved::save(self, session);
         crate::pickers::saved::save(self, &draft);
@@ -672,7 +568,6 @@ impl App {
         if on_session {
             self.composer.clear();
             *self.route = Route::Draft(draft.clone());
-            // The composer swaps to the draft's words now, so the prompt below lands in them.
             self.show_draft();
             if worktree {
                 self.set_draft_dir(directory);

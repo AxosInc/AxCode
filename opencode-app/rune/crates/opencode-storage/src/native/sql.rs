@@ -1,4 +1,3 @@
-//! Statements shared by the boot read, the writer and the importer.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -7,20 +6,14 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::model::{OutboxAttachment, OutboxRow, WindowFrame};
 
-/// Keeps `-wal` and `-shm` on disk when the last connection closes, so no launch deletes and
-/// creates them again (each a new-file scan for antivirus on Windows).
 #[allow(unsafe_code)]
 pub fn persist_wal(conn: &Connection) {
     let mut on: std::ffi::c_int = 1;
-    // SAFETY: `handle` is this live connection's `sqlite3*`; "main" is NUL-terminated; the
-    // PERSIST_WAL op reads and writes one `int` through the pointer.
     unsafe {
         rusqlite::ffi::sqlite3_file_control(conn.handle(), c"main".as_ptr(), rusqlite::ffi::SQLITE_FCNTL_PERSIST_WAL, (&raw mut on).cast());
     }
 }
 
-/// A stored document's text with its chunks put back. Text without chunk refs comes back
-/// byte for byte.
 pub fn read_document(conn: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
     let Some(stored) = conn.prepare_cached("SELECT value FROM document WHERE key = ?1")?.query_row([key], |r| r.get::<_, String>(0)).optional()? else { return Ok(None) };
     Ok(Some(decode_text(conn, stored)))
@@ -35,8 +28,6 @@ pub fn decode_text(conn: &Connection, stored: String) -> String {
     crate::chunk::decode(&value, &mut chunk).to_string()
 }
 
-/// `text` as stored: JSON whose long strings became chunks (returned for `blob`), or the text
-/// as it is.
 pub fn encode_text(text: &str) -> (String, Vec<(String, Vec<u8>)>) {
     let mut chunks = Vec::new();
     if text.len() < crate::chunk::TEXT_THRESHOLD || !(text.starts_with('{') || text.starts_with('[')) {
@@ -54,7 +45,6 @@ pub fn read_blob(conn: &Connection, id: &str) -> rusqlite::Result<Option<Vec<u8>
     conn.prepare_cached("SELECT data FROM blob WHERE id = ?1")?.query_row([id], |r| r.get(0)).optional()
 }
 
-/// Stores a blob once; an existing one keeps its bytes. True when it was new.
 pub fn insert_blob(conn: &Connection, id: &str, data: &[u8], now_ms: i64) -> rusqlite::Result<bool> {
     Ok(conn.prepare_cached("INSERT INTO blob (id, data, touched_at) VALUES (?1, ?2, ?3) ON CONFLICT (id) DO NOTHING")?.execute(params![id, data, now_ms])? > 0)
 }
@@ -103,7 +93,6 @@ pub fn put_window(conn: &Connection, id: &str, frame: Option<&WindowFrame>, now_
 
 const OUTBOX_COLUMNS: &str = "server, id, seq, session, state, operation_json, draft_json, prompt_json, attachment_blobs_json, paths_json, inbox, why, after_check, restored, durable, legacy_json";
 
-/// `upsert`: replace an existing row (a state change); otherwise keep it (the importer).
 pub fn put_outbox(conn: &Connection, row: &OutboxRow, now_ms: i64, upsert: bool) -> rusqlite::Result<bool> {
     let conflict = if upsert {
         "DO UPDATE SET seq = excluded.seq, session = excluded.session, state = excluded.state, operation_json = excluded.operation_json, \
@@ -167,7 +156,6 @@ pub fn read_outbox_row(conn: &Connection, server: &str, id: &str) -> rusqlite::R
     conn.prepare_cached(&format!("SELECT {OUTBOX_COLUMNS} FROM outbox WHERE server = ?1 AND id = ?2"))?.query_row([server, id], outbox_from).optional()
 }
 
-/// One server's rows, oldest first.
 pub fn read_outbox_server(conn: &Connection, server: &str) -> rusqlite::Result<Vec<OutboxRow>> {
     conn.prepare_cached(&format!("SELECT {OUTBOX_COLUMNS} FROM outbox WHERE server = ?1 ORDER BY seq"))?.query_map([server], outbox_from)?.collect()
 }
@@ -183,8 +171,6 @@ pub fn read_outbox(conn: &Connection) -> rusqlite::Result<BTreeMap<String, Vec<O
     Ok(out)
 }
 
-/// Every blob id something stored references: document image parts and text chunk lists
-/// (Desktop's `drafts.ts:169-179`), outbox attachments and the `blob:` files of outbox prompts.
 const REFERENCED: &str = "
     SELECT json_extract(node.value, '$.id') FROM document, json_tree(document.value) AS node
     WHERE json_valid(document.value) AND node.key = 'blob' AND node.type = 'object' AND json_type(node.value, '$.id') = 'text'
@@ -194,19 +180,13 @@ const REFERENCED: &str = "
     UNION SELECT substr(json_extract(f.value, '$.uri'), 6) FROM outbox, json_each(outbox.prompt_json, '$.files') AS f
     WHERE json_valid(outbox.prompt_json) AND json_extract(f.value, '$.uri') LIKE 'blob:%'";
 
-/// How many blobs one sweep drops at most: a sweep is one writer turn, and a profile with
-/// thousands of orphans shouldn't hold the writer (or a quit behind it) for seconds.
 const COLLECT_BATCH: i64 = 64;
 
-/// Drops blobs nothing references and nothing touched since `before_ms`, oldest first, at most
-/// [`COLLECT_BATCH`]; returns `(oldest_orphan_ms, deleted_count)` (`collectBlobs`, `drafts.ts:183-195`).
 pub fn collect_blobs(conn: &Connection, before_ms: i64) -> rusqlite::Result<(Option<i64>, usize)> {
     let tx = conn.unchecked_transaction()?;
     if !tx.query_row("SELECT EXISTS (SELECT 1 FROM blob)", [], |r| r.get::<_, bool>(0))? {
         return Ok((None, 0));
     }
-    // A NULL among the ids would make every `NOT IN` unknown, and nothing would go. In
-    // `touched_at` order (the `blob_by_touch` index), so a batch reads only what it drops.
     let deleted = tx.execute(
         &format!("WITH refs(id) AS ({REFERENCED}) DELETE FROM blob WHERE rowid IN (SELECT rowid FROM blob WHERE touched_at < ?1 AND id NOT IN (SELECT id FROM refs WHERE id IS NOT NULL) ORDER BY touched_at LIMIT {COLLECT_BATCH})"),
         [before_ms],

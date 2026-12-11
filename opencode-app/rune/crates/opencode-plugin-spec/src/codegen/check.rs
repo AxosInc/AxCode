@@ -1,4 +1,3 @@
-//! Rules contract.json must keep before anything is generated from it.
 
 use std::collections::HashSet;
 

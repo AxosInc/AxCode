@@ -1,37 +1,25 @@
-//! The branch picker's search, as Desktop's typeahead machine runs it (`ui/src/forms/typeahead/machine.ts`):
-//! a cached or empty query answers at once, a typed one waits for typing to pause (100 ms in
-//! the branch picker, `selector.tsx:202`) and then asks the server. While one is pending the
-//! rows narrow to what's typed, or stay on screen dimmed (`stale`) when nothing would remain,
-//! so speculative rows never flash. Only the current query's failure is `Failed`; a request
-//! that doesn't answer in 15 s fails (`TYPEAHEAD_REQUEST_TIMEOUT_MS`).
 
 use std::collections::HashMap;
 
 use rune::machine::Effects;
 
-/// `delay={100}` in `new-session/workspace/selector.tsx`.
 pub(crate) const DEBOUNCE: f64 = 0.1;
-/// `TYPEAHEAD_REQUEST_TIMEOUT_MS`.
 pub(crate) const TIMEOUT: f64 = 15.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Phase {
     Ready,
     Failed,
-    /// Waiting for typing to pause before asking for `query`.
     Debouncing { query: String, due: f64 },
-    /// Asked for `query`; it fails at `due`.
     Loading { query: String, due: f64 },
 }
 
 #[derive(Clone, Debug)]
 pub(crate) struct Typeahead {
     pub phase: Phase,
-    /// Each query's answer while the picker is open.
     cache: HashMap<String, Vec<String>>,
     pub shown: Vec<String>,
     pub stale: bool,
-    /// The field's text, trimmed.
     input: String,
 }
 
@@ -42,15 +30,10 @@ impl Default for Typeahead {
 }
 
 pub(crate) enum Event<'a> {
-    /// The picker opens on the parent's list (`initial`): `None` while it loads.
     Opened { initial: Option<&'a [String]>, failed: bool, now: f64 },
-    /// The field's text is now `input` (`input.changed`).
     Input { input: &'a str, now: f64 },
     Tick { now: f64 },
-    /// The parent's opening list changed (`initial.synced`): an open picker on the empty query
-    /// shows it, unless its own request for it is on the way.
     Synced(&'a [String]),
-    /// The server's branches for `query`; `None` when it failed.
     Answered { query: &'a str, items: Option<Vec<String>> },
 }
 
@@ -129,7 +112,6 @@ impl Typeahead {
                 Effects::none()
             }
             Event::Answered { query, items } => {
-                // Every answer fills the cache; only the pending query's settles the list.
                 if let Some(items) = &items {
                     self.cache.insert(query.to_owned(), items.clone());
                 }

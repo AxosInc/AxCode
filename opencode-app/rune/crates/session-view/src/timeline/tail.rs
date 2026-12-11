@@ -1,11 +1,3 @@
-//! A turn's tail, one row per turn for the session's life (keyed `tail-{turn}`). On the run's
-//! turn (`RowContent::TurnTail`) it is the status line while the turn runs (Working, Thinking
-//! where thoughts group, what the run waits on with Move to background beside it, a retry's
-//! countdown), and it seals in place as the reply's footer, Copy and its meta, or Interrupted,
-//! at the same height. On a finished turn (`RowContent::TurnFooter`) it is that turn's settled
-//! footer under its words. A later prompt opens its own tail below it, so a tail never moves
-//! across a prompt, a notice or a steer. All of it goes by the session's one
-//! [`crate::run_state::SessionRunState`].
 
 use opencode_kit::model::{Message, Part, Retry, Transcript};
 use rune::{El, Tx, col, el, row, text};
@@ -18,7 +10,6 @@ use crate::run_state::{LiveActivity, TurnTailState};
 use crate::style::{INSTANT, UI, interrupted_label};
 use crate::working::{COPY, COPY_AT, COPY_GLYPH};
 
-/// Aggregated assistant turn metrics passed to [`TimelineHost::message_footer`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct MessageFooterInfo<'a> {
     pub session_id: &'a str,
@@ -35,10 +26,6 @@ pub struct MessageFooterInfo<'a> {
     pub completed: bool,
 }
 
-/// Sums assistant step tokens, cost, model/provider, and step count for the turn containing `idx`.
-/// Returns `None` unless `t.messages[idx]` is an assistant message, so a pending user prompt
-/// without an assistant step yet never inherits the previous turn's metrics. Uses the first
-/// assistant message id in the turn so `messageId` stays stable across steps.
 fn turn_footer_info<'a>(t: &'a Transcript, idx: usize, completed: bool) -> Option<MessageFooterInfo<'a>> {
     if !matches!(t.messages.get(idx), Some(Message::Assistant(_))) {
         return None;
@@ -106,26 +93,15 @@ fn with_plugin_footer(lane: El, extra: Vec<El>) -> El {
     col().w_full().child(lane).child(col().key("plugin-message-footer").w_full().mt(4.0).gap(4.0).children(extra))
 }
 
-/// The run's turn's tail (`StatusLane`): the status line while it runs (`busy`; Working, or what
-/// it waits on, `working::status`), then reply `reply`'s Copy footer in the same lane. `run_key`:
-/// the run's first prompt, which keys its fades, so a new run's lane lands at once and a steer
-/// delivered mid-run leaves them be.
 #[allow(clippy::too_many_arguments)]
 pub fn turn_tail<S: TimelineHost>(s: &S, p: &Pal, t: &Transcript, run_key: &str, reply: Option<usize>, anchor: usize, busy: bool, tail_extra: f32) -> El {
     let session = t.session.as_str();
     let anchor_msg = &t.messages[anchor];
-    // Copy and Working share a footprint: Copy waits for Working to fade out, since a crossfade
-    // would lay the copy icon's outline over the W in Working.
     let last_text = reply.and_then(|i| last_reply_text(&t.messages[i]));
     let has_text = reply.is_some();
     let copy_id = t.messages[reply.unwrap_or(anchor)].id();
-    // The active session's lane fades Working, Interrupted and Copy on their own tracks
-    // (`working::Fades`), keyed per run so a new run's lane lands at once with no ghost Copy
-    // from the last, and a steer delivered mid-run doesn't snap Working.
     let fades = (s.active_session_id() == Some(session)).then(|| &s.working_state().fades);
     let tk = format!("{session}\u{0}{run_key}");
-    // What the tail shows, synchronized across server state, Adaptive Drip drain, and GrowTrack
-    // visual landing (`Handoff::Settling`).
     let draining = reply.is_some_and(|i| s.line_hold().is_draining(session, t.messages[i].id()));
     let settling = s.working_state().is_settling(session, run_key);
     let raw_busy = busy || draining;
@@ -151,15 +127,12 @@ pub fn turn_tail<S: TimelineHost>(s: &S, p: &Pal, t: &Transcript, run_key: &str,
     let items = reply.filter(|_| shown).map_or_else(Vec::new, |i| reply_meta(s, t, i));
     let sources = reply.filter(|_| !interrupted).and_then(|i| sources_of(s, t, i));
     let copy_y = footer_top(last_text, sources.is_some());
-    // `ends_with_code` only fires on CLOSED trailing fences, so closed-code (44 pt) and Sources
-    // (39.4 pt) lane heights settle while the reply is still climbing -> 0.0 pt shift at turn end!
     let footer = lane_footer(last_text, has_text, interrupted, sources.is_some());
     let delay_working_in = fades.is_some_and(|f| f.footer.is_visible_for(&tk) || f.interrupted.is_visible_for(&tk));
     let is_thinking = matches!(tail_state, TurnTailState::Live(LiveActivity::Thinking));
     let thought_heading = if is_thinking { crate::working::live_thought_heading(s, session) } else { None };
     let has_retry = retry.is_some();
     let (status_el, working_drawn) = status_row(s, p, session, &tk, words, thought_heading, working, delay_working_in, hint_lane, fades, retry);
-    // Collapse empty tool-only lanes once Working finishes its 90 ms exit.
     let lane_h = if !has_text && !interrupted && !working && !working_drawn && !has_retry {
         0.0
     } else {
@@ -205,8 +178,6 @@ pub fn turn_tail<S: TimelineHost>(s: &S, p: &Pal, t: &Transcript, run_key: &str,
         Some(_) => lane.child(faded_interrupted(interrupted_tail(p, Vec::new(), false).pin(Some(0.0), Some(copy_y), Some(0.0), None).justify_end(), false).inert().a11y_hidden()),
         None => lane,
     };
-    // Unified `reply-footer / reply-footer-items / copy` structure matching `settled_tail`, so
-    // `seal()` keeps hover and identity seamless with zero flicker.
     let copy = button.ml(if sources.is_some() { 4.0 } else { COPY_AT.0 });
     let items_row = row().key("reply-footer-items").h(COPY).gap(4.0).center_y()
         .frame_motion(INSTANT)
@@ -220,20 +191,10 @@ pub fn turn_tail<S: TimelineHost>(s: &S, p: &Pal, t: &Transcript, run_key: &str,
     with_plugin_footer(lane, plugin_footer)
 }
 
-/// How tall the footer a run's lane holds stands: none with no reply or interruption, else Copy
-/// under the reply's last words, or the Sources chip's row (`sources`). Changed files under the
-/// lane (`span`) read the same.
 pub(super) fn lane_footer(last_text: Option<&str>, has_text: bool, interrupted: bool, sources: bool) -> f32 {
     if !(has_text || interrupted) { 0.0 } else { footer_top(last_text, sources && !interrupted) + COPY }
 }
 
-/// A finished turn's tail under its reply's words (`text-part-copy-wrapper`): 8 under them
-/// (lower by the prose's trimmed half-leading, and past a closing code block), 20 tall, Copy
-/// then "Model · 1s", with Interrupted at the end edge of a stopped turn's. On the latest finished
-/// turn (`keep_copy`) Copy stays in view and the meta waits for the pointer or keyboard focus;
-/// earlier turns show the whole footer only then (anomalyco/opencode#64640). It shares its hover
-/// with the words it ends (`parts::reply_hover`). `sources`: it leads with the Sources chip, as
-/// its row was spaced (`RowContent::TurnFooter`).
 #[allow(clippy::too_many_arguments)]
 pub fn settled_tail<S: TimelineHost>(s: &S, p: &Pal, t: &Transcript, reply: Option<usize>, anchor: usize, interrupted: bool, sources: bool, keep_copy: bool) -> El {
     let last_text = reply.and_then(|i| last_reply_text(&t.messages[i]));
@@ -282,8 +243,6 @@ pub fn settled_tail<S: TimelineHost>(s: &S, p: &Pal, t: &Transcript, reply: Opti
         .children((!plugin_footer.is_empty()).then(|| col().key("plugin-message-footer").w_full().mt(4.0).gap(4.0).children(plugin_footer)))
 }
 
-/// The 20 pt Copy icon button: wired for press when `enabled`, inert placeholder while hidden so
-/// its fade stays bound on the active lane.
 fn copy_button<S: TimelineHost>(s: &S, p: &Pal, session: &str, id: &str, enabled: bool) -> El {
     let copy_key = format!("copy-{id}");
     let button = row().key("copy").role("button").label_static(opencode_i18n::t!("ui.message.copyResponse"))
@@ -292,9 +251,6 @@ fn copy_button<S: TimelineHost>(s: &S, p: &Pal, session: &str, id: &str, enabled
     if enabled { copy_press(s, p, button, session, id, copy_key) } else { button.inert().a11y_hidden() }
 }
 
-/// The trailing "Model · 3s · Interrupted" group on a stopped turn: meta reveals on hover while
-/// Interrupted stays pinned to the trailing edge. `ride` anchors the group's children to the
-/// trailing edge on the active lane.
 fn interrupted_tail(p: &Pal, items: Vec<(String, bool)>, ride: bool) -> El {
     let mut end = row().key("tail").h(COPY).gap(4.0).center_y();
     if !items.is_empty() {
@@ -310,7 +266,6 @@ fn interrupted_tail(p: &Pal, items: Vec<(String, bool)>, ride: bool) -> El {
     end.child(if ride { label.ride_trailing() } else { label })
 }
 
-/// The footer's "Model · 1s", faint, under the pointer only to assistive tech's silence.
 fn meta_row(p: &Pal, items: Vec<(String, bool)>) -> El {
     let mut r = row().key("meta").h(COPY).gap(4.0).center_y().a11y_hidden();
     for (k, (label, variant)) in items.into_iter().enumerate() {
@@ -322,7 +277,6 @@ fn meta_row(p: &Pal, items: Vec<(String, bool)>) -> El {
     crate::style::hover_reveal(r)
 }
 
-/// Copy on `button`: it copies reply `id`'s words, as they stand when pressed, and ticks.
 fn copy_press<S: TimelineHost>(s: &S, p: &Pal, button: El, session: &str, id: &str, copy_key: String) -> El {
     let done = crate::copied::is_copied(s, &copy_key);
     let label = if done { opencode_i18n::t!("ui.message.copied") } else { opencode_i18n::t!("ui.message.copyResponse") };
@@ -354,9 +308,6 @@ fn copy_press<S: TimelineHost>(s: &S, p: &Pal, button: El, session: &str, id: &s
         })
 }
 
-/// A retry's countdown beside the status line (`session-retry.tsx`): "Attempt 2 · retrying in
-/// 5s · what failed", faint, cut to the lane's width, the whole message in a tooltip above it.
-/// The countdown moves in place (`turn_errors::poll` wakes for each second).
 fn retry_note<S: TimelineHost>(s: &S, p: &Pal, r: &Retry) -> El {
     let (message, info) = crate::turn_errors::retry_copy(r, s.now_ms());
     let message = crate::tools::plain::one_line_owned(message);
@@ -367,13 +318,6 @@ fn retry_note<S: TimelineHost>(s: &S, p: &Pal, r: &Retry) -> El {
         .child(text(message).key("what").font(UI).color(p.faint).shrink().min_w(0.0).truncate_fade())
 }
 
-/// The lane's row, as official's `StatusLane` lays it out (`timeline-status-lane`: flex, centred,
-/// 8 apart): Working's `words`, then what the host puts beside them (the background hint),
-/// centred on the 16 pt line, which sits at `LANE_TEXT_TOP` either way. Hidden, Working takes no
-/// room, so the hint starts the lane while a thought stands in for the words. On the active
-/// session's last lane (`fades`) Working fades on its track, its sweep running until it is out,
-/// its words changing in one slot; what sits beside it shows there too, the hint fading out
-/// once the run ends. A retry's countdown (`retry`) stands where the hint would.
 #[allow(clippy::too_many_arguments)]
 fn status_row<S: TimelineHost>(s: &S, p: &Pal, session: &str, turn_key: &str, words: &'static str, thought_heading: Option<(String, String)>, working: bool, delay_in: bool, hint_lane: bool, fades: Option<&crate::working::Fades>, retry: Option<El>) -> (El, bool) {
     use crate::working::{H, LANE, ROW_TOP};
@@ -387,8 +331,6 @@ fn status_row<S: TimelineHost>(s: &S, p: &Pal, session: &str, turn_key: &str, wo
         Some((k, h)) if drawn => (k, h),
         _ => (format!("status-thought-{session}"), String::new()),
     };
-    // Always keep the heading drum mounted while the lane draws so opening/closing glides
-    // smoothly with its own 8 pt leading pad instead of popping or leaving a dangling gap.
     let heading_el = crate::working::heading_row_with(
         s,
         p,
@@ -411,9 +353,6 @@ fn status_row<S: TimelineHost>(s: &S, p: &Pal, session: &str, turn_key: &str, wo
         .child(word_el)
         .child(heading_el);
     if drawn && !reduced {
-        // Floating matched Working status: when a steer delivers and opens a new turn below,
-        // the exact same Working label glides smoothly downward into its new space while Copy
-        // fades cleanly into the vacated spot above!
         status_pair = status_pair
             .matched(format!("working-status/{session}"))
             .matched_motion(opencode_ui::roll::SLIDE);

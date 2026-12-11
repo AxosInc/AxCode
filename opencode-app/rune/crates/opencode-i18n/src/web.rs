@@ -1,9 +1,3 @@
-//! A page's messages: its module carries English alone (`rune_i18n::codegen` leaves the other
-//! locales for run time). At startup `index.html` fetches the chosen locale beside the module and
-//! hands the raw JSON through `opencodeInitialLocale`, so the first frame comes up in that
-//! language with no extra wait; a switch in Settings fetches `i18n/<id>.json` asynchronously via
-//! `window.fetch` and flips `I18N` + wakes the window once the catalog is in memory, never
-//! blocking the UI thread on a synchronous `XmlHttpRequest` or flashing English in between.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -23,13 +17,10 @@ extern "C" {
     async fn fetch_locale_text(url: &str) -> Result<wasm_bindgen::JsValue, wasm_bindgen::JsValue>;
 }
 
-/// Registers the waker fired when an asynchronous locale catalog load completes.
 pub fn on_loaded(wake: impl Fn() + Send + Sync + 'static) {
     *WAKER.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Box::new(wake));
 }
 
-/// Returns `true` when `index` is ready in `CATALOG` right now; otherwise starts an asynchronous
-/// `fetch` that activates `index` and wakes the window when it lands (if still the newest pick).
 pub(crate) fn load_or_spawn(index: usize, id: &str) -> bool {
     WANTED.store(index, Ordering::SeqCst);
     if CATALOG.present(index) {

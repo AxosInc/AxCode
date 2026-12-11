@@ -1,5 +1,3 @@
-//! Settings > Preferences > Sidebar section while the New navigation experiment is enabled
-//! (`packages/app/src/shell/navigation/settings-page.tsx`, `opencode#67793`).
 
 use opencode_i18n::t;
 use opencode_ui::palette::Pal;
@@ -33,7 +31,6 @@ fn pick_row_details(host: &mut dyn SettingsHost, id: &str, _tx: &mut Tx) {
     change_settings(host, |x| x.new_navigation.row_details = d);
 }
 
-/// Rows replacing legacy Interface mode in Settings > Preferences when New navigation is on.
 pub(crate) fn rows<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> Vec<(&'static str, El)> {
     let nav = &s.settings().new_navigation;
     let side = nav.tab_position == TabPosition::Side;

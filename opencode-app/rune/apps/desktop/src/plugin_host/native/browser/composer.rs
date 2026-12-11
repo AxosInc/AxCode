@@ -1,4 +1,3 @@
-//! The `Composer` JS service exposed alongside `Browser` (`plugin_host::native::browser`).
 
 use std::rc::Rc;
 
@@ -31,7 +30,6 @@ fn focus_composer(s: &mut App, tx: &mut Tx) {
     tx.focus("prompt", tx.focus_visible());
 }
 
-/// The `Composer` service.
 pub fn composer(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     method(ctx, obj, "InsertPill", |ctx, args| {
         let id = arg_str(ctx, args, 0)?;
@@ -111,7 +109,6 @@ pub fn composer(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> 
                     return;
                 }
                 tx.instant();
-                // Replace via select-all + insert to preserve undo history rather than wiping it.
                 let len = s.composer.text.len();
                 s.composer.set_selection(0, len);
                 s.composer.insert(&text);
@@ -214,7 +211,6 @@ pub fn composer(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> 
                 if !composer_editable(s) || crate::quote::QuoteHost::quote_session(s).is_none() {
                     return;
                 }
-                // `quote_text` normalizes whitespace and truncates cleanly at `MAX_LEN`.
                 let (text, _truncated) = crate::quote::quote_text(&q.text);
                 if text.is_empty() {
                     return;

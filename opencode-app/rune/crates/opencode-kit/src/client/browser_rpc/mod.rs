@@ -1,7 +1,3 @@
-//! Rust client, explicit state machines, binary multiplexed WebSocket stream client, and remote
-//! tunnel proxy for the OpenCode server's `experimental.browser` v4 RPC protocol
-//! (`packages/plugin-browser/src/{rpc,machine,connection,tunnel,proxy,stream-wire,stream-mux}.ts`,
-//! `packages/gui-plugins/src/browser/{pane,pane-machine,machine,network,tunnel-client}.ts`).
 
 #[cfg(not(target_arch = "wasm32"))]
 mod framing;

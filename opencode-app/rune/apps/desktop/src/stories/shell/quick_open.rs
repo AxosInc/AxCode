@@ -1,5 +1,3 @@
-//! Storybook story for ⌘O, Quick Open (`Projects/Quick open (⌘O)`): recent projects ahead of
-//! recent sessions, and a search that ranks projects first, on one server or two.
 
 use opencode_kit::model::{Project, ProjectIcon};
 use opencode_kit::servers::ServerKey;
@@ -50,7 +48,6 @@ fn type_query(s: &mut App, q: &str, tx: &mut Tx) {
     s.poll_switcher(tx, false);
 }
 
-/// A second server with two projects of its own, one sharing a folder name with this one's.
 fn devbox() -> RemoteSeed {
     let project = |id: &str, dir: &str| Project { id: id.into(), name: String::new(), directory: dir.into(), active: 1_792_659_000_000, icon: ProjectIcon::default() };
     let projects = vec![project("devbox-nebula", "/home/demo/src/nebula"), project("devbox-kiln", "/home/demo/src/kiln")];
@@ -66,7 +63,6 @@ fn devbox() -> RemoteSeed {
     }
 }
 
-/// An empty stage: the window's own overlay draws the palette, as ⌘O does.
 fn view(_: &App, _: &Pal) -> El {
     rune::col().w_full().h_full()
 }

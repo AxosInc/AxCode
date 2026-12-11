@@ -1,39 +1,24 @@
-//! Toasts you answer where you are: a permission's Allow once, Allow always and Deny, and a
-//! one-question form's choices or a text box, on the request's notification (Windows; macOS
-//! takes the same `Ask` once `rune_notify` builds its categories). A button answers through the
-//! window that posted the toast, as its dock would, without bringing the app forward; the
-//! answer takes the toast out everywhere ([`crate::answered`]). Anything the toast can't
-//! answer whole (several questions, a request the window no longer holds) opens the session
-//! instead, as a click on the toast does.
 
 use opencode_kit::model::{FieldKind, Pending};
 use serde_json::{Value, json};
 
 use crate::host::{NotificationReply, NotificationsHost};
 
-/// What a request's toast can answer.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ask {
-    /// A tool wants to run: `what` is the action and what it acts on.
     Permission { request: String, what: String },
-    /// One question: its field and how it's answered.
     Question { request: String, title: String, field: String, choice: Choice },
-    /// A form the toast doesn't answer: it opens.
     Form { request: String },
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Choice {
-    /// Free words, in a text box.
     Text,
-    /// One of these (value, label), a button each; `own`: or the person's own words, in a text box.
     Options { options: Vec<(String, String)>, own: bool },
     Boolean,
 }
 
-/// Windows shows at most five buttons: four choices, or three and the text box's send.
 const OPTIONS: usize = 4;
-/// What the toast's second line shows of a command, at most.
 const WHAT: usize = 160;
 
 impl Ask {
@@ -44,7 +29,6 @@ impl Ask {
     }
 }
 
-/// The ask a `permission.asked` or `form.created` event carries.
 pub fn ask(ty: &str, data: &Value) -> Option<Ask> {
     match ty {
         "permission.asked" => match opencode_kit::model::parse_permission(data)? {
@@ -68,7 +52,6 @@ pub fn ask(ty: &str, data: &Value) -> Option<Ask> {
                     },
                     _ => return Some(Ask::Form { request: id }),
                 };
-                // The question itself, else its field's name, else the form's.
                 let title = [&f.description, &f.title, &title].into_iter().find(|t| !t.is_empty()).cloned().unwrap_or_default();
                 Some(Ask::Question { request: id, title: clip(&title), field: f.key.clone(), choice })
             }
@@ -78,7 +61,6 @@ pub fn ask(ty: &str, data: &Value) -> Option<Ask> {
     }
 }
 
-/// The toast's text under its title: the session, then what it asks.
 pub fn body(session: &str, ask: &Ask) -> String {
     match ask {
         Ask::Permission { what, .. } if !what.is_empty() => format!("{session}\n{what}"),
@@ -87,7 +69,6 @@ pub fn body(session: &str, ask: &Ask) -> String {
     }
 }
 
-/// `n` with the ask's buttons and what they answer.
 pub fn buttons(n: rune_notify::Notification, ask: &Ask) -> rune_notify::Notification {
     let n = n.info("request", ask.request());
     match ask {
@@ -115,14 +96,11 @@ pub fn buttons(n: rune_notify::Notification, ask: &Ask) -> rune_notify::Notifica
     }
 }
 
-/// The clicks for this window: those it posted, and those whose window is gone.
 pub fn take(host: &dyn NotificationsHost) -> Vec<rune_notify::Click> {
     let mut all = crate::CLICKS.lock().unwrap_or_else(|e| e.into_inner());
     let window_id = host.window_id();
     let mine = |c: &rune_notify::Click| {
         let orphan = |w: &str| w.is_empty() || !host.window_exists(w);
-        // An extension toast's click goes to the window that posted it, or else to one whose
-        // engine runs extensions: a window without one would drop it.
         if c.get("kind") == Some("extension") {
             return c.get("window").is_some_and(|w| w == window_id) || (c.get("window").is_none_or(orphan) && host.takes_extension_clicks());
         }
@@ -136,23 +114,16 @@ pub fn take(host: &dyn NotificationsHost) -> Vec<rune_notify::Click> {
     taken
 }
 
-/// What a click on a toast comes to in this window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
-    /// Its button answered the request.
     Answered,
-    /// The request isn't here yet (a launch the click started is still connecting or reading
-    /// the session's requests): the click waits for a later poll.
     Wait,
-    /// A click on the toast itself, or an answer the window can't give: the session opens.
     Open,
 }
 
-/// Polls a waiting click waits for its request, at most: the launch's connection and the read.
 const TRIES: u32 = 200;
 const TRIED: &str = "rune.tries";
 
-/// Answers `click`'s button, when it's one this window can answer.
 pub fn act(host: &mut dyn NotificationsHost, click: &mut rune_notify::Click) -> Outcome {
     let (Some(action), Some(request)) = (click.action().map(str::to_owned), click.get("request").map(str::to_owned)) else {
         return Outcome::Open;

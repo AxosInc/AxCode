@@ -1,9 +1,3 @@
-//! OpenCode Console-managed MCP server and skill detection and link builders
-//! (`packages/app/src/settings/providers/console-extensions.ts`, `anomalyco/opencode#63125`).
-//!
-//! Recognizes Console's managed integration-gateway MCP entries from `/api/config` documents,
-//! detects when a user's local/project config replaces a same-named Console MCP server, and builds
-//! safe `http(s)` links to manage or connect Console MCPs and virtual `skill://` Console skills.
 
 use std::collections::HashMap;
 
@@ -17,27 +11,22 @@ const GATEWAY_MARKER: &str = "/api/integration-gateway/";
 const GATEWAY_SUFFIX: &str = "/mcp";
 const BUILTIN_CONSOLE_SKILLS: [&str; 3] = ["opencode", "report", "browser"];
 
-/// One MCP server delivered by OpenCode Console's managed integration gateway.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConsoleMcp {
     pub name: String,
     pub server: String,
     pub slug: String,
     pub workspace: Option<String>,
-    /// True when Console pins protocol `2026-07-28` (offers tools before the member connects).
     pub needs_connection: bool,
-    /// True when the effective config replaces Console's server with another server of the same name.
     pub overridden: bool,
 }
 
-/// Console server origin/prefix and workspace slug shared by Console's gateway MCPs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConsoleWorkspace {
     pub server: String,
     pub workspace: String,
 }
 
-/// External Console links for a Console-managed MCP server.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConsoleMcpLinks {
     pub manage: String,
@@ -52,9 +41,6 @@ struct GatewaySource {
     needs_connection: bool,
 }
 
-/// Recognizes Console-managed gateway MCP servers from `entries` (default config documents) and
-/// marks each `overridden` if `active` (effective config documents, defaulting to `entries`) maps
-/// the same MCP server name to a different gateway or non-gateway server.
 pub fn console_mcps(entries: &[Value], active: Option<&[Value]>) -> Vec<ConsoleMcp> {
     let mut offered: HashMap<String, GatewaySource> = HashMap::new();
     for entry in entries {
@@ -102,8 +88,6 @@ pub fn console_mcps(entries: &[Value], active: Option<&[Value]>) -> Vec<ConsoleM
         .collect()
 }
 
-/// The Console and workspace the gateway servers belong to; every server Console delivers names the
-/// same workspace.
 pub fn console_workspace(mcps: &[ConsoleMcp]) -> Option<ConsoleWorkspace> {
     mcps.iter().find_map(|item| {
         let workspace = item.workspace.as_deref().filter(|w| !w.is_empty())?;
@@ -114,7 +98,6 @@ pub fn console_workspace(mcps: &[ConsoleMcp]) -> Option<ConsoleWorkspace> {
     })
 }
 
-/// Manage and connect URLs for a Console MCP entry.
 pub fn console_mcp_links(item: &ConsoleMcp) -> ConsoleMcpLinks {
     let Some(workspace) = item.workspace.as_deref().filter(|w| !w.is_empty()) else {
         return ConsoleMcpLinks {
@@ -129,9 +112,6 @@ pub fn console_mcp_links(item: &ConsoleMcp) -> ConsoleMcpLinks {
     }
 }
 
-/// Where a Console skill is managed. Virtual `skill://<slug>/...` skills count as Console's while
-/// Console is signed in, excluding the built-in skills OpenCode ships (`opencode`, `report`,
-/// `browser`).
 pub fn console_skill_link(
     id: &str,
     path: &str,
@@ -171,8 +151,6 @@ fn gateway(config: &Value) -> Option<GatewaySource> {
     })
 }
 
-/// Parses an `http://` or `https://` integration-gateway URL matching
-/// `^(.*)/api/integration-gateway/([^/]+)/mcp$` on its pathname, returning `(server, slug)`.
 fn parse_gateway_url(raw: &str) -> Option<(String, String)> {
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
@@ -202,7 +180,6 @@ fn parse_gateway_url(raw: &str) -> Option<(String, String)> {
     Some((format!("{scheme}://{authority}{prefix}"), slug.to_owned()))
 }
 
-/// Decodes Console's `Authorization: Bearer ocgw_<base64url claims>.<signature>` workspace (`w`).
 fn gateway_workspace(headers: &Value) -> Option<String> {
     let map = headers.as_object()?;
     let auth = map

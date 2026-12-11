@@ -1,11 +1,3 @@
-//! Ticket-authenticated binary WebSocket upgrade client for remote browser streaming
-//! (`packages/gui-plugins/src/browser/tunnel-client.ts`, opencode#66217).
-//!
-//! Strictly derives the `ws://` / `wss://` upgrade URL from the configured `Server::base`
-//! (preserving any reverse-proxy base path), verifies `ticket.path == "/api/experimental/browser/tunnel"`,
-//! passes the single-use ticket exclusively in `x-opencode-browser-ticket`, disables
-//! `perMessageDeflate` and redirects, enforces verified TLS, and classifies auth/TLS/blocked/
-//! protocol/transport errors explicitly without downgrading.
 
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::time::Duration;
@@ -29,9 +21,6 @@ pub const TUNNEL_CONNECTION_HEADER: &str = "x-opencode-browser-connection";
 pub const TUNNEL_PROTOCOL_HEADER: &str = "x-opencode-browser-protocol";
 pub const PREWARM_WAIT_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// Derives the binary WebSocket upgrade URL solely from `server_url`, preserving any reverse-proxy
-/// base path prefix, and strictly validates `reply_path` against `BROWSER_TUNNEL_PATH`
-/// (`packages/gui-plugins/src/browser/tunnel-client.ts:41-86`).
 pub fn resolve_browser_tunnel_url(
     server_url: &str,
     location: &LocationRef,
@@ -92,17 +81,12 @@ pub fn resolve_browser_tunnel_url(
         ));
     }
     let expected_pathname = format!("{prefix}{BROWSER_TUNNEL_PATH}");
-    // `packages/protocol/src/groups/location.ts:6-15`: `location` query carries only `directory`.
     Ok(format!(
         "{ws_scheme}://{authority}{expected_pathname}?location%5Bdirectory%5D={}",
         encode_component(&location.directory),
     ))
 }
 
-/// Opens one authenticated binary WebSocket using a single-use ticket in
-/// `x-opencode-browser-ticket`. Disables `perMessageDeflate` and redirects, enforces verified
-/// TLS, and returns explicit non-downgrading [`TunnelUpgradeError`]s on failure
-/// (`packages/gui-plugins/src/browser/tunnel-client.ts:92-194`).
 pub fn open_authenticated_websocket(
     server: &Server,
     location: &LocationRef,
@@ -124,7 +108,6 @@ pub fn open_authenticated_websocket(
         )
     })?;
 
-    // Forward configured Authorization (for reverse proxies / authenticated servers), never cookies.
     if let Some(auth) = server.auth_header()
         && let Ok(val) = HeaderValue::from_str(auth)
     {
@@ -226,7 +209,6 @@ fn resolve_ws_addrs(url: &str) -> Vec<SocketAddr> {
             }
         }
     }
-    // Sort IPv4 before IPv6 for fast localhost loopback connect while preserving IPv6 fallback.
     out.sort_by_key(|a| u8::from(a.is_ipv6()));
     out
 }

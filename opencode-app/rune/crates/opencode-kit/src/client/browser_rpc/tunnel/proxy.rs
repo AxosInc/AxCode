@@ -1,26 +1,3 @@
-//! Authenticated local loopback HTTP/1.1 + CONNECT + WebSocket proxy forwarding remote-server
-//! browser traffic strictly through `experimental.browser/tunnel.{open,read,write,close}`
-//! (`packages/plugin-browser/src/proxy.ts`, `packages/gui-plugins/src/browser/network.ts`).
-//!
-//! Security invariants:
-//! - **Remote-only egress:** Never dials any destination on the user's machine (zero local sockets
-//!   for user loopback `127.0.0.1`/`localhost`/`[::1]`, RFC 1918 private ranges, link-local
-//!   `169.254.0.0/16`/`fe80::/10`, ULA `fc00::/7`, or the app's own OpenCode ports). Every
-//!   accepted HTTP request and `CONNECT` tunnel dials exclusively via the remote server's
-//!   `experimental.browser/tunnel.open` RPC so loopback targets resolve on the remote server.
-//! - **Loopback IP literal bind & fresh 384-bit credentials:** Binds strictly to `127.0.0.1:0`
-//!   (with `SO_EXCLUSIVEADDRUSE` on Windows) and OS-CSPRNG (`getrandom::fill`, fail-closed) 16 B
-//!   username + 32 B password per proxy instance (never reused across recycled ports).
-//! - **Mandatory auth & header stripping:** Constant-time `Proxy-Authorization` check on every
-//!   request and every `CONNECT` (`407 Proxy Authentication Required` otherwise); strips
-//!   `Proxy-Authorization`, `Transfer-Encoding`, and hop-by-hop headers before forwarding.
-//! - **Pool isolation & active watchdog deadlines:** Unauthenticated sockets use a separate 64-slot
-//!   pool (`MAX_UNAUTH_CONNS = 64`) with a short 3 s total-head deadline so unauthenticated floods
-//!   cannot starve the 64 authenticated tunnel slots and recover quickly. Established authenticated
-//!   tunnels and response streams have NO idle kill (matching Official `proxy.ts`), while a
-//!   `Condvar` deadline watchdog actively shuts down (`Shutdown::Both`) and aborts expired pre-auth
-//!   heads (after a 1 s margin for writing `408`) and post-EOF sockets (~2 s after remote EOF for
-//!   stalled POST bodies and half-open CONNECT/WS clients).
 
 use std::collections::BTreeMap;
 use std::io::{BufReader, Write};
@@ -57,8 +34,6 @@ const CLIENT_POLL_SLICE: Duration = Duration::from_millis(500);
 const MAX_UNAUTH_CONNS: usize = MAX_TUNNELS;
 const MAX_CONCURRENT_CONNS: usize = MAX_TUNNELS;
 
-/// Binds an exclusive loopback TCP listener on `127.0.0.1:0`. On Windows, sets
-/// `SO_EXCLUSIVEADDRUSE` before `bind` so no same-user process can co-bind/hijack via `SO_REUSEADDR`.
 fn bind_exclusive_loopback() -> std::io::Result<TcpListener> {
     let sock = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP))?;
     #[cfg(windows)]
@@ -67,7 +42,6 @@ fn bind_exclusive_loopback() -> std::io::Result<TcpListener> {
         use windows_sys::Win32::Networking::WinSock::{SO_EXCLUSIVEADDRUSE, SOL_SOCKET, setsockopt};
         let one: i32 = 1;
         #[allow(unsafe_code)]
-        // SAFETY: `sock` is a valid open Winsock socket and `&one` points to 4 readable bytes.
         let rc = unsafe {
             setsockopt(
                 sock.as_raw_socket() as _,
@@ -126,7 +100,6 @@ impl SharedProxy {
     }
 }
 
-/// Running loopback tunnel proxy for one remote-server browser attachment.
 pub struct TunnelProxy {
     pub host: &'static str,
     pub port: u16,
@@ -142,9 +115,6 @@ pub struct TunnelProxy {
 }
 
 impl TunnelProxy {
-    /// Starts an authenticated loopback proxy bound strictly to IP literal `127.0.0.1:0` with
-    /// fresh 384-bit OS-CSPRNG credentials, forwarding all traffic through `server`'s browser
-    /// tunnel RPCs for `(location, session_id, connection_id)`.
     pub fn start(
         server: Server,
         location: LocationRef,
@@ -205,8 +175,6 @@ impl TunnelProxy {
         })
     }
 
-    /// Activates negotiated transport once `attached` arrives: prewarms binary WebSocket `ClientMux`
-    /// when `tunnel.ws.v1` is advertised (unless `OPENCODE_BROWSER_TUNNEL_TRANSPORT=legacy`).
     pub fn activate(
         &self,
         capabilities: &[String],
@@ -222,24 +190,18 @@ impl TunnelProxy {
         );
     }
 
-    /// Issues `experimental.browser/tunnel.grant` for a trusted desktop navigation target when the
-    /// server advertised `tunnel.ws.v1`; no-op in legacy mode.
     pub fn grant_private_target(&self, target: TunnelTarget, extra_ports: Vec<u16>) {
         self.transport.grant_private_target(target, extra_ports);
     }
 
-    /// Immediately evicts and closes all idle pooled HTTP/1.1 connections.
     pub fn reset_pools(&self) {
         self.pool.clear();
     }
 
-    /// Whether a prewarmed binary WebSocket multiplexer currently owns attachment liveness.
     pub fn stream_active(&self) -> bool {
         self.transport.stream_active()
     }
 
-    /// Temporarily suspends or resumes forwarding without closing the listener port (used during
-    /// transient remote reconnect so requests fail closed with `503` without tearing down tabs).
     pub fn set_suspended(&self, suspended: bool) {
         let (clients, aborts) = {
             let mut g = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
@@ -261,8 +223,6 @@ impl TunnelProxy {
         }
     }
 
-    /// Closes the proxy immediately: stops accepting, aborts all in-flight `tunnel.{open,read,write}`
-    /// HTTP calls, shuts down every live client socket, and joins accept and watchdog threads.
     pub fn close(&mut self) {
         self.transport.dispose();
         self.pool.close();
@@ -280,7 +240,6 @@ impl TunnelProxy {
             for stream in clients {
                 stream.shutdown(Shutdown::Both).ok();
             }
-            // Wake blocking `TcpListener::incoming()` so the accept thread exits cleanly.
             let _ = TcpStream::connect_timeout(&self.listener_addr, Duration::from_millis(200));
         }
         if let Some(handle) = self.accept_thread.take() {
@@ -379,8 +338,6 @@ impl ConnGuard {
         if g.auth_clients.len() >= MAX_CONCURRENT_CONNS {
             return Err(AdmitError::AtCapacity);
         }
-        // Established authenticated tunnels and response streams have NO idle kill (matching
-        // Official `proxy.ts`); watchdog only arms again on remote EOF (`arm_post_eof`).
         entry.deadline = None;
         g.auth_clients.insert(self.client_id, entry);
         self.authenticated = true;
@@ -459,8 +416,6 @@ impl ProxyCtx {
             id,
             TrackedClient {
                 stream: cloned,
-                // Give `read_http_head` a 1 s margin after `HEADER_TIMEOUT` to write `408` cleanly
-                // before the watchdog forcibly shuts the socket down.
                 deadline: Some(Instant::now() + HEADER_TIMEOUT + WATCHDOG_HEAD_MARGIN),
                 expired: false,
                 aborts: Vec::new(),

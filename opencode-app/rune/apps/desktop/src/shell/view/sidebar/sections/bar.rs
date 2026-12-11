@@ -1,6 +1,3 @@
-//! The selection bar: while tabs are selected, a small raised bar along the sidebar's foot, as
-//! wide as a tab's pill, counts them (on the tabs' spine) and offers Group (⌘G, a new section of
-//! them) and Clear (Esc), its cross on the tabs' own end column.
 
 use super::*;
 use crate::tabs::sections as sec;
@@ -9,10 +6,8 @@ use opencode_i18n::t;
 const COUNT: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0).features("\"tnum\"");
 const BUTTON: TextStyle = TextStyle::new(12.0, 520.0).lh(16.0);
 const KEYS: TextStyle = TextStyle::new(11.0, 500.0).lh(16.0);
-/// The bar's height; its buttons stand 6 pt in from its edges all round.
 pub(super) const H: f32 = 36.0;
 const BUTTON_H: f32 = 24.0;
-/// The bar rises 8 pt as it fades in with the first pick and sinks as it goes.
 const RISE: f32 = 8.0;
 const IN: Spring = Spring::new(0.24, 0.0);
 const OUT: Spring = Spring::new(0.18, 0.0);
@@ -20,8 +15,6 @@ const OUT: Spring = Spring::new(0.18, 0.0);
 pub(super) fn bar(s: &App, p: &Pal) -> El {
     let n = sec::state(s).selection.len();
     let keys = crate::keymap::Bind::FindNext.keycaps();
-    // The keys as one quiet word, as a menu writes them: a keycap's box inside the button inside
-    // the bar would be three boxes deep.
     let hint = text(keys.concat().to_uppercase()).key("keys").font(KEYS).color(p.text.alpha(0.5)).dir(rune::Direction::Ltr);
     let group = row()
         .key("sections-group")
@@ -77,7 +70,6 @@ pub(super) fn bar(s: &App, p: &Pal) -> El {
         .child(clear)
         .transition(rune::Transition::offset(0.0, RISE).combined(rune::Transition::opacity()).springs(rune::SpringPair::new(IN, OUT)))
         .raise();
-    // Lit from above in dark, where a shadow alone is lost on the sidebar; a plain hairline in light.
     b = if p.dark { b.border_gradient(0.5, Color::WHITE.alpha(0.16), Color::WHITE.alpha(0.06)) } else { b.box_shadow(Pal::ring_in(p.border)) };
     for shadow in p.floating {
         b = b.box_shadow(shadow);

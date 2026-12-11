@@ -1,4 +1,3 @@
-//! Desktop host adapter for `opencode-feature-egg` (`features/egg`).
 
 pub use opencode_feature_egg::*;
 
@@ -10,8 +9,6 @@ pub(crate) static EGG: Slot<Egg> = Slot::new();
 
 impl opencode_feature_egg::EggHost for App {
     fn egg(&self) -> &Egg {
-        // Untracked: egg frames step and draw without the view running; `egg::poll` says when
-        // the view must rebuild.
         self.kernel.slots.untracked(&EGG)
     }
 
@@ -32,7 +29,6 @@ impl opencode_feature_egg::EggHost for App {
     }
 }
 
-/// Kernel feature registration for the new-session Easter egg.
 pub struct EggFeature;
 
 impl Feature<App> for EggFeature {

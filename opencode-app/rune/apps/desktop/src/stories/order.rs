@@ -1,7 +1,3 @@
-//! Canonical storybook list order (`stories::stories`), matching the pre-refactor sequence at
-//! `31a59a9` independently of module-path moves.
-//!
-//! A story not named here goes after these, in `rune_register::collect` module-path order.
 
 pub(crate) const ORDER: &[&str] = &[
     "Composer/Composer",

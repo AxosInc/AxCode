@@ -1,5 +1,3 @@
-//! App (the running app's facts, lifecycle signals, options, CLI, badge, dirs) and System
-//! (the clipboard, the browser, the file manager, OS default path opening, and the clock).
 
 use std::rc::Rc;
 

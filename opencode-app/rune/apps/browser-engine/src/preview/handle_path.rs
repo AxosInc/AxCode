@@ -1,32 +1,3 @@
-//! TOCTOU-proof pre-open component walk + open-handle kernel path verification and workspace root
-//! pinning (`packages/gui-plugins/src/browser/disk/{handle-path,contained-file,preview-scope}.ts`, #63002).
-//!
-//! Every local preview read:
-//! 1. Validates the workspace-relative path against `browser_policy::preview::{preview_path_valid, preview_allowed}`.
-//! 2. Verifies the workspace root directory still matches its pinned `(canonical_path, volume/dev,
-//!    file_index/inode[, creation/birth_time])` before opening.
-//! 3. Walks every intermediate directory component strictly relative to the parent handle WITHOUT
-//!    following symlinks/junctions/mount points:
-//!    - Windows: opens the verified pinned root handle and walks each child segment via
-//!      `NtCreateFile` (`OBJECT_ATTRIBUTES.RootDirectory`) with `FILE_OPEN_REPARSE_POINT`,
-//!      inspecting `GetFileInformationByHandleEx(FileAttributeTagInfo)` to allow ONLY non-redirecting
-//!      Windows Cloud Filter tags (`IO_REPARSE_TAG_CLOUD*` / `IO_REPARSE_TAG_ONEDRIVE`) while
-//!      rejecting every name-surrogate/redirecting/unknown tag (symlinks, junctions, mount points,
-//!      `APPEXECLINK`), eliminating both outbound SMB/NTLMv2 handshakes and full-path check-then-use
-//!      walk races.
-//!    - Unix (macOS/Linux): opens the pinned root directory fd and walks each intermediate segment
-//!      with `openat(..., O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)` (preventing `/dev` opens
-//!      or symlink traversal before touching the leaf).
-//! 4. Opens the leaf file relative to the verified parent directory handle without following a leaf
-//!    symlink/reparse point (`O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC` via `openat` on Unix;
-//!    `NtCreateFile` with `FILE_OPEN_REPARSE_POINT` on Windows, hydrating Cloud Filter placeholders
-//!    only after verifying their `FileAttributeTagInfo` reparse tag and re-verifying post-open).
-//! 5. Resolves the kernel's final path for that exact open handle (`GetFinalPathNameByHandleW` on
-//!    Windows accepting local `\\?\<drive>:\...` only, `fcntl(F_GETPATH)` on macOS,
-//!    `/proc/self/fd/<fd>` on Linux), checks regular disk file (`FILE_TYPE_DISK` / `S_ISREG`),
-//!    compares physically (case-sensitively even on NTFS) against the pinned root, and re-checks
-//!    `preview_path_valid` + `preview_allowed` + root pin AFTER open.
-//! 6. Hands that exact verified `std::fs::File` to the stream handler — never re-opening by path.
 
 use std::fs::File;
 use std::path::Path;
@@ -35,12 +6,7 @@ use browser_policy::preview::{MAX_PREVIEW_FILE_BYTES, preview_allowed, preview_p
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RootPin {
-    /// Physical canonical root path (normalized `/` separators, no trailing `/` except `/`).
     pub canonical_path: String,
-    /// OS-level stable directory identity:
-    /// - Windows: `canonical_path + dwVolumeSerialNumber + nFileIndexHigh/Low + ftCreationTime`
-    /// - macOS:   `canonical_path + st_dev + st_ino + st_birthtime/nsec`
-    /// - Linux:   `canonical_path + st_dev + st_ino` (never mutable `st_ctime`)
     pub identity: String,
 }
 
@@ -50,16 +16,10 @@ pub enum OpenOutcome {
     Missing,
 }
 
-/// Pins a workspace root directory by opening it and capturing its canonical final path + OS
-/// volume/inode identity. Returns `None` if the directory does not exist, is not a safe
-/// workspace root, or cannot be verified by the OS.
 pub fn pin_root(workspace: &str, home: Option<&str>) -> Option<RootPin> {
     if !browser_policy::is_safe_workspace_root(workspace, home) {
         return None;
     }
-    // Resolve local symlinks/junctions via reparse metadata / `openat(O_NOFOLLOW)` BEFORE calling
-    // `os::pin_dir` so an alias targeting UNC (`\\server\share`) or Unix autofs (`/net/...`) is
-    // refused with zero network touch.
     let verified = browser_policy::resolve_local_root(workspace).ok()?;
     let pin = os::pin_dir(Path::new(&verified.path))?;
     if !browser_policy::is_safe_workspace_root(&pin.canonical_path, home) {
@@ -74,8 +34,6 @@ pub fn pin_root(workspace: &str, home: Option<&str>) -> Option<RootPin> {
     Some(pin)
 }
 
-/// Opens `rel_path` under `workspace` (pinned by `pin`) after walking every intermediate
-/// directory without following links, then verifies confinement strictly via the open OS handle.
 pub fn open_verified_file(
     workspace: &str,
     pin: &RootPin,
@@ -121,7 +79,6 @@ pub fn open_verified_file(
     OpenOutcome::Opened { file, verified_rel, size }
 }
 
-/// Exact case-sensitive physical containment check (`contained-file.ts:40-43`).
 fn relative_inside(root: &str, final_path: &str) -> Option<String> {
     let root_norm = root.trim_end_matches('/');
     let prefix = format!("{root_norm}/");
@@ -167,7 +124,6 @@ mod os {
     const FILE_SHARE_ALL: u32 = 0x0000_0007;
     const SYNCHRONIZE: u32 = 0x0010_0000;
     const FILE_TRAVERSE: u32 = 0x0000_0020;
-    /// Standard read access + `SYNCHRONIZE` matching `OpenOptions::read(true)`.
     const FILE_READ_SYNC: u32 = 0x0012_0089;
     const STATUS_OBJECT_NAME_NOT_FOUND: i32 = 0xC000_0034u32 as i32;
     const STATUS_OBJECT_PATH_NOT_FOUND: i32 = 0xC000_003Au32 as i32;
@@ -213,11 +169,6 @@ mod os {
         ) -> i32;
     }
 
-    /// Inspects `FileAttributeTagInfo` whenever `FILE_ATTRIBUTE_REPARSE_POINT` is set.
-    /// Returns `Ok(true)` for an allowed non-redirecting local reparse entry (Cloud Filter,
-    /// legacy OneDrive, WOF compression, or NTFS deduplication), `Ok(false)` for a regular
-    /// non-reparse entry, and `Err(OpenErr::Denied)` for symlinks, junctions, mount points,
-    /// `APPEXECLINK`, or unknown tags.
     fn verify_reparse_tag(handle: HANDLE, attrs: u32) -> Result<bool, OpenErr> {
         if (attrs & FILE_ATTRIBUTE_REPARSE_POINT.0) == 0 {
             return Ok(false);
@@ -237,9 +188,6 @@ mod os {
         Ok(true)
     }
 
-    /// Opens a single child path segment strictly relative to an already-verified parent directory
-    /// handle via `NtCreateFile` (`OBJECT_ATTRIBUTES.RootDirectory`), eliminating the Windows
-    /// intermediate-walk check-then-use race.
     fn nt_open_relative(
         parent: HANDLE,
         segment: &str,
@@ -289,7 +237,6 @@ mod os {
                 _ => OpenErr::Denied,
             });
         }
-        // SAFETY: `handle` is a newly created valid Win32 file/dir handle owned exclusively by us.
         Ok(unsafe { File::from_raw_handle(handle.0) })
     }
 
@@ -301,8 +248,6 @@ mod os {
             return None;
         }
         let raw = String::from_utf16(&buf[..len]).ok()?;
-        // Accept strictly local DOS drive paths (`\\?\C:\...`); refuse `\\?\UNC\`, device
-        // namespaces, and volume GUID paths so previews can never touch SMB/UNC shares.
         let dos = raw.strip_prefix(r"\\?\")?;
         let b = dos.as_bytes();
         if b.len() < 3 || !b[0].is_ascii_alphabetic() || b[1] != b':' || b[2] != b'\\' {
@@ -330,8 +275,6 @@ mod os {
     }
 
     pub fn pin_dir(dir: &Path) -> Option<RootPin> {
-        // Resolve the workspace root once (allowing a workspace opened via a directory alias),
-        // then capture the physical directory's handle identity and final path.
         let file = OpenOptions::new()
             .access_mode(FILE_READ_ATTRIBUTES.0)
             .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0)
@@ -355,8 +298,6 @@ mod os {
         if segments.is_empty() {
             return Err(OpenErr::Denied);
         }
-        // Open pinned root handle (using `\\?\` extended path for >260 char safety) and verify its
-        // identity matches `pin` before walking children.
         let root_win = format!(r"\\?\{}", pin.canonical_path.replace('/', "\\"));
         let mut cur_dir = OpenOptions::new()
             .access_mode(FILE_READ_ATTRIBUTES.0 | FILE_TRAVERSE | SYNCHRONIZE)
@@ -375,9 +316,6 @@ mod os {
             }
         }
 
-        // Parent-handle-relative walk via `NtCreateFile`: each intermediate directory is opened
-        // relative to `cur_dir` with `FILE_OPEN_REPARSE_POINT`, rejecting symlinks/junctions/mount
-        // points while permitting non-redirecting Cloud Filter folders (OneDrive/iCloud/Dropbox/GDrive).
         for &seg in &segments[..segments.len() - 1] {
             let mut next_dir = nt_open_relative(
                 HANDLE(cur_dir.as_raw_handle()),
@@ -395,8 +333,6 @@ mod os {
             }
             let is_cloud_dir = verify_reparse_tag(h, info.dwFileAttributes)?;
             if is_cloud_dir {
-                // Re-open verified Cloud Filter placeholder directory relative to `cur_dir` WITHOUT
-                // `FILE_OPEN_REPARSE_POINT` so `cldflt.sys` can traverse/populate children, then re-verify.
                 drop(next_dir);
                 next_dir = nt_open_relative(
                     HANDLE(cur_dir.as_raw_handle()),
@@ -421,7 +357,6 @@ mod os {
             cur_dir = next_dir;
         }
 
-        // Open the leaf file relative to `cur_dir` with `FILE_OPEN_REPARSE_POINT`.
         let leaf = segments[segments.len() - 1];
         let mut file = nt_open_relative(
             HANDLE(cur_dir.as_raw_handle()),
@@ -443,8 +378,6 @@ mod os {
             return Err(OpenErr::Denied);
         }
         if is_cloud {
-            // Re-open Cloud Filter placeholder relative to the same verified `cur_dir` WITHOUT
-            // `FILE_OPEN_REPARSE_POINT` so `cldflt.sys` hydrates its bytes, then re-verify handle.
             drop(file);
             file = nt_open_relative(
                 HANDLE(cur_dir.as_raw_handle()),
@@ -519,7 +452,6 @@ mod os {
         }
         #[cfg(not(target_os = "macos"))]
         {
-            // Never pin mutable `st_ctime` on Linux (changes on every file creation/rename in root).
             format!("{}:{}:{}", canonical_path, st.st_dev, st.st_ino)
         }
     }
@@ -565,8 +497,6 @@ mod os {
             return Err(OpenErr::Denied);
         }
 
-        // Walk each intermediate directory component strictly via `openat(..., O_NOFOLLOW | O_DIRECTORY)`
-        // so intermediate symlinks (e.g. pointing to `/dev` or outside the workspace) are never followed.
         let mut cur_raw = root_file.as_raw_fd();
         let mut _held: Option<OwnedFd> = None;
         for &seg in &segments[..segments.len() - 1] {
@@ -598,7 +528,6 @@ mod os {
             let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
             return Err(if errno == libc::ENOENT { OpenErr::NotFound } else { OpenErr::Denied });
         }
-        // SAFETY: `leaf_fd` is a newly opened, valid file descriptor owned exclusively by us.
         let file = unsafe { File::from_raw_fd(leaf_fd) };
         let st = fstat_of(file.as_raw_fd()).ok_or(OpenErr::Denied)?;
         if (st.st_mode & libc::S_IFMT) != libc::S_IFREG {

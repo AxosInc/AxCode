@@ -5,9 +5,6 @@ use crate::entries::{Action, Entry, Listed, MATCHES, RECENT, RECENT_SESSIONS, pr
 use crate::search_index::{self, Scope};
 use crate::{SwitcherHost, SwitcherMode, is_automation, title_of};
 
-/// Parses a direct session ID query (raw `ses_...` or `@session:ses_...`) for command-palette
-/// and session-search lookup inputs (`packages/util/src/session-mention.ts::parseSessionID`,
-/// `opencode#67779`).
 pub fn parse_session_id(text: &str) -> Option<&str> {
     let trimmed = text.trim();
     if trimmed.is_empty() {
@@ -22,7 +19,6 @@ pub fn parse_session_id(text: &str) -> Option<&str> {
         }
         return None;
     }
-    // Deliberate safety guard beyond official `parseSessionID`: also reject URI path/query/fragment delimiters.
     if trimmed.len() > 20
         && trimmed.starts_with("ses_")
         && !trimmed.chars().any(|c| c.is_whitespace() || matches!(c, '/' | '?' | '#'))
@@ -32,10 +28,6 @@ pub fn parse_session_id(text: &str) -> Option<&str> {
     None
 }
 
-/// The palette's sessions for `q`: the loaded roots from the shared index
-/// (`search_index`), and the sessions the server found that aren't loaded, in one
-/// order (score, then newest); a session in both shows its newer copy. `listed`: which of them,
-/// archived or not.
 pub(crate) fn session_matches(host: &dyn SwitcherHost, q: &str, group: &'static str, listed: Listed) -> Vec<Entry> {
     let limit = if q.trim().is_empty() { RECENT_SESSIONS.max(RECENT) } else { MATCHES };
     let sw = host.switcher();
@@ -55,8 +47,6 @@ pub(crate) fn session_matches(host: &dyn SwitcherHost, q: &str, group: &'static 
     }
     let needle = q.trim().to_lowercase();
     let exact_id = crate::parse_session_id(q);
-    // Match loaded and host-known sessions by session ID (including exact archived or subagent IDs,
-    // `shell/commands/palette.ts:345,412-416`, `opencode#67779`).
     if !needle.is_empty() {
         for s in sw.loaded.iter().chain(host.sessions().iter()) {
             let exact = exact_id == Some(s.id.as_str());
@@ -69,7 +59,6 @@ pub(crate) fn session_matches(host: &dyn SwitcherHost, q: &str, group: &'static 
             }
         }
     }
-    // The server's finds are few: ranked here, against the same scores.
     let found: Vec<&SessionInfo> = sw
         .loaded
         .iter()
@@ -90,8 +79,6 @@ pub(crate) fn session_matches(host: &dyn SwitcherHost, q: &str, group: &'static 
         hits.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
         hits.truncate(limit);
     }
-    // Then the sessions only their messages match (full text), in its order; each row shows
-    // its line of context.
     for r in &fulltext {
         if !hits.iter().any(|(_, _, s)| s.id == r.session)
             && let Some(s) = search_index::search_session(host, &r.session).or(r.fallback.as_ref())

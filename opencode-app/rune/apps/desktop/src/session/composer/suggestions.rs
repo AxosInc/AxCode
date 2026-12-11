@@ -1,5 +1,3 @@
-//! Desktop host adapter for `opencode-feature-composer-input::suggestions`
-//! (`features/composer-input`).
 
 pub use opencode_feature_composer_input::suggestions::*;
 
@@ -8,7 +6,6 @@ use rune::{KeyEvent, TextEdit, Tx};
 use crate::App;
 use crate::prompt_history::PromptHistory;
 
-/// `App`-specialized history popover wrapper.
 pub mod history {
     use rune::{Cx, El};
     use session_view::palette::Pal;

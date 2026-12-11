@@ -1,5 +1,3 @@
-//! Runtime transitions for an open popup menu: opening (native or drawn), dismissing,
-//! searching, hovering, picking, submenu navigation, and native repost-window polling.
 
 use std::rc::Rc;
 
@@ -10,8 +8,6 @@ use crate::popover;
 use super::menu::{Entry, Look, Menu, key_at, row_key};
 use super::{NATIVE, PopupHost, SURFACE, Search, Shown, SubOpen, focus, native};
 
-/// Moves focus onto the lit row of the menu `level` deep, as Kobalte's items take focus; a
-/// searchable menu keeps it in its field.
 pub(super) fn focus_lit<S: PopupHost + 'static>(s: &S, level: usize, ring: bool, tx: &mut Tx) {
     let Some(shown) = &s.popup().shown else { return };
     if !shown.holds_focus() {
@@ -23,9 +19,7 @@ pub(super) fn focus_lit<S: PopupHost + 'static>(s: &S, level: usize, ring: bool,
     }
 }
 
-/// Settles [`super::Popup`]'s native AppKit repost window once it elapses.
 pub fn poll<S: PopupHost + 'static>(s: &mut S, tx: &mut Tx) {
-    // A submenu kept past the pointer crossing its menu closes, or the row it waited over lights.
     if s.popup().submenu != super::submenu::State::Steady {
         let now = s.clock();
         let effect = super::submenu::step(&mut s.popup_mut().submenu, super::submenu::Event::Tick { now });
@@ -40,8 +34,6 @@ pub fn poll<S: PopupHost + 'static>(s: &mut S, tx: &mut Tx) {
     }
 }
 
-/// Opens `menu` at `anchor`, an element's key or a point in window points. `pick` runs once it
-/// closes, with the picked item's id or `None`.
 pub fn open<S: PopupHost + 'static>(
     s: &mut S,
     menu: Menu,
@@ -74,7 +66,6 @@ pub fn open<S: PopupHost + 'static>(
     open_drawn(s, menu, anchor, tx, pick);
 }
 
-/// [`open`], drawn in the window on every platform.
 pub fn open_drawn<S: PopupHost + 'static>(
     s: &mut S,
     menu: Menu,
@@ -85,8 +76,6 @@ pub fn open_drawn<S: PopupHost + 'static>(
     open_drawn_inner(s, menu, None, anchor.into(), tx, pick);
 }
 
-/// Opens a drawn menu with a live search field focused above its rows: `rows` rebuilds the menu
-/// from the current query text on open and on each keystroke.
 pub fn open_searchable<S: PopupHost + 'static>(
     s: &mut S,
     placeholder: impl Into<String>,
@@ -100,13 +89,6 @@ pub fn open_searchable<S: PopupHost + 'static>(
     open_drawn_inner(s, initial, Some(search), anchor.into(), tx, pick);
 }
 
-/// A drawn menu under a field that edits a value as it's typed rather than filtering its rows,
-/// as Desktop's group menu edits the group's name over its colours (`pinned-area.tsx`'s
-/// `GroupEditor`). `value` fills the field, which takes the keys as the menu opens; `lead`
-/// draws before its text and `changed` runs on every edit. `label` names it. The menu takes focus
-/// as any menu does (a press on the field moves it there); in the field, Up and Down light the
-/// rows, Escape closes, Return stays in it. Choosing a `Item::radio` row runs `radio` with its id
-/// and leaves the menu open, its rows built again (the check moves).
 #[allow(clippy::too_many_arguments)]
 pub fn open_with_field<S: PopupHost + 'static>(
     s: &mut S,
@@ -137,17 +119,12 @@ fn open_drawn_inner<S: PopupHost + 'static>(
 ) {
     close(s, None, focus::Reason::Outside, tx);
     let has_search = search.is_some();
-    // An editing field leaves focus to the menu, as Kobalte's menu takes it when it opens.
     let field_takes_keys = search.as_ref().is_some_and(|x| x.field.is_none());
-    // A menu's max-content width comes from its rows, not the width left on its anchor's
-    // end side. Measure once at open; placement can then shift the whole menu on screen.
     let menu = if menu.width.is_none() && menu.look == Look::Menu && !has_search { menu.hug() } else { menu };
     let origin = match &anchor {
         PopupAnchor::Key(key) => focus::Origin::Trigger(key.clone()),
         PopupAnchor::Point(..) => focus::Origin::Point { focused: tx.focused().filter(|k| !k.starts_with('#')).map(str::to_owned) },
     };
-    // A menu opened while the keyboard drives (Return or Space on its trigger) lights its first
-    // row and hands focus back with the ring.
     let modality = if tx.by_keys() { focus::Modality::Keyboard } else { focus::Modality::Pointer };
     let opened = focus::Opened { modality, origin };
     let selected = menu.selected.as_deref().and_then(|id| menu.entries.iter().position(|e| matches!(e, Entry::Item(i) if i.id == id)));
@@ -156,8 +133,6 @@ fn open_drawn_inner<S: PopupHost + 'static>(
     if let Some(id) = menu.selected.clone() {
         tx.scroll_into_view(row_key(&id));
     }
-    // The search field takes the keys while it's open, as Desktop's does once it opens; any
-    // other menu takes focus itself.
     {
         let popup = s.popup_mut();
         popup.query = TextEdit::new("");
@@ -178,8 +153,6 @@ fn open_drawn_inner<S: PopupHost + 'static>(
     popover::motion::opening(s.knobs(), tx);
 }
 
-/// Attaches a callback invoked whenever a root item of the currently open drawn menu becomes
-/// highlighted by pointer hover or keyboard navigation (e.g. live sound previews in Settings).
 pub fn set_highlight<S: PopupHost + 'static>(s: &mut S, cb: impl Fn(&mut S, &str) + 'static) {
     if let Some(shown) = s.popup_mut().shown.as_mut() {
         shown.highlight = Some(Rc::new(cb));
@@ -193,13 +166,10 @@ pub(super) fn notify_highlight<S: PopupHost + 'static>(s: &mut S, id: &str) {
     }
 }
 
-/// Closes the drawn menu as a press outside it would. Nothing when none is open.
 pub fn dismiss<S: PopupHost + 'static>(s: &mut S, tx: &mut Tx) {
     close(s, None, focus::Reason::Outside, tx);
 }
 
-/// A searchable menu's rows for what's typed now; when they changed, the first one it lists
-/// lights (`list-machine.ts`: each result set opens on its first row).
 pub(super) fn refresh<S: PopupHost + 'static>(s: &mut S) {
     let Some(search) = s.popup().shown.as_ref().and_then(|m| m.search.clone()) else { return };
     let query = s.popup().query.text.clone();
@@ -215,8 +185,6 @@ pub(super) fn refresh<S: PopupHost + 'static>(s: &mut S) {
     }
 }
 
-/// The search field's text changed: its rows for the new query, the first lit
-/// (`search-list.tsx:261-265`).
 pub(super) fn query_changed<S: PopupHost + 'static>(s: &mut S) {
     refresh(s);
     if s.popup().shown.is_some()
@@ -226,17 +194,13 @@ pub(super) fn query_changed<S: PopupHost + 'static>(s: &mut S) {
     }
 }
 
-/// Closes the drawn menu, answering `picked`, for `reason`; focus goes where the menu machine
-/// says ([`focus`]). Nothing when none is open.
 pub(super) fn close<S: PopupHost + 'static>(s: &mut S, picked: Option<&str>, reason: focus::Reason, tx: &mut Tx) {
-    // Called with nothing shown too (every key): the popup is written only when one closes.
     if s.popup().shown.is_none() {
         return;
     }
     let Some(shown) = s.popup_mut().shown.take() else { return };
     s.popup_mut().submenu = super::submenu::State::Steady;
     s.popup_mut().query.focused = false;
-    // A menu that never took focus leaves it where it is, but the keys still hand it to the trigger.
     let trigger = matches!(shown.opened.origin, focus::Origin::Trigger(_));
     let effect = match (shown.holds_focus(), reason, trigger) {
         (true, ..) | (false, focus::Reason::Keys, true) => focus::closing(shown.opened, reason, tx.by_keys()),
@@ -244,10 +208,6 @@ pub(super) fn close<S: PopupHost + 'static>(s: &mut S, picked: Option<&str>, rea
     };
     popover::motion::closing(s.knobs(), tx);
     (shown.pick)(s, picked, tx);
-    // A pick that opened another menu has focus where that put it, as Kobalte's restore finds
-    // focus outside the menu and leaves it (menu.tsx:349-352); a field it focused through its
-    // model wins over this anyway. A dialog it opened keeps focus too, and hands it back as a
-    // web dialog opened from a menu item does (`Tx::return_focus`).
     if s.popup().shown.is_some() {
         return;
     }
@@ -258,16 +218,13 @@ pub(super) fn close<S: PopupHost + 'static>(s: &mut S, picked: Option<&str>, rea
     }
 }
 
-/// Picks row `n`, if it's offered.
 pub(super) fn choose<S: PopupHost + 'static>(s: &mut S, n: usize, tx: &mut Tx) {
     refresh(s);
     let Some(item) = s.popup().shown.as_ref().and_then(|m| m.menu.item_at(n)).filter(|i| i.enabled).cloned() else { return };
-    // A radio row under an editing field sets its value and leaves the menu open (`Menu.RadioItem`).
     let radio = s.popup().shown.as_ref().and_then(|m| m.search.as_ref()?.field.as_ref()).filter(|_| item.radio).map(|f| Rc::clone(&f.radio));
     if let Some(radio) = radio {
         let lit = s.popup().shown.as_ref().and_then(|m| m.active);
         radio(s, &item.id, tx);
-        // Its rows change (the check moves); the lit row stays as the pointer or keys left it.
         refresh(s);
         if let Some(shown) = s.popup_mut().shown.as_mut() {
             shown.active = lit;
@@ -277,12 +234,10 @@ pub(super) fn choose<S: PopupHost + 'static>(s: &mut S, n: usize, tx: &mut Tx) {
     close(s, Some(&item.id), focus::Reason::Picked, tx);
 }
 
-/// Picks row `m` of the first open submenu, if it's offered.
 pub(super) fn choose_sub<S: PopupHost + 'static>(s: &mut S, m: usize, tx: &mut Tx) {
     choose_at(s, 1, m, tx);
 }
 
-/// Picks row `m` of the menu `level` deep, if it's offered.
 pub(super) fn choose_at<S: PopupHost + 'static>(s: &mut S, level: usize, m: usize, tx: &mut Tx) {
     if level == 0 {
         return choose(s, m, tx);
@@ -292,12 +247,10 @@ pub(super) fn choose_at<S: PopupHost + 'static>(s: &mut S, level: usize, m: usiz
     close(s, Some(&id), focus::Reason::Picked, tx);
 }
 
-/// Opens the root's row `n`'s submenu, lighting its first row when the keys opened it.
 pub(super) fn open_sub<S: PopupHost + 'static>(s: &mut S, n: usize, keys: bool, tx: &mut Tx) {
     open_sub_at(s, 0, n, keys, tx);
 }
 
-/// Opens row `n`'s submenu of the menu `level` deep, closing any open from its other rows.
 pub(super) fn open_sub_at<S: PopupHost + 'static>(s: &mut S, level: usize, n: usize, keys: bool, tx: &mut Tx) {
     if s.popup().shown.is_none() {
         return;
@@ -321,9 +274,6 @@ pub(super) fn open_sub_at<S: PopupHost + 'static>(s: &mut S, level: usize, n: us
     }
 }
 
-/// Chooses the offered item drawn under window point `at` (a press that dragged from its menu
-/// button and let go here, as Kobalte's items select on a release from any press origin).
-/// False when no item is there.
 pub(super) fn pick_at<S: PopupHost + 'static>(s: &mut S, at: [f32; 2], tx: &mut Tx) -> bool {
     if s.popup().shown.is_none() {
         return false;
@@ -335,35 +285,26 @@ pub(super) fn pick_at<S: PopupHost + 'static>(s: &mut S, at: [f32; 2], tx: &mut 
     true
 }
 
-/// The pointer over the root's row `n`: it lights, and opens its submenu or closes the open one.
 pub(super) fn hover<S: PopupHost + 'static>(s: &mut S, n: usize, tx: &mut Tx) {
     refresh(s);
     hover_at(s, 0, n, tx);
 }
 
-/// The pointer over row `n` of the menu `level` deep, which takes focus without a ring, as a
-/// Kobalte item does on hover.
 pub(super) fn hover_focus<S: PopupHost + 'static>(s: &mut S, level: usize, n: usize, tx: &mut Tx) {
     if level == 0 { hover(s, n, tx) } else { hover_at(s, level, n, tx) }
     focus_lit(s, level, false, tx);
 }
 
-/// The pointer over row `m` of the first open submenu.
 pub(super) fn hover_sub<S: PopupHost + 'static>(s: &mut S, m: usize, tx: &mut Tx) {
     hover_at(s, 1, m, tx);
 }
 
-/// The pointer over row `n` of the menu `level` deep. Back on the open submenu's row or inside
-/// the submenu, nothing waits any more. Over another row while a submenu is open, the
-/// [`submenu`](super::submenu) machine decides whether the row lights yet (the pointer may be on
-/// its way into the submenu) and keeps the submenu a moment after it does.
 fn hover_at<S: PopupHost + 'static>(s: &mut S, level: usize, n: usize, tx: &mut Tx) {
     let Some(shown) = s.popup().shown.as_ref() else { return };
     if level > shown.subs.len() {
         return;
     }
     let open = shown.subs.get(level).map(|o| o.at);
-    // The pointer only just left the submenu's row when that row is still the lit one.
     let left = open.filter(|&o| o != n && shown.active_at(level) == Some(o)).map(|_| s.popup().pointer.get()[0]);
     match open {
         Some(o) if o != n => {
@@ -381,8 +322,6 @@ fn hover_at<S: PopupHost + 'static>(s: &mut S, level: usize, n: usize, tx: &mut 
     }
 }
 
-/// Row `n` of the menu `level` deep lights, opening its submenu in place of the open one; a row
-/// without one leaves the open submenu to the machine's delay.
 fn light<S: PopupHost + 'static>(s: &mut S, level: usize, n: usize) {
     let (opens, highlight_id) = {
         let Some(shown) = s.popup_mut().shown.as_mut() else { return };
@@ -428,10 +367,6 @@ fn apply<S: PopupHost + 'static>(s: &mut S, effect: super::submenu::Effect, tx: 
     }
 }
 
-/// The pointer moved over the drawn menu, to `at` in window points. Only a pointer on its way into
-/// a submenu acts on it; otherwise nothing redraws.
-/// The pointer left a menu under an editing field: the row it lit goes dark, as a Kobalte item's
-/// `onPointerLeave` does. A submenu open from it keeps its row.
 pub(super) fn left<S: PopupHost + 'static>(s: &mut S, tx: &mut Tx) {
     if let Some(shown) = s.popup_mut().shown.as_mut().filter(|m| m.subs.is_empty() && m.active.is_some()) {
         tx.instant();

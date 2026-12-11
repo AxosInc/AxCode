@@ -1,7 +1,3 @@
-//! A provider's steps in the connect dialog (`ProviderSteps` in `providers/connect/dialog.tsx`):
-//! the methods, a method's form, the API key and code entries, the browser and command waits,
-//! failures, the accounts list, Claude Agent's setup, the Console's sign-in and the models to
-//! start with.
 
 mod accounts;
 mod auth;
@@ -24,13 +20,10 @@ use crate::machine::{self as conn, Event as Input, Screen, State as Conn};
 use crate::ui::{self, BODY, BODY_MED};
 use crate::ConnectHost;
 
-/// Console device code digit (`console.tsx:34`, `#63829`): `font-mono text-[28px] font-[530]`.
 const CODE_DIGIT: TextStyle = TextStyle::new(28.0, 530.0).mono().lh(32.0);
-/// `ConsoleStart` heading (`providers/connect/dialog.tsx:1000`, `opencode#66850`): `text-[15px] font-[530] leading-5 tracking-[-0.13px]`.
 const START_TITLE: TextStyle = TextStyle::new(15.0, 530.0).lh(20.0).tracking(-0.13);
 pub(super) const CONSOLE_URL: &str = "https://opencode.ai/console";
 
-/// Which step the inputs belong to: a new one starts them empty.
 pub fn inputs_id(d: &Dialog) -> String {
     let Some(p) = &d.provider else { return "picker".into() };
     let step = match &p.step {
@@ -45,7 +38,6 @@ pub fn inputs_id(d: &Dialog) -> String {
     format!("{}:{}:{step}", d.session, p.id)
 }
 
-/// A text step's prefilled answer.
 pub fn field_default(d: &Dialog) -> String {
     match d.provider.as_ref().and_then(|p| p.step.connect()) {
         Some(Conn::Form(_, f)) => match &f.step.kind {
@@ -57,7 +49,6 @@ pub fn field_default(d: &Dialog) -> String {
     }
 }
 
-/// The providers a connection to `id` brings and their models, in the server's order.
 pub fn connection_groups(host: &dyn ConnectHost, id: &str) -> Vec<(ProviderInfo, Vec<Model>)> {
     let models = crate::connection_models(host, id);
     let mut infos: Vec<ProviderInfo> = catalog::provider_infos(host, crate::connect_dir(host))
@@ -134,9 +125,6 @@ pub fn body<H: ConnectHost + 'static>(s: &H, p: &Pal, frame: Frame) -> El {
         Body::Screen(Screen::Browser) => auth::browser(s, p),
         Body::Picker => col(),
     };
-    // Every step fits its content and scrolls in it past the dialog's height
-    // (`provider-connect-content`: `flex min-h-0 flex-1 flex-col overflow-y-auto`, `dialog.tsx`),
-    // with a plain `overflow-y-auto` box's bar and `pb-2` for non-methods provider steps.
     let body = col().w_full().child(content.w_full());
     let pad = if console && frame != Frame::Accounts {
         16.0
@@ -165,8 +153,6 @@ fn methods<H: ConnectHost + 'static>(s: &H, p: &Pal) -> El {
     let rows = list.into_iter().enumerate().map(|(at, m)| {
         let title = m.title();
         let glyph = method_icon(m.kind);
-        // `MethodSelection` (`dialog.tsx:844-859`, `#63829`): 32 pt row, method icon, bold label,
-        // trailing chevron revealed on hover/focus, inset focus ring.
         row()
             .key(format!("connect-method-{at}"))
             .role("button")
@@ -189,7 +175,6 @@ fn methods<H: ConnectHost + 'static>(s: &H, p: &Pal) -> El {
     col().key("connect-methods").child(step_text(p, description).px(8.0).pb(12.0)).children(rows)
 }
 
-/// `ErrorRow` (`dialog.tsx:903-916`, `#63829`): ban sign, error message, right-aligned retry.
 fn failed<H: ConnectHost + 'static>(s: &H, p: &Pal, console: bool) -> El {
     let error = match current(s) {
         Conn::Failed(_, e, _) => e.clone(),
@@ -222,8 +207,6 @@ fn build_failed_layout(p: &Pal, console: bool, error: String, retry: El) -> El {
         .child(ui::step_actions().child(retry))
 }
 
-/// OpenCode's first screen (`ConsoleStart` in `packages/app/src/providers/connect/dialog.tsx:996-1022`,
-/// `opencode#66850`): account sign-in first, with API key as a muted ghost fallback below.
 #[allow(deprecated)]
 fn console_start<H: ConnectHost + 'static>(p: &Pal, sign_in: usize, api_key: Option<usize>) -> El {
     let sign_in_btn = ui::button(opencode_i18n::t!("provider.connect.console.start.signIn"), ButtonVariant::Contrast)
@@ -253,7 +236,6 @@ fn console_start<H: ConnectHost + 'static>(p: &Pal, sign_in: usize, api_key: Opt
         .child(col().w_full().items_center().gap(8.0).child(sign_in_btn).children(api_key_btn))
 }
 
-/// The Console's device sign-in (`console.tsx`, `opencode#66850`).
 fn console_sign_in<H: ConnectHost + 'static>(s: &H, p: &Pal, copied: Option<bool>) -> El {
     let c = current(s);
     let failed = matches!(c, Conn::Waiting(_, conn::Signin::Browser { failed: true, .. }));

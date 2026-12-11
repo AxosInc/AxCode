@@ -1,8 +1,3 @@
-//! The connection in a browser. Requests are `fetch`es (through `ureq_web`) on `rune::task` fibers
-//! with synchronous `XMLHttpRequest` fallback outside task work. The event stream is a streamed
-//! `fetch`, read asynchronously, so a quiet stream costs the page nothing. A page may call a
-//! server only when the server's CORS rules allow its origin (a local page on `http://localhost:*`
-//! or `http://127.0.0.1:*` always).
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -21,18 +16,13 @@ use super::worker::{CONNECT_TIMEOUT, Handshake, StreamEffect, StreamEvent, Strea
 use super::{Incoming, Server};
 use crate::wire_error::{WireError, WireKind};
 
-/// Official `resumeThreshold = 20_000` (`packages/client/src/solid/connection.ts:36-38,219-240`):
-/// returning to the foreground after at least 20 s without stream activity forces a resync.
 const RESUME_IDLE_MS: u64 = 20_000;
 
 impl Server {
-    /// A browser can't open a socket to ask; the first request says.
     pub fn reachable(&self) -> bool {
         true
     }
 
-    /// Starts GETs of `paths` now, all at once, for this server's `get`s from task work to take
-    /// up (`ureq_web::start_get`): a page's reads otherwise go one after another.
     pub fn start_gets(&self, paths: &[&str]) {
         let auth = self.auth.as_deref().map(|a| ("Authorization", a));
         for path in paths {
@@ -40,15 +30,12 @@ impl Server {
         }
     }
 
-    /// Whether every GET of `paths` was started and its answer is in, so `get`s of them return
-    /// at once, outside task work too (`ureq_web::started_in`).
     pub fn gets_in(&self, paths: &[&str]) -> bool {
         let auth = self.auth.as_deref().map(|a| ("Authorization", a));
         let urls: Vec<String> = paths.iter().map(|path| format!("{}{path}", self.base)).collect();
         ureq_web::started_in(&urls, auth.as_slice())
     }
 
-    /// Drops what [`Server::start_gets`] began that no `get` took up.
     pub fn forget_gets(&self) {
         ureq_web::forget_started();
     }
@@ -60,14 +47,9 @@ pub(super) fn wake_reconnects() {
     RETRY.fetch_add(1, Ordering::Relaxed);
 }
 
-/// Browser page lifecycle state for one event stream (`packages/client/src/solid/connection.ts:219-240`).
 enum PageState {
-    /// Tab is visible; `last_activity` is the last wire activity (or stream open/resume).
     Foreground { last_activity: Instant },
-    /// Tab is hidden (`visibilitychange`); `last_activity` is the last wire activity.
     Background { last_activity: Instant },
-    /// Page entered `pagehide` (bfcache or unload); stream is suspended until `pageshow`.
-    /// `wake`, when present, resolves the parked [`wait_until_resumed`] future.
     Suspended { wake: Option<js_sys::Function> },
 }
 
@@ -82,12 +64,8 @@ enum PageEvent {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PageEffect {
     None,
-    /// Wake any sleeping retry without disturbing an active stream.
     Wake,
-    /// Abort any active stream (connecting or connected) and stay parked until `pageshow`.
     Suspend,
-    /// Abort an already-connected stream (leaving an in-flight handshake alone, matching
-    /// official `resync()` in `packages/client/src/solid/connection.ts`) and wake retries.
     Resync,
 }
 
@@ -157,11 +135,8 @@ fn page_step(state: &mut PageState, event: PageEvent) -> (PageEffect, Option<js_
     }
 }
 
-/// Phase of the current `/api/event` attempt registered with [`PageControl`].
 enum ActiveStream {
-    /// Opening HTTP connection / awaiting `server.connected` handshake.
     Connecting { token: u64, abort: web_sys::AbortController },
-    /// `server.connected` received; stream is live.
     Connected { token: u64, abort: web_sys::AbortController },
 }
 
@@ -183,7 +158,6 @@ struct PageControl {
     state: PageState,
     active: Option<ActiveStream>,
     next_token: u64,
-    /// Bumped on `Wake`, `Suspend`, or `Resync` to interrupt retry sleeps immediately.
     revision: u64,
 }
 
@@ -234,8 +208,6 @@ fn page_revision(control: &Rc<RefCell<PageControl>>) -> u64 {
     control.borrow().revision
 }
 
-/// Registers `pagehide`, `pageshow`, `online`, and `visibilitychange` listeners and removes them
-/// automatically when the event-stream task exits (`packages/client/src/solid/connection.ts:219-240`).
 struct PageListeners {
     window: web_sys::Window,
     document: Option<web_sys::Document>,
@@ -291,7 +263,6 @@ impl Drop for PageListeners {
     }
 }
 
-/// Ensures `reader.cancel()` (if acquired) and `abort.abort()` run on every exit path of `events`.
 struct StreamGuard {
     abort: web_sys::AbortController,
     reader: Option<web_sys::ReadableStreamDefaultReader>,
@@ -361,8 +332,6 @@ async fn wait_until_resumed(control: &Rc<RefCell<PageControl>>) {
     JsFuture::from(promise).await.ok();
 }
 
-/// The event stream, reopened with backoff after each drop, until `inbox` closes: a task on the
-/// page's event loop that waits on the network, never on the main thread.
 pub(super) fn read_events(server: &Server, idle: Duration, inbox_tx: &Sender<Incoming>, wake: &Waker) {
     let (server, inbox_tx, wake) = (server.clone(), inbox_tx.clone(), wake.clone());
     wasm_bindgen_futures::spawn_local(async move {
@@ -403,8 +372,6 @@ pub(super) fn read_events(server: &Server, idle: Duration, inbox_tx: &Sender<Inc
                                 if is_suspended(&control) {
                                     wait_until_resumed(&control).await;
                                 } else {
-                                    // Official `reconnectDelay = 1_000`, interruptible by
-                                    // `wake_reconnects` or page lifecycle resync.
                                     let until = Instant::now() + Duration::from_millis(delay_ms);
                                     while Instant::now() < until
                                         && RETRY.load(Ordering::Relaxed) == generation
@@ -428,9 +395,6 @@ pub(super) fn read_events(server: &Server, idle: Duration, inbox_tx: &Sender<Inc
     });
 }
 
-/// One open of `/api/event`: `Ok` when the inbox closed, else why the stream ended.
-/// Enforces the 2 s `CONNECT_TIMEOUT` deadline from request start until `server.connected` arrives
-/// (`packages/client/src/solid/connection.ts:32,81-109`).
 async fn events(
     server: &Server,
     idle: Duration,
@@ -558,8 +522,6 @@ impl Drop for ClearTimeout {
     }
 }
 
-/// `promise`, or a timeout (aborting the request) after `idle` without an answer: `Ok(TimedOut)`;
-/// `Err` is what the browser said when the promise failed, for the caller to type.
 async fn with_idle(promise: js_sys::Promise, idle: Duration, abort: &web_sys::AbortController) -> Result<JsValue, Result<WireKind, String>> {
     let mut handle = None;
     let ms = idle.as_millis().min(i32::MAX as u128) as i32;

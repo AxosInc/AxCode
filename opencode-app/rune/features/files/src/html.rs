@@ -1,10 +1,3 @@
-//! A static, inert HTML preview — not a browser tab. Only decoded text runs and bounded
-//! layout structures reach Rune. The document has no script execution, network, filesystem,
-//! CSS cascade or app bridge: stylesheets, scripts, embedded media and form controls are
-//! skipped so agent-generated HTML reports remain readable inline even when the browser pane
-//! is unavailable. Find consumes the exact painted runs in reading order (including table
-//! cells). The web build compiles this crate too, so its parser (`scraper`) is a dependency
-//! of `features/files`.
 
 mod parse;
 mod style;

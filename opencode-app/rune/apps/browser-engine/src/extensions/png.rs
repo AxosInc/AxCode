@@ -1,5 +1,3 @@
-//! Minimal pure-Rust uncompressed RGBA -> PNG data URL encoder for `chrome.action.setIcon({ imageData })`.
-//! Bounded to Chrome's toolbar icon limits (1..=128 px per side, exact `width * height * 4` bytes).
 
 #![forbid(unsafe_code)]
 
@@ -16,7 +14,6 @@ pub fn rgba_to_png_data_url(width: u32, height: u32, rgba: &[u8]) -> Option<Stri
         return None;
     }
 
-    // Raw PNG scanlines: filter byte (0 = None) + width*4 RGBA bytes per row.
     let stride = (width as usize) * 4;
     let raw_len = (height as usize) * (1 + stride);
     let mut raw = Vec::with_capacity(raw_len);
@@ -25,7 +22,6 @@ pub fn rgba_to_png_data_url(width: u32, height: u32, rgba: &[u8]) -> Option<Stri
         raw.extend_from_slice(&rgba[y * stride..(y + 1) * stride]);
     }
 
-    // Wrap raw scanlines in a valid zlib stream using uncompressed DEFLATE stored blocks.
     let mut zlib = Vec::with_capacity(raw.len() + 32);
     zlib.push(0x78);
     zlib.push(0x01);
@@ -47,8 +43,8 @@ pub fn rgba_to_png_data_url(width: u32, height: u32, rgba: &[u8]) -> Option<Stri
     let mut ihdr = [0u8; 13];
     ihdr[0..4].copy_from_slice(&width.to_be_bytes());
     ihdr[4..8].copy_from_slice(&height.to_be_bytes());
-    ihdr[8] = 8; // bit depth
-    ihdr[9] = 6; // RGBA
+    ihdr[8] = 8;
+    ihdr[9] = 6;
     write_chunk(&mut png, b"IHDR", &ihdr);
     write_chunk(&mut png, b"IDAT", &zlib);
     write_chunk(&mut png, b"IEND", &[]);

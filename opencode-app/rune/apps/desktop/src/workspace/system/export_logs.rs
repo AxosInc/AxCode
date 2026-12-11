@@ -1,8 +1,3 @@
-//! Export Logs, as Desktop's `writeDebugArchive` (`desktop/src/main/native/logging.ts`): a zip
-//! in the Downloads folder named `opencode-debug-<UTC stamp>.zip`, holding `manifest.json`,
-//! the last day's files from this app's logs (`desktop/`) and the local server's
-//! (`server-1/`), each cut to its last 50 MB, then shown selected in the file manager with
-//! toast feedback.
 
 #[cfg(target_arch = "wasm32")]
 mod web {
@@ -41,12 +36,9 @@ mod native {
     use crate::App;
     use crate::status_toast;
 
-    /// Files older than this stay out (`EXPORT_WINDOW`).
     const WINDOW_MS: i64 = 24 * 60 * 60 * 1000;
-    /// A larger file exports its tail (`MAX_EXPORT_FILE_SIZE`): server logs grow without rotation.
     const MAX_FILE: u64 = 50 * 1024 * 1024;
 
-    /// Per-window export-logs state machine slot.
     pub(crate) static EXPORT_LOGS: Slot<ExportLogs> = Slot::new();
 
     #[derive(Default)]
@@ -129,8 +121,6 @@ mod native {
     }
 
     impl App {
-        /// Writes the debug log archive off the app's thread, reveals it in the file manager,
-        /// and surfaces progress and completion (or any error) via status toasts.
         pub(crate) fn export_logs(&mut self) {
             let effect = step(self.kernel.slots.get_mut(&EXPORT_LOGS), Event::Request);
             match effect {
@@ -189,7 +179,6 @@ mod native {
         }
     }
 
-    /// Polls an in-flight log export; does zero work while idle.
     pub(crate) fn poll(s: &mut App) -> bool {
         let event = {
             let slot = s.kernel.slots.untracked(&EXPORT_LOGS);
@@ -247,7 +236,6 @@ mod native {
         }
     }
 
-    /// The local server's log folder (`serverLogRoots`): `~/.local/share/opencode/log`.
     fn server_log_roots() -> Vec<PathBuf> {
         let home = crate::dirs::home();
         if home.is_empty() {
@@ -276,7 +264,6 @@ mod native {
             return Err(e);
         }
         if let Err(e) = std::fs::rename(&temp, &output) {
-            // If another export claimed `output` in the same instant, try one fresh suffix.
             let fallback = unique_output(downloads, &stamp_str);
             if fallback != output && std::fs::rename(&temp, &fallback).is_ok() {
                 return Ok(fallback);
@@ -318,7 +305,6 @@ mod native {
         let mut zip = Zip::new(File::create(dest)?, dos_time(now));
         let mut truncated: Vec<&str> = Vec::new();
         let mut skipped: Vec<Value> = Vec::new();
-        // Reserve one slot for `manifest.json` so `Zip::count` (u16) never overflows.
         let max_files = usize::from(u16::MAX) - 1;
         for f in files.iter().take(max_files) {
             match read_tail(&f.path) {
@@ -351,7 +337,6 @@ mod native {
         zip.finish()
     }
 
-    /// Reads up to the last `MAX_FILE` bytes of `path`, returning `(bytes, truncated)`.
     fn read_tail(path: &Path) -> std::io::Result<(Vec<u8>, bool)> {
         let mut file = File::open(path)?;
         let len = file.metadata()?.len();
@@ -369,10 +354,6 @@ mod native {
         path: PathBuf,
     }
 
-    /// Every regular file under `dir` changed in the last day, named `<prefix>/<path in dir>`.
-    /// Skips symlinks, heap snapshots, and lock sentinels (on Windows `rune-perf` holds an
-    /// exclusive mandatory `LockFileEx` lock on `perf/.perf.lock`, which fails reads with
-    /// `ERROR_LOCK_VIOLATION`).
     fn collect(dir: &Path, prefix: &str, now: i64, out: &mut Vec<Entry>) {
         let Ok(entries) = std::fs::read_dir(dir) else { return };
         for e in entries.flatten() {
@@ -408,13 +389,11 @@ mod native {
         file_name.ends_with(".heapsnapshot") || file_name.ends_with(".lock")
     }
 
-    /// `20261108T031502`: the UTC time without separators (`stamp()`).
     fn stamp(now: i64) -> String {
         let iso = crate::motion_log::iso(now as f64);
         iso[..19].replace(['-', ':'], "")
     }
 
-    /// The UTC time `now` as a zip entry's DOS time and date.
     fn dos_time(now: i64) -> [u16; 2] {
         let iso = crate::motion_log::iso(now as f64);
         let n = |r: std::ops::Range<usize>| iso.get(r).and_then(|s| s.parse::<u16>().ok()).unwrap_or(0);
@@ -422,7 +401,6 @@ mod native {
         [h << 11 | mi << 5 | (s / 2), (y - 1980) << 9 | mo << 5 | d]
     }
 
-    /// Node's `process.platform` and `process.arch` names, as Desktop's manifest has them.
     fn platform() -> &'static str {
         match std::env::consts::OS {
             "windows" => "win32",
@@ -439,7 +417,6 @@ mod native {
         }
     }
 
-    /// Shows `file` selected in the system's file manager (`shell.showItemInFolder`).
     fn reveal(file: &Path) {
         let path_str = file.to_string_lossy();
         if harness_log::record("reveal", &[("path", &path_str)]) {
@@ -455,7 +432,6 @@ mod native {
         }
     }
 
-    /// Fallback reveal when `harness_log::reveal` declines a redirected/junction Downloads path.
     fn reveal_fallback(file: &Path) {
         #[cfg(target_os = "windows")]
         let spawned = {
@@ -465,8 +441,6 @@ mod native {
                 eprintln!("export logs: reveal fallback refused unsafe path");
                 return;
             }
-            // Explorer requires `/select,"<path>"` (quotes after the comma); `Command::arg` would
-            // quote the entire token as `"/select,<path>"` and fail whenever `<path>` has spaces.
             std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{s}\"")).spawn()
         };
         #[cfg(target_os = "macos")]
@@ -478,11 +452,8 @@ mod native {
         }
     }
 
-    /// A zip writer for deflated entries (PKZIP 2.0, no data descriptors, so every unzipper and
-    /// macOS Archive Utility read it).
     struct Zip<W: Write> {
         out: W,
-        /// Every entry's DOS time and date.
         time: [u16; 2],
         at: u64,
         central: Vec<u8>,
@@ -505,7 +476,6 @@ mod native {
                 u32::try_from(data.len()).unwrap_or(u32::MAX),
             ];
             let time = self.time;
-            // Version 20, UTF-8 names (bit 11), deflate.
             let common = |h: &mut Vec<u8>| {
                 h.extend(20u16.to_le_bytes());
                 h.extend((1u16 << 11).to_le_bytes());
@@ -528,7 +498,6 @@ mod native {
             c.extend(0x0201_4b50u32.to_le_bytes());
             c.extend(20u16.to_le_bytes());
             common(c);
-            // Comment length, disk, internal and external attributes.
             c.extend([0u8; 10]);
             c.extend(offset.to_le_bytes());
             c.extend(name);

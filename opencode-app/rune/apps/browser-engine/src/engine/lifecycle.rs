@@ -1,12 +1,3 @@
-//! Explicit per-tab visibility, frame-throttling, Tier 2 CDP Freeze, and Tier 3 Hibernate state
-//! machine for `EngineManager`.
-//!
-//! Centralizes `was_hidden`, windowless FPS throttling (1 FPS hidden vs display-matched
-//! `pane_fps()` awake), late-frame blocking (`ManagedTab::awake`), keyboard focus restore,
-//! Windows D3D11 / Linux dmabuf GPU frame ring release, Chromium Page Lifecycle freeze/unfreeze
-//! (`Page.setWebLifecycleState`), and Tier 3 renderer
-//! teardown (`HibernateTab`) while preserving completed downloads, staged uploads, and extension
-//! discarded tab state.
 
 use std::sync::atomic::Ordering;
 
@@ -16,8 +7,6 @@ use serde_json::json;
 use super::{EngineManager, ManagedTab};
 use crate::wire::EngineMsg;
 
-/// Whether the connected host drives visibility explicitly (`SetVisibleTabs` / `SetTabUnthrottled`)
-/// or uses legacy single-active `FocusTab` semantics.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum LifecycleMode {
     #[default]
@@ -25,7 +14,6 @@ pub(crate) enum LifecycleMode {
     Explicit,
 }
 
-/// Explicit per-tab rendering mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TabRenderMode {
     Hidden { frozen: bool },
@@ -99,8 +87,6 @@ fn step_render_mode(state: &mut TabRenderMode, event: RenderModeEvent) -> Render
     }
 }
 
-/// Applies `effect` to `t` and returns `Some(frozen)` when `ExtensionHost` should be notified
-/// of a frozen-state transition.
 fn apply_render_effect(
     next_cdp_id: &std::sync::atomic::AtomicI32,
     id: u64,
@@ -176,8 +162,6 @@ fn apply_render_effect(
             None
         }
         RenderModeEffect::Sleep => {
-            // Gate render handler first so late in-flight Viz frames cannot reallocate GPU
-            // slots or repopulate the desktop surface after release.
             t.awake.store(false, Ordering::Release);
             crate::input_fps::clear(id);
             t.host.set_focus(0);
@@ -200,7 +184,6 @@ impl EngineManager {
     pub(super) fn on_hello_lifecycle(&mut self, tab_lifecycle: bool) {
         self.lifecycle_mode = if tab_lifecycle { LifecycleMode::Explicit } else { LifecycleMode::Legacy };
         self.unthrottled_tabs.clear();
-        // Reset any previously frozen tabs so engine and newly connected host start in sync.
         let frozen_ids: Vec<u64> = self
             .tabs
             .iter()
@@ -230,7 +213,6 @@ impl EngineManager {
         crate::input_fps::clear(tab_id);
     }
 
-    /// Ensures `tab_id` is unfrozen before executing hidden navigation, reload, or CDP work.
     pub(super) fn ensure_tab_unfrozen(&mut self, tab_id: u64) {
         if self
             .tabs
@@ -241,7 +223,6 @@ impl EngineManager {
         }
     }
 
-    /// Whether any managed tab is currently awake (used on macOS to relax the idle run-loop pump).
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn has_awake_tabs(&self) -> bool {
         self.tabs.values().any(|t| t.render_mode.is_awake())
@@ -278,8 +259,6 @@ impl EngineManager {
         }
     }
 
-    /// Tier 3 hibernation: tears down `tab_id`'s CEF browser and renderer process while keeping
-    /// completed agent downloads on disk, staged uploads, and `ExtensionHost` discarded tab state.
     pub(super) fn handle_hibernate_tab(&mut self, tab_id: u64) {
         let Some(tab) = self.tabs.remove(&tab_id) else {
             return;
@@ -288,7 +267,6 @@ impl EngineManager {
         if self.prompt_shared.release_trace(tab_id) {
             self.send_internal_cdp(&tab.host, "Tracing.end", json!({}));
         }
-        // Gate render handler and stop in-progress downloads/save dialogs without deleting completed files.
         tab.awake.store(false, Ordering::Release);
         tab.download_alive.store(false, Ordering::Release);
         self.downloads.cancel_pending_saves_for_tab(tab_id);
@@ -361,8 +339,6 @@ impl EngineManager {
         }
     }
 
-    /// Cleans up a hibernated (discarded) tab closed by an extension (`chrome.tabs.remove`) and
-    /// notifies the app via `EngineMsg::TabClosed`.
     pub(super) fn close_hibernated_tab_from_ext(&mut self, tab_id: u64) {
         let is_discarded = self.extensions.as_ref().is_some_and(|e| e.is_discarded_tab(tab_id));
         if !is_discarded {
@@ -401,7 +377,6 @@ impl EngineManager {
             t.host.set_focus(i32::from(id == tab_id));
         }
         self.sync_tab_visibility();
-        // If already visible, `sync_tab_visibility` emitted `None`; keep legacy repaint on FocusTab.
         if was_visible
             && let Some(t) = self.tabs.get(&tab_id)
             && t.render_mode == TabRenderMode::Visible

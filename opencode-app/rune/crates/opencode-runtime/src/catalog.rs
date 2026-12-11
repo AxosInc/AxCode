@@ -1,5 +1,3 @@
-//! Row lookup and family costs for a large session catalog. Plugin signals consult
-//! both for every root on attachment; scanning the catalog per root is quadratic.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -7,7 +5,6 @@ use std::collections::HashMap;
 use opencode_kit::model::SessionInfo;
 use rune::Tracked;
 
-/// Minimum session count that builds the indexed snapshot (below the 500-row root index page).
 pub const THRESHOLD: usize = 128;
 
 #[derive(Default)]
@@ -16,14 +13,11 @@ pub struct Catalog(RefCell<Option<Snapshot>>);
 struct Snapshot {
     key: (u32, u64),
     row: HashMap<String, usize>,
-    /// Only families with children need a sum, kept in the scalar path's depth/row order.
     total: HashMap<usize, f64>,
 }
 
 impl Catalog {
     pub fn lookup(&self, sessions: &Tracked<Vec<SessionInfo>>, id: &str) -> Option<(usize, f64)> {
-        // Small lists stay linear; once the 500-row index lands, lookups and family costs are O(1).
-        // A tracked read is intentional: a memo that uses this result must depend on the sessions.
         if sessions.len() < THRESHOLD {
             self.0.borrow_mut().take();
             return None;

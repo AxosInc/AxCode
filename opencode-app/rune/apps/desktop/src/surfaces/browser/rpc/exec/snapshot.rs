@@ -1,5 +1,3 @@
-//! Frames, deep accessibility snapshot (with OOPIF `sessionId` propagation + post-capture
-//! generation/target re-check), find, and bounded sensitive-field redaction executors.
 
 use std::collections::HashMap;
 
@@ -165,8 +163,6 @@ fn start_snapshot(
     } else {
         (None, None, None)
     };
-    // A ref names its own frame (none: the main frame) and wins over the caller's `frameID`
-    // (official `chromium.ts:2696-2697`: `selected?.frameID ?? action.frameID`).
     let frame_id = if root.is_some() {
         ref_frame
     } else {
@@ -577,8 +573,6 @@ fn finish_snapshot(
     boxes: &HashMap<i64, String>,
     ref_counter: &mut u64,
 ) -> Outcome {
-    // Re-verify generation and target before returning snapshot output so a redirect mid-snapshot
-    // cannot leak content from an unauthorized origin.
     if let Err(o) = verify_authorized_state(
         att,
         app,

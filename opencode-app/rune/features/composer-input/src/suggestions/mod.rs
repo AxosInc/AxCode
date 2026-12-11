@@ -1,9 +1,3 @@
-//! The composer's suggestion machine ([`machine`], Desktop's `suggestions/machine.ts`) wired to
-//! the host, as Desktop's `composer/editor/interaction.ts` wires it: typing, the composer's keys,
-//! the + menu's Commands and Context, ↑/↓ and Shift+↑ become events, and the machine's effects
-//! become edits of the draft, focus moves and the lists' highlight. The `@` list's rows come from
-//! the host's mentions provider, the `/` list's from [`crate::slash`], and the history list's from
-//! [`history`].
 
 pub mod history;
 pub mod machine;
@@ -21,96 +15,67 @@ pub use popover::{PopoverRow, PopoverSpec, boundary, max_height, popup, suggest_
 #[derive(Default)]
 pub struct Suggest {
     pub state: Popover,
-    /// The search field of the commands menu and of the history list.
     pub search: TextEdit,
 }
 
-/// Object-safe host boundary for the composer suggestion machine, keyboard routing, and history
-/// popover.
 pub trait SuggestionsHost {
-    /// Read-only access to suggestion state (must not dirty `Tracked` cells).
     fn suggest(&self) -> &Suggest;
-    /// Mutable access to suggestion state.
     fn suggest_mut(&mut self) -> &mut Suggest;
 
-    /// Active composer editor (read).
     fn composer(&self) -> &TextEdit;
-    /// Active composer editor (write).
     fn composer_mut(&mut self) -> &mut TextEdit;
 
-    /// Sent prompt history store used by ↑/↓ recall and Shift+↑ history search.
     fn prompts(&self) -> &PromptHistory;
 
-    /// Whether the composer is currently in shell (`!`) mode.
     fn shell_mode(&self) -> bool {
         false
     }
-    /// Whether the open page has a composer (a draft or a non-subagent session).
     fn has_composer(&self) -> bool {
         true
     }
-    /// Whether an open menu, picker, switcher, or settings overlay currently owns ↑/↓ keys.
     fn history_key_blocked(&self) -> bool {
         false
     }
-    /// Whether the composer holds non-text attachments or quotes (makes `+ -> Commands` open the
-    /// command menu with its own search field instead of inline `/`).
     fn composer_has_attachments_or_quotes(&self) -> bool {
         false
     }
-    /// Whether picking or dismissing a popover should focus the composer editor.
     fn auto_focus_composer(&self, tx: &Tx) -> bool {
         !session_view::style::touch_controls() || tx.by_keys()
     }
 
-    /// Selectable `@` mention row keys for `query`, filtering out stale non-recent file rows.
     fn mention_suggestion_ids(&self, query: &str) -> Vec<String> {
         let _ = query;
         Vec::new()
     }
-    /// Selectable `/` slash command row IDs for the active query.
     fn slash_suggestion_ids(&self) -> Vec<String> {
         Vec::new()
     }
-    /// Whether a `@` context query containing whitespace should auto-close (not waiting on
-    /// pending session search results and currently matching zero mention rows).
     fn mention_whitespace_empty(&self, query: &str) -> bool {
         let _ = query;
         false
     }
 
-    /// Inserts the picked `@` mention pill for `key`.
     fn pick_mention(&mut self, key: &str) {
         let _ = key;
     }
-    /// Runs or inserts the picked `/` command `id` (`menu`: chosen from the commands menu).
     fn pick_command(&mut self, id: &str, menu: bool, tx: &mut Tx) {
         let _ = (id, menu, tx);
     }
-    /// Synchronizes `@` mention catalog/file/session searches with the active query.
     fn sync_mention_search(&mut self, tx: &mut Tx) {
         let _ = tx;
     }
-    /// Closes active `@` mention searches when the draft is replaced.
     fn close_mention_search(&mut self) {}
-    /// Called when the draft matches a `/` command trigger (for example, waking dormant command
-    /// plugins).
     fn on_command_trigger(&mut self) {}
 }
 
-/// The entry as the draft, the caret at its end.
 fn put_end(entry: &Entry, edit: &mut TextEdit) {
     entry.put(edit, entry.text.len());
 }
 
-/// A row id's list: the history list's rows are `history:<index>`.
 fn history_index(id: &str) -> Option<usize> {
     id.strip_prefix("history:")?.parse().ok()
 }
 
-/// The `@` before the caret and the query after it. Closed, the query is one run of non-space
-/// characters; open, single spaces join words (and one may trail), so multi-word session titles
-/// stay searchable. The `@` starts the text or follows whitespace.
 pub fn mention_trigger(before: &str, open: bool) -> Option<(usize, &str)> {
     let at = before.rfind('@')?;
     if before[..at].chars().next_back().is_some_and(|c| !c.is_whitespace()) {
@@ -125,12 +90,10 @@ pub fn mention_trigger(before: &str, open: bool) -> Option<(usize, &str)> {
     ok.then_some((at, query))
 }
 
-/// Steps the machine and carries out what it asks; whether it took the key.
 pub fn suggest(host: &mut dyn SuggestionsHost, event: Event<'_>, tx: &mut Tx) -> bool {
     let was = host.suggest().state.is_open();
     let step = machine::step(&mut host.suggest_mut().state, event);
     let open = host.suggest().state.is_open();
-    // The lists come, go and refilter in the frame of the key that did it.
     if was || open {
         tx.instant();
     }
@@ -174,7 +137,6 @@ fn apply_suggestion(host: &mut dyn SuggestionsHost, effect: Effect, tx: &mut Tx)
             let shell = host.shell_mode();
             if let Some(entry) = history_index(&id).and_then(|i| host.prompts().entries(shell).get(i).cloned()) {
                 put_end(&entry, host.composer_mut());
-                // Show the beginning of each previewed prompt (`editor.tsx:125-133`).
                 tx.scroll_to_instant("editor-scroll", 0.0, 0.0);
             }
         }
@@ -220,7 +182,6 @@ fn apply_suggestion(host: &mut dyn SuggestionsHost, effect: Effect, tx: &mut Tx)
     }
 }
 
-/// The rows the keys can highlight, in order: a stale file search's aren't.
 pub fn suggestion_ids(host: &dyn SuggestionsHost) -> Vec<String> {
     match &host.suggest().state {
         Popover::Context(list) => host.mention_suggestion_ids(&list.query),
@@ -230,9 +191,6 @@ pub fn suggestion_ids(host: &dyn SuggestionsHost) -> Vec<String> {
     }
 }
 
-/// After anything that can change the open list's rows: the highlight follows them
-/// (`popover.results`), the `@` searches follow the query, and a mention with a space
-/// that finds nothing ends, so `@` can still start prose.
 pub fn refresh_suggestions(host: &mut dyn SuggestionsHost, tx: &mut Tx) {
     host.sync_mention_search(tx);
     if !host.suggest().state.is_open() {
@@ -254,7 +212,6 @@ pub fn refresh_suggestions(host: &mut dyn SuggestionsHost, tx: &mut Tx) {
     }
 }
 
-/// The composer's text changed by typing (`input.changed`).
 pub fn suggest_input(host: &mut dyn SuggestionsHost, tx: &mut Tx) {
     let (closed, open, command) = {
         let composer = host.composer();
@@ -275,7 +232,6 @@ pub fn suggest_input(host: &mut dyn SuggestionsHost, tx: &mut Tx) {
             .map(str::to_owned);
         (closed, open, command)
     };
-    // The `/` list offers the commands a plugin enables.
     if command.is_some() {
         host.on_command_trigger();
     }
@@ -290,8 +246,6 @@ pub fn suggest_input(host: &mut dyn SuggestionsHost, tx: &mut Tx) {
     );
 }
 
-/// The composer's keys while a list is open, and Escape, Backspace and Ctrl+G always
-/// (`onKeyDown`); then PageUp and PageDown, which the lists don't page, stay with them.
 pub fn suggest_key(host: &mut dyn SuggestionsHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let open = host.suggest().state.is_open();
     let key = keys(ev, tx);
@@ -307,14 +261,11 @@ pub fn suggest_key(host: &mut dyn SuggestionsHost, ev: &KeyEvent, tx: &mut Tx) -
     open && plain && matches!(ev.key, Key::PageUp | Key::PageDown)
 }
 
-/// ↑ and ↓ recall sent prompts (`history.step`); Shift+↑ on an empty draft opens the
-/// history list (`history.open`).
 pub fn history_key(host: &mut dyn SuggestionsHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let (up, down) = (ev.key == Key::Up, ev.key == Key::Down);
     if !(up || down) || ev.mods.alt || ev.mods.ctrl || ev.mods.cmd || !host.composer().focused || !host.has_composer() {
         return false;
     }
-    // The menus and pickers use the arrows themselves while open.
     if host.history_key_blocked() {
         return false;
     }
@@ -332,7 +283,6 @@ pub fn history_key(host: &mut dyn SuggestionsHost, ev: &KeyEvent, tx: &mut Tx) -
     suggest(host, Event::HistoryStep { up, len, caret, entries, draft }, tx)
 }
 
-/// Shift+↑: the history list over an empty draft, its newest entry previewed.
 fn open_history(host: &mut dyn SuggestionsHost, tx: &mut Tx) -> bool {
     if host.suggest().state.is_open() || host.prompts().entries(host.shell_mode()).is_empty() || !host.composer().text.is_empty() {
         return false;
@@ -349,20 +299,16 @@ fn open_history(host: &mut dyn SuggestionsHost, tx: &mut Tx) -> bool {
     suggest(host, Event::HistoryOpen { first: "history:0".into(), saved, height }, tx)
 }
 
-/// The + menu's Commands (`commands.open`).
 pub fn open_commands(host: &mut dyn SuggestionsHost, tx: &mut Tx) {
     let populated = !host.composer().text.trim().is_empty() || host.composer_has_attachments_or_quotes();
     let bare = host.composer().text == "/";
     suggest(host, Event::CommandsOpen { populated, bare }, tx);
 }
 
-/// The + menu's Context (`context.open`).
 pub fn open_context(host: &mut dyn SuggestionsHost, tx: &mut Tx) {
     suggest(host, Event::ContextOpen, tx);
 }
 
-/// The draft's shell mode changed (`mode.shell`, `mode.normal`, `mode.synced`): only a
-/// cancelled history preview has anything to do.
 pub fn suggest_mode(host: &mut dyn SuggestionsHost) {
     let shell = host.shell_mode();
     let effects = machine::step(&mut host.suggest_mut().state, Event::ModeSynced { shell }).effects;
@@ -373,26 +319,22 @@ pub fn suggest_mode(host: &mut dyn SuggestionsHost) {
     }
 }
 
-/// Another draft replaced this one (`history.reset`): every list closes, and its searches.
 pub fn suggest_drop(host: &mut dyn SuggestionsHost) {
     machine::step(&mut host.suggest_mut().state, Event::HistoryReset);
     host.close_mention_search();
 }
 
-/// Something was attached or a comment added (`draft.edited`): recalled history is now the draft.
 pub fn suggest_edited(host: &mut dyn SuggestionsHost) {
     if matches!(host.suggest().state, Popover::Browsing { .. }) {
         machine::step(&mut host.suggest_mut().state, Event::DraftEdited);
     }
 }
 
-/// The search field of the commands menu or the history list changed (`popover.query`).
 pub fn suggest_query(host: &mut dyn SuggestionsHost, tx: &mut Tx) {
     let query = host.suggest().search.text.clone();
     suggest(host, Event::Query(&query), tx);
 }
 
-/// The pointer moved over a row (`popover.active`); a stale row isn't offered.
 pub fn suggest_pointed(host: &mut dyn SuggestionsHost, id: &str, tx: &mut Tx) {
     if host.suggest().state.active() == Some(id) || !suggestion_ids(host).iter().any(|x| x == id) {
         tx.live_only();
@@ -401,15 +343,11 @@ pub fn suggest_pointed(host: &mut dyn SuggestionsHost, id: &str, tx: &mut Tx) {
     suggest(host, Event::Pointed(id), tx);
 }
 
-/// A row's press (`popover.select`).
 pub fn suggest_pick(host: &mut dyn SuggestionsHost, id: &str, tx: &mut Tx) {
     tx.instant();
     apply_suggestion(host, Effect::Select(id.to_owned()), tx);
 }
 
-/// Each frame: focus left the history list's search, for the draft (`popover.close`, the
-/// preview stays to edit) or anywhere else (`popover.dismiss`, the draft comes back), as
-/// Desktop's list hears `pointerdown` and `focusin` outside it.
 pub fn poll_suggestions(host: &mut dyn SuggestionsHost, tx: &mut Tx) -> bool {
     let s = host.suggest();
     if !s.state.is_history() || s.search.focused {
@@ -420,13 +358,11 @@ pub fn poll_suggestions(host: &mut dyn SuggestionsHost, tx: &mut Tx) -> bool {
     true
 }
 
-/// How the machine tells a key apart (`key.down`): Ctrl+N and Ctrl+P step as the arrows do.
 fn keys(ev: &KeyEvent, tx: &Tx) -> machine::Key {
     use machine::Key as K;
     if let Some(step) = session_view::popover::nav_step_tx(ev, true, tx) {
         return K::Step(step);
     }
-    // `prompt.stop`'s other keys (^G) cancel the list; its Escape stays Escape.
     if ev.key != Key::Escape && opencode_ui::keymap::Bind::Stop.matches_tx(ev, tx) {
         return K::Cancel;
     }

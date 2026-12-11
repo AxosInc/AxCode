@@ -1,4 +1,3 @@
-//! User-bubble inline parts shared across timeline hosts: `@` mention badges and quote cards.
 
 use std::ops::Range;
 
@@ -14,7 +13,6 @@ use crate::TimelineHost;
 use crate::focus::FocusExt as _;
 use crate::palette::Pal;
 
-/// `attachment-card.css`: 11/14, with room for Inter's descenders where it truncates.
 pub const CARD_TITLE: TextStyle = TextStyle::new(11.0, 530.0).lh(14.0).tracking(0.05);
 pub const CARD_SUBTITLE: TextStyle = TextStyle::new(11.0, 440.0).lh(14.0).tracking(0.05);
 
@@ -31,8 +29,6 @@ pub static COMMENT: Icon = Icon {
     body: r#"<path d="M13.5 2.5H2.5V13.5H4.5L5.5 11.5H13.5V2.5Z" stroke="currentColor" stroke-miterlimit="10" stroke-linecap="square"/>"#,
 };
 
-// ---------------------------------------------------------------------------------------------
-// Mention badges
 
 pub fn mention_tint(dark: bool) -> f32 {
     if dark { 0.035 } else { 0.16 }
@@ -42,8 +38,6 @@ pub fn mention_neutral(dark: bool) -> f32 {
     if dark { 0.035 } else { 0.09 }
 }
 
-/// Colours the shared palette doesn't carry: `syntax-type` for agents, `syntax-property` for
-/// files, `icon-info-active`.
 pub struct MentionInk {
     pub agent: Color,
     pub file: Color,
@@ -62,7 +56,6 @@ pub fn mention_ink(p: &Pal) -> MentionInk {
     }
 }
 
-/// A mention's badge: a chip and label, no icon, as Desktop draws mentions as text alone.
 pub fn mention_style(p: &Pal, kind: MentionKind) -> PillStyle {
     let k = mention_ink(p);
     let tinted = |c: Color| PillStyle::new().bg(c.alpha(mention_tint(p.dark))).fg(c);
@@ -75,13 +68,11 @@ pub fn mention_style(p: &Pal, kind: MentionKind) -> PillStyle {
     }
 }
 
-/// The composer's pill look by id. Pills that aren't mentions keep Rune's default.
 pub fn mention_pill_style(p: &Pal) -> impl Fn(&str) -> PillStyle + 'static {
     let p = *p;
     move |id: &str| mention_kind_of(id).map_or_else(PillStyle::new, |k| mention_style(&p, k))
 }
 
-/// What resting on a session badge says.
 pub fn session_tip(id: &str, title: Option<&str>) -> String {
     match title {
         Some(t) => opencode_i18n::t!("rune.session.mention.openTitled", title = t, id = id),
@@ -91,10 +82,6 @@ pub fn session_tip(id: &str, title: Option<&str>) -> String {
 
 pub type BubbleBadges = (String, Vec<(Range<usize>, PillStyle)>, Vec<rune::Link>, Vec<Range<usize>>);
 
-/// Message `id`'s bubble text and its mention badges: pills styled by kind, a session's with
-/// its icon, and a link per session badge (opening it when the host can). A badge keeps its own
-/// order in the line around it: a file's or folder's reads left to right as a path does, any
-/// other's the way its own name does.
 pub fn bubble_badges<S: TimelineHost>(s: &S, p: &Pal, id: &str, body: &str) -> BubbleBadges {
     let title = |sid: &str| s.session_ref(sid).map(|r| r.title).filter(|t| !t.trim().is_empty()).or_else(|| s.session_title(sid));
     let (text, marks) = bubble_marks(body, &mention::user_mentions(id), title);
@@ -118,16 +105,11 @@ pub fn bubble_badges<S: TimelineHost>(s: &S, p: &Pal, id: &str, body: &str) -> B
     (text, pills, links, paths)
 }
 
-// ---------------------------------------------------------------------------------------------
-// Quote cards
 
 pub fn quote_preview(text: &str) -> String {
     one_line(&text.chars().take(PREVIEW).collect::<String>())
 }
 
-/// A card's line as Desktop's `white-space: nowrap` draws it: every run of spaces and line
-/// breaks one space. A one-line text keeps its hard breaks, so a quote of two paragraphs
-/// would stack three lines in its 14 pt row, over the line above it.
 fn one_line(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -141,8 +123,6 @@ fn tooltip(q: &Quote) -> String {
     }
 }
 
-/// A comment's two-line card (`CommentCard`): a quote's, or a file comment's, whose title is
-/// the comment over the file's icon and its name with the lines (`format.ts:3`).
 pub fn comment_card(p: &Pal, c: &PromptComment, hint: bool, active: bool, wide: bool) -> El {
     match c {
         PromptComment::Quote(q) => quote_card(p, q, hint, active, wide),
@@ -151,9 +131,6 @@ pub fn comment_card(p: &Pal, c: &PromptComment, hint: bool, active: bool, wide: 
     }
 }
 
-/// A note's two-line card (`packages/session-ui/src/message/comment-card.tsx:57-88,140-147`,
-/// `opencode#67505`): when commented, shows the comment over the note's `title` (selector) or
-/// `label`; when uncommented, shows `title` (selector) or `label` over `subtitle` or `label`.
 fn note_card(p: &Pal, n: &opencode_kit::model::NoteComment, active: bool, wide: bool) -> El {
     let comment = n.comment.trim();
     let title_trimmed = n.title.as_deref().map(str::trim).filter(|t| !t.is_empty());
@@ -200,7 +177,6 @@ fn note_card(p: &Pal, n: &opencode_kit::model::NoteComment, active: bool, wide: 
     c.help(tip).help_above()
 }
 
-/// `getFilenameTruncated`: a name over `max` characters keeps its extension after an ellipsis.
 pub fn filename_truncated(path: &str, max: usize) -> String {
     let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
     let chars: Vec<char> = name.chars().collect();
@@ -221,7 +197,6 @@ fn file_card(p: &Pal, f: &FileComment, active: bool, wide: bool) -> El {
     let subtitle = row()
         .key("subtitle")
         .w_full()
-        // `attachment-card-subtitle` is 16 tall: its 14 px line with the 12 px icon inline.
         .h(16.0)
         .gap(4.0)
         .center_y()
@@ -241,9 +216,6 @@ fn file_card(p: &Pal, f: &FileComment, active: bool, wide: bool) -> El {
     c.help(f.comment.clone()).help_above()
 }
 
-/// The icon of the source a quote came from (`source.icon`, an icon name of Desktop's). Ours
-/// knows the terminal's by name; a quote from the conversation, or from a source whose icon
-/// ours doesn't have, has none.
 pub fn source_glyph(q: &Quote) -> Option<&'static Icon> {
     match q.source_icon() {
         Some("terminal") => Some(&rune_theme_opencode::icons::TERMINAL),
@@ -251,24 +223,17 @@ pub fn source_glyph(q: &Quote) -> Option<&'static Icon> {
     }
 }
 
-/// A quote's two-line card.
 pub fn quote_card(p: &Pal, q: &Quote, hint: bool, active: bool, wide: bool) -> El {
     let comment = q.comment();
     let quote = quote_preview(&q.text);
     let title = comment.map_or_else(|| quote.clone(), one_line);
-    // A quote from outside the timeline names its source (`comment-card.tsx:135-137`): the
-    // source's icon in place of the quote glyph, and its label while there's no comment.
     let glyph: &Icon = source_glyph(q).unwrap_or(&OUTLINE_QUOTE);
     let label = if comment.is_some() { quote } else { q.source_label().unwrap_or(opencode_i18n::t!("ui.commentCard.quote")).to_owned() };
-    // The quoted text starts as it is, whatever its first letter: official's card draws it as
-    // plain text (`packages/session-ui/src/message/attachment-card.css`,
-    // `attachment-card-title`; `comment-card.tsx:54`), with nothing over its start.
     let mut title = text(title).key("title").font(CARD_TITLE).color(p.text).truncate().w_full();
     let tip = tooltip(q);
     if comment.is_none() {
         title = title.help_when_truncated(tip.clone());
     }
-    // `attachment-card-subtitle` is 16 tall, as on a file's card.
     let line = |key: &str, glyph, label: String, color| {
         row().key(key).w_full().h(16.0).gap(4.0).center_y().min_w(0.0)
             .child(icon(glyph, 12.0).color(color))
@@ -299,8 +264,6 @@ pub fn quote_card(p: &Pal, q: &Quote, hint: bool, active: bool, wide: bool) -> E
     if comment.is_some() && !active { c.help(tip) } else { c }
 }
 
-/// A sent prompt's comment cards (`UserMessageComments`), when it has any; under its words. Where
-/// the host shows quotes inline (`TimelineHost::inline_quotes`), those instead.
 pub fn quotes_on_message<S: TimelineHost>(s: &S, p: &Pal, id: &str, body: &str, pending: bool) -> Option<El> {
     if s.inline_quotes() {
         return crate::user_quotes::view(s, p, id, pending);

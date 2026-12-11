@@ -1,5 +1,3 @@
-//! OSC 8 terminal hyperlink display sanitization, RFC 3492 punycode conversion, registrable-domain
-//! emphasis, and IDN homoglyph confirmation gating.
 
 const MAX_DISPLAY_CHARS: usize = 240;
 
@@ -11,22 +9,14 @@ const PUNY_DAMP: u32 = 700;
 const PUNY_INITIAL_BIAS: u32 = 72;
 const PUNY_INITIAL_N: u32 = 128;
 
-/// Sanitized target presentation for the terminal OSC 8 confirmation modal.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Osc8Display {
-    /// Subdomain prefix before the registrable domain (including trailing `.`), empty if none.
     pub host_prefix: String,
-    /// Registrable domain (or IP literal) to emphasize in the confirmation dialog, empty for non-HTTP(S).
     pub registrable: String,
-    /// Optional `:port` suffix after the registrable domain.
     pub host_suffix: String,
-    /// Sanitized, punycode-normalized, userinfo-free, length-capped URL text.
     pub url_display: String,
-    /// True if any host label was non-ASCII or already used `xn--` punycode (IDN homoglyph risk).
     pub has_idn: bool,
-    /// True if the URL authority carried `userinfo@` (which is stripped from display and refused).
     pub has_userinfo: bool,
-    /// True if the input contained control, bidi override/isolate, BOM, or zero-width characters.
     pub had_unsafe_chars: bool,
 }
 
@@ -212,9 +202,6 @@ fn split_registrable(host: &str) -> (String, String) {
     (prefix, registrable)
 }
 
-/// Sanitizes an OSC 8 target URL for display in the confirmation dialog: strips bidi/control/
-/// zero-width characters, drops any `userinfo@`, converts non-ASCII hosts to RFC 3492 punycode,
-/// identifies the registrable domain, and caps the displayed URL length.
 pub fn format_osc8_target(raw_url: &str) -> Osc8Display {
     let (clean, had_unsafe_chars) = strip_unsafe(raw_url.trim());
     let web_scheme = clean
@@ -273,9 +260,6 @@ pub fn format_osc8_target(raw_url: &str) -> Osc8Display {
     }
 }
 
-/// Whether clicking an OSC 8 hyperlink with visible text `visible` and target `url` MUST open the
-/// confirmation modal (even when `visible == url` for IDN homoglyphs, punycode, bidi/controls, or
-/// non-web schemes).
 pub fn osc8_needs_confirm(visible: &str, url: &str) -> bool {
     let trimmed_url = url.trim();
     let is_web = trimmed_url.get(..7).is_some_and(|s| s.eq_ignore_ascii_case("http://"))

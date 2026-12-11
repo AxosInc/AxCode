@@ -1,4 +1,3 @@
-//! Desktop host adapter for `opencode-feature-files` (`features/files`).
 
 pub use opencode_feature_files::*;
 
@@ -84,9 +83,6 @@ impl FilesHost for App {
         }
     }
 
-    /// This machine's home for the app's own server (the fixture's, in a fixture run); another
-    /// server's as Desktop infers it from where that server runs (`createPathHelpers`' `home`,
-    /// `sync.data.path.home`), as `App::tilde` reads it.
     fn home_directory(&self) -> std::borrow::Cow<'_, str> {
         let server = crate::servers::runtime::active(self);
         if server.is_sidecar() {
@@ -239,7 +235,6 @@ impl FilesHost for App {
 
     fn session_open_file_tabs(&self, sid: &str) -> (Vec<String>, Option<String>) {
         let side = self.kernel.slots.get(&crate::panels::SIDE);
-        // A subagent's file tabs are its root's strip's.
         let sid = self.panel_root(sid);
         let opened = side
             .sessions
@@ -397,8 +392,6 @@ impl FilesHost for App {
 }
 
 impl App {
-    /// Returns `(session_id, Some(file_path) | None /* file:open */)` when a `file:*` tab is active & visible:
-    /// the routed session, which the tab draws for (a subagent on its root's strip).
     pub fn active_file_tab(&self) -> Option<(String, Option<String>)> {
         if !(self.side_open() || self.fixture_run.stage.is_some()) {
             return None;
@@ -513,11 +506,6 @@ impl App {
         open_reply_link(self, href, tx);
     }
 
-    /// Handles `Links:Open` from a third-party plugin or any tool-scoped call: refuses raw UNC,
-    /// `file://`, `oc-preview://`, `workspace://`, and `artifact://` links; opens relative
-    /// workspace files strictly in the Files source viewer (never minting an `oc-preview://`
-    /// grant); ignores outside local files; and routes regular web links safely (refusing
-    /// same-server artifact URLs and marking tool-opened tabs `agent_driven`).
     pub fn open_restricted_plugin_link(
         &mut self,
         sid: Option<&str>,
@@ -543,8 +531,6 @@ impl App {
                 self.open_workspace_file_source(&sid, &path, false, lines, true, tx);
             }
             crate::files::links::Link::Web(url) => {
-                // A plugin's link reaches the OS only as `http(s)`: `mailto:` and app schemes are
-                // copied, never opened and never offered on the review bar.
                 let is_http = url.get(..7).is_some_and(|s| s.eq_ignore_ascii_case("http://"))
                     || url.get(..8).is_some_and(|s| s.eq_ignore_ascii_case("https://"));
                 if !is_http {
@@ -595,7 +581,6 @@ impl App {
     }
 }
 
-/// Kernel feature registration for the Files panel engine.
 pub struct FilesFeature;
 
 impl Feature<App> for FilesFeature {
@@ -606,14 +591,11 @@ impl Feature<App> for FilesFeature {
     fn register(&self, builder: &mut KernelBuilder<App>) {
         builder.register_slot(&FILES);
         builder.add_setup("files.waker", |s, w| s.kernel.slots.get_mut(&FILES).set_waker(w));
-        // Precaution: reads `active_session_id()`, which `jobs.poll` closures may mutate.
         builder
             .schedule(crate::tick::stage::INGEST_PAGES, "files.reply_links", |s, _, tx| {
                 poll_reply_links(s, tx)
             })
             .after("jobs.poll");
-        // Known/precaution: `files.poll` (`finish_file_link`) can open a side tab mutating
-        // `panels::SIDE`, while `review.poll` reads `side_open()` (`should_refresh_on_poll`).
         builder
             .schedule(crate::tick::stage::REACT_PANELS, "files.poll", |s, _, tx| {
                 crate::plugin_host::native::files::poll(s, tx)

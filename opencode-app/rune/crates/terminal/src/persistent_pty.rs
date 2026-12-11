@@ -1,14 +1,3 @@
-//! One attachment to an OpenCode session terminal (a persistent PTY), as Desktop's terminal pane
-//! makes it: the HTTP snapshot's checkpoint restores the screen, the socket replays what came
-//! after, then input and size frames go out at the pane's size. The server owns the grid: the
-//! emulator only takes the canonical size it announces (`attached`, `resized`), and it answers
-//! terminal queries itself, so the emulator's replies are dropped. An attachment never
-//! reconnects; a failure stays on screen until the pane mounts a new one.
-//!
-//! The attachment and the pane's size are explicit machines (`connection.rs`:
-//! `connection-machine.ts`, `pane-machine.ts`), and so is what the UI is owed (`publish.rs`);
-//! this worker feeds them and carries out what they return. It sleeps on the socket and its
-//! commands together (`inbox.rs`): an idle terminal's thread never runs.
 
 use std::io::ErrorKind;
 #[cfg(not(target_arch = "wasm32"))]
@@ -44,26 +33,18 @@ use crate::types::VtEvent;
 #[cfg(not(target_arch = "wasm32"))]
 type Socket = WebSocket<MaybeTlsStream<TcpStream>>;
 
-// A page's attachment: its own WebSocket, on a task of the page's event loop.
 #[cfg(target_arch = "wasm32")]
 #[path = "persistent_pty_web.rs"]
 pub(crate) mod web;
 
-/// Desktop opens its terminals with a blinking bar (`cursorStyle: "bar"`); a program's own
-/// DECSCUSR in the checkpoint or stream still wins.
 const DEFAULT_CURSOR: &[u8] = b"\x1b[5 q";
 
-/// Ctrl+Break as win32-input-mode records (`CSI Vk;Sc;Uc;Kd;Cs;Rc _`): Ctrl down, `VK_CANCEL` on the
-/// Pause key's scan code (extended) down and up, Ctrl up. A Windows pseudoconsole takes them and
-/// raises `CTRL_BREAK_EVENT`; there is no VT sequence for it.
 const CTRL_BREAK: &[u8] = b"\x1b[17;29;0;1;8;1_\x1b[3;70;0;1;264;1_\x1b[3;70;0;0;264;1_\x1b[17;29;0;0;0;1_";
 
-/// Why an attachment stopped, as the pane words it (`terminal.tsx` `failureText`).
 pub const DISCONNECTED: &str = "Terminal disconnected";
 pub const CONNECTION_FAILED: &str = "Terminal connection failed";
 pub const OUTDATED: &str = "This server is too old for terminals; update OpenCode on it";
 
-/// The emulator's grid: the server's canonical size, at the pane's cell size.
 struct Grid {
     cell_px: (u32, u32),
     size: Size,
@@ -76,10 +57,8 @@ impl Grid {
     }
 }
 
-/// How a step of the worker ended.
 enum Flow {
     Continue,
-    /// The worker ends with this status (`None`: a shutdown, nothing to say).
     End(Option<SessionStatus>),
 }
 
@@ -105,10 +84,8 @@ pub(crate) fn run_persistent_worker(
     let mut sizing = Sizing::Unmeasured;
     let mut ws = match connect(&url) {
         Ok(socket) => socket,
-        // Setting the socket up failed (`socket.errored`).
         Err(_) => return errored(&mut conn, &shared, &waker),
     };
-    // A keystroke is a few bytes: send it now, not after the last one's ACK (Nagle).
     tcp(&ws).set_nodelay(true).ok();
     if wait.watch(tcp(&ws)).is_err() {
         return finish(&shared, &waker, failed(Failure::Failed));
@@ -116,7 +93,6 @@ pub(crate) fn run_persistent_worker(
     shared.set_status(SessionStatus::Connected);
     waker();
 
-    // A terminal on a Windows server is a pseudoconsole (opencode-pty asks for win32 input).
     let console = opencode_kit::path::windows(&snapshot.info.cwd);
     let mut worker = Worker { conn: &mut conn, sizing: &mut sizing, grid: &mut grid, screen: &mut screen, shared: &shared, waker: &waker, id: &id, console, unflushed: false };
     let end = loop {
@@ -124,8 +100,6 @@ pub(crate) fn run_persistent_worker(
         if let Flow::End(status) = flow {
             break status;
         }
-        // Asleep in the kernel until the socket has data (or room, while a frame waits to go
-        // out), a command or a read of the snapshot wakes it, or a deadline passes.
         let timeout = if more { Some(std::time::Duration::ZERO) } else { worker.next_deadline() };
         wait.wait(tcp(&ws), worker.unflushed, timeout);
     };
@@ -140,9 +114,6 @@ pub(crate) fn run_persistent_worker(
     }
 }
 
-/// Opens the attachment's WebSocket as `tungstenite::connect` does, a `wss://` server's
-/// certificate checked as the operating system checks it (`net_trust`); a `ws://` one builds no
-/// TLS configuration.
 #[cfg(not(target_arch = "wasm32"))]
 fn connect(url: &str) -> tungstenite::Result<Socket> {
     use tungstenite::client::IntoClientRequest as _;
@@ -160,8 +131,6 @@ fn connect(url: &str) -> tungstenite::Result<Socket> {
     }
 }
 
-/// The server's snapshot of the terminal and the address to attach at (a one-use ticket in it),
-/// or how the attachment ends before it starts.
 fn fetch(server: &Server, pty_id: &str, id: &str, observer: bool) -> Result<(PersistentPtySnapshot, String), SessionStatus> {
     let snapshot = server.terminal_snapshot(pty_id).map_err(|e| gone(&e))?;
     let from = if replays_all(&snapshot) { 0 } else { snapshot.info.tail };
@@ -169,17 +138,10 @@ fn fetch(server: &Server, pty_id: &str, id: &str, observer: bool) -> Result<(Per
     Ok((snapshot, url))
 }
 
-/// Whether the server still has every byte the terminal wrote (`head` 0), so the attachment
-/// replays it all instead of starting from the checkpoint. The checkpoint is the server's
-/// emulator, whose 2 MiB holds about 1,700 lines of scrollback; its raw output buffer's 2 MiB
-/// holds far more, so a terminal reopened after a restart gets back its whole scrollback (up
-/// to this window's own cap) until the server first drops output.
 fn replays_all(snapshot: &PersistentPtySnapshot) -> bool {
     snapshot.info.head == 0
 }
 
-/// The emulator with the snapshot's checkpoint on it (unless the whole output replays), at the
-/// server's size, published; `None` when the emulator can't start.
 fn restore(config: &TerminalConfig, snapshot: &PersistentPtySnapshot, shared: &SharedState, waker: &Waker) -> Option<(Screen, Grid)> {
     let core = build_core(config, None).ok()?;
     let mut screen = Screen::new(core, false);
@@ -194,7 +156,6 @@ fn restore(config: &TerminalConfig, snapshot: &PersistentPtySnapshot, shared: &S
     Some((screen, grid))
 }
 
-/// The socket couldn't be set up (`socket.errored`): the connection says how that ends.
 fn errored(conn: &mut Connection, shared: &SharedState, waker: &Waker) {
     for effect in conn.step(Event::SocketErrored) {
         if let Effect::Fail(failure) = effect {
@@ -203,8 +164,6 @@ fn errored(conn: &mut Connection, shared: &SharedState, waker: &Waker) {
     }
 }
 
-/// The socket a worker reads and writes: tungstenite's natively, the page's in a browser
-/// (`persistent_pty_web.rs`). A read with nothing waiting is `WouldBlock`.
 trait Link {
     fn read(&mut self) -> tungstenite::Result<Message>;
     fn send(&mut self, message: Message) -> tungstenite::Result<()>;
@@ -232,21 +191,16 @@ struct Worker<'a> {
     shared: &'a SharedState,
     waker: &'a Waker,
     id: &'a str,
-    /// The terminal is a Windows pseudoconsole: Ctrl+Break can reach it.
     console: bool,
-    /// A frame (input, a pong) is queued in the socket: wait for room to send it.
     unflushed: bool,
 }
 
 impl Worker<'_> {
-    /// How long the worker may sleep: until its next publish or size is due.
     fn next_deadline(&self) -> Option<std::time::Duration> {
         let now = Instant::now();
         [self.screen.publish.deadline(), self.sizing.deadline()].into_iter().flatten().min().map(|at| at.saturating_duration_since(now))
     }
 
-    /// Takes every command, then the socket's output up to the coalescing budget; `more` says
-    /// the socket still had output when the budget ran out.
     fn step(&mut self, cmd_rx: &Receiver<WorkerCmd>, ws: &mut impl Link) -> (Flow, bool) {
         let mut dirty = false;
         let mut events = Vec::new();
@@ -314,9 +268,6 @@ impl Worker<'_> {
                         dirty = true;
                         continue;
                     }
-                    // The title the shell set before this attached (a fresh cmd names itself at
-                    // once) comes only with the attach: Desktop reads it from the list it loads
-                    // after every create (`machine.ts` `create.succeeded` → `refresh`).
                     if msg["type"].as_str() == Some("attached")
                         && let Some(title) = msg["info"]["title"].as_str().filter(|t| !t.is_empty())
                     {
@@ -325,14 +276,11 @@ impl Worker<'_> {
                     let Some(event) = message(&msg, self.id) else { continue };
                     event
                 }
-                // The server closes with 4404 when the terminal is gone: it exited.
                 Ok(Message::Close(frame)) if frame.as_ref().is_some_and(|f| u16::from(f.code) == 4404) => Event::Exited { code: None },
                 Ok(Message::Close(_)) => Event::SocketClosed,
                 Ok(_) => continue,
                 Err(tungstenite::Error::Io(e)) if e.kind() == ErrorKind::WouldBlock => break,
                 Err(tungstenite::Error::Io(e)) if e.kind() == ErrorKind::Interrupted => continue,
-                // A dropped connection (the server went away) is a close, as Chromium reports it:
-                // Desktop says "Terminal disconnected".
                 Err(_) => Event::SocketClosed,
             };
             let ended = matches!(event, Event::Exited { .. } | Event::SocketClosed);
@@ -367,7 +315,6 @@ impl Worker<'_> {
         (Flow::Continue, more)
     }
 
-    /// Carries out the connection's effects; returns how a failure ends the worker.
     fn carry_out(&mut self, effects: Effects<Effect>, ws: &mut impl Link) -> Option<Flow> {
         for effect in effects {
             match effect {
@@ -385,7 +332,6 @@ impl Worker<'_> {
                 }
                 Effect::Send { size, input } => match ws.send(Message::Binary(frame(size, input.as_deref()).into())) {
                     Ok(()) => {}
-                    // Queued in the socket; it goes out once there's room.
                     Err(tungstenite::Error::Io(e)) if e.kind() == ErrorKind::WouldBlock => self.unflushed = true,
                     Err(_) => {
                         self.screen.last(self.shared, self.waker);
@@ -411,7 +357,6 @@ fn tcp(ws: &Socket) -> &TcpStream {
     }
 }
 
-/// A socket message as the connection's event, or `None` for one it doesn't take.
 fn message(msg: &Value, id: &str) -> Option<Event> {
     Some(match msg["type"].as_str()? {
         "attached" => Event::Attached {
@@ -441,7 +386,6 @@ fn failed(failure: Failure) -> SessionStatus {
     )
 }
 
-/// A frame for the server: the pane's size alone takes control; with `data`, it types.
 fn frame(size: Size, data: Option<&[u8]>) -> Vec<u8> {
     let mut out = Vec::with_capacity(5 + data.map_or(0, <[u8]>::len));
     out.push(u8::from(data.is_some()));

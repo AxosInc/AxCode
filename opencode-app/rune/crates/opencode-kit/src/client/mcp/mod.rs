@@ -1,10 +1,3 @@
-//! Client MCP over WebSocket (`GET /api/experimental/client-mcp?location[directory]=…&name=…`,
-//! `packages/client/src/mcp.ts` and `packages/server/src/handlers/mcp.ts`).
-//!
-//! A client app opens a WebSocket to the OpenCode server and serves MCP JSON-RPC 2.0 (`initialize`,
-//! `ping`, `tools/list`, `tools/call`) over text frames while the OpenCode server acts as the MCP
-//! client. Reconnects with exponential backoff (`500 ms`..`10 s`, reset on
-//! `notifications/initialized`) and backs off quietly when the server lacks the experimental route.
 
 use std::net::{Shutdown, TcpStream};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -34,12 +27,10 @@ pub const UNSUPPORTED_RETRY: Duration = Duration::from_secs(60);
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// One tool advertised on `tools/list`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct McpTool {
     pub name: String,
     pub description: String,
-    /// JSON Schema for tool arguments; `"type": "object"` is ensured on `tools/list`.
     pub input_schema: Value,
 }
 
@@ -49,7 +40,6 @@ impl McpTool {
     }
 }
 
-/// One content block in a `tools/call` result (`ClientMcpToolResult`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum McpContent {
     Text { text: String },
@@ -73,7 +63,6 @@ impl McpContent {
     }
 }
 
-/// The payload returned from a `tools/call` invocation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct McpResult {
     pub content: Vec<McpContent>,
@@ -106,22 +95,15 @@ impl McpResult {
     }
 }
 
-/// Lifecycle state of an attached client MCP WebSocket.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClientMcpStatus {
-    /// Connecting or waiting on reconnect backoff.
     Connecting,
-    /// Socket open; waiting for `initialize` and `tools/list` to complete.
     Handshaking,
-    /// `tools/list` has been answered on the active socket.
     Ready,
-    /// Server answered HTTP 404/405/501 on the upgrade; sleeping quietly before retrying.
     Unsupported,
-    /// Explicitly closed or dropped.
     Closed,
 }
 
-/// Configuration for [`Server::connect_client_mcp`].
 #[derive(Clone, Debug)]
 pub struct ClientMcpOptions {
     pub name: String,
@@ -160,9 +142,6 @@ pub(super) enum Outbound {
     ToolsChanged,
 }
 
-/// Where replies and notices for the open socket go: the worker's queue and a nudge that wakes the
-/// worker from its wait on the socket (natively a poller, in a page the task's bell), so it sleeps
-/// until there's something to do.
 #[derive(Clone)]
 pub(super) struct Outbox {
     tx: Sender<Outbound>,
@@ -183,10 +162,6 @@ impl Outbox {
     }
 }
 
-/// An incoming `tools/call` invocation delivered to the host application.
-///
-/// Call [`McpCall::respond`] once finished (immediately or asynchronously across frames). If dropped
-/// without responding, a cancellation error is sent automatically so the server call never stalls.
 pub struct McpCall {
     pub directory: String,
     pub name: String,
@@ -233,18 +208,10 @@ pub(super) struct InnerState {
     tools_gen: u64,
 }
 
-/// The socket's life, one state at a time (`ClientMcpStatus` reads it). Official
-/// `packages/client/src/mcp.ts` keeps the same lifecycle in `disposed`, `delay`, `timer` and
-/// `socket`.
 pub(super) enum Conn {
-    /// The worker is opening a socket.
     Dialing,
-    /// Waiting out a backoff before the next dial; `unsupported`: the server lacks the route.
     Waiting { unsupported: bool },
-    /// The socket is open; `ready` once `tools/list` was answered on it, `list_changed` when the
-    /// client's `initialize` negotiated an MCP version with `notifications/tools/list_changed`.
     Open { tcp: Option<TcpStream>, out: Outbox, ready: Option<Instant>, list_changed: bool },
-    /// Closed for good (`close`, or the call receiver went away).
     Closed,
 }
 
@@ -262,7 +229,6 @@ impl Conn {
     pub(super) fn closed(&self) -> bool { matches!(self, Conn::Closed) }
 }
 
-/// Handle to a background client MCP WebSocket worker. Closes cleanly when dropped.
 pub struct ClientMcp {
     shared: Arc<Shared>,
     handle: Option<JoinHandle<()>>,
@@ -273,20 +239,14 @@ impl ClientMcp {
         lock(&self.shared.state).conn.status()
     }
 
-    /// True only after `tools/list` has been answered and flushed on the current socket.
     pub fn is_ready(&self) -> bool {
         self.status() == ClientMcpStatus::Ready
     }
 
-    /// True when `tools/list` has been answered for at least `min_age` (useful for waiting past the
-    /// server's 100 ms tool-registry debounce in tests or automated launches).
     pub fn ready_for(&self, min_age: Duration) -> bool {
         matches!(lock(&self.shared.state).conn, Conn::Open { ready: Some(at), .. } if at.elapsed() >= min_age)
     }
 
-    /// Replaces the advertised tool list and notifies the server (`notifications/tools/list_changed`)
-    /// once this socket has listed tools. False only when an open socket negotiated a client
-    /// protocol without `notifications/tools/list_changed`, so the caller can reconnect it.
     pub fn set_tools(&self, tools: Vec<McpTool>) -> bool {
         let mut st = lock(&self.shared.state);
         st.tools = tools;
@@ -301,17 +261,14 @@ impl ClientMcp {
         }
     }
 
-    /// Closes the WebSocket cleanly (`1000 Normal`) and stops reconnecting without blocking on slow dials.
     pub fn close(&mut self) {
         let can_join = {
             let mut st = lock(&self.shared.state);
-            // A dial in flight can take its whole timeout: don't wait for it.
             let dialing = matches!(st.conn, Conn::Dialing);
             if let Conn::Open { tcp, out, .. } = std::mem::replace(&mut st.conn, Conn::Closed) {
                 if let Some(tcp) = tcp {
                     tcp.shutdown(Shutdown::Read).ok();
                 }
-                // The worker may be asleep on the socket; it sees `Closed` once woken.
                 #[cfg(not(target_arch = "wasm32"))]
                 out.wake.notify().ok();
                 #[cfg(target_arch = "wasm32")]
@@ -335,7 +292,6 @@ impl Drop for ClientMcp {
 }
 
 impl Server {
-    /// Builds the `ws://` or `wss://` upgrade URL for `/api/experimental/client-mcp`.
     pub fn client_mcp_url(&self, directory: &str, name: &str) -> String {
         let (base_no_query, existing_query) = match self.base.split_once('?') {
             Some((b, q)) => (b.trim_end_matches('/'), q),
@@ -361,14 +317,12 @@ impl Server {
         format!("{ws_base}/api/experimental/client-mcp?{}", params.join("&"))
     }
 
-    /// Connects a client MCP WebSocket for `options.directory` and returns its handle and call receiver.
     pub fn connect_client_mcp(&self, options: ClientMcpOptions, waker: Waker) -> (ClientMcp, Receiver<McpCall>) {
         let (tx, rx) = channel();
         let mcp = self.connect_client_mcp_with(options, tx, waker);
         (mcp, rx)
     }
 
-    /// Connects a client MCP WebSocket forwarding incoming `tools/call` requests into `calls`.
     pub fn connect_client_mcp_with(&self, options: ClientMcpOptions, calls: Sender<McpCall>, waker: Waker) -> ClientMcp {
         let shared = Arc::new(Shared {
             state: Mutex::new(InnerState { conn: Conn::Dialing, tools: options.tools.clone(), tools_gen: 0 }),
@@ -376,7 +330,6 @@ impl Server {
         });
         let worker_shared = shared.clone();
         let server = self.clone();
-        // A page's own WebSocket, on a task of the page's event loop (`client_mcp_web.rs`).
         #[cfg(target_arch = "wasm32")]
         {
             web::start(server, options, calls, waker, worker_shared);
@@ -393,12 +346,10 @@ impl Server {
         ClientMcp { shared, handle }
     }
 
-    /// True when both [`Server`] handles point at the same base URL with the same auth credentials.
     pub fn same_target(&self, other: &Server) -> bool {
         self.base == other.base && self.auth == other.auth
     }
 
-    /// Opaque `(base, auth_hash)` key suitable for deduplicating connections without exposing credentials.
     pub fn endpoint_key(&self) -> (String, u64) {
         use std::hash::{DefaultHasher, Hash, Hasher};
         let mut h = DefaultHasher::new();
@@ -406,7 +357,6 @@ impl Server {
         (self.base.clone(), h.finish())
     }
 
-    /// Performs a JSON `GET` with an explicit timeout instead of the default 15s read timeout.
     pub fn get_timeout(&self, path: &str, timeout: Duration) -> Result<Value, crate::wire_error::WireError> {
         Ok(self.get_json(path, None, timeout)?.0)
     }
@@ -416,8 +366,6 @@ pub(super) fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Moves the socket's state to `next` unless it was closed; false when it was. Wakes the app when
-/// the status changed.
 pub(super) fn transition(shared: &Shared, next: impl FnOnce(&mut Conn) -> Option<Conn>, waker: &Waker) -> bool {
     let mut st = lock(&shared.state);
     if st.conn.closed() {
@@ -435,8 +383,6 @@ pub(super) fn transition(shared: &Shared, next: impl FnOnce(&mut Conn) -> Option
     true
 }
 
-/// `tools/list` was answered on the open socket: it's ready from now; if `set_tools` ran while
-/// the reply went out, notify once so the client lists the newer tools too.
 pub(super) fn mark_ready(shared: &Shared, listed_gen: u64, waker: &Waker) {
     let mut st = lock(&shared.state);
     if st.conn.closed() {

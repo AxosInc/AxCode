@@ -1,7 +1,3 @@
-//! The storybook's Timeline › Open tool step story: the session beside its side region, shut,
-//! with the edit step on screen. E opens the edit step in Changes, F the read step in Files at
-//! its lines, and X does what Esc does; a click on a step's row opens it as in the app. R sets
-//! it up again. Opening is instant, so nothing plays on its own.
 
 use opencode_kit::model::{Message, Part};
 use rune::{El, Play, el, row};
@@ -34,7 +30,6 @@ fn setup(s: &mut App) {
     *s.workspace_panes.tool_open = None;
     s.timeline_fx.expanded.insert(format!("c-{EDIT}"));
     s.timeline_fx.expanded.insert("c-call_grep_27000".into());
-    // The timeline ends on the turn that made the edit, so both steps show at its foot.
     let sid = crate::stories::sid(s);
     if let Some(t) = s.transcripts.get_mut(&sid)
         && let Some(at) = t.messages.iter().position(|m| matches!(m, Message::Assistant(a) if a.parts.iter().any(|p| matches!(p, Part::Tool { id, .. } if id == EDIT))))

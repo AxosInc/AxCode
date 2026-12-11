@@ -1,5 +1,3 @@
-//! HTTP and `file:` archive download with `Range` resume, per-read stall detection, streaming
-//! SHA-256 verification, and progress callbacks.
 
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -34,9 +32,6 @@ pub(crate) fn small_agent(timeout: Duration) -> ureq::Agent {
         .new_agent()
 }
 
-/// Downloads `release` into `partial` (resuming with HTTP `Range` when bytes already exist),
-/// calls `on_progress(downloaded, total)`, and verifies exact byte size and SHA-256.
-/// On hash/size corruption deletes `partial`; on transient interruption keeps `partial` for resume.
 pub(crate) fn fetch_archive(
     release: &Release,
     partial: &Path,
@@ -85,7 +80,6 @@ pub(crate) fn fetch_archive(
         on_progress(have, Some(release.size));
     }
 
-    // Verify full file size and SHA-256 across both resumed and freshly downloaded bytes.
     file.flush().map_err(|e| err_write(&e))?;
     file.seek(SeekFrom::Start(0)).map_err(|e| err_write(&e))?;
     let mut hasher = Sha256::new();

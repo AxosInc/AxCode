@@ -1,8 +1,3 @@
-//! The Settings screen (`settings/shell.tsx`, `navigation.tsx`, `settings.css`): the rail of
-//! pages beside the open page. At 1008 pt and wider the two sit where Home's columns do, centred
-//! in 1056 with 24 pt gutters (a 256 pt rail, and a 728 pt page column 28 past it whose cards
-//! are Home's 720); from 800 the rail narrows to 240; below that the rail gives way to a bar with Back and the page menu. The
-//! whole screen scrolls, the rail holding at its top, so the wheel anywhere moves the page.
 
 use opencode_i18n::t;
 use opencode_ui::focus::FocusExt;
@@ -15,13 +10,10 @@ use crate::host::SettingsHost;
 use crate::pages::{self, Page};
 use crate::search;
 
-/// `tabs-v2-trigger`: 13 on 16 at 440, -0.04 tracking.
 const TAB: rune::TextStyle = rune::TextStyle::new(13.0, 440.0).lh(16.0).tracking(-0.04);
 const BACK: rune::TextStyle = rune::TextStyle::new(13.0, 440.0).lh(16.0);
-/// A page row's hover (`settings-nav-groups` `tabs-v2-trigger-wrapper`: 120 ms ease-in-out).
 const NAV_FADE: rune::Anim = rune::Anim::new(rune::Curve::tween(0.12, rune::Easing::EASE_IN_OUT));
 
-/// `RootSettings`'s groups: client preferences, server pages, plugin pages and about.
 pub fn groups(s: &dyn SettingsHost) -> Vec<Vec<Page>> {
     let client = vec![Page::General, Page::Appearance, Page::Notifications, Page::Shortcuts, Page::AutoJb];
     let mut server = vec![Page::Providers, Page::Models, Page::Extensions, Page::Projects, Page::Worktrees, Page::Servers];
@@ -40,7 +32,6 @@ pub fn groups(s: &dyn SettingsHost) -> Vec<Vec<Page>> {
     [client, server, plugins, last].into_iter().filter(|group| !group.is_empty()).collect()
 }
 
-/// A page's name in the rail.
 pub fn label(s: &dyn SettingsHost, page: &Page) -> String {
     match page {
         Page::Plugin(id) => s.plugin_pages().into_iter().find(|p| p.id == *id).map_or_else(|| id.clone(), |p| p.title),
@@ -56,13 +47,10 @@ fn glyph(s: &dyn SettingsHost, page: &Page) -> &'static Icon {
     }
 }
 
-/// The screen at `width` points: the rail and the page, or the narrow layout.
 pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, (width, height): (f32, f32)) -> El {
-    // `.settings-panel` (`padding-inline: 4px`) is the rows' container.
     let narrow = width > 0.0 && width < 800.0;
     crate::note_panel_width(if narrow { width - 8.0 } else { 0.0 }, s.narrow_sm());
     let content = pages::view(s, p);
-    // The whole screen scrolls with no bar, as Desktop hides it.
     let screen = |inner: El| {
         opencode_ui::scroller::scroller("settings").hidden(
             col()
@@ -80,7 +68,6 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, (width, heigh
     };
 
     if narrow {
-        // `--settings-mobile-inner-inset`: 8 in a narrow window, else 16 (`settings.css:33`).
         let inset = if s.narrow() { 8.0 } else { 16.0 };
         let field = col().key("settings-search-list").w_full().child(search::field(s, p, true));
         let field = if search::active(s) && !s.settings_pages().find.collapsed_narrow {
@@ -96,15 +83,8 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, (width, heigh
             .min_h(0.0)
             .child(narrow_bar(s, p, inset))
             .child(col().key("settings-sidebar").w_full().px(inset).py(8.0).child(field))
-            // The page sits at the wide layout's path (`#0/#0/settings-content`), so a control keeps
-            // keyboard focus while a layout switch or zoom moves the screen across 800.
             .child(screen(row().w_full().px(inset).child(row().w_full().child(col().key("settings-content").w_full().min_w(0.0).child(content)))));
     }
-    // `settings.css` (opencode#65998): Settings lines up with Home. The layout is Home's 1056 box
-    // centred with 24 of padding each side: the sidebar is Home's 256 projects column, and the
-    // content starts 28 past it and runs 4 into the end gutter, so its panels' 4 of shadow room
-    // sits in Home's 32 column gap and the cards span Home's 720 sessions column. From 800 to
-    // 1007 the sidebar is 240 and the content has no margins.
     let wide = width <= 0.0 || width >= 1008.0;
     let (rail_w, pad_start, pad_end, margin) = if wide { (256.0, 0.0, 12.0, (28.0, -4.0)) } else { (240.0, 16.0, 24.0, (0.0, 0.0)) };
     let rail = col()
@@ -123,12 +103,9 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, (width, heigh
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        // `padding-inline: max(24px, calc((100% - 1056px) / 2 + 24px))`.
         .child(screen(row().w_full().px(24.0).justify_center().child(row().w_full().max_w(1056.0 - 48.0).items_start().child(rail).child(page))))
 }
 
-/// `.settings-nav`: Back / pop-out header, search, then page groups (`navigation.tsx`, `opencode#67759`).
-/// A project's pages have Back to projects and their tabs, without the search.
 fn nav<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, width: f32, height: f32) -> El {
     let is_project = matches!(s.settings_pages().page, Page::Project(..));
     let show_back = is_project || !s.is_settings_window();
@@ -214,13 +191,10 @@ fn nav_item<H: SettingsHost + 'static>(s: &H, p: &Pal, page: &Page) -> El {
         .w_full()
         .h(28.0)
         .px(6.0)
-        // `tabs-v2-trigger`'s gap is 8 (opencode#65998; measured next to official).
         .gap(8.0)
         .center_y()
         .radius(6.0)
         .fill(if on { p.layer3 } else { Color::TRANSPARENT })
-        // Under the pointer a row that isn't the open page takes `bg-layer-01` and the base ink,
-        // over 120 ms (`transition: background-color, color 120ms ease-in-out`).
         .hover(if on { p.layer3 } else { p.layer1 })
         .hover_group()
         .hover_motion(NAV_FADE, NAV_FADE)
@@ -239,7 +213,6 @@ fn press_back(host: &mut dyn SettingsHost, project: bool, tx: &mut Tx) {
     }
 }
 
-/// `.settings-back`: the arrow and "Back to app" ("Back to projects" on a project's pages).
 fn back_button<H: SettingsHost + 'static>(p: &Pal, project: bool) -> El {
     let words = if project { t!("settings.backToProjects") } else { t!("settings.backToApp") };
     row()
@@ -281,8 +254,6 @@ fn pick_narrow_page(host: &mut dyn SettingsHost, picked: Option<&str>, tx: &mut 
     }
 }
 
-/// Pop-out Settings icon button (`navigation.tsx`, `opencode#67759`): 28 x 28 ghost-muted
-/// button with `square-arrow-top-right` icon and "Open in new window" tooltip.
 fn pop_out_button<H: SettingsHost + 'static>(p: &Pal) -> El {
     let label = t!("settings.openInNewWindow");
     el().key("settings-pop-out")
@@ -301,7 +272,6 @@ fn pop_out_button<H: SettingsHost + 'static>(p: &Pal) -> El {
         .child(icon(&ic::SQUARE_ARROW_TOP_RIGHT, 16.0).color(p.icon_muted).group_color(p.icon))
 }
 
-/// `.settings-mobile-nav`: Back on the bar's start, pop-out and the open page's menu at its end.
 fn narrow_bar<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, inset: f32) -> El {
     let is_project = matches!(s.settings_pages().page, Page::Project(..));
     let show_back = is_project || !s.is_settings_window();

@@ -1,9 +1,3 @@
-//! SSE framing and native `/api/event` stream reader.
-//!
-//! Accumulates multi-line `data:` fields until a blank line (`\n\n` boundary), treats malformed
-//! JSON as a stream error triggering reconnect/resync (`packages/client/src/promise/generated/client.ts:503-518`),
-//! and enforces the 2 s `CONNECT_TIMEOUT` handshake deadline from request start until
-//! `server.connected` arrives (`packages/client/src/solid/connection.ts:32,81-109`).
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::io::{BufRead, BufReader, Read};
@@ -21,25 +15,16 @@ use super::Incoming;
 use super::{Server, http, streams, worker};
 use crate::wire_error::{WireError, WireKind};
 
-/// Maximum buffered size for one SSE line or assembled multi-line `data:` event payload.
 pub(super) const FRAME_LIMIT: usize = 32 << 20;
 
-/// Explicit SSE event-block accumulator (`packages/client/src/promise/generated/client.ts:503-518`):
-/// collects `data:` lines until a blank line (`\n\n` boundary), joins them with `\n`, and fails
-/// the stream on malformed JSON or oversized payloads so reconnect/resync runs.
 pub(super) enum FrameAccumulator {
-    /// No `data:` lines buffered in the current SSE event block.
     Idle,
-    /// One or more `data:` lines buffered, awaiting a blank-line terminator.
     Collecting { data: String },
 }
 
 pub(super) enum FrameOutcome {
-    /// Still collecting, or an ignored comment / empty block / `server.heartbeat`.
     None,
-    /// A parsed non-heartbeat event ready for `stream_step`.
     Event(Incoming),
-    /// Malformed JSON or oversized payload: abort this stream so reconnect/resync runs.
     Error(WireError),
 }
 
@@ -62,7 +47,6 @@ impl FrameAccumulator {
         let Some(rest) = line.strip_prefix("data:") else {
             return FrameOutcome::None;
         };
-        // WHATWG EventSource: strip at most one leading ASCII space after `data:`.
         let value = rest.strip_prefix(' ').unwrap_or(rest);
         match self {
             Self::Idle => {
@@ -88,9 +72,6 @@ fn too_large() -> WireError {
     WireError::new("GET", "/api/event", WireKind::TooLarge { limit: FRAME_LIMIT as u64, length: None })
 }
 
-/// Parses one complete SSE JSON payload (`packages/client/src/promise/generated/client.ts:503-518`).
-/// Invalid JSON returns a stream error so the worker reconnects and resyncs; empty `type` and
-/// `server.heartbeat` return `Ok(None)`.
 fn parse_payload(payload: &str) -> Result<Option<Incoming>, WireError> {
     let mut v = serde_json::from_str::<Value>(payload)
         .map_err(|e| WireError::new("GET", "/api/event", WireKind::Dropped(format!("invalid JSON in event stream: {e}"))))?;
@@ -99,7 +80,6 @@ fn parse_payload(payload: &str) -> Result<Option<Incoming>, WireError> {
         return Ok(None);
     }
     let mut data = v["data"].take();
-    // Compaction and notice events keep `eventID`; execution events use `executionEventID` for sound dedup.
     if let Some(id) = v["id"].as_str() {
         if ty.starts_with("session.compaction.") || ty == "session.shell.started" || crate::model::is_notice_event(&ty) {
             data["eventID"] = id.into();
@@ -107,14 +87,11 @@ fn parse_payload(payload: &str) -> Result<Option<Incoming>, WireError> {
             data["executionEventID"] = id.into();
         }
     }
-    // When a request was asked, for the inbox's waiting age.
     if ty.starts_with("session.execution.")
         || matches!(ty.as_str(), "session.created" | "permission.asked" | "form.created" | "session.archived" | "session.unarchived")
     {
         data["eventCreated"] = v["created"].clone();
     }
-    // The location an event is about (a branch change's folder, the location `location.shutdown`
-    // evicted, a location-scoped catalog update).
     let location = v["location"].take();
     if !location.is_null() && (data.is_object() || data.is_null()) {
         data["eventLocation"] = location;
@@ -122,15 +99,10 @@ fn parse_payload(payload: &str) -> Result<Option<Incoming>, WireError> {
     Ok(Some(Incoming::Event { ty, data }))
 }
 
-/// Pre-handshake deadline gate shared with [`HandshakeTransport`]: clamps all pre-handshake
-/// transport reads to `deadline` so `: heartbeat` comments or stalled streams never extend the
-/// 2 s `CONNECT_TIMEOUT` window (`packages/client/src/solid/connection.ts:32,81-109`).
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Clone, Copy, Debug)]
 enum HandshakeGate {
-    /// Awaiting `server.connected`; clamp I/O timeouts to remaining budget before `deadline`.
     Awaiting { deadline: Instant },
-    /// `server.connected` arrived; reads use normal `stream.idle`.
     Open,
 }
 
@@ -223,9 +195,6 @@ impl ureq::unversioned::transport::Transport for HandshakeTransport {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Server {
-    /// Reads `stream` as `epoch` (`packages/client/src/solid/connection.ts:32,81-109`): 2 s total
-    /// handshake deadline from request start until `server.connected` arrives, then `stream.idle`
-    /// (45 s) per-read timeout.
     pub(super) fn events(&self, stream: &streams::Stream, epoch: u64, state: &mut worker::StreamState) -> Result<(), WireError> {
         use crate::wire_error::{read_failure, transport};
         use worker::{Handshake, StreamEffect, StreamEvent, StreamState, stream_step};
@@ -288,8 +257,6 @@ impl Server {
                     return Err(down(read_failure(e)));
                 }
             };
-            // Re-check epoch immediately after `read_line` unblocks so a superseded thread never
-            // pollutes `last_heard` or delivers stale frames into `stream_step`.
             if !stream.live(epoch) {
                 stream_step(state, StreamEvent::Closed);
                 return Ok(());

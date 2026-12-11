@@ -1,5 +1,3 @@
-//! OpenCode server `/api/pty` REST and WebSocket connect-ticket client (`packages/protocol/src/groups/pty.ts`,
-//! `packages/client/src/solid/pty.ts`). All methods are additive on [`Server`].
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -77,7 +75,6 @@ fn dir_query(directory: &str) -> String {
 }
 
 impl Server {
-    /// Lists PTY sessions for `directory` (`GET /api/pty`), including exited ones retained until removal.
     pub fn pty_list(&self, directory: &str) -> Result<Vec<PtyInfo>, WireError> {
         let path = format!("/api/pty{}", dir_query(directory));
         let v = self.get(&path)?;
@@ -85,7 +82,6 @@ impl Server {
         Ok(arr.into_iter().flatten().filter_map(parse_pty_info).collect())
     }
 
-    /// Creates a new PTY session in `directory` (`POST /api/pty`).
     pub fn pty_create(&self, directory: &str, input: &PtyCreate) -> Result<PtyInfo, WireError> {
         let path = format!("/api/pty{}", dir_query(directory));
         let mut body = serde_json::Map::new();
@@ -108,14 +104,12 @@ impl Server {
         parse_pty_info(&v).ok_or_else(|| WireError::new("POST", &path, WireKind::Shape("missing PTY info in reply".into())))
     }
 
-    /// Inspects one PTY session (`GET /api/pty/:ptyID`).
     pub fn pty_get(&self, directory: &str, pty_id: &str) -> Result<PtyInfo, WireError> {
         let path = format!("/api/pty/{}{}", encode_component(pty_id), dir_query(directory));
         let v = self.get(&path)?;
         parse_pty_info(&v).ok_or_else(|| WireError::new("GET", &path, WireKind::Shape("missing PTY info in reply".into())))
     }
 
-    /// Updates a PTY session's title and/or `(cols, rows)` size (`PUT /api/pty/:ptyID`).
     pub fn pty_update(
         &self,
         directory: &str,
@@ -135,14 +129,11 @@ impl Server {
         parse_pty_info(&v).ok_or_else(|| WireError::new("PUT", &path, WireKind::Shape("missing PTY info in reply".into())))
     }
 
-    /// Terminates and removes a PTY session (`DELETE /api/pty/:ptyID`).
     pub fn pty_remove(&self, directory: &str, pty_id: &str) -> Result<(), WireError> {
         let path = format!("/api/pty/{}{}", encode_component(pty_id), dir_query(directory));
         self.write("DELETE", &path, None).map(|_| ())
     }
 
-    /// Mints a single-use connect ticket (`POST /api/pty/:ptyID/connect-token` with
-    /// `x-opencode-ticket: 1`) and returns the `ws://` or `wss://` upgrade URL.
     pub fn pty_connect_url(
         &self,
         directory: &str,
@@ -183,4 +174,3 @@ impl Server {
         ))
     }
 }
-

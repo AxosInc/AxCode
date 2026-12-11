@@ -1,6 +1,3 @@
-//! Reusable drag-and-drop host nodes (`ui.dragItem`, `ui.dropZone`, contract 1.15) backed by an
-//! explicit `DragState` state machine in a registered `opencode_kernel::Slot` and a `PLUGIN_TOP`
-//! drop-indicator / live-offset ghost overlay.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -14,7 +11,6 @@ use crate::App;
 use crate::palette::Pal;
 use crate::plugin_host::cx;
 
-/// Minimum pointer travel (logical points) before `Armed` transitions to `Dragging`.
 const DRAG_THRESHOLD: f32 = 4.0;
 const GHOST_OFFSET_X: f32 = 12.0;
 const GHOST_OFFSET_Y: f32 = 10.0;
@@ -25,10 +21,8 @@ static DRAG_GRIP_ICON: Icon = Icon {
     body: r#"<circle cx="6" cy="4.5" r="1.1" fill="currentColor"/><circle cx="10" cy="4.5" r="1.1" fill="currentColor"/><circle cx="6" cy="8" r="1.1" fill="currentColor"/><circle cx="10" cy="8" r="1.1" fill="currentColor"/><circle cx="6" cy="11.5" r="1.1" fill="currentColor"/><circle cx="10" cy="11.5" r="1.1" fill="currentColor"/>"#,
 };
 
-/// Kernel slot holding this window's plugin drag-and-drop runtime state.
 pub(crate) static DRAG: opencode_kernel::Slot<DragRuntime> = opencode_kernel::Slot::new();
 
-/// Drop placement relative to the hovered `ui.dropZone`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DropPlacement {
     Before,
@@ -46,7 +40,6 @@ impl DropPlacement {
     }
 }
 
-/// Active drop zone hit under the pointer during a drag.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OverZone {
     pub zone_key: String,
@@ -55,12 +48,10 @@ pub struct OverZone {
     pub local: [f32; 2],
 }
 
-/// Explicit drag-and-drop state machine.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum DragState {
     #[default]
     Idle,
-    /// Pointer pressed on a `ui.dragItem`; becomes `Dragging` once moved past `DRAG_THRESHOLD`.
     Armed {
         plugin: Rc<str>,
         group: String,
@@ -68,7 +59,6 @@ pub enum DragState {
         label: Option<String>,
         origin: [f32; 2],
     },
-    /// Active drag in progress.
     Dragging {
         plugin: Rc<str>,
         group: String,
@@ -105,7 +95,6 @@ impl DragState {
     }
 }
 
-/// Input events for [`step`].
 pub enum DragEvent {
     Press {
         plugin: Rc<str>,
@@ -125,7 +114,6 @@ pub enum DragEvent {
     ClearPlugin(Rc<str>),
 }
 
-/// Effects returned by [`step`] for the caller to run.
 pub enum DragEffect {
     Start {
         group: String,
@@ -152,7 +140,6 @@ pub enum DragEffect {
     },
 }
 
-/// Pure transition function for [`DragState`].
 pub fn step(state: &mut DragState, event: DragEvent) -> Vec<DragEffect> {
     let mut effects = Vec::new();
     match event {
@@ -235,8 +222,6 @@ struct ZoneEntry {
     group: String,
     disabled: bool,
     rect: Option<[f32; 4]>,
-    /// Weak handle tied to the mounted `El`'s layout closure so unmounted surfaces/zones drop out
-    /// of hit-testing immediately without waiting for another render of that surface.
     alive: Weak<()>,
     on_drag_over: Option<Press>,
     on_drop: Option<Press>,
@@ -246,8 +231,6 @@ thread_local! {
     static RENDERING_ZONES: RefCell<Option<(String, u32, Vec<String>)>> = const { RefCell::new(None) };
 }
 
-/// RAII guard tracking which `ui.dropZone` keys rendered during one plugin surface render,
-/// pruning unmounted zones from that surface once the render executes.
 pub(crate) struct DndSurfaceGuard {
     prev: Option<Option<(String, u32, Vec<String>)>>,
 }
@@ -274,15 +257,12 @@ impl Drop for DndSurfaceGuard {
     }
 }
 
-/// Begins tracking `ui.dropZone` keys drawn during a plugin surface render.
 pub(crate) fn begin_surface_render(surface: &str) -> DndSurfaceGuard {
     let prev = RENDERING_ZONES.with(|slot| slot.borrow_mut().replace((surface.to_owned(), 0, Vec::new())));
     DndSurfaceGuard { prev: Some(prev) }
 }
 
 pub(crate) struct DragRuntime {
-    /// Explicit state machine kept inside `RefCell` so `Armed` and same-zone `Move` updates
-    /// never dirty the tracked slot; `visual_gen` bumps only on overlay-visible transitions.
     state: RefCell<DragState>,
     visual_gen: u64,
     ghost_offset: Live<[f32; 2]>,
@@ -303,7 +283,6 @@ impl Default for DragRuntime {
 }
 
 impl DragRuntime {
-    /// Hit-tests only drop zones belonging to the same `plugin` and `group`.
     fn hit_test(&self, plugin: &str, group: &str, pointer: [f32; 2]) -> Option<OverZone> {
         let zones = self.zones.borrow();
         let [px, py] = pointer;
@@ -434,7 +413,6 @@ fn run_effects(
     }
 }
 
-/// `ui.dragItem({ key, group, data, label?, disabled?, onDragStart?, onDragEnd? }, children)`.
 pub(crate) fn drag_item(a: &mut NodeArgs) -> Result<El, String> {
     let group = a.string("group").unwrap_or_default().to_owned();
     let data = a.string("data").unwrap_or_default().to_owned();
@@ -509,7 +487,6 @@ pub(crate) fn drag_item(a: &mut NodeArgs) -> Result<El, String> {
     Ok(out)
 }
 
-/// `ui.dropZone({ key, group, disabled?, onDragOver?, onDrop? }, children)`.
 pub(crate) fn drop_zone(a: &mut NodeArgs) -> Result<El, String> {
     let group = a.string("group").unwrap_or_default().to_owned();
     let disabled = a.flag("disabled");
@@ -570,7 +547,6 @@ pub(crate) fn drop_zone(a: &mut NodeArgs) -> Result<El, String> {
     Ok(out)
 }
 
-/// Cancels an active or armed plugin drag on Escape and releases pointer capture.
 pub(crate) fn on_key(app: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if ev.key != Key::Escape {
         return false;
@@ -603,7 +579,6 @@ pub(crate) fn on_key(app: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     was_dragging
 }
 
-/// Cleans up drag state and drop zones owned by `plugin` on stop or hot-reload.
 pub(crate) fn clear_plugin(app: &mut App, plugin: &str) {
     let was_dragging = {
         let rt = app.kernel.slots.untracked(&DRAG);
@@ -624,7 +599,6 @@ pub(crate) fn clear_plugin(app: &mut App, plugin: &str) {
     }
 }
 
-/// Renders the drop-zone placement indicator and subtle live-offset drag ghost in `PLUGIN_TOP`.
 pub(crate) fn overlay(app: &App, p: &Pal) -> Vec<El> {
     let rt = app.kernel.slots.get(&DRAG);
     let state = rt.state.borrow();

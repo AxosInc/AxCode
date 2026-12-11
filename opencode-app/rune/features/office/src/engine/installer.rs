@@ -1,7 +1,4 @@
-//! Where installed office engines live (`co.anomaly.opencode/office-engine/<version>/`),
-//! version compatibility (`OFFICE_ENGINE_REVISION`), and failure types.
-//! Mirrors `crates/browser-pane/src/installer.rs`.
-
+﻿
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
 #[cfg(not(target_arch = "wasm32"))]
@@ -9,11 +6,7 @@ use std::sync::OnceLock;
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// The office engine revision this build speaks to. An engine's version is BetterOffice's semver
-/// (`0.5.1`) and this revision (`0.5.1.1` on disk, `0.5.1-1` in the release index). Bump it when
-/// the desktop requires a newer `apps/office-engine` protocol or behavior; desktop updates with the
-/// same revision reuse the already-installed engine without redownloading.
-pub const OFFICE_ENGINE_REVISION: u32 = 2;
+pub const OFFICE_ENGINE_REVISION: u32 = 3;
 
 #[cfg(target_os = "macos")]
 pub const ENGINE_BUNDLE_NAME: &str = "OpenCode Office Engine.app";
@@ -37,7 +30,6 @@ static HOME: OnceLock<rune::dirs::AppDirs> = OnceLock::new();
 #[cfg(not(target_arch = "wasm32"))]
 static DISCARD_SEQ: AtomicU64 = AtomicU64::new(0);
 
-/// Sets the engine's home directories once at app startup (matching `browser-pane::installer::set_home`).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn set_home(dirs: rune::dirs::AppDirs) {
     HOME.set(dirs).ok();
@@ -62,7 +54,6 @@ pub(crate) fn dev_override(name: &str) -> Option<std::ffi::OsString> {
         .filter(|v| !v.is_empty())
 }
 
-/// An engine version: BetterOffice's three numbers plus `OFFICE_ENGINE_REVISION`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Version {
     pub betteroffice: [u32; 3],
@@ -91,7 +82,6 @@ impl std::fmt::Display for Version {
     }
 }
 
-/// Why a server couldn't be reached.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Net {
     NotFound,
@@ -102,7 +92,6 @@ pub enum Net {
     Other,
 }
 
-/// Why an archive isn't trusted.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Distrust {
     Signer { file: String, signer: String },
@@ -110,7 +99,6 @@ pub enum Distrust {
     Rule,
 }
 
-/// What went wrong getting or running the office engine.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fault {
     NotPublished,
@@ -173,7 +161,6 @@ impl std::fmt::Display for Fault {
     }
 }
 
-/// An installed office engine on disk.
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Clone, Debug)]
 pub struct Installed {
@@ -181,8 +168,6 @@ pub struct Installed {
     pub bin: PathBuf,
 }
 
-/// Finds the office engine to start: debug `OPENCODE_OFFICE_ENGINE_BIN` override first, then
-/// the newest complete trusted version in `<state>/office-engine/` matching `OFFICE_ENGINE_REVISION`.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn installed() -> Option<Installed> {
     if let Some(bin) = dev_override("OPENCODE_OFFICE_ENGINE_BIN").map(PathBuf::from).filter(|p| p.is_file()) {
@@ -219,7 +204,6 @@ pub(crate) fn installed_versions(root: &Path) -> Vec<Version> {
     entries.flatten().filter_map(|e| e.file_name().to_str().and_then(Version::parse)).collect()
 }
 
-/// Called only while holding the inter-process install lock (`unpack::install`).
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn remove_old(root: &Path, keep: Version) {
     let versions = installed_versions(root);

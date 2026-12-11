@@ -1,4 +1,3 @@
-//! Project navigation on desktop (`home/projects/{landing,start,browse-view}.tsx`, e85035a36c).
 use super::*;
 use crate::{servers::runtime, widgets};
 use opencode_kit::servers::ServerKey;

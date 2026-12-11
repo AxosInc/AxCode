@@ -1,9 +1,3 @@
-//! `ui.officePages`: a Word document's pages or a deck's slides as Desktop's `OfficePages` lays
-//! them out (`pages.tsx`, `pages-machine.ts`, `document-surface.css`, `presentation.tsx`): a
-//! scrolling column centred in the pane, each page on its paper surface fit to the pane's width
-//! between the gutters, times the zoom, with a slide's Hidden badge and speaker notes under it,
-//! and the zoom controls over the corner. Each page draws its Vello scene in an effect slot
-//! (`compositor.rs`); only pages a viewport either side of the screen ask for theirs.
 
 use rune::{El, ScrollPos, TextStyle, Tx, col, el, row, text};
 use opencode_ui::palette::{Elevate as _, Pal};
@@ -14,15 +8,12 @@ pub const MIN_ZOOM: f32 = 0.25;
 pub const MAX_ZOOM: f32 = 2.0;
 pub const ZOOM_STEP: f32 = 1.25;
 
-/// `document-surface.css`: the column's inline padding, 12 in a pane at most 600 wide.
 fn gutter(width: f32) -> f32 {
     if width <= 600.0 { 12.0 } else { 20.0 }
 }
 
-/// The scrollbar's room the scrollport keeps at its end (`scrollbar-gutter: stable`).
 const SCROLLBAR: f32 = 8.0;
 
-/// A page's scale in a pane `width` wide (`pageFit`): it fits between the gutters, times the zoom.
 pub fn fit(width: f32, zoom: f32, page_width: f64) -> f32 {
     ((width - SCROLLBAR - gutter(width) * 2.0).max(0.0) / page_width.max(1.0) as f32) * zoom
 }
@@ -30,10 +21,8 @@ pub fn fit(width: f32, zoom: f32, page_width: f64) -> f32 {
 const NOTE: TextStyle = TextStyle::new(12.0, 440.0).lh(16.0);
 const BADGE: TextStyle = TextStyle::new(11.0, 440.0).lh(16.0);
 
-/// The words a view shows, in the plugin's language.
 #[derive(Clone, Default)]
 pub struct Labels {
-    /// `Page {{number}}` or `Slide {{number}}`.
     pub page: String,
     pub hidden: String,
     pub failed: String,
@@ -91,11 +80,9 @@ pub fn view<H: 'static>(p: &Pal, id: u64, labels: &Labels) -> El {
         .child(control::<H>(p, id, "office-zoom-out", &labels.zoom_out, &rune_theme_opencode::icons::OUTLINE_MAGNIFIER_MINUS, disabled || zoom <= MIN_ZOOM, |z| (z / ZOOM_STEP).max(MIN_ZOOM)))
         .child(divider(p))
         .child(control::<H>(p, id, "office-zoom-fit", &labels.fit, &rune_theme_opencode::icons::OUTLINE_EXPAND, disabled, |_| 1.0));
-    // `artifact-stage`: the pages sit on the layer under the pane.
     el().key("office-stage").w_full().grow(1.0).min_h(0.0).fill(p.layer1).child(scroller).child(controls)
 }
 
-/// One page or slide: its surface, and under a slide its Hidden badge and notes.
 fn page_row(p: &Pal, id: u64, i: usize, page: &office_protocol::PageInfo, snap: &Snapshot, labels: &Labels, width: f32) -> El {
     let scale = fit(width, snap.zoom, page.width);
     let (w, h) = (page.width as f32 * scale, page.height as f32 * scale);
@@ -110,7 +97,6 @@ fn page_row(p: &Pal, id: u64, i: usize, page: &office_protocol::PageInfo, snap: 
         .elevate(p.raised)
         .clip_rounded(8.0)
         .child(el().w_full().h_full().effect(registry::page_mark(id, i)));
-    // A hidden slide fades the way paper over it would, in every theme.
     if page.hidden {
         surface = surface.child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(rune::Color::WHITE.alpha(0.5)));
     }
@@ -123,7 +109,6 @@ fn page_row(p: &Pal, id: u64, i: usize, page: &office_protocol::PageInfo, snap: 
                 .child(text(labels.failed.clone()).font(NOTE).color(p.muted).role("status").fill(p.bg_base).radius(6.0).px(12.0).py(6.0).elevate(p.raised)),
         );
     }
-    // The border paints above the page's pixels, as `document-surface.css`'s `::after` does.
     surface = surface.child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(8.0).border(0.5, p.border));
     let mut entry = col().key(format!("office-row-{i}")).gap(12.0).items_center().child(surface);
     if page.hidden || !page.notes.is_empty() {
@@ -139,7 +124,6 @@ fn page_row(p: &Pal, id: u64, i: usize, page: &office_protocol::PageInfo, snap: 
     entry
 }
 
-/// The pages a viewport either side of the one shown (Desktop's observer, `rootMargin: 100%`).
 fn near(id: u64, at: ScrollPos) {
     let Some(snap) = registry::snapshot(id) else { return };
     if snap.width <= 0.0 || snap.pages.is_empty() {
@@ -162,7 +146,6 @@ fn near(id: u64, at: ScrollPos) {
     }
 }
 
-/// A large ghost-muted `IconButton` with its tooltip above (`preview-controls.tsx`).
 fn control<H: 'static>(p: &Pal, id: u64, key: &'static str, label: &str, icon: &'static rune::Icon, disabled: bool, to: fn(f32) -> f32) -> El {
     let target = if opencode_ui::style::touch_controls() { 44.0 } else { 28.0 };
     let b = row().key(key).role("button").label(label.to_owned()).help(label.to_owned()).help_above().size(target, target).radius(6.0).center().child(rune::icon(icon, 16.0).color(p.icon_muted));

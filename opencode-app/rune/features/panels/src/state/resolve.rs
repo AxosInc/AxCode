@@ -1,4 +1,3 @@
-//! Cached side-region projection from panel providers and stored per-session tabs.
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -11,12 +10,6 @@ use crate::{PanelSessionCtx, SessionPane};
 
 use super::{ResolvedEntry, ResolvedRegion, all_panels};
 
-/// The routed session's side region: its tabs from every panel's provider, in strip order.
-///
-/// Asking every provider (each plugin's `list`) costs a view about 100 us, and views and
-/// handlers ask several times a frame: the last answer stands while the plugins' surfaces,
-/// untracked inputs (locale, narrow mode), and the `Tracked` state it read are as they were, as
-/// a region's would. A region that asks gets those reads either way.
 pub fn resolve_side_region(host: &dyn PanelsHost) -> Option<Rc<ResolvedRegion>> {
     let mut h = DefaultHasher::new();
     (host.plugin_surfaces_version(), opencode_i18n::locale().id(), host.narrow()).hash(&mut h);
@@ -50,11 +43,8 @@ pub fn resolve_side_region(host: &dyn PanelsHost) -> Option<Rc<ResolvedRegion>> 
 }
 
 fn resolve_side_region_now(host: &dyn PanelsHost) -> Option<ResolvedRegion> {
-    // The strip is the root's; its panels list and draw for the routed session, as Desktop's
-    // `layout.tabs(panelKey)` beside `panelInput(view)` (`session-layout.ts`, `panels.tsx`).
     let session_id = host.panel_session_id()?.to_owned();
     let view_session = host.active_session_id()?.to_owned();
-    // A subagent whose own record a launch hasn't read yet works where its root does.
     let directory = host.session_directory(&view_session).or_else(|| host.session_directory(&session_id)).unwrap_or_default().to_owned();
     let project_id = Some(host.session_project_id(&view_session)).filter(|p| !p.is_empty()).unwrap_or_else(|| host.session_project_id(&session_id));
     let empty_tabs = SessionTabs::default();
@@ -99,7 +89,6 @@ fn resolve_side_region_now(host: &dyn PanelsHost) -> Option<ResolvedRegion> {
     }
     launchers.sort_by_key(|(_, d, _)| d.order);
 
-    // Strip order: pinned first, then stored `first` tabs, then regular stored tabs.
     let mut strip: Vec<ResolvedEntry> = entries.iter().filter(|e| e.tab.pinned).cloned().collect();
     let mut first_stored = Vec::new();
     let mut rest_stored = Vec::new();

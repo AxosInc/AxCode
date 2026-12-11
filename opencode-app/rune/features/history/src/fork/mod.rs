@@ -1,10 +1,3 @@
-//! Forking a session from a user message, and the `"Fork from message"` picker dialog, matching
-//! OpenCode Desktop (`packages/app/src/session/fork.ts`,
-//! `packages/app/src/session/commands/fork-dialog.tsx`).
-//!
-//! `POST /api/session/:id/fork` with `{"before": messageID}` creates a new root session holding
-//! the settled history strictly before `messageID`. Once created, it opens as a tab with that
-//! prompt back in its composer ready to edit and send. One fork runs at a time (`machine.rs`).
 
 pub mod machine;
 
@@ -26,12 +19,8 @@ use session_view::style::{INSTANT, UI, activity_ring_sized, field};
 use crate::rewind::{SavedDraft, draft_from_message_with};
 use machine::{Boundary, Effect, Event, Surface, Target};
 
-/// Overlay stack identifier for the `"Fork from message"` dialog (`opencode_kernel::OverlayStack`).
 pub const FORK_OVERLAY_ID: &str = "dialog.fork";
 
-/// Row key for the `"Full session"` option above the prompts (`FULL_SESSION_KEY`,
-/// `packages/app/src/session/commands/fork-dialog.tsx:32`, `opencode#67731`): message IDs start
-/// with `msg_`, so this key never collides with one.
 pub const FULL_SESSION_KEY: &str = "full";
 
 fn target_key(target: &Target) -> &str {
@@ -56,8 +45,6 @@ pub struct ForkableMessage {
     pub time: String,
 }
 
-/// `"Fork from message"` dialog lifecycle, replacing the parallel `open`, `active`,
-/// `restore_composer`, and `slow` fields so stale modal state can never survive across close/reopen.
 #[derive(Clone, Debug, Default)]
 pub enum ForkModal {
     #[default]
@@ -65,7 +52,6 @@ pub enum ForkModal {
     Open {
         active: Option<String>,
         restore_composer: bool,
-        /// The fork on its way has taken longer than [`SLOW`]: its row says so.
         slow: bool,
     },
 }
@@ -74,22 +60,17 @@ pub enum ForkModal {
 pub struct ForkState {
     pub modal: ForkModal,
     pub search: TextEdit,
-    /// The fork on its way (`machine.rs`, `session/fork-machine.ts`).
     machine: machine::Fork,
-    /// Fixture forks made so far, for their ids.
     made: u32,
 }
 
-/// How long a fork runs before its row says the server is still working on it.
 const SLOW: f64 = 5.0;
 
-/// Clock time at which a fork timing out at `due` crosses the [`SLOW`] wait threshold.
 fn slow_at(due: f64) -> f64 {
     due - machine::TIMEOUT_SECS + SLOW
 }
 
 impl ForkState {
-    /// The target a fork is on its way from: the picker holds still and shows it pending.
     pub fn pending(&self) -> Option<Target> {
         self.machine.pending()
     }
@@ -117,69 +98,50 @@ impl ForkState {
     }
 }
 
-/// Object-safe host boundary for forking a session from a user message and the `"Fork from message"` dialog.
 pub trait ForkHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback + opencode_kernel::AppOverlays {
     fn fork(&self) -> &ForkState;
     fn fork_mut(&mut self) -> &mut ForkState;
 
-    /// Whether `session` is currently the active route (`Route::Session { id }` == `session`).
     fn is_session_open(&self, session: &str) -> bool {
         self.active_session_id() == Some(session)
     }
 
-    /// Metadata for `session`, if known.
     fn session(&self, session: &str) -> Option<&SessionInfo>;
-    /// Updates an existing session entry by ID or inserts `session` at the front of the list.
     fn upsert_session_front(&mut self, session: SessionInfo);
-    /// Loaded transcript for `session`, if any.
     fn transcript(&self, session: &str) -> Option<&Transcript>;
-    /// Inserts a newly synthesized local transcript (used for fixture/storybook forks).
     fn insert_transcript(&mut self, session: String, transcript: Transcript);
 
-    /// Opens session `session` in the active view.
     fn open_session(&mut self, session: &str, tx: &mut Tx);
-    /// Applies `draft` to `session`'s composer (live if active, or parked for when it opens).
     fn apply_draft(&mut self, session: &str, draft: SavedDraft);
-    /// Display title for a `@session:<id>` mention pill when restoring a prompt draft.
     fn mention_title(&self, _session_id: &str) -> Option<String> {
         None
     }
-    /// Resolves a skill name or id to its canonical skill id when restoring `@skill` pills.
     fn resolve_skill_id(&self, _name_or_id: &str) -> Option<&str> {
         None
     }
 
-    /// Whether the host runs in fixture or storybook mode (forks are synthesized locally).
     fn is_simulated(&self) -> bool {
         false
     }
-    /// Dispatches a tracked server write; returns `false` when the write could not be sent.
     fn send_write(&mut self, _write: Write) -> bool {
         false
     }
-    /// Current status line text used as the fallback reason when [`Self::send_write`] returns `false`.
     fn status_text(&self) -> &str {
         ""
     }
-    /// Formats a server [`WireError`] into a user-facing message.
     fn format_wire_error(&self, err: &WireError) -> String {
         err.to_string()
     }
 
-    /// Prepares the shell before opening the Fork dialog (closes conflicting dialogs/pickers/menus,
-    /// blurs the composer) and returns whether composer focus should be restored on dismiss.
     fn before_fork_open(&mut self) -> bool {
         false
     }
-    /// Restores composer focus to `focused` when the Fork dialog closes with `restore_focus == true`.
     fn restore_composer_focus(&mut self, _focused: bool) {}
-    /// Fallback handler for unhandled keys inside the Fork dialog search field.
     fn handle_shortcut(&mut self, _ev: &KeyEvent, _tx: &mut Tx) -> bool {
         false
     }
 }
 
-/// Server-style fork title (`projector.ts` `forkTitle`): `"Title (fork #1)"` → `"Title (fork #2)"`.
 pub fn fork_title(title: &str) -> String {
     let base = if title.trim().is_empty() { "Untitled session" } else { title.trim() };
     if let Some((stem, rest)) = base.rsplit_once(" (fork #")
@@ -201,21 +163,15 @@ fn has_visible_user_message(host: &dyn ForkHost, session: &str) -> bool {
     t.messages[..shown].iter().any(|m| matches!(m, Message::User { .. }))
 }
 
-/// Whether `/fork` and `⌘K → Fork from message` are enabled on the open session.
 pub fn can_fork_session(host: &dyn ForkHost) -> bool {
     let Some(id) = host.active_session_id() else { return false };
     is_root_session(host, id) && has_visible_user_message(host, id)
 }
 
-/// Forks `session` before user message `message_id`, opens the new session, and puts the
-/// message's prompt back into its composer (`useSessionFork`). One fork at a time: another
-/// press waits for it. False when none started.
 pub fn fork_from(host: &mut dyn ForkHost, session: &str, message_id: &str, tx: &mut Tx) -> bool {
     fork_target(host, session, Target::Before(message_id.to_owned()), tx)
 }
 
-/// Forks `session` whole (`Target::Full`) or before one of its prompts (`Target::Before`),
-/// matching `createSessionForkController` (`packages/app/src/session/fork.ts`, `opencode#67731`).
 pub fn fork_target(host: &mut dyn ForkHost, session: &str, target: Target, tx: &mut Tx) -> bool {
     if !is_root_session(host, session) {
         return false;
@@ -247,7 +203,6 @@ pub fn fork_target(host: &mut dyn ForkHost, session: &str, target: Target, tx: &
     step_fork(host, event, tx)
 }
 
-/// Steps the fork machine and carries out what it says. True when it changed anything.
 fn step_fork(host: &mut dyn ForkHost, event: Event, tx: &mut Tx) -> bool {
     let effects = host.fork_mut().machine.step(event);
     let changed = !effects.is_empty();
@@ -257,7 +212,6 @@ fn step_fork(host: &mut dyn ForkHost, event: Event, tx: &mut Tx) -> bool {
                 if let ForkModal::Open { slow, .. } = &mut host.fork_mut().modal {
                     *slow = false;
                 }
-                // The fixture and the storybook fork at once, as a server would.
                 if host.is_simulated() {
                     let forked = create_fixture_fork(host, &session, before.as_deref());
                     step_fork(host, Event::Succeeded { attempt, forked }, tx);
@@ -337,7 +291,6 @@ fn create_fixture_fork(host: &mut dyn ForkHost, session: &str, before_message: O
     forked_id
 }
 
-/// Opens Desktop's `"Fork from message"` dialog for the open session.
 pub fn open(host: &mut dyn ForkHost, tx: &mut Tx) -> bool {
     if !can_fork_session(host) {
         return false;
@@ -368,7 +321,6 @@ pub fn open(host: &mut dyn ForkHost, tx: &mut Tx) -> bool {
     true
 }
 
-/// Closes the `"Fork from message"` dialog, notifying `OverlayStack` and restoring composer focus when asked.
 pub fn close(host: &mut dyn ForkHost, restore_focus: bool) {
     let restore = match host.fork().modal {
         ForkModal::Open { restore_composer, .. } => restore_composer,
@@ -376,7 +328,6 @@ pub fn close(host: &mut dyn ForkHost, restore_focus: bool) {
     };
     {
         let f = host.fork_mut();
-        // The picker's fork goes with it (`fork-machine.ts` `disposed`).
         if matches!(f.machine.state, machine::State::Forking { surface: Surface::Dialog, .. }) {
             drop(f.machine.step(Event::Left));
         }
@@ -390,7 +341,6 @@ pub fn close(host: &mut dyn ForkHost, restore_focus: bool) {
     }
 }
 
-/// All non-empty user messages of the open session, newest first (`fork-dialog.tsx`).
 pub fn messages(host: &dyn ForkHost) -> Vec<ForkableMessage> {
     let Some(session) = host.active_session_id() else { return Vec::new() };
     let revert = host.session(session).and_then(|i| i.revert.as_deref());
@@ -410,8 +360,6 @@ pub fn messages(host: &dyn ForkHost) -> Vec<ForkableMessage> {
     out
 }
 
-/// `"Full session"` above the prompts, newest first, so a bare Enter forks the whole session
-/// (`packages/app/src/session/commands/fork-dialog.tsx:99-110`, `opencode#67731`).
 pub fn options(host: &dyn ForkHost) -> Vec<ForkableMessage> {
     let msgs = messages(host);
     if msgs.is_empty() {
@@ -427,7 +375,6 @@ pub fn options(host: &dyn ForkHost) -> Vec<ForkableMessage> {
     out
 }
 
-/// Filtered fork options matching `fork.search`.
 pub fn filtered(host: &dyn ForkHost) -> Vec<ForkableMessage> {
     let q = host.fork().search.text.trim();
     let all = options(host);
@@ -438,7 +385,6 @@ pub fn filtered(host: &dyn ForkHost) -> Vec<ForkableMessage> {
     all.into_iter().filter(|m| fold.contains(&m.text, q)).collect()
 }
 
-/// Key handler while the Fork dialog is open: Escape closes, arrows cycle rows, Enter forks.
 pub fn key(host: &mut dyn ForkHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     match host.fork().modal {
         ForkModal::Closed => return false,
@@ -454,7 +400,6 @@ pub fn key(host: &mut dyn ForkHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
             close(host, true);
             true
         }
-        // While a fork runs the list holds still (`fork-dialog.tsx:97-103`).
         Key::Down | Key::Up | Key::Enter if host.fork().pending().is_some() => true,
         Key::Down | Key::Up if !ev.mods.shift && !ev.mods.ctrl && !ev.mods.cmd && !ev.mods.alt => {
             tx.instant();
@@ -495,8 +440,6 @@ pub fn key(host: &mut dyn ForkHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
 }
 
-/// A fork's `Incoming::Settled`: the session it made is remembered, and opens with the forked
-/// prompt in its composer when this fork is still the one on its way.
 pub fn settled(host: &mut dyn ForkHost, attempt: u32, result: Result<Option<SessionInfo>, WireError>, tx: &mut Tx) {
     let attempt = Attempt(attempt);
     let event = match result {
@@ -511,8 +454,6 @@ pub fn settled(host: &mut dyn ForkHost, attempt: u32, result: Result<Option<Sess
     step_fork(host, event, tx);
 }
 
-/// Each frame: a fork past its 30 s bound fails, and one whose session isn't open any more is
-/// dropped. True when either happened.
 pub fn poll(host: &mut dyn ForkHost, tx: &mut Tx) -> bool {
     let (session, due) = match &host.fork().machine.state {
         machine::State::Forking { session, due, .. } => (session.clone(), *due),
@@ -553,8 +494,6 @@ pub fn poll(host: &mut dyn ForkHost, tx: &mut Tx) -> bool {
     changed
 }
 
-/// When a prompt was sent, as `toLocaleTimeString(undefined, { timeStyle: "short" })` reads it:
-/// "6:03 AM" in the system's locale rather than the chosen language (`fork-dialog.tsx`).
 fn short_time(id: &str) -> String {
     let ms = mention::user_created(id).or_else(|| {
         let hex = id.strip_prefix("msg_")?.get(..12)?;
@@ -565,7 +504,6 @@ fn short_time(id: &str) -> String {
         .unwrap_or_default()
 }
 
-// --- Thin non-generic callback helpers invoked by `view` ---
 
 fn set_modal_active(host: &mut dyn ForkHost, next: Option<String>) {
     match &mut host.fork_mut().modal {
@@ -608,20 +546,12 @@ fn on_row_press(host: &mut dyn ForkHost, sid: &str, key: &str, tx: &mut Tx) {
     fork_target(host, sid, target_from_key(key), tx);
 }
 
-/// The search block (`.command-palette-compact [data-slot="search-list-search"]`,
-/// `shell/commands/dialog.css:145-158`): 6 above the 28-tall field, 6 to its 1 pt `::after`
-/// hairline, 2 under it.
 const HEAD_H: f32 = 6.0 + 28.0 + 6.0 + 1.0 + 2.0;
-/// `fork-dialog-section` (`shell/search-list.css:249-263`): 10 above and 2 below its 18-tall line.
 const SECTION_H: f32 = 10.0 + 18.0 + 2.0;
-/// A row (`.fork-dialog [data-slot="search-list-row"]`, 32 tall), and the 2 between rows.
 const ROW_H: f32 = 32.0;
 const ROW_GAP: f32 = 2.0;
-/// `fork-dialog-section`'s words: 12 at 440 on an 18 line, `text-faint`.
 const SECTION: rune::TextStyle = rune::TextStyle::new(12.0, 440.0).lh(18.0).tracking(0.05);
-/// `.fork-dialog .search-list-trailing`: 11, tabular.
 const TIME: rune::TextStyle = rune::TextStyle::new(11.0, 440.0).lh(16.0).tracking(0.05).features("'tnum' 1");
-/// `search-list-empty`.
 const EMPTY_H: f32 = 120.0;
 
 fn search_input_shell(host: &dyn ForkHost, p: &Pal) -> El {
@@ -652,14 +582,11 @@ fn clear_button_shell(p: &Pal) -> El {
 
 fn row_shell(p: &Pal, item: &ForkableMessage, is_active: bool, is_pending: bool, slow: bool) -> El {
     let trailing = if is_pending {
-        // Past `SLOW` the wait says what it waits for (Desktop's loader says nothing).
         let words = slow.then(|| text(opencode_i18n::t!("rune.fork.slow")).key("slow").font(UI).color(p.muted));
         Some(row().key("pending").gap(6.0).center_y().children(words).child(activity_ring_sized(p, 12.0)))
     } else {
         (!item.time.is_empty()).then(|| text(item.time.clone()).key("time").font(TIME).color(p.muted))
     };
-    // `search-list-row`: 8 in, 12 between the text and the time, 6 pt corners, the hover
-    // overlay while lit; the text 13 at 440 in `text-base`, the time in `text-muted`.
     row()
         .key(format!("fork-row-{}", item.id))
         .role("option")
@@ -692,8 +619,6 @@ fn dialog_shell(p: &Pal, w: f32, scroll_h: f32, search: El, scroll: El) -> El {
         .transition(Transition::none())
         .motion(Spring::NONE)
         .child(col().key("fork-search").w_full().pt(6.0).px(6.0).child(search))
-        // `::after`: a 1 pt rule drawn at half its height (`scaleY(0.5)`) across the dialog, 6
-        // under the field and 2 above the section (`commands/dialog.css:152-158`).
         .child(rune::hairline(p.border).key("fork-divider").w_full().mt(6.0).mb(2.0))
         .child(
             row()
@@ -709,9 +634,6 @@ fn dialog_shell(p: &Pal, w: f32, scroll_h: f32, search: El, scroll: El) -> El {
         .child(scroll)
 }
 
-/// Desktop's `DialogFork` (`fork-dialog.tsx`, `search-list.css:243-289`) in
-/// `<Dialog size="large" fit>`: large on bg-base with `--v2-elevation-overlay` and 12 pt corners,
-/// as tall as its rows up to the size's height, growing down from its top edge.
 pub fn view<H: ForkHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> [El; 2] {
     let host: &dyn ForkHost = s;
     let [win_w, win_h] = dialog_window(cx, host.zoom());
@@ -730,9 +652,6 @@ pub fn view<H: ForkHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> [El; 2] {
     let session = host.active_session_id().unwrap_or_default().to_owned();
     let typed = !host.fork().search.text.is_empty();
 
-    // `text-input-v2` (base) in the fork dialog: 28 tall and transparent, the glyph 8 in and 8
-    // from the text, the placeholder in `text-base` at half strength, and the clear button
-    // (`circle-xmark`) once something is typed.
     let search_input = search_input_shell(host, p)
         .on_edit(|s: &mut H| &mut s.fork_mut().search)
         .on_input_change(|s: &mut H, tx: &mut Tx| on_query_change(s, tx))
@@ -749,14 +668,11 @@ pub fn view<H: ForkHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> [El; 2] {
         .child(search_input)
         .children(clear);
 
-    // `search-list-results` in the compact dialog: 6 in at the sides and foot, rows 2 apart.
     let (list, content_h) = if list_items.is_empty() {
         let empty = if all.is_empty() { opencode_i18n::t!("dialog.fork.empty") } else { opencode_i18n::t!("dialog.fork.search.empty") };
         let el = col().key("fork-results").w_full().child(col().key("fork-empty").w_full().h(EMPTY_H).center().child(text(empty).font(UI).color(p.muted)));
         (el, EMPTY_H)
     } else {
-        // While a fork runs the rows hold still, and its row shows a loader for its time
-        // (`fork-dialog.tsx:164-189`, `Loader class="size-3"`).
         let pending = host.fork().pending();
         let pending_key = pending.as_ref().map(target_key);
         let mut el = col().key("fork-results").w_full().px(6.0).pb(6.0).gap(ROW_GAP);
@@ -772,7 +688,6 @@ pub fn view<H: ForkHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> [El; 2] {
         (el, list_items.len() as f32 * (ROW_H + ROW_GAP) - ROW_GAP + 6.0)
     };
     let scroll_h = content_h.min(max_h - HEAD_H - SECTION_H).max(0.0);
-    // A `MenuScroll` with the app's `.search-list-scroll` (`fork-dialog.tsx:152`): no edge fades.
     let scroll = scroller("fork-scroll").bar(Bar::MenuScroll).build::<H>(p, col().role("listbox").w_full().h(scroll_h), list);
     let dialog = dialog_shell(p, w, scroll_h, search, scroll).modal(true, |s: &mut H| close(s, true));
     let scrim = el().key("fork-scrim").absolute(0.0, 0.0).w_full().h_full().fill(p.scrim).transition(Transition::none());

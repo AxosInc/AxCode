@@ -1,6 +1,3 @@
-//! Parallel cross-server session deep-link lookup with a 15-second timeout, subagent root-chain
-//! resolution, and a not-found toast (`packages/app/src/shell/deep-links/{session.ts,deep-links.tsx}`,
-//! `opencode#64180`, `opencode#67608`).
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::collections::{HashSet, VecDeque};
@@ -21,16 +18,12 @@ use rune::time::Instant;
 
 use crate::App;
 
-/// Overall timeout for resolving a `session/<id>` deep link across servers
-/// (`SESSION_LOOKUP_TIMEOUT_MS`, `packages/app/src/shell/deep-links/session.ts:5`, `opencode#67608`).
 #[cfg(not(target_arch = "wasm32"))]
 pub const SESSION_LOOKUP_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_ROOT_HOPS: usize = 32;
 
-/// Per-window explicit state machine for sequential cross-server session deep-link lookups
-/// (`openSession`, `packages/app/src/shell/deep-links/deep-links.tsx:101-148`, `opencode#67608`).
 #[derive(Default)]
 pub(crate) struct SessionLookups {
     #[cfg(not(target_arch = "wasm32"))]
@@ -60,9 +53,6 @@ enum LookupOutcome {
 
 pub(crate) static LOOKUPS: opencode_kernel::Slot<SessionLookups> = opencode_kernel::Slot::new();
 
-/// Resolves `session_id` across servers (own server first, then listed servers, queried in
-/// parallel with a 15-second overall timeout) and opens it (under its root session tab for
-/// subagents), showing a `session.error.notFound` toast if no server has it or lookup times out.
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn open_session(s: &mut App, session_id: String, tx: &mut Tx) -> bool {
     if !s.live() {
@@ -165,9 +155,6 @@ fn spawn_session_probe(s: &mut App, session_id: String) -> Receiver<LookupOutcom
     recv
 }
 
-/// Queries every non-cached server in parallel while preserving `[own, ...others]` priority order
-/// and bounding the whole lookup + root-chain resolution by [`SESSION_LOOKUP_TIMEOUT`]
-/// (`findSession` / `probeInOrder`, `session.ts:39-121`, `opencode#67608`).
 #[cfg(not(target_arch = "wasm32"))]
 fn run_parallel_probe(candidates: Vec<Candidate>, session_id: &str) -> LookupOutcome {
     if candidates.is_empty() {
@@ -229,7 +216,6 @@ fn run_parallel_probe(candidates: Vec<Candidate>, session_id: &str) -> LookupOut
             Err(_) => break,
         }
     }
-    // On timeout, settle with the earliest-priority hit received so far (session.ts:71-73).
     let winner = winner.or_else(|| hits.iter().position(Option::is_some));
     let Some(idx) = winner else {
         return LookupOutcome::NotFound;
@@ -275,7 +261,6 @@ pub(super) fn poll_session_lookups(s: &mut App, tx: &mut Tx) -> bool {
             }
             s.close_settings();
             crate::servers::runtime::switch(s, &server);
-            // Remember fetched session and parent chain so root_of resolves to the root tab.
             for info in fetched {
                 if !s.sessions.iter().any(|existing| existing.id == info.id) {
                     s.sessions.push(info);

@@ -1,4 +1,3 @@
-//! Delete automation confirmation dialog (packages/app/src/automations/route.tsx:confirmDelete).
 
 use opencode_i18n::t;
 use opencode_ui::palette::{Elevate as _, Pal, flat, kit};

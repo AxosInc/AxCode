@@ -1,7 +1,3 @@
-//! Scoped session fetch for Home's selected project (`packages/app/src/home/sessions/queries.ts:44-96`,
-//! `projectSessionsQuery`): quiet projects can be missing from the bounded server-wide
-//! `/api/session?parentID=null&archived=false&order=desc&limit=500` index, so selecting a project on
-//! Home queries each checkout directory directly and merges the returned root sessions into the Home list.
 
 use opencode_kit::client::Server;
 use opencode_kit::model::{self, SessionInfo};
@@ -12,7 +8,6 @@ use rune::{Latest, Waker};
 
 use crate::home_search::HOME_SESSION_INDEX_LIMIT;
 
-/// Cache key identifying one server + selected project checkout set.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
     pub server: ServerKey,
@@ -20,7 +15,6 @@ pub struct Target {
     pub directories: Vec<String>,
 }
 
-/// Explicit state machine for Home's selected-project session fetch.
 #[derive(Clone, Debug, Default)]
 pub enum State {
     #[default]
@@ -29,7 +23,6 @@ pub enum State {
         target: Target,
         attempt: Attempt,
     },
-    /// Keeping prior sessions visible while refetching after a reconnect, remount, or directory update.
     Refreshing {
         target: Target,
         attempt: Attempt,
@@ -39,12 +32,10 @@ pub enum State {
         target: Target,
         sessions: Vec<SessionInfo>,
     },
-    /// Server disconnected or Home unmounted while sessions were shown: keep showing them and refetch on return/reconnect.
     Stale {
         target: Target,
         sessions: Vec<SessionInfo>,
     },
-    /// Fetch failed for `target`; retries automatically on reconnect or next Home visit.
     Failed {
         target: Target,
     },
@@ -54,13 +45,8 @@ pub enum Event<'a> {
     LeftHome,
     Synced { target: Option<Target>, connected: bool },
     Resolved { attempt: Attempt, sessions: Option<Vec<SessionInfo>> },
-    /// Locally removes `ids` from cached sessions on `server` without starting a refetch
-    /// (used for optimistic delete hide before the server receives `DELETE`).
     Remove { server: &'a ServerKey, ids: &'a [String] },
-    /// Updates a cached session's title in place on `server`.
     Renamed { server: &'a ServerKey, id: &'a str, title: &'a str },
-    /// Marks cached sessions for `server` stale (cancelling any stale in-flight fetch) so the
-    /// next Home poll refetches from the server (`projectSessionsQuery` invalidation).
     Invalidate { server: &'a ServerKey },
 }
 
@@ -246,7 +232,6 @@ impl State {
     }
 }
 
-/// Worker wrapper driving [`State`] off the UI thread.
 pub struct ProjectSessions {
     state: State,
     seq: Seq,
@@ -268,7 +253,6 @@ impl ProjectSessions {
         self.state.sessions_for(scope)
     }
 
-    /// Whether this cache currently tracks or holds sessions for `server`.
     pub fn affects(&self, server: &ServerKey) -> bool {
         self.state.target().is_some_and(|t| t.server == *server)
     }
@@ -282,7 +266,6 @@ impl ProjectSessions {
         }
     }
 
-    /// Cancels in-flight work and marks cached sessions stale when leaving Home (`refetchOnMount`).
     pub fn leave_home(&mut self) {
         for effect in self.state.step(&mut self.seq, Event::LeftHome) {
             if matches!(effect, Effect::Cancel) {
@@ -291,23 +274,18 @@ impl ProjectSessions {
         }
     }
 
-    /// Removes `ids` locally from `server`'s cached project sessions without starting a refetch.
-    /// Returns `true` when at least one cached row was removed.
     pub fn remove(&mut self, server: &ServerKey, ids: &[String]) -> bool {
         let before = self.current_len();
         self.state.step(&mut self.seq, Event::Remove { server, ids });
         self.current_len() != before
     }
 
-    /// Updates a cached session's title in place on `server`. Returns `true` if it changed.
     pub fn rename(&mut self, server: &ServerKey, id: &str, title: &str) -> bool {
         let changed = self.session(id).is_some_and(|s| s.title != title);
         self.state.step(&mut self.seq, Event::Renamed { server, id, title });
         changed && self.session(id).is_some_and(|s| s.title == title)
     }
 
-    /// Marks `server`'s cached project sessions stale and cancels any stale in-flight fetch so
-    /// the next Home poll refetches from the server (`projectSessionsQuery` invalidation).
     pub fn invalidate(&mut self, server: &ServerKey) {
         for effect in self.state.step(&mut self.seq, Event::Invalidate { server }) {
             if matches!(effect, Effect::Cancel) {
@@ -316,8 +294,6 @@ impl ProjectSessions {
         }
     }
 
-    /// Polls in-flight results and syncs the target to the currently selected Home project.
-    /// Returns `true` when loaded sessions changed.
     pub fn poll(&mut self, target: Option<Target>, connected: bool, server: Option<Server>) -> bool {
         let mut changed = false;
         if let Some((attempt, sessions)) = self.fetch.take() {
@@ -349,8 +325,6 @@ impl ProjectSessions {
 }
 
 fn fetch_dir_sessions(server: &Server, dir: &str) -> Option<Vec<SessionInfo>> {
-    // Matches `projectSessionsQuery` (`packages/app/src/home/sessions/queries.ts:69-84`),
-    // plus `archived=false` so archived sessions cannot crowd active ones out of the limit.
     let path = format!(
         "/api/session?directory={}&parentID=null&archived=false&limit={HOME_SESSION_INDEX_LIMIT}&order=desc",
         percent_encode(dir),
@@ -361,8 +335,6 @@ fn fetch_dir_sessions(server: &Server, dir: &str) -> Option<Vec<SessionInfo>> {
         .map(|v| model::parse_sessions(&v).into_iter().filter(|s| s.parent.is_none() && s.archived.is_none()).collect())
 }
 
-/// Fetches checkout directories concurrently on native (`Promise.allSettled` in
-/// `packages/app/src/home/sessions/queries.ts:58-82`) and sequentially on `wasm32`.
 fn fetch_project_sessions(server: &Server, dirs: &[String]) -> Option<Vec<SessionInfo>> {
     let mut out = Vec::new();
     let mut any_ok = false;

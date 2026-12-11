@@ -1,11 +1,6 @@
-//! Agent-specific browser URL, extension-origin, URL-glob, and typed DevTools policy helpers
-//! (`packages/plugin-browser/src/rpc.ts`, `packages/gui-plugins/src/browser/{chromium,policy}.ts`).
 
 use crate::check_cdp;
 
-/// Whether a URL or origin belongs to a browser extension (`packages/plugin-browser/src/rpc.ts:29-36`):
-/// its pages, frames, and `blob:` URLs it creates. Agent tools must never navigate to, inspect,
-/// evaluate in, or click inside extension documents because they run with `chrome.*` privileges.
 pub fn extension_origin(input: &str) -> bool {
     let mut check = input.trim();
     while let Some(rest) = strip_ascii_prefix(check, "blob:") {
@@ -22,14 +17,12 @@ pub fn extension_origin(input: &str) -> bool {
     )
 }
 
-/// Refusal message when an agent attempts to open an extension page (`rpc.ts:39-41`).
 pub fn extension_page_refusal(url: &str) -> String {
     format!(
         "Agent browser tools cannot open extension pages such as {url}: an extension page runs with that extension's privileges. Ask the user to open it from the extensions menu."
     )
 }
 
-/// Matches a URL against a plain substring or `*` glob (`packages/plugin-browser/src/rpc.ts:52-65`).
 pub fn matches_url(url: &str, pattern: &str) -> bool {
     if !pattern.contains('*') {
         return url.contains(pattern);
@@ -62,11 +55,6 @@ fn strip_ascii_prefix<'a>(input: &'a str, prefix: &str) -> Option<&'a str> {
     }
 }
 
-/// Validates a DevTools Protocol call issued exclusively by Rune's typed Rust `experimental.browser`
-/// executors (never exposed to untrusted plugins or raw `browser_cdp`). Extends [`check_cdp`]
-/// with read-only diagnostics, hit-testing, drag interception, and profiling while strictly
-/// forbidding `userGesture: true`, raw filesystem paths (`DOM.setFileInputFiles`,
-/// `Input.dispatchDragEvent` with `files`), cookie mutations, `Browser.*`, and `Extensions.*`.
 pub fn check_typed_cdp(method: &str, params: &serde_json::Value, engine_has_policy: bool) -> Result<(), String> {
     if matches!(method, "Runtime.evaluate" | "Runtime.callFunctionOn") {
         for flag in ["userGesture", "includeCommandLineAPI", "allowUnsafeEvalBlockedByCSP"] {
@@ -84,8 +72,6 @@ pub fn check_typed_cdp(method: &str, params: &serde_json::Value, engine_has_poli
                 ));
             }
         }
-        // Native Rust RPC executors may pin an explicit integer `contextId` on `Runtime.evaluate`
-        // (after verifying the owning non-extension page frame).
         if method == "Runtime.evaluate"
             && let Some(cid) = params.get("contextId")
             && !cid.is_null()

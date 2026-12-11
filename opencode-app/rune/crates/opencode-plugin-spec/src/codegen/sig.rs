@@ -1,10 +1,7 @@
-//! Reads the canonical contract type strings contract.json uses: signatures, optionals,
-//! function types, named type references, and TypeScript declaration mapping.
 
 pub const BUILTINS: [&str; 12] = ["string", "number", "boolean", "any", "nil", "buffer", "integer", "unknown", "never", "Promise", "false", "true"];
 
 pub struct Param {
-    /// None for a bare type or a pack (`T...`, `...any`).
     pub name: Option<String>,
     pub ty: String,
 }
@@ -14,7 +11,6 @@ pub struct Sig {
     pub ret: String,
 }
 
-/// Splits `s` on `sep` outside brackets and string/template literals.
 pub fn split_top(s: &str, sep: char) -> Vec<String> {
     let mut parts = Vec::new();
     let mut depth = 0i32;
@@ -27,7 +23,6 @@ pub fn split_top(s: &str, sep: char) -> Vec<String> {
             (None, '"' | '`') => quote = Some(c),
             (None, '(' | '{' | '<' | '[') => depth += 1,
             (None, ')' | '}' | ']') => depth -= 1,
-            // `->` and `=>` are not closing brackets.
             (None, '>') if i > 0 && chars[i - 1] != '-' && chars[i - 1] != '=' => depth -= 1,
             _ => {}
         }
@@ -44,7 +39,6 @@ pub fn split_top(s: &str, sep: char) -> Vec<String> {
     parts
 }
 
-/// The index of the bracket that closes the one at `open`.
 fn closing(s: &str, open: usize) -> Option<usize> {
     let mut depth = 0i32;
     let mut quote: Option<char> = None;
@@ -91,7 +85,6 @@ pub fn parse_sig(sig: &str) -> Result<Sig, String> {
     Ok(Sig { params, ret })
 }
 
-/// Strips one or more layers of wrapping parentheses: `((a) -> b)` is `(a) -> b`.
 pub fn unwrap_parens(ty: &str) -> &str {
     let ty = ty.trim();
     if ty.starts_with('(') && closing(ty, 0) == Some(ty.len() - 1) {
@@ -100,7 +93,6 @@ pub fn unwrap_parens(ty: &str) -> &str {
     ty
 }
 
-/// `T?` is (`T`, true). Does not strip `?` from the return type of a bare function `(a) -> R?`.
 pub fn strip_optional(ty: &str) -> (&str, bool) {
     let ty = ty.trim();
     if is_function_raw(ty) {
@@ -112,7 +104,6 @@ pub fn strip_optional(ty: &str) -> (&str, bool) {
     }
 }
 
-/// True when `ty` itself is `(params) -> ret` (not wrapped in outer parens or `?`).
 pub fn is_function_raw(ty: &str) -> bool {
     let ty = ty.trim();
     ty.starts_with('(') && closing(ty, 0).is_some_and(|c| ty[c + 1..].trim_start().starts_with("->"))
@@ -123,7 +114,6 @@ pub fn is_function(ty: &str) -> bool {
     is_function_raw(inner)
 }
 
-/// The named types a type string refers to, without parameter names or string/template literals.
 pub fn identifiers(ty: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut quote: Option<char> = None;
@@ -161,7 +151,6 @@ pub fn identifiers(ty: &str) -> Vec<String> {
     out
 }
 
-/// True when a rendered TS type has a top-level arrow `=>`.
 fn has_top_arrow(ts: &str) -> bool {
     let mut depth = 0i32;
     let mut quote: Option<u8> = None;
@@ -198,7 +187,6 @@ fn needs_array_parens(ts: &str) -> bool {
     has_top_arrow(ts) || split_top(ts, '|').len() > 1 || split_top(ts, '&').len() > 1
 }
 
-/// Maps a parameter name that collides with a JS/TS reserved keyword.
 pub fn ts_param_name(name: &str) -> &str {
     match name {
         "default" => "defaultValue",
@@ -206,7 +194,6 @@ pub fn ts_param_name(name: &str) -> &str {
     }
 }
 
-/// Converts a contract generic parameter list (`"T"`, `"T..."`, `"A..., R..."`) to TypeScript.
 pub fn ts_generics(generics: Option<&str>, default_any_pack: bool) -> String {
     let Some(g) = generics else { return String::new() };
     let params: Vec<String> = g
@@ -231,8 +218,6 @@ pub fn ts_generics(generics: Option<&str>, default_any_pack: bool) -> String {
     format!("<{}>", params.join(", "))
 }
 
-/// Converts a signal payload list (`"()"`, `"string"`, `"ProcessStream, string"`, `"T..."`)
-/// to the tuple type argument of `Signal<...>` / `ScriptSignal<...>`.
 pub fn ts_signal_payload(payload: &str) -> String {
     let payload = payload.trim();
     if payload.is_empty() || payload == "()" {
@@ -245,7 +230,6 @@ pub fn ts_signal_payload(payload: &str) -> String {
     format!("[{}]", items.join(", "))
 }
 
-/// Converts a parsed signature's parameter list into TypeScript parameter syntax.
 pub fn ts_params(params: &[Param]) -> String {
     let is_rest = |p: &Param| p.name.is_none() && (p.ty.starts_with("...") || p.ty.ends_with("..."));
     let is_opt = |p: &Param| !is_rest(p) && strip_optional(&p.ty).1;
@@ -276,7 +260,6 @@ pub fn ts_params(params: &[Param]) -> String {
         .join(", ")
 }
 
-/// Converts a signature return type to TypeScript, wrapping yielding methods in `Promise<...>`.
 pub fn ts_return(ret: &str, yields: bool, allow_null: bool) -> String {
     let ret = ret.trim();
     let base = if ret == "T..." {
@@ -309,7 +292,6 @@ pub fn ts_return(ret: &str, yields: bool, allow_null: bool) -> String {
     if yields { format!("Promise<{base}>") } else { base }
 }
 
-/// Converts any contract DSL type expression into valid TypeScript.
 pub fn ts_type(ty: &str) -> String {
     let ty = ty.trim();
     if ty.is_empty() || ty == "()" {

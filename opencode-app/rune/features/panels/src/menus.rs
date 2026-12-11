@@ -1,4 +1,3 @@
-//! Side region `"New tab"` launcher cards, `Recently closed` list, and tab/`+` context menus.
 
 use opencode_ui::keymap::{self, Bind};
 use rune::{Align, Anim, El, Icon, PointerPress, ScrollSpec, Side, Tx, col, el, icon, row, text};
@@ -21,7 +20,6 @@ pub fn new_tab_view<H: PanelsHost + 'static>(host: &H, p: &Pal, reg: &ResolvedRe
     let top = host.panel_new_tab_slots(p, "session.panel.new", &reg.session_id, pane, pane_w, focus_token);
     let extra_list = host.panel_new_tab_slots(p, "session.panel.new.list", &reg.session_id, pane, pane_w, None);
 
-    // `Launchers`: rows 12 apart in a 560 column, 48 from the strip (or browser bar).
     let mut list = col().key("side-launchers").w_full().max_w(560.0).pt(48.0).pb(40.0).gap(12.0);
 
     for &(plugin, ref desc, launch) in &reg.launchers {
@@ -73,8 +71,6 @@ pub fn new_tab_view<H: PanelsHost + 'static>(host: &H, p: &Pal, reg: &ResolvedRe
         .min_h(0.0)
         .child(scroller);
     if has_top {
-        // Pinned as the last child so the top browser bar stays fixed above scrolled rows and its
-        // omnibox suggestions dropdown paints and hit-tests above the launchers (`side-region.tsx:636`).
         view = view.child(
             col()
                 .key("side-new-tab-top")
@@ -97,7 +93,6 @@ fn launcher_card_shell(host: &dyn PanelsHost, p: &Pal, plugin: &'static str, des
         left = left.child(text(detail.clone()).font(UI).color(p.muted).truncate_fade().shrink());
     }
 
-    // `LauncherRow`: 41 tall, 8 corners, a 0.5 `border-base` edge on `layer-01`.
     let mut card = row()
         .key(format!("side-launch-{plugin}-{}", desc.id))
         .role("button")
@@ -114,7 +109,6 @@ fn launcher_card_shell(host: &dyn PanelsHost, p: &Pal, plugin: &'static str, des
         .hover(p.layer2)
         .hover_motion(INSTANT, INSTANT)
         .child(left);
-    // Its shortcut as Desktop's neutral `Keybind` chips.
     let caps = desc.keycaps(host);
     if !caps.is_empty() {
         card = card.child(keymap::chips(p, caps));
@@ -175,12 +169,7 @@ fn closed_row_shell(host: &dyn PanelsHost, p: &Pal, i: usize, item: &ClosedSideT
     r
 }
 
-/// The side panel's tab and `+` menus, drawn on every platform with the one popover every menu
-/// is built from (`popover::MENU`), at the right-click.
 pub fn context_menus<H: PanelsHost + 'static>(host: &H, p: &Pal) -> Option<El> {
-    // Desktop's strip menu (`side-region.tsx:375-401`): Close tab, Close other tabs and Close tabs
-    // to the right, each disabled when there's nothing it closes; tabs move between panes by
-    // dragging.
     match &host.side().menu {
         SideMenu::Closed => None,
         SideMenu::Tab { key: target_key, x, y } => {
@@ -192,7 +181,6 @@ pub fn context_menus<H: PanelsHost + 'static>(host: &H, p: &Pal) -> Option<El> {
             let after = meta.after;
 
             let mut rows = col().key("side-tab-menu-rows").w_full().padding(MENU.inset);
-            // A browser tab's page: open it in the default browser, or copy its address.
             if let Some((id, url)) = meta.browser {
                 let copy = url.clone();
                 rows = rows
@@ -301,7 +289,6 @@ fn tab_menu_meta(host: &dyn PanelsHost, target_key: &str) -> TabMenuMeta {
                 .collect()
         })
         .unwrap_or_default();
-    // Close tabs to the right (left, right to left) of the target, in its pane (`after`).
     let after: Vec<String> = reg
         .as_ref()
         .map(|r| {
@@ -333,7 +320,6 @@ fn launcher_hint(host: &dyn PanelsHost, desc: &PanelLauncherDesc) -> String {
     }
 }
 
-/// `menu` at the point (`x`, `y`), kept inside the window, over a layer whose press closes it.
 fn layer<H: PanelsHost + 'static>(host: &H, (x, y): (f32, f32), menu: El, close: fn(&mut dyn PanelsHost)) -> El {
     el().key("side-menu-backdrop")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -343,7 +329,6 @@ fn layer<H: PanelsHost + 'static>(host: &H, (x, y): (f32, f32), menu: El, close:
         .child(popover::place(host.knobs(), menu, "side-menu-point", Side::Bottom, Align::Start, 2.0))
 }
 
-/// A menu row as the shared popover draws one: lit while the pointer is on it.
 #[allow(clippy::too_many_arguments)]
 fn menu_row<H: PanelsHost + 'static>(
     p: &Pal,

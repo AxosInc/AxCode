@@ -1,8 +1,3 @@
-//! Reference read-only [`TimelineHost`] and storybook scenes for `crates/session-view` (`p255`).
-//!
-//! Stores its [`Transcript`] in a [`RefCell`] and feeds virtual rows through
-//! [`TimelineHost::with_transcript`], mirroring how an embedder host holds
-//! its live and fixture transcripts.
 
 use std::cell::RefCell;
 
@@ -21,7 +16,6 @@ use crate::{TimelineHost, ViewState};
 
 pub const DIAGRAM_SRC: &str = "graph LR\n  Kit[opencode-kit] --> View[session-view]\n  View --> Desktop[opencode-desktop]\n  View --> Embed[embedder-app]\n";
 
-/// Standalone read-only host state for scenes and stories.
 pub struct Host {
     pub knobs: Knobs,
     pub clock: f64,
@@ -68,7 +62,6 @@ impl Default for Host {
 }
 
 impl Host {
-    /// Initializes a host from CLI flags (`--zoom`, `--theme`).
     pub fn from_args() -> Self {
         let zoom = arg("--zoom")
             .and_then(|z| z.parse::<f32>().ok())
@@ -221,7 +214,6 @@ pub fn is_dark(cx: &Cx<Host>) -> bool {
     }
 }
 
-/// Renders the read-only session timeline inside a centered panel stage, at `s.zoom` (`Cx::zoom`).
 pub fn view(s: &Host, cx: &mut Cx<Host>) -> El {
     cx.zoom(s.zoom);
     crate::scroller::set_device_scale(cx.env().scale);
@@ -303,14 +295,12 @@ pub fn open_composer_story(s: &mut Host, _tx: &mut Play<Host>) {
     s.open_composer();
 }
 
-/// The motion story's start: a reply just begun streaming.
 pub fn start_motion(s: &mut Host) {
     s.fold_user = true;
     s.view.expanded.clear();
     *s.talk.borrow_mut() = Some(crate::fixture::motion(s.now_ms));
 }
 
-/// Adds `more` to the streaming reply's text.
 pub fn stream(s: &mut Host, more: &str) {
     if let Some(t) = s.talk.borrow_mut().as_mut()
         && let Some(Message::Assistant(a)) = t.messages.last_mut()
@@ -320,7 +310,6 @@ pub fn stream(s: &mut Host, more: &str) {
     }
 }
 
-/// Ends the turn and adds a prompt sent from another client, which glows as it lands.
 pub fn arrive(s: &mut Host) {
     let at = s.now_ms;
     if let Some(t) = s.talk.borrow_mut().as_mut() {
@@ -335,8 +324,6 @@ pub fn arrive(s: &mut Host) {
     }
 }
 
-/// The motion story: the reply streams in a chunk at a time, the tool group opens and shuts,
-/// and a prompt arrives from another client. R replays.
 pub fn open_motion(s: &mut Host, tx: &mut Play<Host>) {
     start_motion(s);
     for (i, more) in crate::fixture::MOTION_STREAM.iter().enumerate() {
@@ -368,4 +355,3 @@ fn arg(flag: &str) -> Option<String> {
     }
     None
 }
-

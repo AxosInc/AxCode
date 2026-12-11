@@ -1,9 +1,6 @@
-//! Session exports saved to the Downloads folder.
 
 use serde_json::Value;
 
-/// `sessionExportFilename`: the title (or slug, or id) lowercased, runs of anything but
-/// letters, digits, `_` and `-` as one `-`, trimmed of `-`, plus `.json`.
 pub fn export_filename(info: &Value, id: &str) -> String {
     let name = ["title", "slug"].iter().filter_map(|k| info[*k].as_str()).find(|s| !s.is_empty()).unwrap_or(id);
     let mut clean = String::new();
@@ -24,13 +21,10 @@ pub fn export_filename(info: &Value, id: &str) -> String {
 
 static DOWNLOADS: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
 
-/// Where ordinary file downloads go, set once at startup. Session export uses a save dialog.
 pub fn set_download_dir(dir: Option<std::path::PathBuf>) {
     DOWNLOADS.set(dir).ok();
 }
 
-/// Validates that `name` is a single safe filename with no directory separators, traversal,
-/// drive letters, controls/bidi, or Windows reserved device stems.
 fn safe_download_filename(name: &str) -> Result<&str, String> {
     if name.is_empty()
         || name.len() > 255
@@ -70,7 +64,6 @@ fn safe_download_filename(name: &str) -> Result<&str, String> {
     Ok(name)
 }
 
-/// Writes `json` as `name` in the Downloads folder [`set_download_dir`] named; returns its path.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn save_download(name: &str, json: &str) -> Result<String, String> {
     let safe_name = safe_download_filename(name)?;
@@ -85,7 +78,6 @@ pub fn save_download(name: &str, json: &str) -> Result<String, String> {
     Ok(path.display().to_string())
 }
 
-/// [`save_download`] in a browser: the page downloads it, where the browser puts downloads.
 #[cfg(target_arch = "wasm32")]
 pub fn save_download(name: &str, json: &str) -> Result<String, String> {
     let safe_name = safe_download_filename(name)?;

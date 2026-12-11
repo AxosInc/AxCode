@@ -1,24 +1,3 @@
-//! The updater as a host service: plain data in, plain data out, so any UI can drive it (today
-//! the app's own Settings section and sidebar pill; later a plugin drawing Desktop's
-//! updater UI).
-//!
-//! - **State** ([`Snapshot`]): the machine's view (`UpdaterState`: disabled, idle, checking,
-//!   downloading, up to date, ready, download required, installing, error), the download's [`Progress`], and the
-//!   running version and feed channel. [`UpdaterService::revision`] grows whenever any of it
-//!   changes.
-//! - **Actions**: [`UpdaterService::check`] and [`UpdaterService::install`] each return a
-//!   [`Ticket`]; [`UpdaterService::take_answer`] gives its [`Answer`] once the machine settles it
-//!   (what the check found, or whether the install handed off), which is what Desktop's toasts
-//!   report.
-//! - **Lifecycle**: [`UpdaterService::poll`] on the app's thread feeds the worker's results to the
-//!   machine and costs nothing at rest; [`UpdaterService::take_quit`] says the app must quit into
-//!   the update; [`UpdaterService::quitting`] installs a ready update as the app quits.
-//!
-//! One worker thread runs the platform's blocking work and the schedule. It first makes the
-//! platform updater (it reads the install, and on Windows the running exe's signature, so none
-//! of that is on the UI thread), then runs feed reads, downloads, verification, the `ready`
-//! record and the handoff, with the first check [`feed::initial_delay`] after it's up, then every
-//! [`feed::INTERVAL`].
 
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
@@ -34,37 +13,27 @@ use super::feed;
 use super::machine::{self, Attempt, Effect, Event, Plan, State, View};
 use super::platform::Platform;
 
-/// A caller's check or install, answered by [`UpdaterService::take_answer`].
 pub type Ticket = u64;
 
-/// Makes the platform updater on the worker thread; `None` when this build has no updater.
 pub type MakePlatform = Box<dyn FnOnce() -> Option<Arc<dyn Platform>> + Send>;
 
-/// The download under way: bytes so far of `total`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Progress {
     pub downloaded: u64,
     pub total: u64,
 }
 
-/// Everything a UI draws of the updater.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Snapshot {
     pub state: View,
-    /// While downloading.
     pub progress: Option<Progress>,
-    /// The running build's version, as the feed names releases.
     pub version: String,
-    /// The feed channel (`dev`, the only one).
     pub channel: String,
 }
 
-/// How a caller's request settled.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Answer {
-    /// What the check found: up to date, ready, an error, or the work already under way.
     Checked(View),
-    /// The install handed off and the app quits (`Ok`), or why it couldn't.
     Installed(Result<(), String>),
 }
 
@@ -76,16 +45,11 @@ enum Job {
 }
 
 enum Message {
-    /// The worker made the platform updater; the event is `Event::Started`.
     Started(Arc<dyn Platform>, Event),
-    /// The schedule's check is due.
     Tick,
     Event(Event),
 }
 
-/// Backoff for repeated automatic staging failures of the same release version so a broken
-/// download, verification failure, or full disk does not re-download and unpack the full bundle
-/// on every 10-minute scheduled check. A newer feed version or a manual user check/install resets it.
 #[derive(Clone, Debug, Default)]
 enum StageBackoff {
     #[default]
@@ -94,7 +58,6 @@ enum StageBackoff {
         version: String,
         error: String,
         failures: u32,
-        /// Next earliest automatic retry; `None` once retries are exhausted for this version.
         retry_at: Option<Instant>,
     },
 }
@@ -134,15 +97,12 @@ pub struct UpdaterService {
     snapshot: Snapshot,
     revision: u64,
     apply_error: Option<String>,
-    /// Set once, by `Message::Started`: the machine is past `Starting` and this build updates.
     platform: OnceCell<Arc<dyn Platform>>,
     jobs: Sender<Job>,
     messages: Receiver<Message>,
-    /// Bytes downloaded and the total, written by the worker.
     progress: Arc<[AtomicU64; 2]>,
     wakers: Arc<Mutex<Vec<Waker>>>,
     next: Ticket,
-    /// The service's own requests (the schedule's checks, auto-install): nobody takes their answers.
     own: HashSet<Ticket>,
     answers: HashMap<Ticket, Answer>,
     stage_backoff: StageBackoff,
@@ -150,8 +110,6 @@ pub struct UpdaterService {
 }
 
 impl UpdaterService {
-    /// The service, starting: its worker makes the platform updater with `make` off the UI
-    /// thread, and `waker` hears when it's up. `version` is this build's until then.
     pub fn start(make: MakePlatform, version: &str, channel: String, waker: Option<Waker>) -> Self {
         let state = machine::init();
         let (jobs, job_rx) = std::sync::mpsc::channel();
@@ -164,7 +122,6 @@ impl UpdaterService {
         UpdaterService { state, snapshot, revision: 0, apply_error: None, platform: OnceCell::new(), jobs, messages, progress, wakers, next: 0, own: HashSet::new(), answers: HashMap::new(), stage_backoff: StageBackoff::Ready, quit: false }
     }
 
-    /// Wakes waker's event loop whenever the worker has news (each window's).
     pub fn add_waker(&self, waker: Waker) {
         if let Ok(mut w) = self.wakers.lock() {
             w.push(waker);
@@ -175,17 +132,14 @@ impl UpdaterService {
         &self.snapshot
     }
 
-    /// Grows whenever the snapshot changes or an answer lands.
     pub fn revision(&self) -> u64 {
         self.revision
     }
 
-    /// An out-of-process helper failure recorded since the last run, taken once for a toast.
     pub fn take_apply_error(&mut self) -> Option<String> {
         self.apply_error.take()
     }
 
-    /// Checks the feed now; a ready update stays ready while the check runs.
     pub fn check(&mut self) -> Ticket {
         self.stage_backoff.reset();
         let t = self.ticket();
@@ -193,7 +147,6 @@ impl UpdaterService {
         t
     }
 
-    /// Restarts into the ready update (a last check first, which may download a newer one).
     pub fn install(&mut self) -> Ticket {
         self.stage_backoff.reset();
         let t = self.ticket();
@@ -201,34 +154,27 @@ impl UpdaterService {
         t
     }
 
-    /// Ticket `t`'s answer, once.
     pub fn take_answer(&mut self, t: Ticket) -> Option<Answer> {
         self.answers.remove(&t)
     }
 
-    /// Stops waiting on ticket `t`; the shared work carries on.
     pub fn forget(&mut self, t: Ticket) {
         self.answers.remove(&t);
         self.dispatch(Event::WaiterCancelled(t));
     }
 
-    /// Whether an install handed off, without taking it.
     pub fn quit_pending(&self) -> bool {
         self.quit
     }
 
-    /// True once: an install handed off, so the app must quit now.
     pub fn take_quit(&mut self) -> bool {
         std::mem::take(&mut self.quit)
     }
 
-    /// Whether that quit starts the app again ([`Platform::relaunches`]).
     pub fn relaunches(&self) -> bool {
         self.platform.get().is_some_and(|p| p.relaunches())
     }
 
-    /// Feeds the worker's results to the machine; true when the snapshot changed. At rest: one
-    /// empty channel read and two atomic loads, no allocation.
     pub fn poll(&mut self) -> bool {
         let before = self.revision;
         loop {
@@ -261,9 +207,6 @@ impl UpdaterService {
         self.revision != before || self.quit
     }
 
-    /// The app quits: when opt-in install-on-quit is enabled (`opencode#66501`, `platform.ts`), a
-    /// ready update not already installing goes in on the way out on a thread of its own
-    /// (`super::finish_quit` waits for it before the process exits).
     pub fn quitting(&mut self) {
         if matches!(self.state, State::Ready { ref refresh, .. } if !matches!(refresh, Some(machine::Refresh::Staging { .. })))
             && let Some(platform) = self.platform.get().filter(|p| p.installs_on_quit()).cloned()
@@ -337,9 +280,7 @@ impl UpdaterService {
             Effect::Stage(a) => self.send(Job::Stage(a)),
             Effect::Restart(a) => self.send(Job::Install(a)),
             Effect::External(a, url) => self.send(Job::External(a, url)),
-            // A blocking platform call can't be stopped; its stale result is fenced by its attempt.
             Effect::Cancel(_) => {}
-            // The staged version (`ready`), in the app's state: memory now, the storage behind.
             Effect::PersistSet(version) => opencode_platform::storage::write_json(super::engine::NAMESPACE, "ready", &serde_json::json!(version)),
             Effect::PersistClear => opencode_platform::storage::delete(super::engine::NAMESPACE, "ready"),
             Effect::ResolveChecks(tickets, view) => self.answer(tickets, |_| Answer::Checked(view.clone())),
@@ -372,8 +313,6 @@ impl UpdaterService {
     }
 }
 
-/// The worker thread: makes the platform updater, then runs its blocking calls and the check
-/// schedule.
 struct Worker {
     messages: Sender<Message>,
     wakers: Arc<Mutex<Vec<Waker>>>,
@@ -442,7 +381,6 @@ impl Worker {
         }
     }
 
-    /// Records the download's progress, waking the app at most ten times a second.
     fn downloaded(&self, done: u64, total: u64) {
         self.progress[0].store(done, Ordering::Relaxed);
         self.progress[1].store(total, Ordering::Relaxed);

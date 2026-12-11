@@ -1,12 +1,3 @@
-//! Inline code that names a file becomes a link to it, as Desktop's Markdown marks it
-//! (`session-ui/src/components/markdown.tsx` `markInlineCode` and `inlineCodeKind`): code that
-//! reads as a path is checked, and shows as a link (`text-code-path`, no chip) while the answer is
-//! yes. In a previewed Markdown file the path resolves against the file's folder and is checked
-//! by listing that folder (`artifact-view.tsx`'s `links.exists`). In a finished reply it is
-//! checked as Desktop's file plugin checks a link with no base (`resolve-link.ts`
-//! `checkFileLinkExists`): an absolute path by listing its folder, any other by the server's file
-//! search, where the path itself or a unique or several files ending with it count; a click
-//! searches again and opens the file, or the Open file picker on the path when several match.
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -18,24 +9,19 @@ use rune::Tx;
 use super::links::{Link, classify, link_directory, open_link};
 use crate::{FilesHost, FilesJob, ResolvedCodeLink};
 
-/// What is known about one path (`LinkExistsEntry`, without its expiry: a document's checks go
-/// with it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PathCheck {
     Checking,
     Settled { exists: bool },
 }
 
-/// One document's checks, by the code's text.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CodePaths {
     checks: HashMap<String, PathCheck>,
-    /// Moves when a check settles, so the preview draws again.
     pub rev: u64,
 }
 
 impl CodePaths {
-    /// The code naming files that exist.
     pub fn found(&self) -> impl Iterator<Item = &str> {
         self.checks
             .iter()
@@ -44,16 +30,12 @@ impl CodePaths {
     }
 }
 
-/// How long an answer about a reply's path stands (`link-exists-machine.ts`): a yes 60 s, a no 5 s.
 const FOUND_FOR: Duration = Duration::from_secs(60);
 const MISSING_FOR: Duration = Duration::from_secs(5);
 
 mod replies;
 pub(crate) use replies::Replies;
 
-/// Inline code that reads as a path (`inlineCodeKind` `path`): no spaces, URL scheme, code or
-/// glob characters, nor a network share; a folder separator or a dot beside a letter, or a common
-/// file name that has none (`Makefile`).
 pub fn reads_as_path(text: &str) -> bool {
     const NAMES: &[&str] = &[
         "CHANGELOG",
@@ -75,7 +57,6 @@ pub fn reads_as_path(text: &str) -> bool {
     if text.contains(['{', '}', '<', '>', '"', '\'', '`', ';', '=', '|', '&', '*', ',']) {
         return false;
     }
-    // A network share (`\\host\share`), device path, or remote `file:` URI is never probed.
     if browser_policy::is_raw_unc_href(text) {
         return false;
     }
@@ -83,7 +64,6 @@ pub fn reads_as_path(text: &str) -> bool {
     NAMES.contains(&path) || (path.contains(['.', '/', '\\']) && path.contains(|c: char| c.is_ascii_alphabetic()))
 }
 
-/// `scheme://` at the start (`/^[a-z][a-z0-9+.-]*:\/\//i`).
 fn has_scheme(text: &str) -> bool {
     let Some((head, _)) = text.split_once("://") else { return false };
     let mut chars = head.chars();
@@ -91,9 +71,6 @@ fn has_scheme(text: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c))
 }
 
-/// `parsePathLineSuffix`: `path#L12`, `path#L12-L20` (columns `C5` dropped), `path:12`,
-/// `path:12:5`, `path:12-20`: the path, and the lines when both are 1 to 1,000,000. A drive's
-/// colon (`C:`) is no line.
 pub fn path_line_suffix(input: &str) -> (&str, Option<(u32, u32)>) {
     for (i, _) in input.match_indices('#') {
         if let Some(lines) = hash_lines(&input[i + 1..]) {
@@ -112,7 +89,6 @@ pub fn path_line_suffix(input: &str) -> (&str, Option<(u32, u32)>) {
     (input, None)
 }
 
-/// `L12`, `L12C5`, `L12-L20`, `L12-20C3` (`lineHashSuffixPattern`'s tail).
 fn hash_lines(s: &str) -> Option<Option<(u32, u32)>> {
     let s = s.strip_prefix(['L', 'l'])?;
     let (a, rest) = digits(s)?;
@@ -126,7 +102,6 @@ fn hash_lines(s: &str) -> Option<Option<(u32, u32)>> {
     column(rest, ['C', 'c']).is_empty().then(|| range(a, b))
 }
 
-/// `12`, `12:5`, `12-20`, `12:5-20:3`, each with a trailing `:` allowed (`lineColonSuffixPattern`'s tail).
 fn colon_lines(s: &str) -> Option<Option<(u32, u32)>> {
     let (a, rest) = digits(s)?;
     let rest = column(rest, [':', ':']);
@@ -145,7 +120,6 @@ fn digits(s: &str) -> Option<(u64, &str)> {
     (n > 0).then(|| (s[..n].parse::<u64>().unwrap_or(u64::MAX), &s[n..]))
 }
 
-/// `s` past a column (`C5` or `:5`) when one leads it.
 fn column(s: &str, mark: [char; 2]) -> &str {
     match s.strip_prefix(mark).and_then(digits) {
         Some((_, rest)) => rest,
@@ -158,8 +132,6 @@ fn range(a: u64, b: u64) -> Option<(u32, u32)> {
     (ok(a) && ok(b)).then(|| (a.min(b) as u32, a.max(b) as u32))
 }
 
-/// `parseFileLink` for inline code: the path with `/` separators, `./` and `..` collapsed
-/// (a relative path keeps its leading `..`), and its lines.
 fn file_link(code: &str) -> (String, Option<(u32, u32)>) {
     let raw = code.trim().replace('\\', "/");
     let (path, lines) = path_line_suffix(&raw);
@@ -194,8 +166,6 @@ fn is_absolute_link(path: &str) -> bool {
         || (path.len() >= 3 && path.as_bytes()[0].is_ascii_alphabetic() && &path[1..3] == ":/")
 }
 
-/// What a relative path names in the workspace (`findFileLink`): the path itself when the search
-/// finds it, else the one file ending with it, else the picker on it for several.
 pub(crate) fn execute_resolve_code_link(srv: &Server, dir: &str, path: &str) -> Option<ResolvedCodeLink> {
     let mut query = path;
     while let Some(rest) = query.strip_prefix("../") {
@@ -219,16 +189,12 @@ pub(crate) fn execute_resolve_code_link(srv: &Server, dir: &str, path: &str) -> 
     }
 }
 
-/// Checks whether workspace path `target` exists inside `dir` by listing its parent folder.
 pub(crate) fn execute_check_code_path(srv: &Server, dir: &str, target: &str) -> bool {
     let parent = opencode_kit::path::parent(target);
     super::data::fetch_live_dir(srv, dir, parent)
         .is_some_and(|entries| entries.iter().any(|(p, is_dir)| !is_dir && p == target))
 }
 
-/// `checkFileLinkExists` with no base: `~` names the server's `home` (no until it is known,
-/// opencode#65689) and network shares are no; an absolute path is listed in its folder; any other is
-/// searched for.
 fn reply_path_exists(srv: &Server, dir: &str, home: &str, code: &str) -> bool {
     if browser_policy::is_raw_unc_href(code) {
         return false;
@@ -246,19 +212,14 @@ fn reply_path_exists(srv: &Server, dir: &str, home: &str, code: &str) -> bool {
     if !is_absolute_link(&path) {
         return execute_resolve_code_link(srv, dir, &path).is_some();
     }
-    // On a local server, verify fixed-drive/MNT_LOCAL and zero reparse points BEFORE asking the
-    // server to list an absolute parent directory (prevents zero-click SMB/autofs probes on
-    // mapped drives, `subst`-to-UNC, junctions, or `/net/`).
     if srv.is_local() {
         return browser_policy::verify_local_path(&path).is_ok_and(|v| v.is_file);
     }
-    // Lists the folder instead of reading the file, so a check moves no content.
     let name = opencode_kit::path::basename(&path);
     super::data::fetch_live_dir(srv, dir, opencode_kit::path::parent(&path))
         .is_some_and(|entries| entries.iter().any(|(p, is_dir)| !is_dir && opencode_kit::path::basename(p) == name))
 }
 
-/// The single-backtick code spans of Markdown `src` outside fenced blocks that read as paths.
 fn candidates(src: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut fenced = false;
@@ -282,7 +243,6 @@ fn candidates(src: &str) -> Vec<String> {
     out
 }
 
-/// Checks the paths Markdown file `path`'s inline code names, once each.
 pub fn check_code_paths(host: &mut dyn FilesHost, sid: &str, path: &str) {
     if !super::markdown::is_markdown(path) {
         return;
@@ -360,8 +320,6 @@ pub(crate) fn apply_code_path_checked(
     }
 }
 
-/// Paths known to exist now. Reading new candidates starts their checks, not a second view;
-/// neither a streaming block nor a window without a server has anything to check.
 pub fn reply_code_links(host: &dyn FilesHost, body: &str, live: bool) -> Option<Rc<HashSet<String>>> {
     if live || !body.contains('`') {
         return None;
@@ -378,10 +336,6 @@ pub fn reply_code_links(host: &dyn FilesHost, body: &str, live: bool) -> Option<
         .read(sid, codes, server, || link_directory(host, sid), host.home_directory().into_owned(), waker.as_ref())
 }
 
-/// A click on reply code naming a file (`code`): a plugin's link handler takes it first, as
-/// any link; else the file opens at its lines, or the Open file picker on the path when several
-/// files end with it; a path the search doesn't find still opens as written, which covers
-/// files the search skips (an ignored `.env`).
 pub fn open_code_path(host: &mut dyn FilesHost, code: &str, tx: &mut Tx) {
     if browser_policy::is_raw_unc_href(code) {
         host.toast_say(opencode_i18n::t!("rune.files.link.outside").to_owned(), code.trim().to_owned());
@@ -429,7 +383,6 @@ pub(crate) fn apply_code_link_resolved(
     }
 }
 
-/// The side region's Open file picker, its filter holding `query` (`renderer.tsx` `openPicker`).
 pub fn open_file_picker(host: &mut dyn FilesHost, query: &str, tx: &mut Tx) {
     let Some(sid) = host.active_session_id().map(str::to_owned) else { return };
     crate::ops::ensure_workspace_files(host, &sid);

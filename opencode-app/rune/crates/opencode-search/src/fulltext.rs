@@ -1,13 +1,8 @@
-//! Full text's side of the storage contract (`notes/resilience-status.md`, "From SEARCH"): the
-//! storage lane answers a quoted `fts_query` with up to 250 newest matching rows; this ranks
-//! them, keeps at most two a session, and cuts each row's snippet with its marks.
-//! Integer scores only, so equal inputs always order the same.
 
 use std::ops::Range;
 
 use crate::SearchFold;
 
-/// What a row matched in: weighs it (`better-search.md` 4.4, tier 2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
     SessionTitle,
@@ -29,21 +24,17 @@ impl Kind {
     }
 }
 
-/// One row the storage lane returned, with its text as stored.
 #[derive(Clone, Debug)]
 pub struct Hit {
     pub session: String,
-    /// The message, part or draft it is in; `None` for a session's title.
     pub entity: Option<String>,
     pub kind: Kind,
     pub title: String,
     pub body: String,
     pub updated_ms: i64,
-    /// In the window's open project.
     pub active_project: bool,
 }
 
-/// A ranked row: its index in the hits, and how many more of its session's rows it stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ranked {
     pub hit: usize,
@@ -61,7 +52,6 @@ fn recency(now_ms: i64, updated_ms: i64) -> i32 {
     }
 }
 
-/// The query, folded as each surface folds it, in one phrase.
 fn phrase(query: &str) -> (SearchFold, String) {
     let words: Vec<&str> = query.split_whitespace().collect();
     let mode = SearchFold::for_query(query.trim());
@@ -84,8 +74,6 @@ pub fn score(hit: &Hit, query: &str, now_ms: i64) -> i32 {
     score
 }
 
-/// Best first, at most `per_session` rows a session (its best ones); the last row kept for a
-/// session counts the ones left out. Ties go to the newer row, then the session id, then the entity.
 pub fn rank(hits: &[Hit], query: &str, now_ms: i64, per_session: usize) -> Vec<Ranked> {
     let mut order: Vec<(i32, usize)> = hits.iter().enumerate().map(|(i, h)| (score(h, query, now_ms), i)).collect();
     order.sort_unstable_by(|(sa, a), (sb, b)| {
@@ -107,8 +95,6 @@ pub fn rank(hits: &[Hit], query: &str, now_ms: i64, per_session: usize) -> Vec<R
     kept
 }
 
-/// A row's line of context: `text` from the body (line breaks as spaces), the query's words
-/// marked in it, and whether it was cut before or after.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Snippet {
     pub text: String,
@@ -117,8 +103,6 @@ pub struct Snippet {
     pub cut_after: bool,
 }
 
-/// About `width` characters of `body` around the query's first match: a third before it, the
-/// rest after. `None` when no word of the query is in it.
 pub fn snippet(body: &str, query: &str, width: usize) -> Option<Snippet> {
     let mode = SearchFold::for_query(query.trim());
     let hay = mode.fold_with_map(body);

@@ -1,4 +1,3 @@
-//! Desktop host adapter for `opencode-feature-connect` (`features/connect`).
 
 pub use opencode_feature_connect::*;
 
@@ -236,18 +235,14 @@ impl ConnectHost for App {
 }
 
 impl App {
-    /// Opens the dialog on its list, or on `provider`'s sign-in. From Settings it signs in at the
-    /// server's default location; from the composer, in the composer's folder.
     pub fn open_connect(&mut self, provider: Option<&str>, from_settings: bool, tx: &mut Tx) {
         open(self, provider, from_settings, tx);
     }
 
-    /// Opens `provider` at its accounts step when it has accounts (`DialogConnectProvider` `accounts: true`, `opencode#66848`).
     pub fn open_connect_accounts(&mut self, provider: &str, from_settings: bool, tx: &mut Tx) {
         open_accounts(self, provider, from_settings, tx);
     }
 
-    /// Switches a provider's active credential from outside the Connect dialog (`opencode#66848`).
     pub fn activate_provider_account(&mut self, provider_name: &str, account_id: &str, account_label: &str) {
         activate_account(self, provider_name, account_id, account_label);
     }
@@ -256,28 +251,22 @@ impl App {
         close(self, tx);
     }
 
-    /// The integrations at `dir` (the server's default when none), once read.
     pub(crate) fn integrations(&self, dir: Option<&str>) -> Option<&[Integration]> {
         integrations(self, dir)
     }
 
-    /// The providers the server runs at `dir`, once read.
     pub(crate) fn provider_infos(&self, dir: Option<&str>) -> Option<&[ProviderInfo]> {
         provider_infos(self, dir)
     }
 
-    /// Puts a scene's integrations and providers in the server's default slot, as a sync would.
     pub(crate) fn seed_catalogs(&mut self, integrations: Vec<Integration>, providers: Vec<ProviderInfo>) {
         seed_catalogs(self, integrations, providers);
     }
 
-    /// Reads `dir`'s integrations, providers, and model list again.
     pub(crate) fn sync_catalogs(&mut self, dir: Option<String>) {
         sync_catalogs(self, dir);
     }
 
-    /// Drops server-scoped caches (catalogs, slash commands, mentions, terminal shell, flags)
-    /// when `key`'s connection is removed or replaced in `servers::runtime::refit`.
     pub(crate) fn forget_server_caches(&mut self, key: &opencode_kit::servers::ServerKey, old_base: &str) {
         self.kernel.slots.get_mut(&CATALOGS).invalidate(key, None);
         self.kernel.slots.get_mut(&crate::add_menu::ADD_MENU).slash.forget_server(key);
@@ -289,9 +278,6 @@ impl App {
     }
 }
 
-/// Handles `session.step.failed` ChatGPT usage-limit errors (`usage-exceeded-dialogs.tsx:145-154`,
-/// `#64926`): opens the personal dialog for `provider.chatgpt-limit` (including older servers) and
-/// the Business workspace-admin variant for `provider.chatgpt-workspace-limit`.
 pub(crate) fn on_step_failed(s: &mut App, data: &Value) -> bool {
     if s.settings_open() || !s.kernel.overlays.is_empty() {
         return false;
@@ -304,7 +290,6 @@ pub(crate) fn on_step_failed(s: &mut App, data: &Value) -> bool {
     usage_limit::open(s, workspace, &mut Tx::default())
 }
 
-/// Kernel feature registration for the Connect provider and ChatGPT plan welcome dialogs.
 pub struct ConnectFeature;
 
 impl Feature<App> for ConnectFeature {
@@ -368,11 +353,6 @@ impl Feature<App> for ConnectFeature {
 }
 
 mod scenes {
-    //! The connect dialog's steps that only a write reaches, as scenes (`--scene connect-models`):
-    //! a run that can't write still shows them. Each sets the step as the simulated server leaves
-    //! it: Simulated connected with its models, GitHub Copilot's device sign-in refused by the
-    //! simulated network, and Poe's browser sign-in waiting. The `-long` ones fill a step past the
-    //! dialog's height: 25 models, and an error many lines long.
 
     use std::rc::Rc;
 
@@ -394,7 +374,6 @@ mod scenes {
         Step::Connect { back: ReturnTo::Picker, copied: None, connect: state }
     }
 
-    /// 25 models from Drive, the first of them picked.
     fn long_models(s: &mut App) {
         s.composer_ext.pickers.models.retain(|m| m.provider != "drive");
         s.composer_ext.pickers.models.extend((1..=25).map(|i| crate::pickers::Model {
@@ -414,7 +393,6 @@ mod scenes {
         super::preview_step(s, "drive", Step::Models);
     }
 
-    /// Single-provider models scene: keeps live Drive models when present, or seeds sample ones for fixture runs.
     fn single_models(s: &mut App) {
         if !s.composer_ext.pickers.models.iter().any(|m| m.provider == "drive") {
             s.composer_ext.pickers.models.extend([
@@ -425,7 +403,6 @@ mod scenes {
         super::preview_step(s, "drive", Step::Models);
     }
 
-    /// Multi-provider Console workspace models (tests sticky provider headers + prefix strip).
     fn multi_models(s: &mut App) {
         use opencode_feature_connect::{ProviderInfo, seed_catalogs};
         use opencode_kit::integration::Integration;

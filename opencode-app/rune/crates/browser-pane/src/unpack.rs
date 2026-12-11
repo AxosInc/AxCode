@@ -1,7 +1,3 @@
-//! Unpacks the engine archive as it arrives: zstd (at most an 8 MB window, so unpacking needs
-//! little memory) around a ustar archive of plain files under `OpenCode Browser Engine/`. Any
-//! other entry (a link, a device, an absolute or `..` path) fails the install, so an archive can
-//! only ever write inside the folder it unpacks into.
 
 use std::collections::HashSet;
 use std::fs::{DirBuilder, OpenOptions};
@@ -13,26 +9,15 @@ use std::path::{Path, PathBuf};
 use crate::download::Cut;
 use crate::installer::{ENGINE_BUNDLE_NAME, Fault, err_write};
 
-/// The largest zstd window this unpacks, as a power of two (package-windows.ps1 compresses at
-/// level 19: 8 MB).
 const MAX_WINDOW_LOG: u32 = 23;
 
 pub(crate) enum UnpackError {
-    /// It isn't an archive this unpacks, or the stream under it failed (the download's reader
-    /// then knows why).
     Format,
-    /// Writing a file failed.
     Write(Fault),
-    /// The decoder or its buffer couldn't get memory (a computer out of commit): the bytes so far
-    /// stay, and a retry goes on.
     Memory,
 }
 
-/// Unpacks `archive` into `dest` (a fresh staging directory owned by the caller), calling `unpacked` with each file's path once
-/// it's whole and closed. Returns once the archive's end marker is read.
 pub(crate) fn tar_zst(archive: &mut dyn Read, dest: &Path, unpacked: &mut dyn FnMut(&Path)) -> Result<(), UnpackError> {
-    // The decoder reads its input in large pieces (a download's reads are syscalls).
-    // Making the decoder reads nothing: it fails only when its context can't be allocated.
     let mut zstd = zstd::stream::read::Decoder::new(archive).map_err(|_| UnpackError::Memory)?;
     zstd.window_log_max(MAX_WINDOW_LOG).map_err(|_| UnpackError::Format)?;
     if !std::fs::symlink_metadata(dest).map_err(|e| UnpackError::Write(err_write(&e)))?.is_dir() {
@@ -58,12 +43,10 @@ pub(crate) fn tar_zst(archive: &mut dyn Read, dest: &Path, unpacked: &mut dyn Fn
                 make_dir(path.parent().ok_or(UnpackError::Format)?, &mut made)?;
                 let mut options = OpenOptions::new();
                 options.write(true).create_new(true);
-                // Only the execute bits come from the archive; creation respects the user's umask.
                 #[cfg(unix)]
                 options.mode(0o644 | (mode & 0o111));
                 #[cfg(not(unix))]
                 let _ = mode;
-                // Unbuffered: each write is a whole piece of up to 1 MB already.
                 let mut out = options.open(&path).map_err(create_error)?;
                 let mut left = entry.size;
                 while left > 0 {
@@ -77,14 +60,11 @@ pub(crate) fn tar_zst(archive: &mut dyn Read, dest: &Path, unpacked: &mut dyn Fn
                 unpacked(&path);
             }
         }
-        // Entries end on a 512-byte boundary.
         let pad = (512 - entry.size % 512) % 512;
         read_exact(&mut zstd, &mut buf[..pad as usize])?;
     }
 }
 
-/// Create each component ourselves, including parents omitted by the packager. An existing
-/// object in staging could be a link, a duplicate file, or a filesystem alias of an earlier name.
 fn make_dir(path: &Path, made: &mut HashSet<PathBuf>) -> Result<(), UnpackError> {
     if made.contains(path) {
         return Ok(());
@@ -112,9 +92,6 @@ fn write(out: &mut impl Write, bytes: &[u8]) -> std::io::Result<()> {
     out.write_all(bytes)
 }
 
-/// Harness builds only (the `faults` feature): `OPENCODE_BROWSER_FAULT_DISK_FULL=<n>` makes the
-/// process's nth unpack write fail as a full disk does (ERROR_DISK_FULL, ENOSPC), once, so the
-/// pane's disk-full case can be shown without filling a disk.
 #[cfg(feature = "faults")]
 mod fault {
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -122,8 +99,6 @@ mod fault {
     static WRITES: AtomicU64 = AtomicU64::new(0);
     static MEMORY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-    /// `OPENCODE_BROWSER_FAULT_NO_MEMORY=1`: the process's first unpack finds no memory for its
-    /// buffer, as on a computer out of commit.
     pub(super) fn memory() -> Result<(), super::UnpackError> {
         let on = std::env::var_os("OPENCODE_BROWSER_FAULT_NO_MEMORY").is_some_and(|v| v == "1");
         if on && !MEMORY.swap(true, Ordering::Relaxed) { Err(super::UnpackError::Memory) } else { Ok(()) }
@@ -148,7 +123,6 @@ fn read_exact(r: &mut dyn Read, buf: &mut [u8]) -> Result<(), UnpackError> {
             Ok(0) => return Err(UnpackError::Format),
             Ok(n) => filled += n,
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-            // zstd's ZSTD_error_memory_allocation, which isn't the archive's fault.
             Err(e) if e.to_string().contains("Allocation") => return Err(UnpackError::Memory),
             Err(_) => return Err(UnpackError::Format),
         }
@@ -167,7 +141,6 @@ struct Entry {
     kind: Kind,
 }
 
-/// A ustar header: a plain file or a folder under the engine's folder, its checksum right.
 fn parse(h: &[u8; 512]) -> Option<Entry> {
     let field = |range: std::ops::Range<usize>| {
         let f = &h[range];
@@ -204,8 +177,6 @@ fn parse(h: &[u8; 512]) -> Option<Entry> {
 }
 
 fn safe_name(name: &str) -> bool {
-    // Both packagers use portable filenames. Exclude dot components, alternate streams,
-    // DOS device names and names Windows would silently trim or interpret as a separator.
     if name.is_empty() || name.ends_with(['.', ' ']) || name.contains(['\\', ':', '<', '>', '"', '|', '?', '*']) || name.chars().any(char::is_control) {
         return false;
     }
@@ -218,8 +189,6 @@ fn safe_name(name: &str) -> bool {
 }
 
 impl UnpackError {
-    /// How the install ends (when the download's reader didn't fail first): a broken archive is
-    /// never resumed, a failed write is.
     pub(crate) fn cut(self) -> Cut {
         match self {
             UnpackError::Format => Cut::Rejected(Fault::Corrupt),
@@ -229,20 +198,6 @@ impl UnpackError {
     }
 }
 
-/// Grants `ALL RESTRICTED APPLICATION PACKAGES` (`S-1-15-2-2`) and `ALL APPLICATION PACKAGES`
-/// (`S-1-15-2-1`) inherited read/execute (`(OI)(CI)(RX)`) strictly on the versioned Windows
-/// browser engine folder (`OpenCode Browser Engine/`) using handle-based Win32 security APIs
-/// (`CreateFileW` with `FILE_FLAG_OPEN_REPARSE_POINT` + `GetSecurityInfo` + `SetSecurityInfo`).
-///
-/// Security invariants:
-/// - Scoped strictly to an engine directory containing `opencode-browser-engine.exe` and
-///   `libcef.dll`; never touches parent directories (`<version>`, `browser-engine`, `%LOCALAPPDATA%`).
-/// - Refuses any directory or child that is a reparse point / junction / symlink (TOCTOU-safe via
-///   `FILE_FLAG_OPEN_REPARSE_POINT` + `GetFileInformationByHandle` on the open handle).
-/// - Fails closed on volumes without persistent ACLs (FAT32/exFAT) or permission errors: callers
-///   reject the install or refuse to launch rather than ever falling back to `no_sandbox`.
-/// - Read-only fast path on subsequent launches: opens `dir` with `READ_CONTROL` only and returns
-///   `Ok(())` without writing NTFS metadata when both ACEs are already present.
 #[cfg(windows)]
 #[allow(unsafe_code)]
 pub(crate) fn grant_sandbox_rx(dir: &Path) -> std::io::Result<()> {
@@ -273,7 +228,6 @@ pub(crate) fn grant_sandbox_rx(dir: &Path) -> std::io::Result<()> {
     impl Drop for OwnedHandle {
         fn drop(&mut self) {
             if !self.0.is_invalid() && !self.0.0.is_null() {
-                // SAFETY: `self.0` is an owned Win32 handle from `CreateFileW`.
                 unsafe {
                     let _ = CloseHandle(self.0);
                 }
@@ -286,7 +240,6 @@ pub(crate) fn grant_sandbox_rx(dir: &Path) -> std::io::Result<()> {
         fn drop(&mut self) {
             for psid in self.0.drain(..) {
                 if !psid.0.is_null() {
-                    // SAFETY: allocated by `ConvertStringSidToSidW`.
                     unsafe {
                         let _ = LocalFree(Some(HLOCAL(psid.0)));
                     }
@@ -297,7 +250,6 @@ pub(crate) fn grant_sandbox_rx(dir: &Path) -> std::io::Result<()> {
 
     let open_no_reparse = |path: &Path, access: u32, expect_dir: Option<bool>| -> std::io::Result<(OwnedHandle, bool)> {
         let wide: Vec<u16> = OsStr::new(path).encode_wide().chain(std::iter::once(0)).collect();
-        // SAFETY: NUL-terminated UTF-16 path; `FILE_FLAG_OPEN_REPARSE_POINT` prevents following junctions/symlinks.
         let raw = unsafe {
             CreateFileW(
                 PCWSTR(wide.as_ptr()),
@@ -312,7 +264,6 @@ pub(crate) fn grant_sandbox_rx(dir: &Path) -> std::io::Result<()> {
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::PermissionDenied, format!("open {}: {e}", path.display())))?;
         let owned = OwnedHandle(raw);
         let mut info = BY_HANDLE_FILE_INFORMATION::default();
-        // SAFETY: `owned.0` is a valid open handle.
         unsafe { GetFileInformationByHandle(owned.0, &mut info) }.map_err(|e| {
             std::io::Error::other(format!("inspect {}: {e}", path.display()))
         })?;
@@ -334,17 +285,12 @@ pub(crate) fn grant_sandbox_rx(dir: &Path) -> std::io::Result<()> {
         Ok((owned, is_dir))
     };
 
-    // Fast path: open `dir` with `FILE_FLAG_OPEN_REPARSE_POINT` BEFORE inspecting any child,
-    // so a planted junction at `dir` is rejected before any path resolution under it.
     let (ro_handle, _) = open_no_reparse(dir, READ_CONTROL.0, Some(true))?;
-    // Guardrail: never touch a folder that isn't an engine bundle or CEF runtime directory
-    // (full bundle has `libcef.dll` + `opencode-browser-engine.exe`; CEF-only cache has `libcef.dll` + `dxcompiler.dll`).
     let _ = open_no_reparse(&dir.join("libcef.dll"), READ_CONTROL.0, Some(false))?;
     if open_no_reparse(&dir.join("opencode-browser-engine.exe"), READ_CONTROL.0, Some(false)).is_err() {
         let _ = open_no_reparse(&dir.join("dxcompiler.dll"), READ_CONTROL.0, Some(false))?;
     }
     let mut fs_flags = 0u32;
-    // SAFETY: `ro_handle.0` is an open directory handle.
     unsafe { GetVolumeInformationByHandleW(ro_handle.0, None, None, None, Some(&mut fs_flags), None) }
         .map_err(|e| std::io::Error::other(format!("query volume flags for {}: {e}", dir.display())))?;
     if (fs_flags & FILE_PERSISTENT_ACLS) == 0 {
@@ -358,7 +304,6 @@ pub(crate) fn grant_sandbox_rx(dir: &Path) -> std::io::Result<()> {
     for sid_str in ["S-1-15-2-2", "S-1-15-2-1"] {
         let sid_wide: Vec<u16> = sid_str.encode_utf16().chain(std::iter::once(0)).collect();
         let mut psid = PSID::default();
-        // SAFETY: well-known SID string; freed by `OwnedSids::drop`.
         unsafe { ConvertStringSidToSidW(PCWSTR(sid_wide.as_ptr()), &mut psid) }.map_err(|e| {
             std::io::Error::other(format!("convert SID {sid_str}: {e}"))
         })?;
@@ -374,7 +319,6 @@ pub(crate) fn grant_sandbox_rx(dir: &Path) -> std::io::Result<()> {
     let missing_sids = |handle: HANDLE, need_inherit: bool| -> std::io::Result<Vec<PSID>> {
         let mut old_dacl: *mut ACL = std::ptr::null_mut();
         let mut sd = PSECURITY_DESCRIPTOR::default();
-        // SAFETY: `handle` is open with `READ_CONTROL`; `sd` is freed before returning.
         let rc = unsafe {
             GetSecurityInfo(
                 handle,
@@ -394,11 +338,9 @@ pub(crate) fn grant_sandbox_rx(dir: &Path) -> std::io::Result<()> {
         if !old_dacl.is_null() {
             let mut count = 0u32;
             let mut existing: *mut EXPLICIT_ACCESS_W = std::ptr::null_mut();
-            // SAFETY: `old_dacl` is owned by `sd`; `existing` freed immediately below.
             if unsafe { GetExplicitEntriesFromAclW(old_dacl, &mut count, &mut existing) }.0 == 0
                 && !existing.is_null()
             {
-                // SAFETY: `GetExplicitEntriesFromAclW` initializes `count` entries.
                 let slice = unsafe { std::slice::from_raw_parts(existing, count as usize) };
                 missing.retain(|&want| {
                     !slice.iter().any(|e| {
@@ -410,14 +352,12 @@ pub(crate) fn grant_sandbox_rx(dir: &Path) -> std::io::Result<()> {
                             && unsafe { EqualSid(PSID(e.Trustee.ptstrName.0.cast()), want) }.is_ok()
                     })
                 });
-                // SAFETY: allocated by `GetExplicitEntriesFromAclW`.
                 unsafe {
                     let _ = LocalFree(Some(HLOCAL(existing.cast())));
                 }
             }
         }
         if !sd.0.is_null() {
-            // SAFETY: allocated by `GetSecurityInfo`.
             unsafe {
                 let _ = LocalFree(Some(HLOCAL(sd.0)));
             }
@@ -433,7 +373,6 @@ pub(crate) fn grant_sandbox_rx(dir: &Path) -> std::io::Result<()> {
     let grant_on_handle = |handle: HANDLE, is_dir: bool| -> std::io::Result<()> {
         let mut old_dacl: *mut ACL = std::ptr::null_mut();
         let mut sd = PSECURITY_DESCRIPTOR::default();
-        // SAFETY: `handle` is open with `READ_CONTROL | WRITE_DAC`.
         let rc = unsafe {
             GetSecurityInfo(
                 handle,
@@ -467,12 +406,10 @@ pub(crate) fn grant_sandbox_rx(dir: &Path) -> std::io::Result<()> {
             })
             .collect();
         let mut new_dacl: *mut ACL = std::ptr::null_mut();
-        // SAFETY: `entries` and `old_dacl` are valid for this call; `new_dacl` freed below.
         let acl_rc = unsafe { SetEntriesInAclW(Some(&entries), Some(old_dacl), &mut new_dacl) };
         let set_res = if acl_rc.0 != 0 || new_dacl.is_null() {
             Err(std::io::Error::from_raw_os_error(acl_rc.0 as i32))
         } else {
-            // SAFETY: handle-based DACL update cannot be redirected by path-swap races.
             let set_rc = unsafe {
                 SetSecurityInfo(
                     handle,
@@ -484,7 +421,6 @@ pub(crate) fn grant_sandbox_rx(dir: &Path) -> std::io::Result<()> {
                     None,
                 )
             };
-            // SAFETY: allocated by `SetEntriesInAclW`.
             unsafe {
                 let _ = LocalFree(Some(HLOCAL(new_dacl.cast())));
             }
@@ -495,7 +431,6 @@ pub(crate) fn grant_sandbox_rx(dir: &Path) -> std::io::Result<()> {
             }
         };
         if !sd.0.is_null() {
-            // SAFETY: allocated by `GetSecurityInfo`.
             unsafe {
                 let _ = LocalFree(Some(HLOCAL(sd.0)));
             }
@@ -503,7 +438,6 @@ pub(crate) fn grant_sandbox_rx(dir: &Path) -> std::io::Result<()> {
         set_res
     };
 
-    // Apply handle-based ACL on `dir` and all direct children (never following reparse points).
     let mut stack: Vec<(PathBuf, usize)> = vec![(dir.to_path_buf(), 0)];
     while let Some((cur, depth)) = stack.pop() {
         if depth > MAX_DEPTH {

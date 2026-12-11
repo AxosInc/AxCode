@@ -1,5 +1,3 @@
-//! Spreadsheet sheet-switching, viewport framing, pointer, keyboard, link, and clipboard operations
-//! on top of the Office document registry.
 
 use std::sync::Arc;
 

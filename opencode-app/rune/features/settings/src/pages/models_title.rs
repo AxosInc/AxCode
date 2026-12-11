@@ -1,8 +1,3 @@
-//! Settings > Models > Title generation model (`packages/app/src/settings/models/title-model.ts`,
-//! `models.tsx`, `opencode#67747`): reads and writes global config `agents.title.model` via
-//! `GET /api/config` and `PATCH /api/experimental/config`, letting the user choose any connected
-//! model (including ones hidden from the primary coding picker) with an optional effort variant,
-//! or reset back to Automatic (`null`).
 
 use std::collections::HashMap;
 
@@ -22,7 +17,6 @@ use crate::pages::models::POPULAR;
 
 const CTRL: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0);
 
-/// Parsed `providerID/modelID[#variant]` reference (`TitleModelRef`, `title-model.ts:16-20`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TitleModelRef {
     pub provider_id: String,
@@ -30,7 +24,6 @@ pub struct TitleModelRef {
     pub variant: Option<String>,
 }
 
-/// Parses `provider/model` or `provider/model#variant` (`parseTitleModelRef`, `title-model.ts:38-56`).
 pub fn parse_title_model_ref(raw: &str) -> Option<TitleModelRef> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -54,8 +47,6 @@ pub fn parse_title_model_ref(raw: &str) -> Option<TitleModelRef> {
     })
 }
 
-/// Formats a config `agents.title.model` value (string or `{ providerID, model, variant? }`)
-/// into the canonical string form (`formatConfigModelSelection`, `title-model.ts:22-28`).
 fn format_config_value(v: &Value) -> String {
     if let Some(s) = v.as_str() {
         return s.trim().to_owned();
@@ -73,8 +64,6 @@ fn format_config_value(v: &Value) -> String {
     }
 }
 
-/// Extracts the latest global-document `agents.title.model` from `GET /api/config` entries
-/// (`extractGlobalTitleModel`, `title-model.ts:30-36`).
 pub fn extract_global_title_model(entries: &[Value]) -> String {
     let end = entries.iter().position(|e| e["type"] == "directory").unwrap_or(entries.len());
     entries[..end]
@@ -86,7 +75,6 @@ pub fn extract_global_title_model(entries: &[Value]) -> String {
         .unwrap_or_default()
 }
 
-/// Per-server cached value of `agents.title.model` for Settings > Models.
 #[derive(Default)]
 pub struct State {
     pub values: HashMap<ServerKey, String>,
@@ -98,7 +86,6 @@ impl State {
     }
 }
 
-/// Reads `GET /api/config` for the selected server to populate the Title generation model row.
 pub fn load(s: &mut dyn SettingsHost) {
     let key = s.settings_pages().server.key.clone();
     s.spawn_job(SettingsJob::ForServer {
@@ -107,7 +94,6 @@ pub fn load(s: &mut dyn SettingsHost) {
     });
 }
 
-/// Optimistically sets `agents.title.model` on the selected server and writes `PATCH /api/experimental/config`.
 pub fn select(s: &mut dyn SettingsHost, value: String) {
     let key = s.settings_pages().server.key.clone();
     let previous = s
@@ -141,7 +127,6 @@ fn build_menu(s: &dyn SettingsHost) -> Menu {
         .gap(4.0)
         .item(Item::new("", t!("settings.models.titleModel.automatic")).checked(current.is_empty()));
 
-    // Allow picking any connected model for title generation, even ones hidden from the primary coding picker.
     let mut models: Vec<&Model> = s.models().iter().filter(|m| m.speed.is_none()).collect();
     let rank = |m: &Model| match POPULAR.iter().position(|p| *p == m.provider) {
         Some(at) => (at, String::new()),
@@ -184,7 +169,6 @@ fn build_menu(s: &dyn SettingsHost) -> Menu {
     menu
 }
 
-/// Top card on Settings > Models (`.settings-models-preferences`, `models.tsx:268-304`).
 pub fn section<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
     let server = &s.settings_pages().server.key;
     let current = s.settings_pages().title_model.current(server).to_owned();

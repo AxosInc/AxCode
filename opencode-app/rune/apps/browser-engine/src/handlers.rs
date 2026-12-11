@@ -1,4 +1,3 @@
-//! CEF display, load, DevTools observer, and Mach `IOSurface` frame sender.
 
 #[cfg(target_os = "macos")]
 use std::ffi::{CString, c_char, c_void};
@@ -164,22 +163,18 @@ mod mach_tx {
 #[cfg(target_os = "macos")]
 pub use mach_tx::lookup as lookup_mach_port;
 
-/// Windows: the tab's D3D11 frame ring; None when the engine has no D3D11 device (CPU frames).
 #[cfg(windows)]
 pub type FrameRing = Option<Arc<Mutex<crate::d3d_frames::TabFrames>>>;
-/// Linux: the tab's dmabufs; None when frames come as BGRA paints.
 #[cfg(target_os = "linux")]
 pub type FrameRing = Option<Arc<Mutex<crate::dmabuf_frames::TabFrames>>>;
 #[cfg(target_os = "macos")]
 pub type FrameRing = ();
 
-/// Linux: where a tab reports frames that can't come the way they do.
 #[cfg(target_os = "linux")]
 pub type Failures = std::sync::mpsc::Sender<crate::Event>;
 #[cfg(not(target_os = "linux"))]
 pub type Failures = ();
 
-/// The native cursor CEF hands `OnCursorChange` (unused: the app draws its own cursor).
 #[cfg(windows)]
 type NativeCursor = sys::HCURSOR;
 #[cfg(target_os = "linux")]
@@ -310,8 +305,6 @@ wrap_render_handler! {
             let id = self.frame_seq.fetch_add(1, Ordering::Relaxed) + 1;
             let len = (width as usize) * (height as usize) * 4;
             let slice = unsafe { std::slice::from_raw_parts(buffer, len) };
-            // OnPaint owns the full buffer only for this call. A replacement must contain all
-            // pixels: the app may never have seen the paints preceding this dirty rectangle.
             self.out_tx.paint(self.tab_id, Paint {
                 frame_id: id,
                 width: width as u32,
@@ -377,9 +370,6 @@ wrap_display_handler! {
             if let Some(url) = url {
                 let raw = url.to_string();
                 let url = self.preview.as_ref().map_or(raw.clone(), |g| g.sanitize_reported_url(&raw));
-                // Guard 2 (commit-side eviction): run BEFORE locking `self.snap` so `stop_load()` /
-                // `load_url("about:blank")` can never re-enter `on_loading_state_change` under lock,
-                // and `snap.url` never reports the refused granted URL.
                 if self.context_scope_id.is_none()
                     && self.preview.is_none()
                     && self.prompts.agent_driven.load(Ordering::Acquire)
@@ -398,7 +388,6 @@ wrap_display_handler! {
                     return;
                 }
                 let mut s = self.snap.lock().unwrap();
-                // Chromium's error page commits the failed address; another address is another document.
                 if s.url != url {
                     let old_origin = crate::prompts::origin_of(&s.url);
                     let new_origin = crate::prompts::origin_of(&url);
@@ -458,12 +447,10 @@ wrap_display_handler! {
         fn on_title_change(&self, _browser: Option<&mut Browser>, title: Option<&CefString>) {
             if let Some(title) = title {
                 let mut s = self.snap.lock().unwrap();
-                // Chromium's error page names itself by host alone; the failed page keeps its address's name.
                 if s.load_error.as_deref().is_some_and(|e| e != "page_crashed") {
                     return;
                 }
                 let raw = title.to_string();
-                // Never leak the internal `oc-preview://<uuid>` origin when a preview document has no <title>.
                 let display = if browser_policy::preview::is_preview_scheme(&raw) {
                     s.url.clone()
                 } else {
@@ -604,8 +591,6 @@ wrap_load_handler! {
             }
         }
 
-        // A document from the network (any HTTP status) replaces a failed or crashed page; Chromium's
-        // own error page ends with no status.
         fn on_load_end(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, http_status_code: i32) {
             if let Some(f) = frame.as_deref() {
                 let url = CefString::from(&f.url()).to_string();
@@ -628,8 +613,6 @@ wrap_load_handler! {
             }
         }
 
-        // A main-frame load that failed, as Desktop's did-fail-load: a cancelled one (a newer
-        // navigation, a download) keeps the page.
         fn on_load_error(
             &self,
             _browser: Option<&mut Browser>,
@@ -667,10 +650,6 @@ wrap_load_handler! {
             if code == E::ERR_ABORTED {
                 return;
             }
-            // Chromium blocks unsafe cross-scheme redirects (`302 -> file://` or `302 -> data:`)
-            // and disallowed schemes in the network layer before `on_before_browse`: keep the
-            // open page and report the policy refusal, matching Desktop's `will-redirect`.
-            // Skip for a preview tab's own canceled `oc-preview://<grant>` URL (e.g. artifact 404).
             let own_preview_fail = self.preview.as_ref().is_some_and(|g| {
                 failed_url
                     .map(CefString::to_string)
@@ -694,7 +673,6 @@ wrap_load_handler! {
             let mut s = self.snap.lock().unwrap();
             if let Some(raw) = failed_url.map(CefString::to_string).filter(|u| !u.is_empty()) {
                 let url = self.preview.as_ref().map_or(raw.clone(), |g| g.sanitize_reported_url(&raw));
-                // As Desktop's tab names a failed page: its host and port.
                 let rest = url.split_once("://").map_or(url.as_str(), |(_, r)| r);
                 s.title = rest.split(['/', '?', '#']).next().unwrap_or(rest).to_owned();
                 s.url = url;
@@ -730,9 +708,6 @@ wrap_resource_request_handler! {
     }
 
     impl ResourceRequestHandler {
-        // Sub-resources (`img`, `script`, `link`, `fetch`, `XHR`) may never read `file:` URLs
-        // outside the tab's allowed workspace roots (`pane.ts:103-107`), and no non-`about:blank`
-        // request may run before an isolated context finishes preference verification (or while suspended).
         fn on_before_resource_load(
             &self,
             _browser: Option<&mut Browser>,
@@ -774,8 +749,6 @@ wrap_resource_request_handler! {
                 *new_url = CefString::from("");
                 return;
             }
-            // A redirected navigation lands on a new origin: its device and file-system guards are
-            // locked there before it commits, as `on_before_browse` does (READER-7 N9/N10).
             if self.isolated
                 && (self.is_main_navigation || self.is_subframe_navigation)
                 && let Some(ctx) = browser.as_ref().and_then(|b| b.host()).and_then(|h| h.request_context())
@@ -791,15 +764,11 @@ wrap_resource_request_handler! {
                 && crate::extensions::manifest::is_extension_scheme(&target)
                 && let Some(f) = frame
             {
-                // Track strictly sub-frame navigations (`is_navigation && !is_main`), never
-                // ordinary `<script>`/`<img>` subresource redirects inside web iframes
-                // (`review-rd274.md` Round-4 §4).
                 let fid = CefString::from(&f.identifier()).to_string();
                 self.prompts.mark_pending_ext_subframe(fid);
             }
         }
 
-        // Never launch external OS protocol handlers (`mailto:`, `ms-calculator:`, ...) from CEF.
         fn on_protocol_execution(
             &self,
             _browser: Option<&mut Browser>,
@@ -814,7 +783,6 @@ wrap_resource_request_handler! {
     }
 }
 
-/// Extension & isolation navigation policy attached to a managed tab's `TabRequestHandler`.
 #[derive(Clone)]
 pub struct TabExtPolicy {
     pub allowed_ext_ids: Arc<Mutex<Vec<String>>>,
@@ -844,13 +812,6 @@ wrap_request_handler! {
     }
 
     impl RequestHandler {
-        // Navigation and redirect guard (`chromium.ts:432-446`): main-frame navigations require
-        // `about:blank`, credential-free `http:`/`https:`, a `file:` URL inside `file_roots`, or
-        // (for non-isolated, non-agent user/popup tabs only) a loaded `chrome-extension://<id>/`
-        // page; preview tabs stay strictly confined to their own `oc-preview://<grant_host>/`
-        // origin; popup main frames stay strictly on their own `chrome-extension://<id>/` origin;
-        // isolated tabs refuse `chrome-extension:` in every frame; sub-frames additionally forbid
-        // `file:` URLs outside `file_roots`.
         fn on_before_browse(
             &self,
             browser: Option<&mut Browser>,
@@ -866,8 +827,6 @@ wrap_request_handler! {
             let (url, referrer) = request
                 .map(|r| (CefString::from(&r.url()).to_string(), CefString::from(&r.referrer_url()).to_string()))
                 .unwrap_or_default();
-            // Fail closed before `on_request_context_initialized` finishes verifying prefs
-            // (and while a remote context is suspended): cancel every non-`about:blank` navigation.
             if !self.context_ready.load(Ordering::Acquire) {
                 return i32::from(!url.trim().eq_ignore_ascii_case("about:blank"));
             }
@@ -910,9 +869,6 @@ wrap_request_handler! {
                 return i32::from(!grant.allows_subframe_navigation(&url));
             }
             let is_agent = self.prompts.agent_driven.load(Ordering::Relaxed);
-            // Chromium's PDF viewer, as official's Electron shows it: only as the frame Chromium puts
-            // in a PDF document (official lets the viewer's own frames through, `chromium.ts:963`).
-            // A page can't frame it (none of its pages is web-accessible) and no main frame goes there.
             if crate::extensions::manifest::is_pdf_extension_url(&url) {
                 if !is_main {
                     return 0;
@@ -923,8 +879,6 @@ wrap_request_handler! {
                 });
                 return 1;
             }
-            // Block extension-origin URLs (`chrome-extension:`, `blob:chrome-extension:`, ...) in
-            // EVERY frame (main AND sub-frames) on isolated tabs and agent-driven tabs (`review-rd274.md` §1).
             if (self.ext_policy.isolated || is_agent)
                 && crate::extensions::manifest::is_extension_scheme(&url)
             {
@@ -934,7 +888,6 @@ wrap_request_handler! {
                 });
                 return 1;
             }
-            // Block non-user extension-initiated navigations on agent-driven tabs (READER-12 C2).
             if is_agent
                 && user_gesture == 0
                 && !referrer.is_empty()
@@ -1012,12 +965,6 @@ wrap_request_handler! {
                 return 1;
             }
             let url = target_url.map(CefString::to_string).unwrap_or_default();
-            // With the PDF viewer off, Chromium swaps a PDF in a sub-frame for its own placeholder, a
-            // `data:` page of about 30 kB, and opens it through here without a gesture; CEF would load
-            // it in the main frame, over the page. It stays cancelled, but silently: no top-level
-            // page was asked for, so the tab gets no refusal (official refuses only what a main frame
-            // navigates to, `chromium.ts:975`, `:991-992`). A `data:` page opened with a gesture is
-            // still refused below; one the top frame navigates to, in `on_before_browse`.
             if user_gesture == 0
                 && *target_disposition.as_ref() == sys::cef_window_open_disposition_t::CEF_WOD_CURRENT_TAB
                 && url.trim_start().get(..5).is_some_and(|scheme| scheme.eq_ignore_ascii_case("data:"))
@@ -1086,9 +1033,6 @@ wrap_request_handler! {
                     }
                     return 0;
                 }
-                // Links opened in a new tab from a popup (`target="_blank"`) require a user
-                // gesture, one-shot `popup_credit`, and `MAX_POPUP_URL_BYTES` (`popup.ts:169-180`;
-                // READER-12 #441 Should-Fix #2).
                 if opens_new_tab
                     && url.len() <= crate::prompts::MAX_POPUP_URL_BYTES
                     && user_gesture != 0
@@ -1163,8 +1107,6 @@ wrap_request_handler! {
                         background,
                     });
                 } else {
-                    // Reject synthetic modifier-click bypasses (e.g. `new MouseEvent('click', { ctrlKey: true })`)
-                    // without a real user gesture by converting to the blocked-popup bar (`review-rd-engine.md`).
                     let _ = self.out_tx.send(EngineMsg::PopupBlocked {
                         tab_id: self.tab_id,
                         url,
@@ -1214,7 +1156,6 @@ wrap_request_handler! {
             )
         }
 
-        // Client certificate requests are always cancelled so no client cert is ever sent (`#63002`).
         fn on_select_client_certificate(
             &self,
             _browser: Option<&mut Browser>,
@@ -1256,8 +1197,6 @@ wrap_request_handler! {
             ))
         }
 
-        // The page's renderer went away (crashed, killed, out of memory): the tab keeps its address,
-        // and a reload loads it in a new renderer, as Desktop's crashed tab does.
         fn on_render_process_terminated(
             &self,
             browser: Option<&mut Browser>,
@@ -1314,7 +1253,6 @@ wrap_request_handler! {
 
 pub use crate::cdp_ledger::{CdpPending, PendingClear, TabCdpObserver};
 
-/// An event flag as the `u32` CEF's event structs take (the flag enum is `i32` on Windows).
 #[allow(clippy::unnecessary_cast)]
 pub fn event_flag(flag: sys::cef_event_flags_t) -> u32 {
     flag.0 as u32
@@ -1337,9 +1275,6 @@ pub fn cef_mods(bits: u8) -> u32 {
     flags
 }
 
-/// The wheel delta CEF takes for the app's scroll in points: points elsewhere, but on Windows
-/// `WHEEL_DELTA` (120) units that CEF turns into the system's lines (or characters, sideways) of
-/// 100/3 px each. Converted so the page scrolls by the points the app reports, as on macOS.
 #[cfg(not(windows))]
 pub fn wheel_delta(dx: f32, dy: f32) -> (f32, f32) {
     (dx, dy)
@@ -1355,7 +1290,6 @@ pub fn wheel_delta(dx: f32, dy: f32) -> (f32, f32) {
         let read = unsafe {
             SystemParametersInfoW(action, 0, Some((&raw mut value).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0))
         };
-        // WHEEL_PAGESCROLL (u32::MAX) pages instead of lines; keep the default then.
         if read.is_ok() && (1..1000).contains(&value) { value as f32 } else { 3.0 }
     };
     let units = |px: f32, action| {
@@ -1368,16 +1302,11 @@ pub fn wheel_delta(dx: f32, dy: f32) -> (f32, f32) {
     (units(dx, SPI_GETWHEELSCROLLCHARS), units(dy, SPI_GETWHEELSCROLLLINES))
 }
 
-/// The key's `native_key_code`: a macOS virtual key code, or on Windows the `WM_KEYDOWN`
-/// `lParam` with the key's scan code, which gives the page its `KeyboardEvent.code`.
 #[cfg(target_os = "macos")]
 pub fn native_key_code(_vk: i32, mac: i32) -> i32 {
     mac
 }
 
-/// Chromium's Linux keyboard events use XKB keycodes (evdev + 8), including under Ozone.
-/// The wire carries logical keys; resolve the US-layout physical key for known keys, and
-/// leave the physical code unspecified for text outside that layout.
 #[cfg(target_os = "linux")]
 pub fn native_key_code(vk: i32, _mac: i32) -> i32 {
     for (row, first) in [(b"1234567890".as_slice(), 10), (b"QWERTYUIOP", 24), (b"ASDFGHJKL", 38), (b"ZXCVBNM", 52)] {
@@ -1406,13 +1335,10 @@ pub fn native_key_code(vk: i32, _mac: i32) -> i32 {
     if scan == 0 {
         return 0;
     }
-    // Extended keys (arrows, Home, Delete…) come back as 0xE0nn; lParam bit 24 marks them.
     let extended = u32::from(scan & 0xFF00 == 0xE000) << 24;
     (((scan & 0xFF) << 16) | extended | 1) as i32
 }
 
-/// Windows virtual-key code for a character on a US layout, or `0` (`VKEY_UNKNOWN`) so raw
-/// codepoints never collide with navigation/media VK codes (e.g. `'('` = `0x28` = `VK_DOWN`).
 pub fn ascii_vk(ch: char) -> i32 {
     match ch {
         'a'..='z' | 'A'..='Z' => ch.to_ascii_uppercase() as i32,
@@ -1455,7 +1381,6 @@ pub fn named_codes(name: &str) -> Option<(i32, i32, Option<u16>)> {
         "End" => Some((0x23, 119, None)),
         "PageUp" => Some((0x21, 116, None)),
         "PageDown" => Some((0x22, 121, None)),
-        // Windows virtual-key codes 0x70..0x7B; macOS key codes (`kVK_F1`..`kVK_F12`).
         "F1" => Some((0x70, 122, None)),
         "F2" => Some((0x71, 120, None)),
         "F3" => Some((0x72, 99, None)),

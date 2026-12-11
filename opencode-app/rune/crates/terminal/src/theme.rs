@@ -1,4 +1,3 @@
-//! Terminal color types and theme palette generation (`libghostty-vt` harmonious 256-color ramp).
 
 use rune::color::{srgb_decode, srgb_encode};
 
@@ -43,14 +42,12 @@ impl Rgb {
     }
 }
 
-/// Terminal theme derived from the host app's palette (`packages/gui-extensions/src/terminal/terminal.tsx`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct TerminalTheme {
     pub dark: bool,
     pub fg: Rgb,
     pub bg: Rgb,
     pub cursor: Rgb,
-    /// Selection alpha in `[0.0, 1.0]` (`0.25` in dark, `0.20` in light, matching Desktop).
     pub selection_alpha: f32,
     pub ansi_base: [Rgb; 16],
 }
@@ -62,7 +59,6 @@ impl Default for TerminalTheme {
 }
 
 impl TerminalTheme {
-    /// OpenCode Desktop's dark fallback (`#191515` bg, `#d4d4d4` fg) + balanced ANSI 16 seeds.
     pub fn opencode_dark() -> Self {
         Self {
             dark: true,
@@ -91,7 +87,6 @@ impl TerminalTheme {
         }
     }
 
-    /// OpenCode Desktop's light fallback (`#fcfcfc` bg, `#211e1e` fg) + readable light ANSI 16 seeds.
     pub fn opencode_light() -> Self {
         Self {
             dark: false,
@@ -120,13 +115,8 @@ impl TerminalTheme {
         }
     }
 
-    /// The 256-colour table: the theme's 16 colours, then xterm's 6x6x6 cube and grey ramp, as
-    /// Desktop's terminal (ghostty-web) and every xterm-compatible terminal have them, so a
-    /// program's `38;5;196` is the red it asked for.
     pub(crate) fn full_palette_ffi(&self) -> [GhosttyColorRgb; 256] {
         let mut out = [GhosttyColorRgb::default(); 256];
-        // SAFETY: `out` is a valid, aligned 256-element `GhosttyColorRgb` array as required by
-        // `ghostty_color_palette_default`.
         unsafe { ffi::ghostty_color_palette_default(out.as_mut_ptr()) };
         for (i, c) in self.ansi_base.iter().enumerate() {
             out[i] = c.to_ffi();

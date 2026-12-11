@@ -1,13 +1,3 @@
-//! `CefSchemeHandlerFactory` and async off-IO-thread `CefResourceHandler` implementations for
-//! `oc-preview://`:
-//! - `LocalFileResourceHandler`: performs ALL filesystem open/verify/seek/read syscalls off CEF's
-//!   global IO thread on `PreviewIoPool`, verifies local files via pre-open intermediate-component
-//!   walk + open-handle final path (`handle_path::open_verified_file`), and streams strictly from
-//!   that verified `File` handle with `HEAD` + `Range` (`200`/`206`/`416`) + 8 security headers.
-//! - `ProxyResourceHandler`: validates remote workspace & artifact URLs/scopes/methods/initiators,
-//!   per-segment percent-encodes remote paths and validates single-range syntax before asking the
-//!   desktop host over the private Unix socket (`EngineMsg::PreviewFetch`), derives remote MIME
-//!   strictly from extension, and streams asynchronously with backpressure and disconnect cleanup.
 
 use std::fs::File;
 use std::io::{Read as _, Seek as _, SeekFrom};
@@ -34,9 +24,6 @@ use crate::wire::EngineMsg;
 
 const LOCAL_READ_CHUNK_MAX: usize = 64 * 1024;
 
-// Fail-closed `CefSchemeHandlerFactory` registered for `"file"` on the global `Default`
-// `CefRequestContext` and every isolated context so raw `file://` requests are blocked engine-wide
-// across main frames, sub-frames, subresources, `fetch`, and Web Workers (`notes/review-rd281.md`).
 wrap_scheme_handler_factory! {
     struct FileSchemeBanFactory;
 
@@ -73,7 +60,6 @@ wrap_resource_handler! {
     }
 }
 
-/// Registers a fail-closed `"file"` scheme handler on `ctx` blocking all native `file://` loads.
 pub fn ban_file_scheme(ctx: &RequestContext) {
     let mut factory = FileSchemeBanFactory::new();
     let ok = ctx.register_scheme_handler_factory(
@@ -116,8 +102,6 @@ wrap_scheme_handler_factory! {
             }
             let head_only = method == "HEAD";
             let url = CefString::from(&req.url()).to_string();
-            // Fail closed: every `oc-preview://` request MUST have been validated and recorded by
-            // `TabRequestHandler` or `ContextPool`'s `IsolatedContextHandler` (`frame == None` workers).
             let Some(rec) = self.grant.take_initiator(req_id) else {
                 self.grant.mark_denied(&self.out_tx);
                 return None;
@@ -139,8 +123,6 @@ wrap_scheme_handler_factory! {
                         return None;
                     };
                     let entry = rel == *document && browser_initiated && self.grant.take_entry();
-                    // Fast in-memory lexical gate on the IO thread; all disk syscalls run in `open()`
-                    // on `PreviewIoPool` off CEF's IO thread.
                     if !preview_allowed(root, document, &rel, entry, home.as_deref()) {
                         self.grant.mark_denied(&self.out_tx);
                         return None;
@@ -174,7 +156,6 @@ wrap_scheme_handler_factory! {
                         self.grant.mark_denied(&self.out_tx);
                         return None;
                     }
-                    // Per-segment percent-encode `rel` and validate single-range syntax before host fetch.
                     let encoded_rel = encode_rel_path(&rel);
                     let safe_range = normalize_range_header(raw_range.as_deref());
                     let Some((req_id, proxy)) = self.registry.register_proxy(
@@ -405,8 +386,6 @@ wrap_resource_handler! {
             }
             set_preview_security_headers(resp, false, Some(st.advertised_len), st.content_range.as_deref());
             if let Some(len) = response_length {
-                // Report full file length on 200/206 so CEF's Range bounds check matches the file;
-                // `read()` immediately returns 0 on HEAD / 416.
                 *len = if st.status == 416 {
                     0
                 } else if st.head_only {
@@ -544,8 +523,6 @@ wrap_resource_handler! {
                     let mut file = file;
                     let mut buf = vec![0u8; want];
                     let res = file.read(&mut buf);
-                    // Hold `state` mutex across the `data_out` copy so `cancel()` cannot return to
-                    // CEF until any in-flight write finishes (zero UAF risk).
                     let mut st = state.lock().unwrap();
                     if st.canceled || grant.is_revoked() {
                         drop(st);
@@ -560,8 +537,6 @@ wrap_resource_handler! {
                             cb.cont(0);
                         }
                         Ok(n) => {
-                            // SAFETY: `!st.canceled` under mutex guarantees CEF's `data_out` buffer
-                            // of at least `bytes_to_read >= want >= n` bytes is still valid.
                             unsafe {
                                 std::ptr::copy_nonoverlapping(buf.as_ptr(), data_out_addr as *mut u8, n);
                             }
@@ -667,9 +642,6 @@ wrap_resource_handler! {
                 st.content_range.as_deref(),
             );
             if let Some(len) = response_length {
-                // On 206 Partial Content, report the total resource size (`total_size` parsed from
-                // `Content-Range`) so CEF's `StreamReaderURLLoader` bounds check passes even when
-                // `start >= slice_len`.
                 *len = if st.status == 416 {
                     0
                 } else if st.status == 206 {
@@ -701,8 +673,6 @@ wrap_resource_handler! {
             }
             let want = bytes_to_skip as u64;
             if st.status == 206 {
-                // For `206 Partial Content`, accept ONLY the exact verified `Content-Range` start
-                // offset once (the server already sliced at `range_start`); refuse any other skip.
                 if !st.skipped_initial && st.range_start == Some(want) {
                     st.skipped_initial = true;
                     if let Some(s) = bytes_skipped {
@@ -716,8 +686,6 @@ wrap_resource_handler! {
                 return 0;
             }
             if st.status == 200 {
-                // On a `200 OK` response, actually discard `want` bytes from buffered & incoming
-                // chunks so CEF never receives offset-0 bytes when skipping to an offset.
                 let max_bytes = self.proxy.grant.kind.max_bytes();
                 let next_skip = st.skip_remaining.saturating_add(want);
                 if next_skip > max_bytes {
@@ -788,7 +756,6 @@ wrap_resource_handler! {
             if let Some(mut chunk) = st.chunks.pop_front() {
                 let max_len = bytes_to_read as usize;
                 let n = chunk.len().min(max_len);
-                // SAFETY: CEF passes a writable buffer of at least `bytes_to_read` bytes.
                 unsafe {
                     std::ptr::copy_nonoverlapping(chunk.as_ptr(), data_out, n);
                 }
@@ -856,8 +823,6 @@ wrap_resource_handler! {
     }
 }
 
-/// Applies the full preview defense-in-depth response headers to every `oc-preview://` response
-/// (documents, scripts, styles, workers, and assets alike).
 fn set_preview_security_headers(
     resp: &Response,
     is_artifact: bool,

@@ -1,6 +1,3 @@
-//! Settings' pages (`settings/pages.ts` and the plugins' `SettingsPage`s), each a view the
-//! two-pane shell (`shell.rs`) hosts beside its rail, and the pieces they share:
-//! `.settings-tab-header`, `.settings-tab-body`, sections, lists, rows and their controls.
 
 pub mod about;
 pub mod appearance;
@@ -36,7 +33,6 @@ use opencode_ui::style::{UI, UI_MED};
 
 use crate::host::SettingsHost;
 
-/// A page of Settings: Desktop's root tabs (`SettingsRootTab`), a plugin's page, or a project's tab.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Page {
     Providers,
@@ -44,25 +40,20 @@ pub enum Page {
     Extensions,
     Projects,
     Worktrees,
-    /// Preferences (`general`).
     #[default]
     General,
     Appearance,
     Notifications,
     Shortcuts,
-    /// Auto JB (`auto-jb`): a Markdown file of extra instructions per model.
     AutoJb,
     Servers,
     Experimental,
     About,
-    /// A plugin's own page (`SettingsPage` without a host page), by its contribution key.
     Plugin(String),
-    /// A project's own pages (`SettingsProjectView`), by its folder.
     Project(String, project::Tab),
 }
 
 impl Page {
-    /// The tab id Desktop's route names it by (`?tab=`), for settings search and plugins.
     pub fn id(&self) -> &str {
         match self {
             Page::Providers => "providers",
@@ -83,8 +74,6 @@ impl Page {
         }
     }
 
-    /// The page tab `id` names; a plugin's page otherwise. `plugins` for the old Plugins page,
-    /// which is Extensions' Plugins tab now.
     pub fn parse(id: &str) -> Page {
         match id {
             "providers" => Page::Providers,
@@ -100,13 +89,11 @@ impl Page {
             "servers" | "server" => Page::Servers,
             "experimental" => Page::Experimental,
             "about" => Page::About,
-            // A project's page names no project; its list stands in.
             "project-general" | "project-workspaces" | "project-extensions" => Page::Projects,
             other => Page::Plugin(other.to_owned()),
         }
     }
 
-    /// Its name (`pageLabels`), as settings search places a result.
     pub fn label(&self) -> &'static str {
         match self {
             Page::Providers => t!("settings.providers.title"),
@@ -127,7 +114,6 @@ impl Page {
         }
     }
 
-    /// Its name in the rail (`rootClientTabs`, `serverTabs`), which calls Shortcuts by its short name.
     pub fn tab_label(&self) -> &'static str {
         match self {
             Page::Shortcuts => t!("settings.tab.shortcuts"),
@@ -135,13 +121,10 @@ impl Page {
         }
     }
 
-    /// It shows one server's settings (`serverTabs` and a project's pages): Settings' own server
-    /// ([`servers::Scope`]), with the switcher, or the unavailable page while it can't load.
     pub fn per_server(&self) -> bool {
         matches!(self, Page::Providers | Page::Models | Page::Extensions | Page::Projects | Page::Worktrees | Page::Project(..))
     }
 
-    /// Its rail icon (`pageIcons`).
     pub fn icon(&self) -> &'static Icon {
         match self {
             Page::Providers => &ic::PROVIDERS,
@@ -170,58 +153,37 @@ pub enum ExtensionsTab {
     Skills,
 }
 
-/// What the pages hold while Settings is open.
 #[derive(Default)]
 pub struct State {
     pub page: Page,
-    /// Models' search (`settings-filter-search`).
     pub search: TextEdit,
-    /// Providers folded shut on Models.
     pub collapsed: models::Folds,
-    /// Pending provider expand/scroll/focus started from Providers' Console list.
     pub models_reveal: models::Reveal,
-    /// Per-server cached global `agents.title.model` (`opencode#67747`).
     pub title_model: models_title::State,
-    /// Active drag-to-toggle paint state on Settings > Models (`opencode#67754`).
     pub models_paint: opencode_ui::model_paint::PaintTracker,
 
-    /// Whether the OpenCode Console workspace provider list is expanded on Providers.
     pub console_expanded: bool,
     pub tab: ExtensionsTab,
-    /// Server-wide Extensions page state (plugins, skills, Console sources, plugin update machine).
     pub extensions: extensions::State,
-    /// The Connected row whose account menu, options or rename field is open on Providers.
     pub accounts: providers::Accounts,
-    /// Settings search in the rail (`search.rs`).
     pub find: crate::search::Find,
-    /// Appearance's three font fields, as typed.
     pub fonts: appearance::Fields,
-    /// Appearance's theme picker popover with swatches and live preview (`opencode#67752`).
     pub theme_picker: theme_picker::State,
-    /// About's wordmark, which scrambles each time the page shows.
     pub wordmark: about::Wordmark,
-    /// About's third-party notices dialog state.
     pub about_notices: about::NoticesState,
     pub shortcuts: shortcuts::State,
     pub projects: projects::State,
     pub worktrees: worktrees::State,
     pub servers: servers::State,
-    /// The server the per-server pages show, and their Retry while it can't be reached.
     pub server: servers::Scope,
-    /// Preferences' Timeline section.
     pub timeline: timeline::State,
-    /// Auto JB's config read and its rows.
     pub auto_jb: auto_jb::State,
-    /// A project's own pages.
     pub project: project::State,
-    /// Fallback target so provider rename `on_edit` never panics if fired after close.
     scratch_account_rename: TextEdit,
-    /// Fallback target so theme picker `on_edit` never panics if fired after close.
     scratch_theme_query: TextEdit,
 }
 
 impl State {
-    /// Takes focus out of every field on the pages.
     pub fn blur_fields(&mut self) {
         self.search.focused = false;
         self.accounts.blur();
@@ -244,25 +206,19 @@ impl State {
     }
 }
 
-/// `.settings-tab-title`: 15 on 20 at 640.
 pub const TITLE: TextStyle = TextStyle::new(15.0, 640.0).lh(20.0);
-/// The page's description, on the base 24 line.
 pub const DESCRIPTION: TextStyle = TextStyle::new(13.0, 440.0).lh(24.0);
-/// `.settings-section-title` and a list's names: 13 on 16 at 530.
 pub const NAME: TextStyle = TextStyle::new(13.0, 530.0).lh(16.0);
 pub const NAME_REGULAR: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0).tracking(-0.04);
 pub const BODY: TextStyle = TextStyle::new(13.0, 440.0).lh(20.0);
 pub const LINE: TextStyle = TextStyle::new(13.0, 440.0).lh(24.0);
 
-/// Shows `page` (Desktop's `surface.select`): resets ephemeral page UI state and kicks off loads
-/// for pages that read from the server.
 pub fn show_page(host: &mut dyn SettingsHost, page: Page) {
     let was_confirm = matches!(host.settings_pages().accounts, providers::Accounts::Confirm(_));
     let _ = host.settings_pages_mut().accounts.step(providers::Event::Close);
     if was_confirm {
         host.on_overlay_closed(crate::PROVIDER_REMOVAL_OVERLAY_ID);
     }
-    // Leaving the page stops a recording (`page.synced`); the row just saved keeps its +.
     let _ = host.settings_pages_mut().shortcuts.capture.step(shortcuts::Event::Cancelled);
     host.settings_pages_mut().blur_fields();
     let key = host.settings_pages().server.key.clone();
@@ -308,7 +264,6 @@ pub fn show_page(host: &mut dyn SettingsHost, page: Page) {
     host.settings_pages_mut().page = page;
 }
 
-/// Navigates to `page` inside Settings, scrolling to top and starting the About scramble when appropriate.
 pub fn open_page(host: &mut dyn SettingsHost, page: Page, tx: &mut Tx) {
     tx.instant();
     tx.scroll_to_instant("settings", 0.0, 0.0);
@@ -320,12 +275,10 @@ pub fn open_page(host: &mut dyn SettingsHost, page: Page, tx: &mut Tx) {
     }
 }
 
-/// `.settings-tab-header`: the title and its description, an action at the end.
 pub fn header(p: &Pal, title: &str, description: &str) -> El {
     header_with(p, title, description, None)
 }
 
-/// [`header`] with the page's actions at its end, on the title's line.
 pub fn header_with(p: &Pal, title: &str, description: &str, actions: Option<El>) -> El {
     row()
         .key("settings-tab-header")
@@ -338,18 +291,15 @@ pub fn header_with(p: &Pal, title: &str, description: &str, actions: Option<El>)
                 .min_w(0.0)
                 .gap(4.0)
                 .child(text(title.to_owned()).font(TITLE).color(p.text))
-                // `SettingsLayout` draws no description line for a page without one (a plugin's).
                 .children((!description.is_empty()).then(|| text(description.to_owned()).font(DESCRIPTION).color(p.muted).w_full().wrap())),
         )
         .children(actions.map(|a| row().key("settings-tab-header-actions").h(20.0).gap(8.0).center_y().self_start().child(a)))
 }
 
-/// [`header`] with an action centred on the title and description (`settings-tab-header--stacked`).
 pub fn header_beside(p: &Pal, title: &str, description: &str, action: El) -> El {
     header(p, title, description).center_y().child(action)
 }
 
-/// `.settings-section`: its title over its content, 16 pt apart.
 pub fn section(p: &Pal, key: &str, title: Option<&str>, content: El) -> El {
     col()
         .key(key.to_owned())
@@ -359,14 +309,10 @@ pub fn section(p: &Pal, key: &str, title: Option<&str>, content: El) -> El {
         .child(content)
 }
 
-/// `[data-component="settings-list"][data-variant="catalog"]`: a `layer-01` card with 8 pt
-/// corners, a 0.5 pt `border-muted` ring inside and 16 pt in from each side; its rows split by
-/// 0.5 pt `border-base` rules.
 pub fn catalog(p: &Pal, key: &str, rows: Vec<El>) -> El {
     catalog_with(p, key, rows, true)
 }
 
-/// [`catalog`], its rules drawn by the card (`rules`) or by rows that hold their own.
 pub fn catalog_with(p: &Pal, key: &str, rows: Vec<El>, rules: bool) -> El {
     let n = rows.len();
     let mut list = col().key(key.to_owned()).w_full().px(16.0).radius(8.0).fill(p.layer1).box_shadow(Pal::ring_in(p.border_muted));
@@ -379,12 +325,10 @@ pub fn catalog_with(p: &Pal, key: &str, rows: Vec<El>, rules: bool) -> El {
     list
 }
 
-/// A page: its sticky header over its body (`.settings-panel`, 4 pt in for the cards' rings).
 pub fn page(p: &Pal, key: &str, header: El, body: El) -> El {
     page_with(p, key, header, body, false)
 }
 
-/// [`page`]; `sectioned` gives the body Desktop's `settings-tab-body--sectioned` 32 pt top.
 pub fn page_with(p: &Pal, key: &str, header: El, body: El, sectioned: bool) -> El {
     let fade = el()
         .key("settings-tab-header-fade")
@@ -408,7 +352,6 @@ pub fn page_with(p: &Pal, key: &str, header: El, body: El, sectioned: bool) -> E
         .child(col().key(format!("{key}-body")).w_full().gap(32.0).pt(if sectioned { 32.0 } else { 24.0 }).pb(80.0).child(body))
 }
 
-/// Desktop's `Select` in a settings row.
 pub fn select<H: SettingsHost + PopupHost + 'static>(
     s: &H,
     p: &Pal,
@@ -421,7 +364,6 @@ pub fn select<H: SettingsHost + PopupHost + 'static>(
     select_some(s, p, key, label, options.into_iter().map(|(id, title)| (id, title, true)).collect(), current, pick)
 }
 
-/// [`select`] whose choices can be disabled (`(id, title, enabled)`).
 pub fn select_some<H: SettingsHost + PopupHost + 'static>(
     s: &H,
     p: &Pal,
@@ -434,8 +376,6 @@ pub fn select_some<H: SettingsHost + PopupHost + 'static>(
     select_with_highlight(s, p, key, label, options, current, pick, None)
 }
 
-/// [`select`] that also calls `highlight` when a choice becomes highlighted in the drawn menu
-/// (hover or arrow keys), matching official `Select`'s `onHighlight` (`notifications.tsx:53`).
 #[allow(clippy::too_many_arguments)]
 pub fn select_preview<H: SettingsHost + PopupHost + 'static>(
     s: &H,
@@ -486,7 +426,6 @@ fn select_with_highlight<H: SettingsHost + PopupHost + 'static>(
         })
 }
 
-/// A select over a closed choice (`prefs::Choice`).
 pub fn choice<H: SettingsHost + PopupHost + 'static, C: crate::Choice>(
     s: &H,
     p: &Pal,
@@ -520,8 +459,6 @@ fn filter_field_escape(s: &mut dyn SettingsHost, field: fn(&mut State) -> &mut T
     true
 }
 
-/// Type-to-search for pages using [`filter_field`] (`SettingsSearchField`, `search-field.tsx:35-56`):
-/// typing a printable character on Models, Shortcuts, or searchable Projects appends it and focuses the filter.
 pub(crate) fn filter_page_key(s: &mut dyn SettingsHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Key::Text(t) = &ev.key else { return false };
     if ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || ev.mods.logo || t.trim().is_empty() || tx.focused().is_some() {
@@ -545,9 +482,6 @@ pub(crate) fn filter_page_key(s: &mut dyn SettingsHost, ev: &KeyEvent, tx: &mut 
     true
 }
 
-/// `.settings-tab-search.settings-filter-search` (`SettingsSearchField`, `settings.css:2092-2120`,
-/// `text-input.css:101-175`): 1 pt side inset, 36 pt tall, `layer-02` at 60%, glass 16 pt in,
-/// 1 pt focus border, clear button once typed, Escape clears then blurs (`search-field.tsx:66-86`).
 pub fn filter_field<H: SettingsHost + 'static>(
     p: &Pal,
     key: &str,
@@ -605,7 +539,6 @@ pub fn filter_field<H: SettingsHost + 'static>(
     el().w_full().px(1.0).child(box_el)
 }
 
-/// `TextInput appearance="base"` at 220 pt, in its own font, as Appearance's font rows have it.
 #[allow(clippy::too_many_arguments)]
 pub fn text_field<H: SettingsHost + 'static>(
     p: &Pal,
@@ -629,7 +562,6 @@ pub fn text_field<H: SettingsHost + 'static>(
         .key(key.to_owned())
 }
 
-/// `button-v2` ghost or ghost-muted with an optional leading icon.
 pub fn ghost_button<H: SettingsHost + 'static>(
     p: &Pal,
     key: &str,
@@ -649,7 +581,6 @@ pub fn ghost_button<H: SettingsHost + 'static>(
     })
 }
 
-/// [`ghost_button`] as a menu's trigger: while its menu is open it keeps the pressed fill.
 #[allow(clippy::too_many_arguments)]
 pub fn ghost_menu_button<H: SettingsHost + PopupHost + 'static>(
     p: &Pal,
@@ -679,7 +610,6 @@ fn ghost_face(p: &Pal, key: &str, label: &str, glyph: Option<&'static Icon>, mut
         .role("button")
         .label(label.to_owned())
         .h(28.0)
-        // `button-v2[data-size="normal"]` uses `--button-v2-inset: 11px` with or without a leading icon (`button.css:41-75`).
         .px(11.0)
         .gap(6.0)
         .center_y()
@@ -687,26 +617,20 @@ fn ghost_face(p: &Pal, key: &str, label: &str, glyph: Option<&'static Icon>, mut
         .children(glyph.map(|g| icon(g, 16.0).color(glyph_ink)))
         .child(text(label.to_owned()).font(if muted { UI } else { UI_MED }.features("\"tnum\"")).color(ink));
     if !enabled {
-        // `[data-component="button-v2"][data-variant="ghost|ghost-muted"]:disabled` (`button.css:256-297`).
         return b.disabled(true).opacity(0.5).hit().cursor(rune::Cursor::NotAllowed);
     }
-    // `button.css:242-254, 273-287`: `[data-expanded]` suppresses `:hover` so an open menu trigger
-    // does not double-composite the hover wash over `simple-overlay-pressed`.
     let b = b.focus_default(p);
     if open { b.fill(p.pressed) } else { b.hover(p.hover).press(p.pressed) }
 }
 
-/// `SettingsSearchEmpty`: centred "No results for" and the query in quotes (`search.css:62-66`).
 pub fn no_results(p: &Pal, key: &str, query: &str) -> El {
     row().key(key.to_owned()).w_full().h(28.0).px(18.0).gap(4.0).center().children(no_results_words(p, query))
 }
 
-/// `.settings-tab-search-empty` (`settings.css:1405-1417`): centered empty state for page filters.
 pub fn tab_no_results(p: &Pal, key: &str, query: &str) -> El {
     row().key(key.to_owned()).w_full().py(48.0).px(24.0).gap(4.0).center().children(no_results_words(p, query))
 }
 
-/// `settings.search.empty`'s words, muted, around the query in quotes, which truncates.
 pub fn no_results_words(p: &Pal, query: &str) -> Vec<El> {
     let quoted = t!("settings.search.empty.query", query = query.trim());
     opencode_i18n::parts(t!("settings.search.empty"))
@@ -717,8 +641,6 @@ pub fn no_results_words(p: &Pal, query: &str) -> Vec<El> {
         .collect()
 }
 
-/// The content of the open page: a per-server page of a server that can't be reached shows
-/// `SettingsServerUnavailable` under its own header.
 pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
     let page = &s.settings_pages().page;
     if page.per_server() && servers::inventory::selected(s).availability.pages_connection().is_none() {
@@ -750,18 +672,15 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
     }
 }
 
-/// A plugin's own page: its title, description, optional header actions, and body.
 fn plugin_page(s: &dyn SettingsHost, p: &Pal, id: &str) -> El {
     let (title, description, body, actions) = s.plugin_page_view(p, id).unwrap_or_else(|| (id.to_owned(), String::new(), el(), None));
     page_with(p, &format!("settings-{}-page", id.rsplit('.').next().unwrap_or(id)), header_with(p, &title, &description, actions), body, true)
 }
 
-/// `row` with the settings search's highlight behind it once a result revealed `target`.
 pub fn revealable(s: &dyn SettingsHost, p: &Pal, target: &str, inset: f32, row: El) -> El {
     revealed(p, crate::search::reveal_of(s, target), inset, row)
 }
 
-/// [`revealable`] given the search's highlight on the row (`None` when it has none).
 pub fn revealed(p: &Pal, lit: Option<bool>, inset: f32, row: El) -> El {
     let fade = rune::Curve::tween(1.8, rune::Easing::cubic(0.0, 0.0, 0.58, 1.0));
     let mark = el()
@@ -774,7 +693,6 @@ pub fn revealed(p: &Pal, lit: Option<bool>, inset: f32, row: El) -> El {
     col().w_full().child(mark).child(row)
 }
 
-/// Rows keyed by their search target, each able to show the search's highlight.
 pub fn rows(s: &dyn SettingsHost, p: &Pal, inset: f32, rows: Vec<(&str, El)>) -> Vec<El> {
     rows.into_iter().map(|(target, r)| revealable(s, p, target, inset, r)).collect()
 }

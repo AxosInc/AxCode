@@ -1,17 +1,10 @@
-//! The connect dialog's steps around one integration's sign-in (Desktop's
-//! `providers/connect/dialog-machine.ts`): the searchable list, a connected integration's
-//! accounts, the sign-in, Claude Agent's setup, a Console workspace with no models, and the
-//! models to start with once connected. `session` changes whenever the provider does, so a
-//! result for a provider the dialog left is stale.
 
 use opencode_kit::integration::MethodKind;
 
 use crate::machine::{self as conn, Effect as ConnEffect, Event as ConnEvent, Screen, State as Conn};
 
-/// The OpenCode Console account is the `opencode` integration.
 pub const CONSOLE: &str = "opencode";
 pub const CLAUDE: &str = "claude-agent";
-/// `claude` gets 30 s to start and 30 more to read each model's context size.
 pub const CLAUDE_CHECK_TIMEOUT_S: f64 = 65.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,10 +25,8 @@ pub enum AccountAction {
 #[derive(Clone, Debug, PartialEq)]
 pub enum ClaudePhase {
     Idle,
-    /// The connect request is out; `replacing` names the accounts it replaces once saved.
     Starting { check: u32, replacing: Vec<String> },
     Checking { check: u32 },
-    /// Models showed; the integration is read again before they count as a working login.
     Confirming { check: u32 },
     TimedOut { check: u32 },
 }
@@ -45,7 +36,6 @@ pub enum Step {
     Accounts { action: AccountAction, connect: Conn },
     Connect { back: ReturnTo, copied: Option<(String, bool)>, connect: Conn },
     Claude { back: ReturnTo, phase: ClaudePhase, connect: Conn },
-    /// A Console workspace with no models yet; `pending` when its providers hadn't loaded.
     NoModels { back: ReturnTo, pending: bool, connect: Conn },
     Models,
 }
@@ -76,12 +66,10 @@ impl Step {
     }
 }
 
-/// What the server lists for the integration, the active account first.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Accounts {
     pub count: usize,
     pub active: Option<String>,
-    /// The active account needs a fresh sign-in (for Claude Agent: the latest check of `claude`).
     pub problem: bool,
 }
 
@@ -90,7 +78,6 @@ pub struct Provider {
     pub id: String,
     pub accounts: Accounts,
     pub step: Step,
-    /// Closing: the last step stays while it goes, and takes no input.
     pub closed: bool,
 }
 
@@ -98,11 +85,8 @@ pub struct Provider {
 pub struct Dialog {
     pub session: u32,
     pub attempt: u32,
-    /// Opened for one provider, with no way back to the list.
     pub standalone: bool,
-    /// The user picked a model to start with.
     pub completed: bool,
-    /// OpenAI connected through ChatGPT token sharing, so the plan's welcome follows the close.
     pub chatgpt_welcome: bool,
     pub provider: Option<Provider>,
 }
@@ -131,15 +115,12 @@ pub enum Event {
     Disposed,
 }
 
-/// Model (and optional effort/reasoning variant) applied right after sign-in (`ModelChoice`, `opencode#67447`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModelChoice {
     pub key: String,
     pub variant: Option<String>,
 }
 
-/// The catalogs after a refresh: whether the Console's workspace providers were still loading,
-/// whether the connection offers any models, and an optional preset model to apply immediately.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Snapshot {
     pub pending: bool,
@@ -155,11 +136,9 @@ pub enum Effect {
     ClaudeReplace(Vec<String>),
     ClaudeTimer { session: u32, check: u32 },
     ClaudeConfirm { session: u32, check: u32 },
-    /// Shows every model the connection offers in the model list.
     Reveal(String),
     Connected(String),
     Toast(String),
-    /// Runs the composer, or a new session, with the model `provider:id` and optional variant.
     Apply { key: String, variant: Option<String> },
     Close,
 }
@@ -202,8 +181,6 @@ pub fn transition(d: &Dialog, event: Event) -> Transition {
     }
     let Some(p) = &d.provider else { return same(vec![]) };
     match event {
-        // A breadcrumb targets a specific step. The root may skip the intermediate methods or
-        // accounts step; a stale provider crumb must not choose a different destination.
         Event::Navigate(BackTarget::Picker) => to_picker(d, p),
         Event::Navigate(target) if Some(target) == back_target(d) => back(d, p),
         Event::Navigate(_) => same(vec![]),
@@ -217,7 +194,6 @@ pub fn transition(d: &Dialog, event: Event) -> Transition {
                 let (_, effects) = conn::transition(&Conn::Disposed, event);
                 return same(wrap(d.session, &p.id, effects));
             };
-            // The accounts list and Claude Agent's setup wait for the user, even with one method.
             let event = match event {
                 ConnEvent::Loaded { attempt, catalog, .. } => {
                     ConnEvent::Loaded { attempt, catalog, manual: matches!(p.step, Step::Accounts { .. } | Step::Claude { .. }) }
@@ -252,7 +228,6 @@ fn current(d: &Dialog, session: u32) -> bool {
     d.provider.as_ref().is_some_and(|p| !p.closed) && d.session == session
 }
 
-/// The first step: a healthy connected provider picked from the list shows its accounts.
 fn entry(provider: &str, from_picker: bool, accounts: &Accounts, connect: Conn) -> Step {
     let claude = provider == CLAUDE;
     if from_picker && accounts.count > 0 && !(claude && accounts.problem) {
@@ -275,7 +250,6 @@ pub enum BackTarget {
     Picker,
 }
 
-/// Where Back goes from the step; none when there's nowhere to go.
 pub fn back_target(d: &Dialog) -> Option<BackTarget> {
     let p = d.provider.as_ref()?;
     let picker = (!d.standalone).then_some(BackTarget::Picker);
@@ -329,7 +303,6 @@ fn to_picker(d: &Dialog, p: &Provider) -> Transition {
     (Dialog { session: d.session + 1, provider: None, ..d.clone() }, leave(d.session, p))
 }
 
-/// Stops the sign-in the provider's step left running. Claude's check timer lands stale.
 fn leave(session: u32, p: &Provider) -> Vec<Effect> {
     let Some(c) = p.step.connect() else { return vec![] };
     let (_, effects) = conn::transition(c, ConnEvent::Disposed);
@@ -349,7 +322,6 @@ fn synced(d: &Dialog, p: &Provider, accounts: Accounts) -> Transition {
     (Dialog { provider: Some(Provider { step, ..next }), ..d.clone() }, vec![])
 }
 
-/// Accounts that ran out, or a Claude Agent login that broke, leave the list for the setup.
 fn after_accounts(p: &Provider, action: AccountAction, connect: Conn) -> Step {
     if p.accounts.count == 0 || (p.id == CLAUDE && p.accounts.problem) {
         return fresh(&p.id, ReturnTo::Picker, connect);
@@ -370,7 +342,6 @@ fn account(d: &Dialog, p: &Provider, action: &AccountAction, connect: &Conn, e: 
             if session != d.session || attempt != a {
                 return same;
             }
-            // Removing the last account disconnects the integration: the dialog is done.
             if matches!(action, AccountAction::Removing { last: true, .. }) && p.accounts.count == 0 {
                 let step = Step::Accounts { action: AccountAction::Idle, connect: connect.clone() };
                 return (Dialog { provider: Some(Provider { step, closed: true, ..p.clone() }), ..d.clone() }, vec![Effect::Close]);
@@ -418,7 +389,6 @@ fn claude(d: &Dialog, p: &Provider, back: ReturnTo, phase: &ClaudePhase, connect
     let set = |phase: ClaudePhase, effects: Vec<Effect>| (with_step(d, p, Step::Claude { back, phase, connect: connect.clone() }), effects);
     let same = (d.clone(), vec![]);
     match e {
-        // Connecting again is what makes the server check `claude` again.
         Event::ClaudeCheck { replacing } => {
             if claude_checking(phase, connect) || matches!(connect, Conn::Loading { .. }) {
                 return same;
@@ -436,7 +406,6 @@ fn claude(d: &Dialog, p: &Provider, back: ReturnTo, phase: &ClaudePhase, connect
                 if problem {
                     return set(ClaudePhase::Idle, vec![]);
                 }
-                // A check that outlives the timeout can still finish.
                 if matches!(phase, ClaudePhase::Confirming { .. }) || !models {
                     return same;
                 }
@@ -472,7 +441,6 @@ fn models(d: &Dialog, p: &Provider, e: Event) -> Transition {
     }
 }
 
-/// Applies a sign-in transition to the step; a sign-in that completes moves the dialog on.
 fn connect_transition(d: &Dialog, p: &Provider, step: &Step, (next, effects): conn::Transition, catalog: Option<Snapshot>) -> Transition {
     let complete = effects.iter().find_map(|e| match e {
         ConnEffect::Complete { method } => Some(method.clone()),
@@ -492,7 +460,6 @@ fn connect_transition(d: &Dialog, p: &Provider, step: &Step, (next, effects): co
     let notify = [out, vec![Effect::Connected(p.id.clone())]].concat();
     let back = if matches!(step, Step::Accounts { .. }) { ReturnTo::Picker } else { step.back() };
     if let Step::Claude { phase, .. } = step {
-        // Each connect saves a new account, so the ones this check replaces go.
         let (check, replacing) = match phase {
             ClaudePhase::Starting { check, replacing } => (*check, replacing.clone()),
             _ => (d.attempt + 1, vec![]),
@@ -502,15 +469,12 @@ fn connect_transition(d: &Dialog, p: &Provider, step: &Step, (next, effects): co
         let replace = if replacing.is_empty() { vec![] } else { vec![Effect::ClaudeReplace(replacing)] };
         return (dialog, [notify, replace, vec![Effect::ClaudeTimer { session: d.session, check }]].concat());
     }
-    // The model list shows only each family's newest by default: show what the connection unlocked.
     let reveal = [notify, vec![Effect::Reveal(p.id.clone())]].concat();
     let moved_p = moved.provider.clone().unwrap_or_else(|| p.clone());
     if catalog.as_ref().is_some_and(|c| c.pending) {
         let step = Step::NoModels { back, pending: true, connect: next };
         return (with_step(&moved, &moved_p, step), reveal);
     }
-    // A sign-in with a preset default model selects it and closes instead of opening the Models step
-    // (`packages/app/src/providers/connect/dialog-machine.ts:758-767`, `opencode#67447`).
     if let Some(choice) = catalog.as_ref().and_then(|c| c.sign_in_model.clone()) {
         let done = Dialog { completed: true, provider: Some(Provider { closed: true, ..moved_p }), ..moved };
         return (
@@ -530,8 +494,6 @@ fn connect_transition(d: &Dialog, p: &Provider, step: &Step, (next, effects): co
     (dialog, [reveal, effects].concat())
 }
 
-/// As the TUI: every connection goes on to its models; a Console connection with none stays so
-/// the workspace can be fixed.
 fn finish(d: &Dialog, p: &Provider, has_models: bool, connect: Option<Conn>, back: ReturnTo) -> Transition {
     let toast = vec![Effect::Toast(p.id.clone())];
     if has_models {
@@ -545,7 +507,6 @@ fn finish(d: &Dialog, p: &Provider, has_models: bool, connect: Option<Conn>, bac
     (Dialog { provider: Some(Provider { closed: true, ..p.clone() }), ..d.clone() }, [toast, vec![Effect::Close]].concat())
 }
 
-/// Which frame the step uses: the searchable list, the models, the accounts, or a provider step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Frame {
     Picker,
@@ -563,7 +524,6 @@ pub fn frame(d: &Dialog) -> Frame {
     }
 }
 
-/// What a provider step's body shows.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Body {
     Picker,
@@ -572,9 +532,7 @@ pub enum Body {
     Claude { checking: bool, can_check: bool, timed_out: bool },
     NoModels { pending: bool, refreshing: bool },
     ConsoleSignIn { copied: Option<bool> },
-    /// OpenCode's first screen: the account sign-in, with its API key as the way out (`dialog-machine.ts`, `opencode#66850`).
     ConsoleStart { sign_in: usize, api_key: Option<usize> },
-    /// OpenCode's API key screen, with a link back to account sign-in (`dialog-machine.ts`, `opencode#66850`).
     ConsoleKey { sign_in: Option<usize> },
     Screen(Screen),
 }
@@ -593,7 +551,6 @@ pub fn body(d: &Dialog) -> Body {
         Step::NoModels { pending, connect, .. } => Body::NoModels { pending: *pending, refreshing: matches!(connect, Conn::Refreshing(..)) },
         Step::Connect { copied, connect, .. } => {
             let screen = conn::screen(connect);
-            // Match `selectBody` (`packages/app/src/providers/connect/dialog-machine.ts:432-439`, `opencode#66850`).
             if p.id == CONSOLE && matches!(screen, Screen::Methods | Screen::Key) {
                 let methods = conn::catalog(connect).map(|c| c.methods.as_slice()).unwrap_or_default();
                 let sign_in = methods.iter().position(|m| m.kind == MethodKind::Oauth);

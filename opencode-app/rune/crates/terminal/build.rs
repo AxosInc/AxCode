@@ -1,14 +1,3 @@
-//! Builds or locates `libghostty-vt.a` (`v1.4.0`, commit `83fb95624b`).
-//!
-//! Lookup order:
-//! 1. `GHOSTTY_VT_LIB=/path/to/libghostty-vt.a`: offline override, zero Zig or network use.
-//! 2. Warm machine cache (`$GHOSTTY_VT_CACHE_DIR`, else `~/.cache/seer/ghostty-vt/<key>/libghostty-vt.a`,
-//!    or `%LOCALAPPDATA%\seer\ghostty-vt\<key>\ghostty-vt-static.lib` on Windows):
-//!    links immediately with zero downloads and zero Zig invocations.
-//! 3. Cold miss under exclusive `<cache>/.build.lock`: resolves Zig `0.17.x` (`ZIG`, `PATH`, or
-//!    SHA256-verified official Zig `0.17.0` archive), fetches SHA256-verified Ghostty `v1.4.0`
-//!    source tarball (or `GHOSTTY_SOURCE_DIR`), builds static `ReleaseFast` archive, and publishes
-//!    it atomically into the cache.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -18,17 +7,13 @@ const ZIG_VERSION_TIMEOUT: Duration = Duration::from_secs(15);
 const AROCC_FETCH_TIMEOUT: Duration = Duration::from_secs(600);
 const TAR_EXTRACT_TIMEOUT: Duration = Duration::from_secs(120);
 const ZIG_BUILD_TIMEOUT: Duration = Duration::from_secs(600);
-/// How often `zig build` runs when its package downloads fail (10, 20 and 30 s apart).
 const ZIG_BUILD_ATTEMPTS: u64 = 4;
 
-/// Whether zig's stderr says a package download failed in a way another try can mend: the name server,
-/// the connection, or the server's own error. A wrong hash or a missing file is not tried again.
 fn download_failed(stderr: &str) -> bool {
     ["NameServerFailure", "server connection failed", "unable to connect to server", "ConnectionResetByPeer", "ConnectionTimedOut", "ConnectionRefused", "NetworkUnreachable", "TlsInitializationFailed", "EndOfStream", "bad HTTP response code: '5"]
         .iter()
         .any(|sign| stderr.contains(sign))
 }
-/// Ends the build script with the whole message: a failure names its cause (zig's stderr), not one line of it.
 fn fail(msg: &str) -> ! {
     eprintln!("{msg}");
     std::process::exit(1);
@@ -96,7 +81,6 @@ fn default_cache_root() -> PathBuf {
     if let Some(dir) = std::env::var_os("GHOSTTY_VT_CACHE_DIR").filter(|s| !s.is_empty()) {
         return PathBuf::from(dir);
     }
-    // Keep the legacy `seer/ghostty-vt` cache directory name for CI cache compatibility.
     if cfg!(windows)
         && let Some(local) = std::env::var_os("LOCALAPPDATA").filter(|s| !s.is_empty())
     {
@@ -142,7 +126,6 @@ fn emit_link(archive: &Path, target: &str) {
         println!("cargo:rustc-link-lib=static={stem}");
         dir.to_path_buf()
     } else {
-        // Custom filename via GHOSTTY_VT_LIB: stage as `$OUT_DIR/libghostty-vt.a` for Apple/Unix `ld`.
         let out_dir = cargo_out_dir();
         let staged = out_dir.join("libghostty-vt.a");
         fs::copy(archive, &staged)
@@ -217,7 +200,6 @@ fn build_from_source(
         cmd.arg("build")
             .arg("-Demit-lib-vt=true")
             .arg("-Doptimize=ReleaseFast")
-            // Its SIMD paths are C++ (highway), which a page's module has no runtime for.
             .arg(format!("-Dsimd={}", !target.starts_with("wasm32")))
             .arg(format!("-Dtarget={}", zig_target(target)?))
             .arg("-Dcpu=baseline")
@@ -236,10 +218,6 @@ fn build_from_source(
             cmd.arg("--system").arg(sys_dir);
         }
 
-        // `zig build` downloads Ghostty's packages itself, once each. A download that fails on the name
-        // server or the connection is tried again: what zig did fetch stays in the package cache, so each
-        // try has less left to download. On 25 Nov a release's Linux job had lost its cache, zig's name
-        // lookups failed (`NameServerFailure`) for two tarballs, and the release published for no platform.
         let mut attempt = 1;
         let output = loop {
             let output = run_command_with_timeout(
@@ -261,7 +239,6 @@ fn build_from_source(
             attempt += 1;
         };
         if !output.status.success() {
-            // zig's last lines, not its last one: on 18 Nov the last one was the caret under the error.
             let stderr = String::from_utf8_lossy(&output.stderr);
             let lines: Vec<&str> = stderr.lines().collect();
             let tail = lines[lines.len().saturating_sub(60)..].join("\n");
@@ -286,11 +263,6 @@ fn build_from_source(
     result
 }
 
-// A second source, not a replacement, for the one package Ghostty's build fetches from codeberg.org: `arocc`, named
-// by `translate_c`'s build.zig.zon. On 18 Nov codeberg.org left DNS (registrar hold) and every cold build failed.
-// `zig fetch` stores the GitHub copy at the same commit under the hash zig computes from its contents; `zig build`
-// takes it only if that is the pinned hash, so a changed copy is never used and zig tries Codeberg as before.
-// Remove once Ghostty's build no longer names Codeberg, or once every package comes through GHOSTTY_ZIG_SYSTEM_DIR.
 const AROCC_GITHUB: &str = "git+https://github.com/Vexu/arocc#d0c8c4d9c55daa7ef6e40cf0f630a5b5e900989b";
 const AROCC_HASH: &str = "aro-0.0.0-JSD1QtuBNwCASyBtNF3pqTl_W3oAJQGEVyFAtrBSE_Pa";
 
@@ -391,7 +363,6 @@ fn resolve_or_bootstrap_zig(cache_root: &Path, host: &str) -> Result<PathBuf, St
     let res = (|| {
         fs::create_dir_all(&stage)
             .map_err(|e| format!("terminal build: mkdir zig stage failed ({e})"))?;
-        // `.tar.xz` on macOS and Linux, `.zip` on Windows; `tar` (bsdtar on Windows) reads both.
         let archive = stage.join(dist.url.rsplit('/').next().unwrap_or("zig-archive"));
         let policy = FetchPolicy::for_zig(ZIG_ARCHIVE_MAX_BYTES);
         fetch_verified_archive("zig-0.17.0", &zig_sources(&dist), dist.sha256, &archive, &policy)?;
@@ -406,7 +377,6 @@ fn resolve_or_bootstrap_zig(cache_root: &Path, host: &str) -> Result<PathBuf, St
                 "terminal build: downloaded Zig reported unexpected version `{ver}`"
             ));
         }
-        // A rename can't replace a directory on Windows, so a stale install has to go first.
         if install_dir.exists() {
             fs::remove_dir_all(&install_dir).map_err(|e| {
                 format!(
@@ -461,8 +431,6 @@ fn extract_tar(archive: &Path, dest: &Path, strip_first: bool) -> Result<(), Str
     Ok(())
 }
 
-/// Windows ships bsdtar as `System32\tar.exe`, which reads `.zip` and takes drive-letter paths.
-/// A GNU tar earlier on `PATH` (Git for Windows, MSYS2) reads neither, so prefer the system one.
 fn tar_program() -> PathBuf {
     if cfg!(windows)
         && let Some(root) = std::env::var_os("SystemRoot").filter(|s| !s.is_empty())
@@ -527,7 +495,6 @@ fn zig_target(target: &str) -> Result<&'static str, String> {
         "aarch64-unknown-linux-musl" => Ok("aarch64-linux-musl"),
         "x86_64-pc-windows-msvc" => Ok("x86_64-windows-msvc"),
         "aarch64-pc-windows-msvc" => Ok("aarch64-windows-msvc"),
-        // The browser build: the engine as wasm objects, linked into the page's module.
         "wasm32-unknown-unknown" => Ok("wasm32-freestanding"),
         "aarch64-apple-ios" => Ok("aarch64-ios"),
         "aarch64-apple-ios-sim" => Ok("aarch64-ios-simulator"),
@@ -537,7 +504,6 @@ fn zig_target(target: &str) -> Result<&'static str, String> {
     }
 }
 
-// Build script has no config::now() or injected clock; wall time disambiguates scratch paths across runs.
 #[allow(clippy::disallowed_methods)]
 fn unique_suffix() -> String {
     let nanos = SystemTime::now()

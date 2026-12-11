@@ -1,5 +1,3 @@
-//! Settings › Plugins: each plugin with where it runs from, its state, Reload and its switch,
-//! then the settings rows each running plugin registered, under its name.
 
 use rune::{El, Tx, col, row, text};
 
@@ -9,7 +7,6 @@ use crate::plugin_host::icons::intern;
 use crate::plugin_host::{Life, Plugin, dormant, reload, toggle};
 use crate::view::UI_MED;
 
-/// Settings › Plugins. Nothing when no plugin is installed.
 pub fn settings_section(s: &App, p: &Pal) -> Option<El> {
     let plugins = &s.plugins.list;
     if plugins.is_empty() {
@@ -51,7 +48,6 @@ fn controls(p: &Pal, lp: &Plugin) -> El {
             .press(p.pressed)
             .on_press_tx(move |app: &mut App, tx: &mut Tx| {
                 tx.instant();
-                // A dormant one starts: what Reload gives a running one, its files' current setup.
                 if dormant::wake(app, &id, dormant::Why::Use) {
                     return;
                 }
@@ -64,7 +60,6 @@ fn controls(p: &Pal, lp: &Plugin) -> El {
     row().gap(12.0).center_y().children(reload).children(toggle)
 }
 
-/// The settings rows plugin `i` registered, under its name.
 fn plugin_rows(s: &App, p: &Pal, i: usize) -> Option<El> {
     let lp = &s.plugins.list[i];
     if !lp.running() {

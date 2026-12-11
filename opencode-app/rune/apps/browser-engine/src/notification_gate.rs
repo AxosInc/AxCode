@@ -1,15 +1,3 @@
-//! A page's notifications reach the person through the app's own system notifications, as
-//! official's Electron shows them (its `Notification` is the system's, under the app's name).
-//!
-//! The engine's own Chromium shows nothing a person sees: it has no Start-menu identity on
-//! Windows and no notification rights on macOS, so `new Notification()` fired `show` and vanished.
-//! The page's `Notification` and `ServiceWorkerRegistration.showNotification` therefore go through
-//! a hidden CDP binding (as the media gate's `getUserMedia` does) once Chromium's own permission
-//! for the site is `granted`; the engine sends them to the app as extension-style toasts under
-//! `page:<tab id>`, and a toast's click or close comes back as the page's `click` / `close`.
-//!
-//! Like the other gates, every CDP message produced inside a `DevToolsMessageObserver` callback is
-//! returned for the ledger's outbox, never sent re-entrantly.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -18,17 +6,11 @@ use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-/// Internal CDP message IDs for event answers (swallowed by the passkey-range reply check in
-/// `cdp_ledger.rs`, below `frame_authority::INTERNAL_ID_BASE`).
 const NOTIFICATION_GATE_ID_BASE: i32 = 1_600_000_000;
-/// Toasts a tab keeps track of for their clicks; the oldest is forgotten past it.
 const MAX_TRACKED: usize = 64;
 const MAX_TITLE: usize = 256;
 const MAX_BODY: usize = 1024;
 
-/// The page-side wrapper. `binding` is taken from the page and deleted before any page script
-/// runs; `answer` is the function the engine delivers `click` / `close` through. The permission is
-/// read through the original getter, captured before any page script can replace it.
 pub fn notification_gate_script(binding: &str, answer: &str) -> String {
     let binding_json = serde_json::to_string(binding).unwrap_or_else(|_| "\"_b\"".to_owned());
     let answer_json = serde_json::to_string(answer).unwrap_or_else(|_| "\"_a\"".to_owned());
@@ -111,7 +93,6 @@ struct Call {
     body: String,
 }
 
-/// What the app is asked to do for a page's call.
 pub enum NotificationEffect {
     Show { notif_id: String, origin: String, title: String, body: String },
     Close { notif_id: String },
@@ -119,9 +100,7 @@ pub enum NotificationEffect {
 
 #[derive(Default)]
 struct State {
-    /// `(session_id, execution_context_id)` -> origin.
     contexts: HashMap<(String, i64), String>,
-    /// Engine notification id -> where its page object lives: `(session_id, context id, page id)`.
     shown: Vec<(String, (String, i64, u32))>,
 }
 
@@ -153,7 +132,6 @@ impl TabNotificationGate {
         payload.to_string()
     }
 
-    /// Installs the binding and wrapper on the root session (`None`) or a paused OOPIF session.
     pub fn attach_messages(&self, session_id: Option<&str>) -> Vec<String> {
         vec![
             self.binding_msg(session_id),
@@ -165,13 +143,10 @@ impl TabNotificationGate {
         ]
     }
 
-    /// `Runtime.addBinding` for the wrapper's channel, sent again after each `Runtime.disable`.
     pub fn binding_msg(&self, session_id: Option<&str>) -> String {
         self.build_cdp("Runtime.addBinding", json!({ "name": self.binding }), session_id)
     }
 
-    /// The page's `click` (or `close`, when the person dismissed it or the app could not show it)
-    /// for notification `notif_id`, as a CDP message to send; `None` once its page is gone.
     pub fn event_msg(&self, notif_id: &str, clicked: bool) -> Option<String> {
         let mut state = self.state.lock().unwrap();
         let at = state.shown.iter().position(|(id, _)| id == notif_id)?;
@@ -189,8 +164,6 @@ impl TabNotificationGate {
         ))
     }
 
-    /// Observes a CDP event. Returns `(consumed, effect)`: `consumed` marks our private binding
-    /// call (never forwarded to the app); `effect` is what the app should show or take down.
     pub fn observe_event(&self, method: &str, params: &Value, session_id: Option<&str>) -> (bool, Option<NotificationEffect>) {
         let sid = session_id.unwrap_or("").to_owned();
         match method {
@@ -232,7 +205,6 @@ impl TabNotificationGate {
                     return (true, None);
                 }
                 let mut state = self.state.lock().unwrap();
-                // A call from a context the gate never saw has no origin and shows nothing.
                 let Some(origin) = state.contexts.get(&(sid.clone(), ctx)).cloned().filter(|o| !o.is_empty() && o != "null") else {
                     return (true, None);
                 };

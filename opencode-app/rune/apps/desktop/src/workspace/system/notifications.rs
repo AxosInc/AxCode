@@ -1,8 +1,3 @@
-//! Desktop host adapter for `opencode-feature-notifications` (`features/notifications`).
-//!
-//! `rune-notify` is a no-op (`available() == false`) on `wasm32` (it uses Notification Center on
-//! macOS, Windows toasts on Windows, and D-Bus notifications on Linux, not the browser
-//! Notifications API), so the feature crate and `rune-notify` are omitted on `wasm32`.
 
 #[cfg(not(target_arch = "wasm32"))]
 #[allow(unused_imports)]
@@ -28,7 +23,6 @@ use crate::App;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) static NOTIFIER: Slot<Notifier> = Slot::new();
 
-/// Whether this window posts to system notifications (always `false` on `wasm32`).
 pub(crate) fn shows(s: &App) -> bool {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -198,7 +192,6 @@ impl NotificationsHost for App {
     }
 }
 
-/// Posts the notification event `e` calls for, if any (from `App::react`).
 pub fn event(app: &mut App, e: &crate::events::StreamEvent, sid: &str) {
     #[cfg(not(target_arch = "wasm32"))]
     notify_event(app, &e.ty, &e.data, sid, e.done.running_child, &mut |want| crate::events::StreamEvent::take(&e.notice, want));
@@ -206,42 +199,27 @@ pub fn event(app: &mut App, e: &crate::events::StreamEvent, sid: &str) {
     let _ = (app, e, sid);
 }
 
-/// A notification's link, opened with the app (`deep_links`).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn clicked(_: &mut App, click: &rune_notify::Click) {
     opencode_feature_notifications::clicked(click);
 }
 
-/// Gives a windowed run the app's identity before its window opens.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn identify() {
     opencode_feature_notifications::identify(&crate::launch::product(), crate::headless());
 }
 
-/// Settles Windows toast registration and starts serving toast activations off the UI thread.
 pub fn settle_identity() {
     #[cfg(not(target_arch = "wasm32"))]
     opencode_feature_notifications::settle_identity(&crate::launch::product(), crate::headless());
 }
 
-/// Captures a COM toast-button activation when launched after quit.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn take_activation(args: &[String]) {
     opencode_feature_notifications::take_activation(args, &crate::launch::product());
 }
 
 impl App {
-    /// Display title for `session_id` on the active server when this window should play sounds,
-    /// post system notifications, or announce background updates for it (`None` when untracked).
-    ///
-    /// - Top / Side tab layouts: requires an open non-draft tab on the active server (matching
-    ///   `sessionIDHasOpenTab` in official `packages/app/src/shell/notifications/notification.tsx`).
-    /// - Inbox layout: routing to a session opens no tab (`open.rs`); the Inbox list takes the
-    ///   place of tabs. Eligible sessions are the currently routed session on the active server,
-    ///   plus root sessions listed in the Inbox (non-archived non-automation, pinned, or archived
-    ///   sessions waiting on a pending request in Needs attention — matching `inbox_sections_with`).
-    ///   Note: official's `notification.tsx` still checks `sessionIDHasOpenTab`, which silently
-    ///   drops all sounds and notifications in Inbox layout (a bug in official; fixed here).
     pub(crate) fn session_alert_title(&self, session_id: &str) -> Option<String> {
         let server = crate::servers::runtime::active(self);
         if self.tab_layout() != crate::layout_state::TabLayout::Inbox {
@@ -281,8 +259,6 @@ impl App {
         Some(info.title.clone())
     }
 
-    /// Whether this window tracks `root_session_id` in Inbox layout across listed servers (used
-    /// when waiting on pending requests for an actionable toast button click).
     #[cfg(not(target_arch = "wasm32"))]
     fn inbox_has_root(&self, root_session_id: &str) -> bool {
         if self.sidebar_inbox.loading() {
@@ -310,7 +286,6 @@ impl App {
     }
 }
 
-/// Kernel feature registration for system notifications and actionable toasts.
 #[cfg(not(target_arch = "wasm32"))]
 pub struct NotificationsFeature;
 

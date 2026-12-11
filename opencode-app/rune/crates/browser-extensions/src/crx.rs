@@ -1,20 +1,12 @@
-//! Chrome Web Store / Edge Add-ons URL parsing, HTTPS redirect allow-list download, CRX3 protobuf
-//! & RSA/ECDSA-P256 signature verification, canonical SPKI validation, and local P-256 keygen.
-//!
-//! Mirrors `packages/gui-plugins/src/browser/profile/{extensions,install}.ts` and Chromium
-//! `components/crx_file/{crx3.proto,crx_verifier.cc}`.
 
 use sha2::{Digest, Sha256};
 
 use crate::StoreKind;
 
-/// Maximum CRX3 header size (1 MiB, matching `extensions.ts:265`).
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_CRX_HEADER_BYTES: usize = 1024 * 1024;
-/// Maximum protobuf fields parsed per message (matching `extensions.ts:322`).
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_PROTO_FIELDS: usize = 32;
-/// Maximum asymmetric proofs checked per CRX3 header (matching `extensions.ts:276`).
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_PROOFS: usize = 8;
 #[cfg(not(target_arch = "wasm32"))]
@@ -22,7 +14,6 @@ const MAX_KEY_BYTES: usize = 4096;
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_SIG_BYTES: usize = 2048;
 
-/// Maximum downloadable CRX3 size (128 MiB, matching `install.ts:7`).
 #[cfg(not(target_arch = "wasm32"))]
 pub const MAX_DOWNLOAD_BYTES: u64 = 128 * 1024 * 1024;
 #[cfg(not(target_arch = "wasm32"))]
@@ -30,21 +21,18 @@ const DOWNLOAD_TIMEOUT_SECS: u64 = 90;
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_REDIRECT_HOPS: usize = 6;
 
-/// Verified store listing parsed from a bare 32-char ID or Chrome Web Store / Edge Add-ons URL.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoreTarget {
     pub id: String,
     pub store: StoreKind,
 }
 
-/// Verified CRX3 package payload and the developer SPKI public key that derived `expected_id`.
 #[derive(Clone, Debug)]
 pub struct VerifiedCrx<'a> {
     pub zip: &'a [u8],
     pub key: Vec<u8>,
 }
 
-/// Constant-time byte slice equality (used for SHA-256 digests and single-use review tokens).
 pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
@@ -56,19 +44,15 @@ pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
-/// Whether `id` is a valid 32-character Chromium extension ID (`a..p`).
 pub fn is_valid_ext_id(id: &str) -> bool {
     id.len() == 32 && id.bytes().all(|b| (b'a'..=b'p').contains(&b))
 }
 
-/// Derives the 32-character Chromium extension ID (`a..p`) from an SPKI DER public key
-/// (`extensions.ts:219-228`).
 pub fn extension_id(spki_der: &[u8]) -> String {
     let digest = Sha256::digest(spki_der);
     encode_id(&digest[..16])
 }
 
-/// Encodes a 16-byte CRX3 `crx_id` into Chromium's 32-char `a..p` alphabet.
 pub fn encode_id(bytes_16: &[u8]) -> String {
     let mut out = String::with_capacity(bytes_16.len() * 2);
     for &b in bytes_16 {
@@ -78,9 +62,6 @@ pub fn encode_id(bytes_16: &[u8]) -> String {
     out
 }
 
-/// Parses a bare 32-char extension ID or HTTPS Chrome Web Store / Edge Add-ons URL
-/// (`extensions.ts:231-246`). Refuses non-HTTPS, credentials, custom ports, control/whitespace,
-/// dot-dot segments, empty slashes, and other hosts.
 pub fn store_target(input: &str) -> Option<StoreTarget> {
     let value = input.trim();
     if value.chars().any(|c| c.is_control() || c.is_whitespace()) {
@@ -111,8 +92,6 @@ pub fn store_target(input: &str) -> Option<StoreTarget> {
     None
 }
 
-/// Builds the CRX3 download URL for `target` and `chrome_version` (`extensions.ts:249-256`).
-/// Returns `None` if `target.id` is not a valid 32-char extension ID.
 pub fn store_download_url(target: &StoreTarget, chrome_version: &str) -> Option<String> {
     if !is_valid_ext_id(&target.id) {
         return None;
@@ -138,10 +117,6 @@ pub fn store_download_url(target: &StoreTarget, chrome_version: &str) -> Option<
     })
 }
 
-/// Enforces the store redirect host allow-list (`install.ts:67-85`), upgrading Microsoft's HTTP
-/// `msedgeextensions.[fb].` delivery hosts to HTTPS `msedgeextensions.s[fb].`.
-/// On native builds, cross-validates the resolved URL with `ureq::http::Uri` so there is zero
-/// URL parser differential between allow-list checking and the HTTP client.
 pub fn store_redirect(store: StoreKind, location: &str) -> Option<String> {
     let trimmed = location.trim();
     if trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
@@ -244,9 +219,6 @@ fn split_authority(rest: &str) -> (&str, &str) {
     }
 }
 
-/// Downloads a CRX3 package over HTTPS following only allow-listed store redirects
-/// (`<= 6` hops, `<= 128 MiB`, one shared 90 s total deadline across all hops, HTTPS-only,
-/// OS certificate store via `PlatformVerifier`, zero credentials).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn download_crx(target: &StoreTarget, chrome_version: &str) -> Option<Vec<u8>> {
     use std::io::Read as _;
@@ -304,16 +276,12 @@ pub fn download_crx(target: &StoreTarget, chrome_version: &str) -> Option<Vec<u8
     None
 }
 
-/// Chrome Web Store CRX3 ECDSA P-256 publisher key SPKI SHA-256 (`"ecdsa_2017_public"`),
-/// defined in Chromium `components/crx_file/crx_verifier.cc` (`kPublisherKeyHash`).
 #[cfg(not(target_arch = "wasm32"))]
 const CHROME_WEB_STORE_PUBLISHER_KEY_SHA256: [u8; 32] = [
     0x61, 0xf7, 0xf2, 0xa6, 0xbf, 0xcf, 0x74, 0xcd, 0x0b, 0xc1, 0xfe, 0x24, 0x97, 0xcc, 0x9b, 0x04,
     0x25, 0x4c, 0x65, 0x8f, 0x79, 0xf2, 0x14, 0x53, 0x92, 0x86, 0x7e, 0xa8, 0x36, 0x63, 0x67, 0xcf,
 ];
 
-/// Microsoft Edge Add-ons CRX3 ECDSA P-256 publisher key SPKI SHA-256 (verified across live
-/// Edge Add-ons store CRX3 packages).
 #[cfg(not(target_arch = "wasm32"))]
 const EDGE_ADDONS_PUBLISHER_KEY_SHA256: [u8; 32] = [
     0x67, 0x5b, 0xd8, 0xed, 0xdd, 0x38, 0x50, 0x20, 0x17, 0x7c, 0xcf, 0xed, 0xa2, 0x51, 0x03, 0x89,
@@ -328,26 +296,11 @@ fn pinned_publisher_key_sha256(store: StoreKind) -> &'static [u8; 32] {
     }
 }
 
-/// Parses and cryptographically verifies a CRX3 package against `expected_id` without trusting
-/// legacy RSA-1024 keys (`store = None`).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn parse_crx<'a>(bytes: &'a [u8], expected_id: &str) -> Option<VerifiedCrx<'a>> {
     parse_crx_for_store(bytes, expected_id, None)
 }
 
-/// Parses and cryptographically verifies a CRX3 package against `expected_id`
-/// (`extensions.ts:259-304`, Chromium `components/crx_file/crx_verifier.cc`).
-///
-/// Every RSA-SHA256 (field 2) and ECDSA-P256-SHA256 (field 3) proof in the header is verified over
-/// `"CRX3 SignedData\0" || LE32(signed_header_data.len()) || signed_header_data || zip`.
-/// Keys must be strictly canonical DER SPKI. Returns `Some(VerifiedCrx)` only when every proof
-/// verifies AND at least one verified key derives `expected_id` matching `signed_header_data.crx_id`.
-///
-/// Legacy pre-2013 store extensions (e.g. LastPass) may carry an RSA-1024 developer proof;
-/// RSA-1024 is accepted ONLY when `store` is `Some` AND the CRX3 header also carries a verified
-/// ECDSA P-256 proof matching that store's pinned publisher key SPKI SHA-256. Any RSA-1024 CRX3
-/// lacking the pinned store publisher proof (including attacker-added throwaway P-256/RSA-2048
-/// proofs or cross-store proofs) is refused.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn parse_crx_for_store<'a>(
     bytes: &'a [u8],
@@ -390,7 +343,6 @@ pub fn parse_crx_for_store<'a>(
         return None;
     }
 
-    // Build exact CRX3 SignedData payload once.
     let signed_cap = 20usize.checked_add(signed_data.len())?.checked_add(zip.len())?;
     let mut signed_msg = Vec::with_capacity(signed_cap);
     signed_msg.extend_from_slice(b"CRX3 SignedData\0");
@@ -453,9 +405,6 @@ pub fn parse_crx_for_store<'a>(
     developer_key.map(|key| VerifiedCrx { zip, key })
 }
 
-/// Generates a fresh private ECDSA P-256 keypair and returns its canonical SPKI DER public key
-/// (`profile/index.ts:573-575`) so local folders and browser-imported copies receive a unique
-/// profile-private extension ID that can never impersonate a store extension.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn generate_local_spki_key() -> Option<Vec<u8>> {
     use ring::rand::SystemRandom;
@@ -474,7 +423,6 @@ pub fn generate_local_spki_key() -> Option<Vec<u8>> {
     Some(spki)
 }
 
-/// Generates a 128-bit cryptographic random hex token for single-use review approval.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn random_token() -> Option<String> {
     use ring::rand::{SecureRandom as _, SystemRandom};
@@ -490,19 +438,12 @@ pub fn random_token() -> Option<String> {
     Some(out)
 }
 
-// Canonical DER prefix for SubjectPublicKeyInfo(id-ecPublicKey, prime256v1, 65-byte uncompressed point):
-// 30 59 (SEQUENCE 89)
-//   30 13 (SEQUENCE 19)
-//     06 07 2a 86 48 ce 3d 02 01 (OID 1.2.840.10045.2.1 id-ecPublicKey)
-//     06 08 2a 86 48 ce 3d 03 01 07 (OID 1.2.840.10045.3.1.7 prime256v1)
-//   03 42 00 (BIT STRING 66 bytes, 0 unused bits)
 #[cfg(not(target_arch = "wasm32"))]
 const P256_SPKI_PREFIX: [u8; 26] = [
     0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08,
     0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
 ];
 
-// Canonical DER AlgorithmIdentifier for rsaEncryption (OID 1.2.840.113549.1.1.1 + NULL):
 #[cfg(not(target_arch = "wasm32"))]
 const RSA_ALGO_ID: [u8; 15] = [
     0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00,
@@ -520,8 +461,6 @@ fn parse_canonical_p256_spki(spki: &[u8]) -> Option<&[u8]> {
     }
 }
 
-/// Validates canonical DER `SubjectPublicKeyInfo` for `rsaEncryption` and returns the inner
-/// `RSAPublicKey` DER sequence expected by `ring::signature::RSA_PKCS1_2048_8192_SHA256`.
 #[cfg(not(target_arch = "wasm32"))]
 fn parse_canonical_rsa_spki(spki: &[u8]) -> Option<&[u8]> {
     let (body, rem) = der_read_tlv(spki, 0x30)?;
@@ -534,8 +473,6 @@ fn parse_canonical_rsa_spki(spki: &[u8]) -> Option<&[u8]> {
         return None;
     }
     let rsa_der = &bit_string[1..];
-    // Validate inner `RSAPublicKey ::= SEQUENCE { modulus INTEGER, publicExponent INTEGER }` is
-    // strictly canonical DER (minimal lengths, positive minimal integers, no trailing bytes).
     let (seq_body, rsa_rem) = der_read_tlv(rsa_der, 0x30)?;
     if !rsa_rem.is_empty() {
         return None;
@@ -559,7 +496,6 @@ fn is_canonical_positive_der_int(bytes: &[u8]) -> bool {
     !(bytes.len() == 1 && bytes[0] == 0)
 }
 
-/// Reads one canonical DER TLV with expected `tag`, enforcing minimal length encoding.
 #[cfg(not(target_arch = "wasm32"))]
 fn der_read_tlv(input: &[u8], expected_tag: u8) -> Option<(&[u8], &[u8])> {
     if input.len() < 2 || input[0] != expected_tag {
@@ -573,7 +509,6 @@ fn der_read_tlv(input: &[u8], expected_tag: u8) -> Option<(&[u8], &[u8])> {
         if num_bytes == 0 || num_bytes > 2 || input.len() < 2 + num_bytes {
             return None;
         }
-        // Canonical DER forbids leading zero length byte and non-minimal long form (< 128).
         if input[2] == 0 {
             return None;
         }
@@ -607,7 +542,6 @@ fn single_field<'a>(fields: &[(u32, &'a [u8])], number: u32) -> Option<&'a [u8]>
     found
 }
 
-/// Bounded length-delimited protobuf decoder (`extensions.ts:315-347`).
 #[cfg(not(target_arch = "wasm32"))]
 fn protobuf_fields(data: &[u8]) -> Option<Vec<(u32, &[u8])>> {
     let mut out = Vec::new();

@@ -1,5 +1,3 @@
-//! Desktop `Workspace` service parity (`1.14`): workspace-confined atomic writes, directory
-//! listing, stat, file search, native file/folder pickers, and workspace-confined file watching.
 
 use std::path::Path;
 use std::rc::Rc;
@@ -28,8 +26,6 @@ const MAX_LOCAL_WALK_FILES: usize = 20_000;
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_LIST_ENTRIES: usize = 10_000;
 
-/// Populates the 1.14 `Workspace` methods (`WriteFileAsync`, `ListDirAsync`, `StatAsync`,
-/// `SearchFilesAsync`, `PickFileAsync`, `PickDirectoryAsync`, `WatchPath`).
 pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     let plugin_id = vmx.half.id.clone();
     let is_window = vmx.half.kind == Kind::Window;
@@ -68,9 +64,6 @@ fn raw_workspace_dir(app: &App) -> String {
     if !dir.is_empty() { dir } else { app.draft_dir().to_owned() }
 }
 
-/// Resolves the active workspace's verified local physical root, refusing remote servers
-/// (`!app.can_reveal_outside()`), `$HOME`, broad roots, and symlinked/UNC roots (matching
-/// `surfaces/files/mod.rs` `pinned_local_root`).
 pub(super) fn resolve_local_workspace_root() -> Result<String, String> {
     cx::with_app(|app| {
         if !app.can_reveal_outside() {
@@ -258,7 +251,6 @@ fn list_dir_confined(root: &str, rel: &str) -> Vec<Data> {
         }
         let Ok(meta) = std::fs::metadata(&canon) else { continue };
         let name = entry.file_name().to_string_lossy().into_owned();
-        // Report path relative to the listed directory, not an internal symlink's target.
         let rel_path = if dir_rel.is_empty() { name.clone() } else { format!("{dir_rel}/{name}") };
         let is_dir = meta.is_dir();
         let size = if is_dir { 0.0 } else { meta.len() as f64 };
@@ -335,7 +327,6 @@ fn mtime_ms(meta: &std::fs::Metadata) -> f64 {
         .map_or(0.0, |d| d.as_secs_f64() * 1000.0)
 }
 
-/// Server file search distinguishing HTTP failure (`None`) from legitimate 0 matches (`Some([])`).
 fn try_live_find(
     server: &opencode_kit::client::Server,
     directory: &str,

@@ -1,7 +1,3 @@
-//! Settings › About › Third-party notices (`settings/about/notices/dialog.tsx`): an x-large
-//! scrollable dialog listing OpenCode (Rune)'s bundled third-party notices, clickable upstream
-//! repository links, verbatim notices, and collapsible full license texts parsed from the
-//! repository's `THIRD_PARTY_NOTICES.md`.
 
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
@@ -26,14 +22,12 @@ const PRE: TextStyle = TextStyle::new(11.0, 440.0).lh(16.0).mono();
 
 const RAW_NOTICES: &str = include_str!("../../../../../THIRD_PARTY_NOTICES.md");
 
-/// Whether the Third-party notices dialog is open and which license disclosures are expanded.
 #[derive(Default)]
 pub struct NoticesState {
     pub open: bool,
     pub expanded: BTreeSet<usize>,
 }
 
-/// Opens the Third-party notices dialog and registers it on the overlay stack.
 pub fn open(host: &mut dyn SettingsHost, tx: &mut Tx) {
     tx.instant();
     let was_open = host.settings_pages().about_notices.open;
@@ -43,7 +37,6 @@ pub fn open(host: &mut dyn SettingsHost, tx: &mut Tx) {
     }
 }
 
-/// Closes the Third-party notices dialog if open.
 pub fn close(host: &mut dyn SettingsHost) {
     let was_open = host.settings_pages().about_notices.open;
     let st = &mut host.settings_pages_mut().about_notices;
@@ -95,7 +88,6 @@ fn sections() -> &'static [Section] {
     PARSED.get_or_init(|| parse_notices(RAW_NOTICES))
 }
 
-/// The Third-party notices modal dialog, while open.
 pub fn dialog<H: SettingsHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> Vec<El> {
     let st = &s.settings_pages().about_notices;
     if !st.open {
@@ -195,7 +187,6 @@ fn render_entry<H: SettingsHost + 'static>(
                 .color(p.faint)
                 .spans(vec![Span::new(0, end).color(p.text).underline(p.text)])
                 .link(Link::new(0..end, href).role("link").label(name).hover(LinkPaint::new().color(p.text).underline(p.text)))
-                // An `ExternalLink` outside `.settings-about-content`: `a { cursor: default }` (`base.css:84`).
                 .cursor(rune::Cursor::Default)
                 .on_link(|s: &mut H, u: &str, tx: &mut Tx| crate::open_external(s, u, tx))
                 .wrap()
@@ -284,7 +275,6 @@ fn parse_notices(raw: &str) -> Vec<Section> {
         };
         if let Some(rest) = trimmed.strip_prefix("### ") {
             let heading = clean_inline(rest);
-            // If the next non-empty line is a fenced code block, use this heading as its disclosure title.
             let next_non_empty = lines[i + 1..].iter().find(|l| !l.trim().is_empty()).map(|l| l.trim());
             if next_non_empty.is_some_and(|l| l.starts_with("```")) {
                 pending_heading = Some(heading);
@@ -314,7 +304,6 @@ fn parse_notices(raw: &str) -> Vec<Section> {
             }
             continue;
         }
-        // Markdown table (`| Crate | Version | Source |`)
         if trimmed.starts_with('|') {
             let cells: Vec<&str> = trimmed.trim_matches('|').split('|').map(str::trim).collect();
             let is_sep = cells.iter().all(|c| c.chars().all(|ch| ch == '-' || ch == ':' || ch == ' '));
@@ -334,7 +323,6 @@ fn parse_notices(raw: &str) -> Vec<Section> {
             i += 1;
             continue;
         }
-        // Top-level bullet or numbered item (`- **Name** ...` or `1. **Name** ...`)
         if let Some(item_rest) = strip_top_list_marker(line) {
             let (name, url, license, inline_note) = parse_entry_head(item_rest);
             let mut notes = Vec::new();
@@ -380,7 +368,6 @@ fn parse_notices(raw: &str) -> Vec<Section> {
             continue;
         }
 
-        // Plain paragraph
         sec.blocks.push(Block::Paragraph(clean_inline(trimmed)));
         i += 1;
     }
@@ -424,7 +411,6 @@ fn parse_entry_head(s: &str) -> (String, Option<String>, Option<String>, Option<
         let rest = after_open[close + 2..].trim();
         let (before_dash, after_dash) = split_license_dash(rest);
         let license = after_dash.map(clean_inline).filter(|l| !l.is_empty());
-        // Keep extra non-URL detail if meaningful (e.g. copyright inline after `:`)
         let detail = before_dash.trim().trim_start_matches(':').trim();
         let inline_note = if detail.is_empty() || (detail.starts_with('(') && detail.ends_with(')') && url.is_some() && !detail.contains(',')) {
             None
@@ -438,8 +424,6 @@ fn parse_entry_head(s: &str) -> (String, Option<String>, Option<String>, Option<
 }
 
 fn split_license_dash(s: &str) -> (&str, Option<&str>) {
-    // Split on the last ` — ` or ` - ` outside parentheses (or a leading `— `/`- ` when an entry
-    // has no parenthesized URL, such as OpenMono), iterating on UTF-8 char boundaries.
     if let Some(rest) = s.strip_prefix("— ").or_else(|| s.strip_prefix("- ")) {
         return ("", Some(rest.trim()));
     }
@@ -474,7 +458,6 @@ fn extract_url(s: &str) -> Option<String> {
 }
 
 fn clean_inline(s: &str) -> String {
-    // Strip markdown `[label](#anchor)` -> `label`, `**bold**` -> `bold`, `` `code` `` -> `code`.
     let mut out = String::with_capacity(s.len());
     let bytes = s.as_bytes();
     let mut i = 0;

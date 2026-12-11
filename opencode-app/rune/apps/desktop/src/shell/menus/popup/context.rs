@@ -1,7 +1,3 @@
-//! Right-clicking in the timeline: one menu at the pointer, made of what's under it. Selected
-//! text in the message comes first (Copy, Quote), then an image's items (Copy Image, Save Image
-//! As…, Open in Preview), then the message's own, the same items its chevron opens
-//! (`rewind::message_items`).
 
 use rune::{PointerPress, PopupAnchor, Tx};
 use rune_theme_opencode::icons as ic;
@@ -16,8 +12,6 @@ const COPY_SELECTION: &str = "selection-copy";
 const QUOTE_SELECTION: &str = "selection-quote";
 const PLUGIN_MSG_PREFIX: &str = "plugin-msg:";
 
-/// Snapshotted message metadata captured when a message menu opens, avoiding per-frame
-/// transcript scans and full-body formatting in `PopupHost::menu_footer`.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct MessageMenuSnapshot {
     pub session: String,
@@ -29,7 +23,6 @@ pub(crate) struct MessageMenuSnapshot {
 
 pub(crate) static MESSAGE_MENU_SNAPSHOT: opencode_kernel::Slot<Option<MessageMenuSnapshot>> = opencode_kernel::Slot::new();
 
-/// Captures `(role, text, text_hash)` for `(session, message_id)` when its menu opens.
 pub(crate) fn snapshot_message_menu(s: &mut App, session: &str, message_id: &str) {
     let snap = message_role_and_text(s, session, message_id).map(|(role, text)| {
         let mut h = std::hash::DefaultHasher::new();
@@ -45,14 +38,12 @@ pub(crate) fn snapshot_message_menu(s: &mut App, session: &str, message_id: &str
     *s.kernel.slots.get_mut(&MESSAGE_MENU_SNAPSHOT) = snap;
 }
 
-/// Clears any snapshotted message menu payload once the popup closes.
 pub(crate) fn clear_message_menu_snapshot(s: &mut App) {
     if s.kernel.slots.untracked(&MESSAGE_MENU_SNAPSHOT).is_some() {
         *s.kernel.slots.get_mut(&MESSAGE_MENU_SNAPSHOT) = None;
     }
 }
 
-/// Resolves `(role, text)` for message `message_id` in `session` (transcript or pending inbox).
 pub(crate) fn message_role_and_text(s: &App, session: &str, message_id: &str) -> Option<(&'static str, String)> {
     if let Some(t) = s.transcripts.get(session) {
         for msg in &t.messages {
@@ -82,7 +73,6 @@ pub(crate) fn message_role_and_text(s: &App, session: &str, message_id: &str) ->
     None
 }
 
-/// Appends `session.message` plugin menu items and tags `menu` for `session.message.menu` slots.
 pub(crate) fn append_plugin_message_items(s: &App, session: &str, message_id: &str, mut menu: Menu) -> Menu {
     menu = menu.tag(format!("session.message\0{session}\0{message_id}"));
     let Some((role, text)) = message_role_and_text(s, session, message_id) else {
@@ -105,7 +95,6 @@ pub(crate) fn append_plugin_message_items(s: &App, session: &str, message_id: &s
     menu
 }
 
-/// Runs a picked `session.message` plugin menu item; returns `true` if `id` belonged to one.
 pub(crate) fn run_plugin_message_item(s: &mut App, session: &str, message_id: &str, id: &str, tx: &mut Tx) -> bool {
     let Some(key) = id.strip_prefix(PLUGIN_MSG_PREFIX) else {
         return false;
@@ -114,7 +103,6 @@ pub(crate) fn run_plugin_message_item(s: &mut App, session: &str, message_id: &s
     crate::plugin_host::commands::run_message_menu_item(s, key, session, message_id, role, &text, tx)
 }
 
-/// The menu for a right-click on `at`, `None` when nothing there has items.
 pub fn menu(s: &App, at: &MenuAt) -> Option<Menu> {
     let mut menu = Menu::new(opencode_i18n::t!("ui.message.moreActions")).min_width(160.0);
     let mut any = false;
@@ -157,12 +145,10 @@ fn image_icon(id: &str) -> &'static rune::Icon {
     }
 }
 
-/// Opens [`menu`] at the pointer and runs what's picked.
 pub fn open(s: &mut App, at: MenuAt, press: PointerPress, tx: &mut Tx) {
     show(s, at, press.into(), false, tx);
 }
 
-/// [`open`] at `anchor`, drawn on every platform when `drawn` (the storybook's still).
 pub fn show(s: &mut App, at: MenuAt, anchor: PopupAnchor, drawn: bool, tx: &mut Tx) {
     let Some(menu) = menu(s, &at) else { return };
     let selected = at.message.as_deref().and_then(|m| crate::quote::selected_in(s, m));
@@ -214,4 +200,3 @@ pub fn show(s: &mut App, at: MenuAt, anchor: PopupAnchor, drawn: bool, tx: &mut 
 }
 
 type Pick = Box<dyn FnOnce(&mut App, Option<&str>, &mut Tx)>;
-

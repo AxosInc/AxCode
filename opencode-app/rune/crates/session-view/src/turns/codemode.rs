@@ -1,9 +1,3 @@
-//! Code Mode `execute` flattening for the New timeline
-//! (`packages/session-ui/src/timeline-next/codemode.ts`, `opencode#67341`): collapses consecutive
-//! identical inner tool calls into a single entry with a `count`, flattens 1..=10 collapsed calls
-//! into synthetic timeline tool parts (attaching script images to the last completed flattened part
-//! and surfacing uncaught script runtime errors as a script error card), and keeps 0-call,
-//! streaming, or >10-call scripts as a single `Script` row.
 
 use std::borrow::Cow;
 
@@ -13,14 +7,11 @@ use serde_json::{Map, Value, json};
 use crate::activity::rules;
 use crate::tools::strip_ansi;
 
-/// Maximum distinct (post-dedup) inner calls to flatten into normal timeline rows. Above this
-/// stays a `Script` row (`FLATTEN_THRESHOLD`).
 pub const FLATTEN_THRESHOLD: usize = 10;
 
 pub const CODEMODE_SEARCH_TOOL: &str = "codemode_search";
 pub const CODEMODE_LLM_TOOL: &str = "codemode_llm";
 
-/// One collapsed inner call from `metadata.toolCalls`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CollapsedCall {
     pub tool: String,
@@ -29,7 +20,6 @@ pub struct CollapsedCall {
     pub count: u64,
 }
 
-/// One synthetic timeline tool part flattened out of a Code Mode `execute` call.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SyntheticTool {
     pub id: String,
@@ -40,7 +30,6 @@ pub struct SyntheticTool {
     pub files: Vec<Attachment>,
 }
 
-/// Splits a namespaced MCP/arbitrary tool name like `figma.get_frame` into raw namespace + method.
 pub fn split_tool_namespace(name: &str) -> Option<(&str, &str)> {
     let dot = name.find('.')?;
     if dot == 0 || dot == name.len() - 1 {
@@ -49,13 +38,10 @@ pub fn split_tool_namespace(name: &str) -> Option<(&str, &str)> {
     Some((&name[..dot], &name[dot + 1..]))
 }
 
-/// Reads the repeat count from a flattened tool's metadata, if > 1.
 pub fn repeat_count_of(metadata: &Value) -> Option<u64> {
     metadata["repeatCount"].as_u64().filter(|&n| n > 1)
 }
 
-/// Returns the normalized timeline tool name and status of one raw `metadata.toolCalls` entry
-/// without cloning its input JSON.
 pub fn normalized_tool_name(raw: &Value) -> Option<(Cow<'_, str>, ToolStatus)> {
     let obj = raw.as_object()?;
     let tool = obj.get("tool")?.as_str()?;
@@ -82,15 +68,10 @@ pub fn normalized_tool_name(raw: &Value) -> Option<(Cow<'_, str>, ToolStatus)> {
     Some((name, status))
 }
 
-/// Step 1: normalize inner calls and collapse consecutive identical calls into a single entry with
-/// `count` (`collapseExecuteCallsFromMetadata`).
 pub fn collapse_execute_calls(metadata: &Value) -> Vec<CollapsedCall> {
     collapse_execute_calls_capped(metadata, None).unwrap_or_default()
 }
 
-/// Like [`collapse_execute_calls`], stopping early and returning `None` once more than
-/// `max_distinct` distinct collapsed calls are seen so `> FLATTEN_THRESHOLD` fan-out scripts
-/// never normalize or clone thousands of inner calls that will not flatten.
 fn collapse_execute_calls_capped(metadata: &Value, max_distinct: Option<usize>) -> Option<Vec<CollapsedCall>> {
     let Some(raw) = metadata["toolCalls"].as_array() else {
         return Some(Vec::new());
@@ -122,15 +103,10 @@ fn collapse_execute_calls_capped(metadata: &Value, max_distinct: Option<usize>) 
     Some(result)
 }
 
-/// Step 2: decide whether an `execute` tool part flattens (1..=K collapsed calls) or stays a
-/// `Script` row (streaming, 0, or > K).
 pub fn should_flatten(status: &ToolStatus, collapsed: &[CollapsedCall]) -> bool {
     *status != ToolStatus::Pending && !collapsed.is_empty() && collapsed.len() <= FLATTEN_THRESHOLD
 }
 
-/// Flattens an `execute` part into synthetic timeline tool parts when 1..=K collapsed calls are
-/// present (`flattenExecuteParts`, `opencode#67434`). With `execute_block` (`full_codemode`),
-/// every script stays one flat Execute block, so nothing flattens.
 pub fn flatten_execute_parts(
     parent_id: &str,
     status: &ToolStatus,
@@ -152,7 +128,6 @@ pub fn flatten_execute_parts(
     let images: Vec<Attachment> = files.iter().filter(|f| f.mime.starts_with("image/")).cloned().collect();
     let mut parts: Vec<SyntheticTool> = Vec::with_capacity(collapsed.len() + 1);
     for (index, call) in collapsed.iter().enumerate() {
-        // Successful edit/write/patch calls are represented by `metadata.files` diffs.
         if has_script_files && is_edit_tool(&call.tool) && call.status != ToolStatus::Error {
             continue;
         }
@@ -168,13 +143,11 @@ pub fn flatten_execute_parts(
         });
         parts.push(synthetic_tool(parent_id, part_id, call, call_error));
     }
-    // Attach any image outputs from the execute call onto the last completed flattened part.
     if !images.is_empty()
         && let Some(target) = parts.iter_mut().rev().find(|p| p.status == ToolStatus::Completed)
     {
         target.files = images;
     }
-    // Surface a script-level error card if the script failed outside any call (or threw after a caught error).
     if let Some(err) = error_text
         && !last_call_failed
     {
@@ -196,10 +169,6 @@ pub fn flatten_execute_parts(
     Some(parts)
 }
 
-/// Resolves a flattened synthetic call (`call_index`) or script error (`None`) from parent
-/// `execute` part data (`resolveExecutePart`, `opencode#67434`, `opencode#67515`): tries
-/// `script_diffs = true` first and falls back to `false` when a call was deduplicated against
-/// `metadata.files`.
 pub fn resolve_execute_part(
     parent_id: &str,
     status: &ToolStatus,
@@ -221,10 +190,6 @@ pub fn resolve_execute_part(
         })
 }
 
-/// Compact structural signature for an `execute` part's flattening state
-/// (`executeFlattenedSignature`, `packages/session-ui/src/timeline-next/codemode.ts:203-211`):
-/// changes only when the projected row structure changes (new distinct call or status flip),
-/// never when a polling loop increments `×N` or a `> K` fan-out loop adds more calls.
 pub fn execute_flattened_signature(
     parent_id: &str,
     status: &ToolStatus,
@@ -256,7 +221,6 @@ pub fn execute_flattened_signature(
     sig
 }
 
-/// Extracts a concise script-level runtime error message if the execute call failed (not user-stopped).
 pub fn script_runtime_error(status: &ToolStatus, metadata: &Value) -> Option<String> {
     if rules::stopped(status, metadata) {
         return None;
@@ -298,9 +262,6 @@ fn synthetic_tool(parent_id: &str, part_id: String, call: &CollapsedCall, call_e
     }
 }
 
-/// Structural equality between a raw `toolCalls` entry's normalized input and an already
-/// normalized `prev_input` (`serde_json::Map::eq` compares keys independent of insertion order,
-/// avoiding `stable_json` string allocations and `Value` clones on repeated calls).
 fn input_matches_normalized(raw: &Value, raw_input: Option<&Value>, prev_input: &Value) -> bool {
     let tool = raw["tool"].as_str().unwrap_or("");
     let Some(prev_obj) = prev_input.as_object() else {
@@ -400,9 +361,6 @@ fn pick_json(input: &Value, keys: &[&str]) -> Value {
     Value::Object(out)
 }
 
-/// Computes in-group Output placement for flat `execute` calls under `full_codemode`
-/// (`packages/session-ui/src/timeline/script-output.ts:57-65`, `opencode#67434`): when a script's
-/// file changes follow it directly inside the group, its Output row moves after its last change.
 pub fn script_output_for_steps<'a>(steps: &[super::Step<'a>], flat: bool) -> crate::tools::script::OutputPlacement<'a> {
     let mut out = crate::tools::script::OutputPlacement::default();
     if !flat {
@@ -426,10 +384,6 @@ pub fn script_output_for_steps<'a>(steps: &[super::Step<'a>], flat: bool) -> cra
     out
 }
 
-/// Computes cross-block Output placement across top-level `blocks` in the New timeline
-/// (`changesAfter`, `packages/session-ui/src/timeline/script-output.ts:75-95`, `opencode#67434`):
-/// only when a standalone `Calls::One` `execute` row is followed directly by a `Calls::Files` row
-/// starting with that script's own changes.
 pub fn script_output_for_blocks<'a>(blocks: &[super::Block<'a>], flat: bool) -> crate::tools::script::OutputPlacement<'a> {
     let mut out = crate::tools::script::OutputPlacement::default();
     if !flat {

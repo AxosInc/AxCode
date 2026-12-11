@@ -1,4 +1,3 @@
-//! Keyboard and IME translation from Rune events into `terminal::KeyInput`, copy/paste, and scroll.
 
 use opencode_ui::keymap::{Bind, logo_held, takes_from_pane};
 use rune::{Ime, Key, KeyEvent, Tx};
@@ -13,9 +12,7 @@ pub enum KeyOutcome {
     Ignored,
     Consumed,
     ConsumedResetBlink,
-    /// Open the terminal's find bar.
     OpenFind,
-    /// Read the system clipboard and paste into the active terminal.
     Paste,
 }
 
@@ -28,16 +25,11 @@ pub fn dispatch_key(
     plugin_takes_chord: bool,
     tx: &mut Tx,
 ) -> KeyOutcome {
-    // macOS Option as Meta (a setting): the chord is the key it's on, unmodified, with Alt, which
-    // the key encoder sends as Esc and the key. A key that types no single character keeps Option.
     let meta = meta_key(ev, option_meta, tx);
     let ev = meta.as_ref().unwrap_or(ev);
 
     let m = ev.mods;
 
-    // F6 and Shift+F6 leave the terminal for the next or previous pane (the app's F6 cycle), so
-    // Tab and every other key stay the shell's and the keyboard is never trapped here; Ctrl+F6
-    // gives the shell its F6.
     if ev.key == Key::Function(6) {
         if !m.ctrl {
             return KeyOutcome::Ignored;
@@ -45,9 +37,6 @@ pub fn dispatch_key(
         session.send_key(KeyInput::press(GhosttyKey::F6));
         return KeyOutcome::ConsumedResetBlink;
     }
-    // ⌘C, and Ctrl+Shift+C everywhere (Desktop `terminal.tsx:477`), copy the selection; ⌘C with
-    // none leaves the key to the app, while Ctrl+Shift+C with none is consumed without sending
-    // SIGINT (matching Desktop's `return true`).
     if Bind::TerminalCopy.matches_tx(ev, tx) {
         if session.selected_text().is_some() {
             copy_selection(session, tx);
@@ -59,9 +48,6 @@ pub fn dispatch_key(
         return KeyOutcome::Consumed;
     }
 
-    // On Windows, Ctrl+C with an active selection copies and clears the selection (matching
-    // Windows Terminal, VS Code, and the app menu's Edit › Copy), while Ctrl+C with no selection
-    // still sends SIGINT to the shell. Off Windows Ctrl+C stays the shell's interrupt.
     if cfg!(target_os = "windows")
         && Bind::CopySelection.matches_tx(ev, tx)
         && session.selected_text().is_some()
@@ -71,8 +57,6 @@ pub fn dispatch_key(
         return KeyOutcome::Consumed;
     }
 
-    // A character the layout made with AltGr or Option is text, even where its chord is also an
-    // app command's (Ctrl+Alt+[ is MessagePrev, and AltGr+8 types "[" on a German layout).
     if meta.is_none()
         && let Some(text) = layout_text(ev)
     {
@@ -98,22 +82,17 @@ pub fn dispatch_key(
         return KeyOutcome::ConsumedResetBlink;
     }
 
-    // Ctrl+Break: Windows' console interrupt. Unlike Ctrl+C it can't be ignored, so it stops a
-    // program even under a server whose shells start with Ctrl+C turned off.
     if ev.key == Key::Pause && m.ctrl && !m.alt && !m.shift {
         session.send_break();
         return KeyOutcome::ConsumedResetBlink;
     }
 
-    // Find: Ctrl+F (⌘F); a program on the alternate screen keeps Ctrl+F (vim, less page with it),
-    // and Ctrl+Shift+F opens it there.
     let primary = if cfg!(target_os = "macos") { m.cmd } else { m.ctrl };
     if primary && !m.alt && ev.is_command('f') && (m.shift || !session.snapshot().alt_screen) {
         tx.instant();
         return KeyOutcome::OpenFind;
     }
 
-    // Ctrl+Up / Ctrl+Down (⌘ on macOS) jump between the shell's prompts (OSC 133 marks).
     if primary && !m.alt && !m.shift && matches!(ev.key, Key::Up | Key::Down) && !session.snapshot().alt_screen {
         session.scroll(ScrollOp::Prompt(if ev.key == Key::Up { -1 } else { 1 }));
         return KeyOutcome::Consumed;
@@ -128,7 +107,6 @@ pub fn dispatch_key(
         return KeyOutcome::Consumed;
     }
 
-    // `⌘Backspace` kills the line (`\x15`, matching OpenCode Desktop `terminal-key-event.ts`).
     if Bind::TerminalKillLine.matches_tx(ev, tx) {
         let mut ki = KeyInput::press(GhosttyKey::Backspace);
         ki.cmd = true;
@@ -136,17 +114,10 @@ pub fn dispatch_key(
         return KeyOutcome::ConsumedResetBlink;
     }
 
-    // Other ⌘ chords bubble up (`⌘J`, `⌘W`, `⌘T`, `⌘K`, `⌘1..9`, `⌘,`), as Desktop's
-    // `consumeTerminalMetaKey` keeps them from the shell. Off macOS Ctrl is the shell's key, so a
-    // Ctrl chord leaves only when it is one of the app's commands (Ctrl+T, Ctrl+K, Ctrl+`). Alt
-    // chords do the same: Desktop's keymap listens on the document's capture phase, so its
-    // Alt+Up and Alt+Down switch sessions before the terminal sees them.
     if logo_held(m) || ((m.cmd || m.alt) && takes_from_pane(ev, tx)) || plugin_takes_chord {
         return KeyOutcome::Ignored;
     }
 
-    // Shift+arrows move the end of a selection by a cell or a line, as in Windows Terminal;
-    // with no selection they're the program's (a shell's own selection, an editor's).
     if m.shift && !m.ctrl && !m.alt && !m.cmd && matches!(ev.key, Key::Left | Key::Right | Key::Up | Key::Down) && session.selected_text().is_some() {
         let (dx, dy) = match ev.key {
             Key::Left => (-1, 0),
@@ -157,7 +128,6 @@ pub fn dispatch_key(
         session.select(SelectionOp::Nudge { dx, dy });
         return KeyOutcome::Consumed;
     }
-    // `Shift+PageUp` / `Shift+PageDown` / `Shift+Home` / `Shift+End` scroll terminal scrollback.
     if m.shift && !m.ctrl && !m.alt {
         let page = viewport_rows.saturating_sub(2).max(1) as isize;
         match ev.key {
@@ -181,7 +151,6 @@ pub fn dispatch_key(
         }
     }
 
-    // `Shift+Enter` sends `\x1b\r` unless Kitty keyboard protocol is active (matches Kit's Ghostty config).
     if m.shift
         && !m.ctrl
         && !m.alt
@@ -209,8 +178,6 @@ pub fn dispatch_key(
     KeyOutcome::ConsumedResetBlink
 }
 
-/// Copies the selection as text, with an HTML version beside it (colours and styles inline) for
-/// documents and mail.
 pub fn copy_selection(session: &TerminalSession, tx: &mut Tx) {
     let Some(text) = session.selected_text() else { return };
     match session.selected_html() {
@@ -219,7 +186,6 @@ pub fn copy_selection(session: &TerminalSession, tx: &mut Tx) {
     }
 }
 
-/// Thin generic clipboard helper for hosts implementing [`TerminalSurfaceHost::read_clipboard_for_paste`].
 pub fn read_clipboard_into_terminal<H: TerminalSurfaceHost + 'static>(ws_key: String, tab_id: String, tx: &mut Tx) {
     tx.read_clipboard(move |app: &mut H, content, tx| {
         let text = content.text();
@@ -230,17 +196,12 @@ pub fn read_clipboard_into_terminal<H: TerminalSurfaceHost + 'static>(ws_key: St
     });
 }
 
-/// What the input method is composing at the terminal's cursor, drawn over the grid until it
-/// commits; `cursor` is the byte range of its caret or selection.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Preedit {
     pub text: String,
     pub cursor: Option<(usize, usize)>,
 }
 
-/// The input method's events for the terminal that has the keyboard: a composition shows at the
-/// cursor; committed text goes to the shell, a multi-line commit (dictation, clipboard history)
-/// as a paste so a shell that asked for bracketed paste doesn't run it line by line.
 pub fn dispatch_ime(tab: &mut TerminalTab, ime: &Ime) -> bool {
     match ime {
         Ime::Preedit(text, cursor, ..) => {
@@ -274,7 +235,6 @@ pub fn dispatch_ime(tab: &mut TerminalTab, ime: &Ime) -> bool {
     }
 }
 
-/// `ev` as Meta and the key Option is on, when `on` and `ev` is an Option chord on macOS.
 fn meta_key(ev: &KeyEvent, on: bool, tx: &Tx) -> Option<KeyEvent> {
     let m = ev.mods;
     if !(on && cfg!(target_os = "macos") && m.alt && !m.ctrl && !m.cmd && matches!(ev.key, Key::Text(_))) {
@@ -285,10 +245,6 @@ fn meta_key(ev: &KeyEvent, on: bool, tx: &Tx) -> Option<KeyEvent> {
     Some(KeyEvent { key: Key::Text(base), mods: m })
 }
 
-/// A character the keyboard layout typed with AltGr (Ctrl+Alt on Windows, where Rune hands a
-/// Ctrl chord over as text only when the layout made a character with it) or with macOS's
-/// Option: text, the modifiers spent on it. Alt alone elsewhere stays Meta, as in every
-/// terminal; Linux's AltGr arrives with no Alt at all.
 fn layout_text(ev: &KeyEvent) -> Option<&str> {
     let Key::Text(s) = &ev.key else { return None };
     let m = ev.mods;
@@ -346,8 +302,6 @@ fn map_key_event(ev: &KeyEvent) -> Option<KeyInput> {
             };
             (fk, None, None)
         }
-        // Off macOS a Ctrl chord arrives as `Key::Command` (Ctrl is the primary key there); the shell
-        // reads it as the control character.
         Key::Command(c) => {
             let (gk, base_cp) = char_to_ghostty_key(*c);
             (gk, None, Some(base_cp))

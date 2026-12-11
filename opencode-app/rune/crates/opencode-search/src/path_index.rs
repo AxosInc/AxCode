@@ -1,15 +1,10 @@
-//! Immutable projection of workspace file paths and a headless latest-wins live builder.
-//! Query results refer to the same snapshot as their labels, even if a directory reply arrives.
 
 use std::sync::Arc;
 
 use crate::SearchArena;
 
-/// Wake callback invoked when a background path-index build lands.
-/// Type-identical to `rune::Waker` without depending on Rune.
 pub type Waker = Arc<dyn Fn() + Send + Sync>;
 
-/// The most rows any surface asks of a path query (Ctrl+P's file search).
 const MOST: usize = 100;
 
 pub struct PathIndex {
@@ -25,7 +20,6 @@ impl PathIndex {
                 arena.push(p);
             })
             .collect();
-        // A first letter answers from a list made here, not by ranking every path on the key.
         arena.prepare_first_letters(MOST);
         arena.compact();
         Self { paths, arena }
@@ -43,18 +37,13 @@ impl PathIndex {
     }
 }
 
-/// A path list's index, built on a worker (or inline on `wasm32`) when the list changes so no
-/// keystroke waits for it.
 #[derive(Default)]
 pub struct LivePaths {
     state: PathsState,
     worker: PathWorker,
-    /// The last generation asked for.
     asked: u64,
 }
 
-/// Empty until a list arrives; building a generation (still answering from the index before
-/// it, if any); or ready on one.
 #[derive(Default)]
 enum PathsState {
     #[default]
@@ -70,7 +59,6 @@ enum PathsState {
 }
 
 enum PathsEvent {
-    /// The list changed: generation `0` is the one to build.
     Changed(u64),
     Landed(u64, PathIndex),
 }
@@ -114,7 +102,6 @@ impl LivePaths {
         self.worker.set_waker(waker);
     }
 
-    /// The list is now `paths`: its index builds on a worker.
     pub fn changed(&mut self, paths: Vec<String>) {
         self.asked += 1;
         if let Some(PathsEffect::Build(generation)) =
@@ -124,12 +111,10 @@ impl LivePaths {
         }
     }
 
-    /// Whether a background index build is in flight.
     pub fn is_building(&self) -> bool {
         matches!(self.state, PathsState::Building { .. })
     }
 
-    /// Lands a built index: true when the answers change.
     pub fn poll(&mut self) -> bool {
         let Some((generation, index)) = self.worker.take() else {
             return false;
@@ -138,7 +123,6 @@ impl LivePaths {
         matches!(self.state, PathsState::Ready { generation: g, .. } if g == generation)
     }
 
-    /// Which index answers: changes when one lands.
     pub fn version(&self) -> u64 {
         match &self.state {
             PathsState::Empty | PathsState::Building { shown: None, .. } => 0,
@@ -150,7 +134,6 @@ impl LivePaths {
         }
     }
 
-    /// The paths matching `query` in the index built last; none before the first lands.
     pub fn query(&self, query: &str, limit: usize) -> Vec<String> {
         self.state
             .index()
@@ -166,28 +149,16 @@ mod worker {
 
     use super::{PathIndex, Waker};
 
-    /// Active worker phase. At most one worker thread exists at any time: none in `Idle` or
-    /// `Ready`, and one in `Queued`, `Building`, or `Draining`. A queued job always supersedes
-    /// any previously landed index, so `Queued` and a landed index can never coexist.
     #[derive(Default)]
     enum Phase {
-        /// No worker thread is running and no built index waits for `take`.
         #[default]
         Idle,
-        /// No worker thread is running; the latest built index waits for `take`.
         Ready(u64, PathIndex),
-        /// A worker thread exists and a newer job is queued (either freshly spawned before its
-        /// first dequeue, or currently building a stale generation whose result will be discarded).
         Queued(u64, Vec<String>),
-        /// The worker thread is actively building `generation` with no newer request queued.
         Building(u64),
-        /// The worker finished its current build (storing `landed` if it succeeded and has not
-        /// yet been taken) and is looping back to exit unless another request arrives first.
         Draining(Option<(u64, PathIndex)>),
     }
 
-    /// Shared worker slot protected by `Inner::slot`: either active or cancelled on drop (which
-    /// holds no waker, pending job, or landed index).
     enum Slot {
         Active { waker: Option<Waker>, phase: Phase },
         Cancelled,
@@ -228,8 +199,6 @@ mod worker {
     }
 
     impl Slot {
-        /// Pure state transition run under `Inner::slot`. Every replaced or discarded value is
-        /// returned in the effect so the caller drops it after releasing the mutex.
         fn step(&mut self, event: SlotEvent) -> SlotEffect {
             match (self, event) {
                 (Slot::Active { waker, .. }, SlotEvent::SetWaker(next)) => {
@@ -332,8 +301,6 @@ mod worker {
         }
     }
 
-    /// Latest-wins background builder: at most one thread per `LivePaths`, coalescing rapid
-    /// updates and dropping stale builds before they can land or wake.
     #[derive(Default)]
     pub(super) struct PathWorker {
         inner: Arc<Inner>,

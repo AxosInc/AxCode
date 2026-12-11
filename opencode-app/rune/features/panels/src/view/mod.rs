@@ -1,5 +1,3 @@
-//! Side region, split pane, bottom pane, tab strip, New Tab launchers, and `Recently closed` UI
-//! (`packages/app/src/runtime/plugin/side-region.tsx`, `closed-tabs-view.tsx`).
 
 mod pane;
 mod strip;
@@ -26,21 +24,11 @@ pub use strip::TAB_UI;
 pub(crate) use pane::pane_box;
 pub(crate) use strip::safe_id;
 
-/// Shared panel spring matching `view/sidebar.rs::SIDEBAR_SPRING` and `panel-motion.ts`.
 pub const SIDE_SPRING: Spring = Spring::new(0.3, 0.0);
-/// How long the side region's contents glide with its edge while the sidebar flies: SIDE_SPRING
-/// within half a point of where it lands.
 pub const SIDE_FLIGHT: f64 = 0.6;
-/// How long a SIDE_SPRING flight takes to come wholly to rest, its last stretch far under a
-/// thousandth of a point, so what changes once it lands changes out of sight.
 pub const SIDE_REST: f64 = 1.0;
 
 const INSTANT: Anim = Anim::INSTANT;
-/// Desktop's `panelOpacity` (`panel-motion.ts`): a side card's contents fade only across the
-/// last 15% of its travel, `min(1, (1 - closed) / 0.15)`. Over SIDE_SPRING (critically damped,
-/// ω = 2π / 0.3 s, travel `1 - (1 + ωt)e^-ωt`) that is opacity 1 for the first 161 ms of a
-/// close, then down to 0 by about 400 ms; an open reaches 1 after its first 15%, 32.5 ms in.
-/// Baked as the share of the change done at each share of the time.
 const CLOSE_FADE: Anim = Anim::new(Curve::tween(
     0.4,
     Easing::Piecewise(&[
@@ -69,11 +57,8 @@ const OPEN_FADE: Anim = Anim::new(Curve::tween(
         [1.0, 1.0],
     ]),
 ));
-/// How far the open side card's elevation shows past the side region's start edge.
 const SIDE_BLEED: f32 = 4.0;
 
-/// The review toggle's own glyph (`session-header-actions.tsx`), mirrored so its pane sits on
-/// the right, as Desktop draws it at 16 px.
 static LAYOUT_RIGHT: Icon = Icon {
     name: "layout-right",
     view: 20.0,
@@ -86,13 +71,6 @@ static LAYOUT_RIGHT_FULL: Icon = Icon {
     body: r#"<g transform="matrix(-1 0 0 1 20 0)"><path d="M2.917 2.916H7.917V17.083H2.917Z" fill="currentColor"/><path d="M2.917 2.916H17.084V17.083H2.917ZM7.917 2.916V17.083" stroke="currentColor" stroke-linecap="square"/></g>"#,
 };
 
-/// Right-hand column of `Side` tabs, animated on `SIDE_SPRING`.
-///
-/// A region: a keystroke elsewhere builds none of it, nor resolves its tabs (each panel's `list`).
-/// What isn't `Tracked` is its inputs: the palette, the chrome, the laid width, the reserve, the
-/// plugins' versions and whether the composer has the keyboard.
-/// `main` is the main area's origin, used for the outer region's containment and to align the
-/// column's top edge (`layer_top`) to `<main>`'s pixel grid.
 pub fn side_region<H: PanelsHost + 'static>(
     host: &H,
     p: &Pal,
@@ -101,9 +79,7 @@ pub fn side_region<H: PanelsHost + 'static>(
     main: [f32; 2],
     cx: &mut Cx<H>,
 ) -> El {
-    // A drag's drop zones are read from the last layout every build, region or not.
     note_zones(host);
-    // Until the window is first measured, the last width it had.
     if zoomed_w > 0.0 {
         host.side().laid_w.set(zoomed_w);
     }
@@ -148,22 +124,11 @@ fn side_region_in<H: PanelsHost + 'static>(
         .w(slot_w)
         .h_full()
         .motion(SIDE_SPRING)
-        // Desktop moves the side panel by layout (the chat's width springs, `session/screen.tsx`),
-        // and Chromium paints a box layout moves on whole device pixels each frame, so the card's
-        // ring and shadow keep their resting profile mid-flight instead of blending.
         .motion_snaps();
-    // The slot clips what slides out of it, but lets the card's raised ring and shadow
-    // ("--v2-elevation-raised", outside its box) show past its start edge while it is open or
-    // still sliding shut, as Desktop's aside does; a slot at rest shut shows none.
     let shown = col_open || cx.layout_size("side-region").is_some_and(|[w, _]| w > 0.5);
     let bleed = if shown { SIDE_BLEED } else { 0.0 };
     let mut clip = el().key("side-region-clip").pin(Some(-bleed), Some(0.0), Some(0.0), Some(0.0)).clip_soft(0.0);
 
-    // The column's opacity track exists before the first open. Its heavy body mounts only if
-    // this session has shown it; another session's pane never pays for it here.
-    // `session-side-panel-content` (`screen.tsx:521`, `will-change-[opacity]`) opens its own
-    // composited layer: `layer_top` aligns vertically with `<main>`, while `paint_contained_self`
-    // locks horizontal snapping to the panel's own left edge during resizes and `SIDE_SPRING` slides.
     let chrome = host.panel_chrome();
     let col_bottom = (if col_open { 8.0 + bottom_reserve } else { 8.0 }) + chrome.foot;
     let top = chrome.top;
@@ -180,13 +145,10 @@ fn side_region_in<H: PanelsHost + 'static>(
         .opacity(if col_open { 1.0 } else { 0.0 })
         .opacity_motion(if col_open { OPEN_FADE } else { CLOSE_FADE });
     if on_session {
-        // Mount the card's frame with the column: its border follows the same track even on the
-        // first open. At zero opacity no body, plugin output or row layout is needed.
         let mut card = card_frame(p, w)
             .key("side-panel")
             .role("region")
             .label_static(opencode_i18n::t!("session.panel.reviewAndFiles"))
-            // No ring, as `#review-panel` (`tabIndex={-1}`, `outline-none`, `side-region.tsx:105-109`).
             .focusable(col_open)
             .tab_index(-1)
             .no_focus_ring()
@@ -206,7 +168,6 @@ fn side_region_in<H: PanelsHost + 'static>(
     outer.child(clip)
 }
 
-/// Standalone card for storybook stages (`side_stories.rs`).
 pub fn story_card<H: PanelsHost + 'static>(host: &H, p: &Pal, width: f32, height: f32) -> El {
     let Some(reg) = resolve_side_region(host) else {
         return el().key("side-panel").size(width, height);
@@ -229,9 +190,6 @@ fn region_body<H: PanelsHost + 'static>(
     col_h: f32,
     env_scale: f32,
 ) -> El {
-    // A tab switch lands the contents at once. While the sidebar's flight moves the region's edge
-    // they glide with it instead (`App::toggle_sidebar`): what keeps to the start rides the edge,
-    // what keeps to the end stays, as Desktop's holdLandingWidth "blocks" does (`screen.tsx:171`).
     let flying = host.side().edge_flight.is_flying();
     let panes = visible_side_panes(host, reg);
     let split_h = (col_h * (1.0 - split_ratio(host))).round();
@@ -253,7 +211,6 @@ fn region_body<H: PanelsHost + 'static>(
             split_h
         };
         let pane_el = pane_box(host, p, reg, pane, (width, ph), env_scale, idx == 0);
-        // The lower pane takes its height from the split, under a 1 px `border-base` rule.
         let sized = if idx == 0 {
             pane_el.grow(1.0).min_h(0.0)
         } else {
@@ -295,9 +252,6 @@ fn visible_side_panes(host: &dyn PanelsHost, reg: &ResolvedRegion) -> &'static [
     }
 }
 
-/// The split's `ResizeHandle` (`direction="vertical" edge="start"`, `resize-handle.css`,
-/// `opencode#67765`): 8 tall across the lower pane's top edge, sizing it between `SPLIT_MIN_H`
-/// and the column less `SPLIT_MIN_H`.
 fn split_handle<H: PanelsHost + 'static>(col_h: f32, split_h: f32) -> El {
     el().key("side-split-resize")
         .absolute(0.0, col_h - split_h - 4.0)
@@ -307,9 +261,6 @@ fn split_handle<H: PanelsHost + 'static>(col_h: f32, split_h: f32) -> El {
         .on_drag(move |s: &mut H, d: &mut Drag, tx: &mut Tx| on_split_resize_drag(s, col_h, split_h, d, tx))
 }
 
-/// Floating top-right toggle button (`SessionReviewToggle` in `screen.tsx:408`), kept outside panel motion.
-/// While the side region is open its first strip holds the toggle instead ([`strip_toggle`]), so Tab
-/// reaches it after that strip's `+` rather than before the chat (opencode#65213).
 pub fn side_toggle<H: PanelsHost + 'static>(host: &H, p: &Pal) -> Option<El> {
     if toggle_in_strip(host) {
         return None;
@@ -320,30 +271,25 @@ pub fn side_toggle<H: PanelsHost + 'static>(host: &H, p: &Pal) -> Option<El> {
     )
 }
 
-/// The toggle at the end of the side region's first strip, in its reserved slot.
 pub(crate) fn strip_toggle<H: PanelsHost + 'static>(host: &H, p: &Pal) -> Option<El> {
     Some(side_toggle_shell(host, p, false)?.on_press_tx(|s: &mut H, tx: &mut Tx| toggle_side_region(s, tx)))
 }
 
-/// Whether the open side region's first strip holds the toggle (it reserves the slot then).
 pub(crate) fn toggle_in_strip(host: &dyn PanelsHost) -> bool {
     side_open(host) && !host.stage_active()
 }
 
 fn side_toggle_shell(host: &dyn PanelsHost, p: &Pal, pinned: bool) -> Option<El> {
-    // A narrow window has none (`screen.tsx:456`).
     let sid = host.active_session_id()?;
     if host.settings_open() || host.narrow() || !host.session_has_header(sid) {
         return None;
     }
     let open = side_open(host);
     let toggle = el().key("side-toggle");
-    // On the session header's centre line, 12pt in from the panel's edge.
     let toggle = if pinned { toggle.pin(None, Some(host.panel_chrome().top + 10.0), Some(20.0), None) } else { toggle };
     Some(
         toggle
             .role("button")
-            // `SessionHeaderActions`: "Toggle review" and its keybind in the tooltip under it.
             .label_static(opencode_i18n::t!("command.review.toggle"))
             .expanded(open)
             .help(opencode_i18n::t!("command.review.toggle"))
@@ -373,10 +319,6 @@ fn side_toggle_shell(host: &dyn PanelsHost, p: &Pal, pinned: bool) -> Option<El>
     )
 }
 
-/// The chat panel's `ResizeHandle` (`screen.tsx`): 8 wide across the gap after the chat panel.
-/// A drag sets the session's chat width, 1:1 with the pointer, between `SESSION_MIN_W` and what
-/// leaves the side region `SIDE_PANE_MIN_W`; the side region takes the rest. A double press
-/// does nothing, as Desktop's handle ignores one.
 pub fn resize_handle<H: PanelsHost + 'static>(host: &H, _p: &Pal, zoomed_w: f32) -> Option<El> {
     if host.active_session_id().is_none() || host.settings_open() || !side_open(host) || zoomed_w <= 0.0 {
         return None;
@@ -428,7 +370,6 @@ fn on_chat_resize_drag(host: &mut dyn PanelsHost, chat: f32, max: f32, d: &Drag,
     let stored = host.side().sessions.get(&sid).and_then(|st| st.session_width);
     let event = match d.phase {
         Phase::Down => ResizeEvent::Down { size: chat, stored, clicks: d.clicks },
-        // The chat grows toward the side region: right, or left in a right-to-left window.
         Phase::Move => ResizeEvent::Move {
             by: if opencode_i18n::direction() == opencode_i18n::Direction::Rtl { -d.dx } else { d.dx },
         },

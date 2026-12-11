@@ -1,17 +1,3 @@
-//! Private, in-process anonymous CDP pipe to Chromium's `DevToolsPipeHandler`.
-//!
-//! Zero TCP ports, zero named pipes, zero filesystem sockets.
-//! - Windows: two `CreatePipe` pairs with `bInheritHandle = FALSE` (`lpPipeAttributes = None`),
-//!   passed to Chromium inside this same process via `--remote-debugging-pipe` and
-//!   `--remote-debugging-io-pipes=<read>,<write>`. Because `bInheritHandle = FALSE`, no CEF
-//!   renderer/GPU/utility child process can inherit or open the pipe handles.
-//! - Unix (macOS / Linux): verifies FDs 3 and 4 are vacant before reserving them with `O_CLOEXEC`
-//!   placeholders (never clobbering pre-existing caller FDs); two `pipe()` pairs are dup'd >= 5
-//!   first, placed on FDs 3 and 4 with `FD_CLOEXEC` (rolling back FD 3 on partial `dup2` failure),
-//!   paired with `--remote-debugging-pipe`.
-//! - Both directions use bounded `sync_channel` queues (256 inbound / 512 outbound) with a
-//!   coalesced `Pump(0)` wake and a dedicated writer thread, so neither a hostile extension flood
-//!   nor a stalled browser reader can OOM or deadlock the engine main thread.
 
 #![allow(unsafe_code)]
 
@@ -26,34 +12,22 @@ use std::sync::{Arc, Condvar, Mutex};
 
 use serde_json::{Value, json};
 
-/// Hard ceiling on a single NUL-delimited CDP frame read from the pipe (4 MiB).
 const MAX_CDP_MSG_BYTES: usize = 4 * 1024 * 1024;
-/// Bounded inbound CDP queue capacity (applies OS pipe backpressure against tight JS floods).
 const INBOUND_CAP: usize = 256;
-/// Bounded outbound security/control CDP queue (`Fetch.*`, `Target.*`, `Debugger.*`, `Extensions.*`)
-/// drained strictly ahead of RPC replies so RPC floods can never drop or starve control commands.
 const CONTROL_OUTBOUND_CAP: usize = 512;
-/// Bounded outbound RPC/event push queue (`__ocExtRecv`).
 const RPC_OUTBOUND_CAP: usize = 512;
 
-/// Bitmask of Unix FDs 3 (bit 0) and 4 (bit 1) that were confirmed vacant and reserved by us.
 #[cfg(unix)]
 static RESERVED_FDS: AtomicU8 = AtomicU8::new(0);
 
-/// Messages delivered from the background CDP pipe reader to the engine main loop.
 pub enum PipeInbound {
     Message(Value),
     FrameDropped,
     Closed,
 }
 
-/// Unix only: checks whether FDs 3 and 4 are vacant and reserves them with `O_CLOEXEC`
-/// placeholders before `UnixListener::bind` so the engine's IPC socket lands on FD >= 5.
-/// Never clobbers or closes pre-existing open FDs 3 or 4 inherited from the environment.
 #[cfg(unix)]
 pub fn reserve_unix_fds() {
-    // SAFETY: inspects vacant FDs 3 and 4 via `fcntl(F_GETFD)` and fills only vacant slots with
-    // `/dev/null` (`O_CLOEXEC`), recording exactly which slots we own in `RESERVED_FDS`.
     unsafe {
         let mut owned: u8 = 0;
         let fd3_vacant = libc::fcntl(3, libc::F_GETFD) < 0;
@@ -91,11 +65,9 @@ pub fn reserve_unix_fds() {
 #[cfg(not(unix))]
 pub fn reserve_unix_fds() {}
 
-/// Unix only: releases ONLY the FDs 3/4 that `reserve_unix_fds()` confirmed vacant and opened.
 #[cfg(unix)]
 pub fn release_reserved_unix_fds() {
     let owned = RESERVED_FDS.swap(0, Ordering::SeqCst);
-    // SAFETY: closes only descriptors opened by `reserve_unix_fds()` above.
     unsafe {
         if (owned & 1) != 0 {
             libc::close(3);
@@ -118,10 +90,7 @@ struct OutboundQueues {
 pub struct CdpPipe {
     outbound: Arc<(Mutex<OutboundQueues>, Condvar)>,
     adopted_by_cef: AtomicBool,
-    /// Coalesces `Event::Pump(0)` wakeups from the reader thread.
     wake_pending: Arc<AtomicBool>,
-    /// Windows only: raw HANDLE values (`browser_read,browser_write`) owned by Chromium once
-    /// `cef::initialize` starts `DevToolsPipeHandler`.
     #[cfg(windows)]
     io_pipes_arg: String,
     #[cfg(windows)]
@@ -129,18 +98,12 @@ pub struct CdpPipe {
 }
 
 impl CdpPipe {
-    /// Creates the private anonymous pipe pair, pre-writes `Target.setAutoAttach` directly into
-    /// the kernel pipe buffer before `cef::initialize()` starts, spawns bounded reader & writer
-    /// threads, and returns `(pipe, inbound_rx, wake_pending)`.
     pub fn create(events: Sender<crate::Event>) -> Option<(Self, Receiver<PipeInbound>, Arc<AtomicBool>)> {
         #[cfg(windows)]
         let (mut our_write, our_read, browser_read_raw, browser_write_raw) = create_win_pipes()?;
         #[cfg(unix)]
         let (mut our_write, our_read) = create_unix_pipes()?;
 
-        // Pre-write Target.setAutoAttach directly into the OS pipe buffer before CEF boots so
-        // Chromium's DevToolsPipeHandler processes it before any extension service worker runs
-        // line 1.
         let mut init_cmd = json!({
             "id": 1,
             "method": "Target.setAutoAttach",
@@ -157,7 +120,6 @@ impl CdpPipe {
             #[cfg(windows)]
             {
                 use windows::Win32::Foundation::{CloseHandle, HANDLE};
-                // SAFETY: handles were just created and not yet adopted by CEF.
                 unsafe {
                     let _ = CloseHandle(HANDLE(browser_read_raw as *mut _));
                     let _ = CloseHandle(HANDLE(browser_write_raw as *mut _));
@@ -194,7 +156,6 @@ impl CdpPipe {
         Some((pipe, in_rx, wake_pending))
     }
 
-    /// Marks the browser-owned handles/FDs as transferred to Chromium (`cef::initialize` started).
     pub fn mark_adopted_by_cef(&self) {
         self.adopted_by_cef.store(true, Ordering::Relaxed);
         #[cfg(windows)]
@@ -207,7 +168,6 @@ impl CdpPipe {
         }
     }
 
-    /// Value for `--remote-debugging-io-pipes` on Windows (`None` on Unix where FDs 3/4 are used).
     pub fn io_pipes_switch(&self) -> Option<&str> {
         #[cfg(windows)]
         {
@@ -219,8 +179,6 @@ impl CdpPipe {
         }
     }
 
-    /// Non-blocking enqueue of one high-priority control CDP command (`Fetch.*`, `Target.*`,
-    /// `Debugger.*`, `Extensions.*`, etc.) drained ahead of RPC replies.
     pub fn send(&self, msg: &Value) {
         let mut bytes = msg.to_string().into_bytes();
         bytes.push(0);
@@ -232,7 +190,6 @@ impl CdpPipe {
         }
     }
 
-    /// Non-blocking enqueue of a lower-priority extension RPC reply / event push (`__ocExtRecv`).
     pub fn send_rpc(&self, msg: &Value) {
         let mut bytes = msg.to_string().into_bytes();
         bytes.push(0);
@@ -244,7 +201,6 @@ impl CdpPipe {
         }
     }
 
-    /// Non-blocking enqueue of a pipelined high-priority control CDP command batch.
     pub fn send_batch(&self, msgs: &[Value]) {
         if msgs.is_empty() {
             return;
@@ -263,8 +219,6 @@ impl CdpPipe {
         }
     }
 
-    /// Closes our write end so Chromium's `DevToolsPipeHandlerReadThread` sees clean EOF before
-    /// `cef::shutdown()`.
     pub fn close(&self) {
         let (lock, cv) = &*self.outbound;
         let mut q = lock.lock().unwrap();
@@ -282,7 +236,6 @@ impl Drop for CdpPipe {
         #[cfg(windows)]
         if let Some((r, w)) = self.browser_handles.lock().unwrap().take() {
             use windows::Win32::Foundation::{CloseHandle, HANDLE};
-            // SAFETY: only reached if `cef::initialize` never adopted these handles.
             unsafe {
                 let _ = CloseHandle(HANDLE(r as *mut _));
                 let _ = CloseHandle(HANDLE(w as *mut _));
@@ -386,15 +339,12 @@ fn create_win_pipes() -> Option<(File, File, isize, isize)> {
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
     use windows::Win32::System::Pipes::CreatePipe;
 
-    // 256 KiB buffer so pre-written messages and batched CDP replies never stall.
     const BUF_SIZE: u32 = 256 * 1024;
     let mut to_browser_read = HANDLE::default();
     let mut to_browser_write = HANDLE::default();
     let mut from_browser_read = HANDLE::default();
     let mut from_browser_write = HANDLE::default();
 
-    // SAFETY: `lpPipeAttributes = None` sets `bInheritHandle = FALSE`, keeping every handle
-    // private to this browser process (uninheritable by renderer/GPU/utility child processes).
     unsafe {
         if CreatePipe(&mut to_browser_read, &mut to_browser_write, None, BUF_SIZE).is_err() {
             return None;
@@ -414,15 +364,12 @@ fn create_win_pipes() -> Option<(File, File, isize, isize)> {
 fn create_unix_pipes() -> Option<(File, File)> {
     use std::os::unix::io::FromRawFd;
 
-    // Fail closed if FDs 3 and 4 were not both vacant and reserved by us at startup.
     if RESERVED_FDS.load(Ordering::SeqCst) != 0b11 {
         return None;
     }
 
     let mut to_browser = [-1i32; 2];
     let mut from_browser = [-1i32; 2];
-    // SAFETY: single-threaded POSIX pipe setup; every descriptor is moved >= 5 before placing
-    // Chromium's ends on our reserved FDs 3 and 4 with FD_CLOEXEC so no child inherits any end.
     unsafe {
         if libc::pipe(to_browser.as_mut_ptr()) != 0 {
             return None;

@@ -1,9 +1,3 @@
-//! The composer's + menu and what it opens, as in Desktop (`composer/editor/editor.tsx`
-//! `ComposerEditorAddMenu`, `suggestions/machine.ts`, `composer/submit.ts`): ⌘U's file picker,
-//! the `/` command popover, `@` context and `!` shell mode.
-//!
-//! A `/name` the server knows sends its arguments to `POST …/command`; shell mode sends the
-//! composer's text to `POST …/shell` and can't wait in the queue.
 
 use opencode_ui::focus::FocusExt;
 use std::collections::HashMap;
@@ -62,9 +56,6 @@ impl Item {
     }
 }
 
-/// The + menu, as Desktop's dropdown menu machine runs it (`ui/src/navigation/menu/machine.ts`):
-/// shut, or open with the item hovered or moved to, if any, and whether the keys opened it
-/// (`MenuOpenModality`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Menu {
     #[default]
@@ -72,15 +63,10 @@ pub enum Menu {
     Open { active: Option<Item>, keyboard: bool },
 }
 
-/// Why the menu closed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Close {
-    /// Escape: focus goes back to the +, its ring only for a menu the keys opened
-    /// (`selectMenuRestoreTriggerWithoutRing`, `pointerFocusReturn` in `editor.tsx`).
     Keys,
-    /// A press outside: focus stays where it landed.
     Outside,
-    /// A pick: what the item does decides focus.
     Picked,
 }
 
@@ -123,9 +109,7 @@ pub fn step_menu(menu: &mut Menu, event: MenuEvent) -> Option<MenuEffect> {
 #[derive(Default)]
 pub struct AddMenu {
     pub menu: Menu,
-    /// The open draft's mode: prompts or shell commands (see [`mode`]).
     pub mode: Mode,
-    /// The other drafts' shell modes, by draft key: Desktop keeps the mode in each draft.
     parked: HashMap<String, Mode>,
     pub slash: Slash,
 }
@@ -144,22 +128,18 @@ impl AddMenu {
         }
     }
 
-    /// The composer sends shell commands instead of prompts.
     pub fn shell(&self) -> bool {
         self.mode == Mode::Shell
     }
 
-    /// Draft `key`'s mode, kept while another draft shows (or come back from the last run).
     pub fn parked(&self) -> impl Iterator<Item = (&str, Mode)> {
         self.parked.iter().map(|(k, m)| (k.as_str(), *m))
     }
 
-    /// Draft `key` keeps `mode` until it shows: the saved drafts at launch.
     pub fn park(&mut self, key: String, mode: Mode) {
         if mode == Mode::Shell { self.parked.insert(key, mode); } else { self.parked.remove(&key); }
     }
 
-    /// The composer moves from draft `from` to draft `to`: each keeps its own mode.
     pub fn swap_draft(&mut self, from: Option<&str>, to: Option<&str>) {
         if let Some(from) = from {
             if self.shell() { self.parked.insert(from.to_owned(), Mode::Shell); } else { self.parked.remove(from); }
@@ -170,7 +150,6 @@ impl AddMenu {
 }
 
 impl App {
-    /// The open page has a composer: a draft, or a session that isn't a subagent's.
     pub fn has_composer(&self) -> bool {
         match &*self.route {
             Route::Draft(_) => true,
@@ -212,7 +191,6 @@ impl App {
         }
     }
 
-    /// Steps the composer's mode and runs what it asks; true when it took the key.
     pub fn composer_mode(&mut self, event: Event) -> bool {
         let was = self.kernel.slots.get(&ADD_MENU).shell();
         let step = mode::step(&mut self.kernel.slots.get_mut(&ADD_MENU).mode, event);
@@ -222,8 +200,6 @@ impl App {
                 Effect::ClearDraft => self.composer.clear(),
             }
         }
-        // The suggestion lists hear the mode when it changes (`mode.shell`, `mode.normal`), not
-        // on every keystroke, which would close the @ list a shell command's `@` opened.
         if self.kernel.slots.get(&ADD_MENU).shell() != was {
             self.suggest_mode();
         }
@@ -241,14 +217,11 @@ impl App {
         self.composer_mode(Event::Normal);
     }
 
-    /// The draft became exactly `!`: prompt mode switches to shell (`inputChanged`).
     pub fn composer_typed(&mut self) -> bool {
         let bang = self.composer.text == "!" && self.composer.preedit().is_none();
         self.composer_mode(Event::Input { bang })
     }
 
-    /// Keys for the + menu, ⌘U, shell mode and the command popover. The composer's handler
-    /// and the window's both call it.
     pub fn add_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
         if let Menu::Open { active, .. } = self.kernel.slots.get(&ADD_MENU).menu {
             match ev.key {
@@ -276,7 +249,6 @@ impl App {
         if !self.composer.focused {
             return false;
         }
-        // With no list open, Escape and Backspace reach the machine, which leaves shell mode.
         let event = match ev.key {
             Key::Escape => Event::Escape,
             Key::Backspace => Event::Backspace { empty: self.composer.text.is_empty() },
@@ -285,13 +257,10 @@ impl App {
         if self.composer.preedit().is_some() || self.kernel.slots.get(&crate::suggestions::SUGGEST).state.is_open() || !self.composer_mode(event) {
             return false;
         }
-        // The + button and the pickers fade back in (`editor.tsx:178-182`).
         tx.animated();
         true
     }
 
-    /// Runs a `/command` prompt: in the open session (steered or queued while it works, by
-    /// the server), or in a new one from a draft.
     pub fn send_command(&mut self, mut prompt: Prompt, alternate: bool, tx: &mut Tx) {
         match (*self.route).clone() {
             Route::Session { .. } if matches!(*self.source, Source::Fixture) => {
@@ -336,7 +305,6 @@ impl App {
         self.composer_ext.attach.files.clear();
     }
 
-    /// Sends shell mode's command: now, in the open session, never queued.
     pub fn submit_shell(&mut self, alternate: bool, tx: &mut Tx) {
         let command = self.composer.text.trim().to_owned();
         if command.is_empty() {
@@ -363,11 +331,6 @@ impl App {
     }
 }
 
-/// The + button at the start of the toolbar: `icon-button-v2` ghost-muted at size large
-/// (`editor.tsx:977-987`, `icon-button.css:36-39,115-142`), pressed with its icon in
-/// `icon-icon-base` while the menu is open. Shell mode fades it out with the pickers
-/// ([`shell_hidden`]). The pickers start 4 after it (`ms-1`): the toolbar's 2 pt gap and its
-/// own 2.
 pub fn trigger(s: &App, p: &Pal) -> El {
     let open = s.kernel.slots.get(&ADD_MENU).open();
     let mut b = el()
@@ -392,7 +355,6 @@ pub fn trigger(s: &App, p: &Pal) -> El {
     if open {
         b = b.fill(p.pressed);
     } else {
-        // Tooltip hides while menu is open (`editor.tsx:1011`).
         b = b
             .help(t!("ui.promptInput.add"))
             .help_keys(crate::keymap::Bind::Attach.keycaps())
@@ -403,19 +365,11 @@ pub fn trigger(s: &App, p: &Pal) -> El {
     shell_hidden(s, b)
 }
 
-/// The + button and the pickers in shell mode: still in their places, faded out over 200 ms
-/// and out of reach of the pointer, Tab and assistive technology (`editor.tsx:178-182`,
-/// `aria-hidden` and `inert` at 426-460).
 pub fn shell_hidden(s: &App, el: El) -> El {
     let el = el.opacity_motion(rune::Anim::new(rune::Curve::tween(0.2, rune::Easing::EASE)));
     if s.kernel.slots.get(&ADD_MENU).shell() { el.opacity(0.0).inert().a11y_hidden() } else { el.opacity(1.0) }
 }
 
-/// "Exit Esc" before Send in shell mode (`editor.tsx:499-516`): `button-v2` ghost-faint at size
-/// small (`button.css:46-50,304-326`), 24 tall, 6 in and the word 6 from the keys, 4 pt
-/// corners, 12 before Send (`me-3`: the toolbar's 2 pt gap and 10), its ring 2 inside
-/// (`editor.css:70-73`). The keys show only in a window at least 640 wide (`hidden sm:block`).
-/// It goes back to prompts and the caret to the composer.
 pub fn exit_shell_button(p: &Pal, wide: bool) -> El {
     let word = text(t!("ui.promptInput.exitShell")).font(crate::view::UI_MED).color(p.faint);
     row()
@@ -431,7 +385,6 @@ pub fn exit_shell_button(p: &Pal, wide: bool) -> El {
         .hover(p.hover)
         .press(p.pressed)
         .focus_inset(p)
-        // It shows and goes at once with all it holds, as Desktop's `<Show>` does.
         .transition(rune::Transition::none())
         .instant_changes()
         .on_press_tx(|s: &mut App, tx: &mut Tx| {
@@ -444,14 +397,10 @@ pub fn exit_shell_button(p: &Pal, wide: bool) -> El {
         .children(wide.then(|| crate::keymap::chips(p, vec![t!("common.key.esc").to_owned()])))
 }
 
-/// The menu over the + button, and the scrim that closes it as siblings so the anchored menu
-/// keeps its overlay paint rank above composer suggestion popovers (`update_layer_paint_order`).
 pub fn menu(s: &App, p: &Pal) -> Option<[El; 2]> {
     if !s.kernel.slots.get(&ADD_MENU).open() {
         return None;
     }
-    // `menu-v2-content` (`menu.css:6-21`): layer 1, a 2 pt inset, 6 pt corners and
-    // `--v2-elevation-floating`.
     let mut menu = col()
         .key("add-menu")
         .role("menu")
@@ -463,12 +412,10 @@ pub fn menu(s: &App, p: &Pal) -> Option<[El; 2]> {
         .fill(p.layer1)
         .elevate(p.floating)
         .transition(crate::popover::motion::transition(&s.diag.knobs, rune::Side::Top, rune::Align::Start))
-        // What it holds comes in with it, not on fades of its own.
         .instant_changes()
         .on_press(|_: &mut App| {});
     for item in Item::ALL {
         if item == Item::Commands {
-            // `menu-v2-separator`: edge to edge, through the menu's 2 pt inset.
             menu = menu.child(el().key("add-separator").h(1.0).mt(2.0).mb(2.0).ml(-2.0).mr(-2.0).fill(p.border_muted));
         }
         let active = s.kernel.slots.get(&ADD_MENU).active() == Some(item);
@@ -511,4 +458,3 @@ pub fn menu(s: &App, p: &Pal) -> Option<[El; 2]> {
     let scrim = if crate::popup::PRESS_ON_DOWN { scrim.press_on_down() } else { scrim };
     Some([scrim, menu])
 }
-

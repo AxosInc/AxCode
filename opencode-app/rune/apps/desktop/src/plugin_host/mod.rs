@@ -1,22 +1,3 @@
-//! `PluginHost`: plugins as PsychoScript (CommonJS JavaScript) source and a `plugin.toml` against
-//! the engine-agnostic contract (`opencode-plugin-spec`), run on `rune-psychoscript`, one VM per plugin half.
-//!
-//! - **Two hosts.** A window's [`PluginHost`] (`WindowPluginHost`) runs every plugin's window
-//!   half, `init.js`; the process's `AppPluginHost` ([`app_half`]) runs each `app.js` once,
-//!   polled once per tick whatever the number of windows.
-//! - **Loading** ([`runtime::boot`], [`sources`]): the built-ins are compiled into the binary (a
-//!   debug build runs them from the repository, so saving one reloads it); `--plugin-dir`,
-//!   overrides and installed plugins come from their folders, and one from outside the app waits
-//!   for a one-time OK ([`trust`]) keyed by its files' SHA-256.
-//! - **Lifecycle** ([`runtime::lifecycle`]): `drive`, `reload`, `poll`, `toggle`, and `step_trust`.
-//! - **Contributions** reach the app's surfaces ([`surfaces`], [`contrib`], [`panels`],
-//!   [`commands`], [`ui::view`]).
-//! - **Rendering** ([`surfaces`]): each contribution's render is memoized on the script's
-//!   version, its props, the theme and a stamp of what it read last time ([`cx::Dep`]); an
-//!   unchanged frame enters no VM.
-//! - **Host-kept state** ([`bridge::shared`]): each plugin's stores, what the app knows that
-//!   plugins ask about, and their images; processes ([`process`]) and background work ([`tasks`])
-//!   off the app's thread; icons and strings interned for Rune's `&'static` data ([`icons`]).
 
 pub mod aux_windows;
 mod feature;
@@ -77,7 +58,6 @@ thread_local! {
     static EPOCH: Cell<u64> = const { Cell::new(0) };
 }
 
-/// Notes that something every plugin surface may show changed outside a render.
 pub fn bump() {
     EPOCH.set(EPOCH.get().wrapping_add(1));
 }
@@ -86,10 +66,6 @@ pub fn epoch() -> u64 {
     EPOCH.get()
 }
 
-/// What every plugin surface shows outside `Tracked`: the epoch, and each plugin's script and
-/// half versions, as the surfaces' own memos key on them (`surfaces::render`). A region showing
-/// plugin surfaces takes it as an input, so a plugin that changed what it draws between polls
-/// builds that region again.
 pub fn surfaces_version(app: &App) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::hash::DefaultHasher::new();
@@ -119,7 +95,6 @@ pub fn surfaces_version(app: &App) -> u64 {
     h.finish()
 }
 
-/// One plugin in this window.
 pub struct Plugin {
     pub manifest: Manifest,
     pub origin: Origin,
@@ -135,34 +110,28 @@ impl Plugin {
         self.life.running()
     }
 
-    /// The window half's script, while it has one.
     pub fn script(&self) -> Option<&Script> {
         self.life.script()
     }
 
-    /// The window half's script when `half.contribs` belongs to its current VM, preventing
-    /// cross-VM `JsFn` calls if a VM swap has not been adopted yet.
     pub fn adopted_script(&self) -> Option<&Script> {
         let script = self.script()?;
         (self.half.adopted_vm.get() == script.vm_id()).then_some(script)
     }
 }
 
-/// The plugin dialog on screen.
 pub struct OpenDialog {
     pub plugin: Rc<str>,
     pub id: String,
     pub data: Data,
 }
 
-/// A plugin's numbers for `Diagnostics:Metrics` and the console.
 pub struct PluginMetrics {
     pub memory_kb: f64,
     pub render_us: f64,
     pub memo_hit_rate: f64,
 }
 
-/// The pane's display scale while a panel renders (`PanelViewCtx.env_scale`), defaulting to `1.0`.
 pub(crate) struct PanelScale(Cell<f32>);
 
 impl Default for PanelScale {
@@ -181,102 +150,60 @@ impl PanelScale {
     }
 }
 
-/// Model-picker inline annotations (`"{providerId}:{modelId}" -> (label, critical, left_usd)`) from one plugin.
 pub(crate) type ModelBadgeMap = HashMap<String, (String, bool, Option<f64>)>;
 
-/// The window's plugin host (`WindowPluginHost`).
 #[derive(Default)]
 pub struct PluginHost {
     pub list: Vec<Plugin>,
-    /// The plugins turned off in Settings › Plugins.
     disabled: BTreeSet<String>,
-    /// Plugins from outside the app the user OKed: plugin id → the SHA-256 of their files.
     trusted: BTreeMap<String, String>,
     shared: bridge::shared::Shared,
-    /// Contributed servers whose health check is on its way.
     checking: HashSet<String>,
-    /// The window's page visits, for server covers' one sign-in offer per visit.
     pub cover_visit: servers::CoverVisit,
-    /// Where booting this window's plugins stands (unstarted, or started with folder scan,
-    /// deferred built-ins, and after-frame doze latch).
     boot: runtime::boot::Boot,
-    /// The built-ins waiting for their first use, and their records.
     pub dormant: dormant::Dormant,
-    /// Plugins whose start ran out of time, waiting for their one restart.
     pub(crate) restarts: runtime::lifecycle::Restarts,
-    /// Per-plugin model-picker row annotations (`Models:SetBadges`), keyed by plugin id and tagged
-    /// with the VM id that set them so reload/stop drops stale entries.
     pub(crate) model_badges: BTreeMap<String, (u64, ModelBadgeMap)>,
-    /// Per-plugin OpenCode Go usage windows for the model picker header (`Models:SetGoUsage`).
     pub(crate) go_usage: BTreeMap<String, (u64, session_view::pickers::GoUsage)>,
     pub overlay: Overlay,
     pub dialog: Option<OpenDialog>,
-    /// The titlebar item the pointer is over, whose pill opens to show its label.
     pub titlebar_hover: Option<&'static str>,
-    /// How many times each titlebar item's arrow has dropped in, which keys the arrow it shows.
     pub titlebar_drops: BTreeMap<&'static str, u32>,
-    /// The titlebar item holding keyboard focus, whose pill opens to show its label (`focus-within`).
     pub titlebar_focus: Option<String>,
-    /// The window lost the system's focus (`ctx.FocusChanged`); a new window has it.
     pub window_blurred: Cell<bool>,
     pub editors: editors::Editors,
-    /// The window's waker, for process output and finished work.
     pub waker: Option<rune::Waker>,
-    /// The appearance the last surface rendered in.
     pub dark: Cell<bool>,
-    /// The pointer's heading over a popover's flyout rows, and where their open list is.
     pub aim: flyout::Aim,
-    /// The debug bar's FOCUS: every control draws its keyboard focus ring.
     pub force_focus: bool,
-    /// A UI entry without a transaction asked for something: the next poll carries it out.
     pub asked: Cell<bool>,
-    /// Actions plugins queued for this window during a VM entry, carried out by `requests::carry_out`.
     pub(crate) pending_requests: RefCell<Vec<(Rc<str>, cx::Request)>>,
-    /// Per-window memo cache for reactive command flags (`cx::answer`).
     pub(crate) command_answers: RefCell<HashMap<String, cx::Answer>>,
-    /// Per-window memo cache for panel listing callbacks (`panels::answer`).
     pub(crate) panel_answers: RefCell<HashMap<String, panels::AnswerEntry>>,
-    /// Per-window memo cache for instance panel tab lists (`panels::listed`).
     pub(crate) panel_listed: RefCell<HashMap<(String, String, String), panels::Listed>>,
-    /// Per-window cache of each session's last step with token usage (`services::session`).
     pub(crate) last_usage: RefCell<HashMap<String, services::CachedUsage>>,
-    /// Display scale of the panel currently rendering (`ui.terminalSurface`, `ui.browserSurface`).
     pub(crate) panel_scale: PanelScale,
-    /// Logical width of the panel currently rendering (`PanelViewCtx.pane_size.0`); `0.0` outside a render.
     pub(crate) panel_width: Cell<f32>,
-    /// Last rendered width of `ui.panelSidebar`, so keyboard/button toggles outside a render know
-    /// whether the active panel sidebar is in single-pane mode.
     pub(crate) last_sidebar_panel_w: Cell<f32>,
-    /// In-flight MCP tool calls owned by this window's plugin VMs, with their deadlines.
     pub(crate) mcp_calls: RefCell<HashMap<u64, (opencode_kit::client_mcp::McpCall, rune::time::Instant)>>,
-    /// Next MCP tool call id for this window.
     pub(crate) next_mcp_call: Cell<u64>,
-    /// Server events plugins listen for, waiting for the next poll: `(server_id, ty, data)`.
     events: RefCell<Vec<(String, String, serde_json::Value)>>,
     watcher: Option<runtime::hot::Watcher>,
-    /// Surface renders that ran a script, and those a memo answered, for the metrics.
     pub renders: Cell<u64>,
     pub hits: Cell<u64>,
-    /// A plugin's `Layout:OpenProject` waiting for its server, and the last request's attempt.
     pub project: project_request::State,
     pub project_attempt: rune::machine::Attempt,
-    /// The poll clock of the last poll.
     clock: Cell<f64>,
-    /// The epoch the registries read off the app's state were last mirrored at.
     synced: Cell<u64>,
-    /// `--plugin-metrics`: each plugin's (VM calls, renders) and the surfaces' (hits, misses) at the mark.
     baseline: RefCell<Vec<(String, (u64, u64))>>,
     mark_hits: Cell<(u64, u64)>,
 }
 
 impl PluginHost {
-    /// Whether a plugin dialog is open.
     pub fn dialog_open(&self) -> bool {
         self.dialog.is_some()
     }
 
-    /// The short inline annotation any plugin attached to model `key` (`"{providerId}:{modelId}"`).
-    /// Prefers a critical badge when multiple plugins annotate the same model.
     pub fn model_badge(&self, key: &str) -> Option<(String, bool)> {
         let mut fallback: Option<(String, bool)> = None;
         for (_, badges) in self.model_badges.values() {
@@ -292,7 +219,6 @@ impl PluginHost {
         fallback
     }
 
-    /// Lowest remaining budget in US dollars reported by plugins for model `key` (`provider:model`).
     pub fn model_budget_left(&self, key: &str) -> Option<f64> {
         let mut lowest: Option<f64> = None;
         for (_, badges) in self.model_badges.values() {
@@ -303,7 +229,6 @@ impl PluginHost {
         lowest
     }
 
-    /// Replaces `plugin`'s inline model-picker badges (an empty map clears them).
     pub fn set_model_badges(&mut self, plugin: &str, vm: u64, badges: ModelBadgeMap) {
         if badges.is_empty() {
             self.model_badges.remove(plugin);
@@ -312,12 +237,10 @@ impl PluginHost {
         }
     }
 
-    /// Active OpenCode Go usage windows published for the model picker header (`Models:SetGoUsage`).
     pub fn go_usage(&self) -> Option<session_view::pickers::GoUsage> {
         self.go_usage.values().next().map(|(_, go)| *go)
     }
 
-    /// Replaces `plugin`'s OpenCode Go usage windows (`None` clears them).
     pub fn set_go_usage(&mut self, plugin: &str, vm: u64, go: Option<session_view::pickers::GoUsage>) {
         match go {
             Some(go) => { self.go_usage.insert(plugin.to_owned(), (vm, go)); }
@@ -325,7 +248,6 @@ impl PluginHost {
         }
     }
 
-    /// Drops `plugin`'s model badges and Go usage unless they were written by `keep_vm`.
     pub fn clear_model_badges(&mut self, plugin: &str, keep_vm: Option<u64>) {
         if self.model_badges.get(plugin).is_some_and(|(vm, _)| Some(*vm) != keep_vm) {
             self.model_badges.remove(plugin);
@@ -343,24 +265,18 @@ impl PluginHost {
         self.list.iter().position(|p| p.manifest.id == id)
     }
 
-    /// Whether `id` is a live, genuinely bundled built-in plugin (`Tier::Bundled`, never a user,
-    /// override, or dev plugin shadowing a built-in ID).
     pub fn is_builtin_plugin(&self, id: &str) -> bool {
         self.list.iter().any(|p| p.half.is_builtin(id) && p.running())
     }
 
-    /// Whether the user explicitly disabled plugin `id`.
     pub fn is_disabled(&self, id: &str) -> bool {
         self.disabled.contains(id)
     }
 
-    /// Whether plugin `id` is still queued in deferred post-first-frame boot (`boot.later`).
     pub fn is_deferred(&self, id: &str) -> bool {
         self.boot.later().iter().any(|f| f.manifest.id == id)
     }
 
-    /// Whether plugin `id` is running, dormant (ready to wake on first use), or a bundled
-    /// built-in queued for deferred boot and not disabled by the user.
     pub fn plugin_available(&self, id: &str) -> bool {
         if let Some(p) = self.list.iter().find(|p| p.manifest.id == id) {
             return p.life.listed();
@@ -373,13 +289,10 @@ impl PluginHost {
                 .any(|f| f.manifest.id == id && f.tier == Tier::Bundled && f.error.is_none())
     }
 
-    /// The running plugins.
     pub fn running(&self) -> impl Iterator<Item = (usize, &Plugin)> {
         self.list.iter().enumerate().filter(|(_, p)| p.running())
     }
 
-    /// The plugins whose contributions are listed: the running ones, and the dormant ones from their
-    /// records (`dormant`), whose functions are none until they start.
     pub fn listed(&self) -> impl Iterator<Item = (usize, &Plugin)> {
         self.list.iter().enumerate().filter(|(_, p)| p.life.listed())
     }
@@ -396,16 +309,10 @@ impl PluginHost {
     }
 }
 
-/// The composer picker `kind` is opening: wakes or adopts any built-in listening to
-/// `Composer.PickerChanged` and fires it synchronously in this same turn so plugin-provided
-/// picker annotations and refreshes run with zero frame delay.
 pub fn notify_picker_opening(app: &mut App, kind: crate::pickers::Kind, tx: &mut Tx) {
     notify_picker_inner(app, kind, false, tx);
 }
 
-/// Completes picker notification after deferred boot finishes when a picker opened before
-/// stage B storage was ready: fires only on plugins that just started, avoiding duplicate
-/// delivery to plugins already notified by [`notify_picker_opening`].
 pub(crate) fn notify_picker_after_boot(app: &mut App, kind: crate::pickers::Kind, tx: &mut Tx) {
     notify_picker_inner(app, kind, true, tx);
 }
@@ -444,7 +351,6 @@ fn notify_picker_inner(app: &mut App, kind: crate::pickers::Kind, only_new: bool
     }
 }
 
-/// Queues a server event for the plugins listening for its type, delivered on the next poll.
 pub fn server_event(app: &mut App, ty: &str, data: &serde_json::Value) {
     let dormant_hit = dormant::listens(app, ty);
     let has_prefix_listener = app.plugins.running().any(|(_, p)| {
@@ -476,20 +382,16 @@ pub fn server_event(app: &mut App, ty: &str, data: &serde_json::Value) {
     }
 }
 
-/// Every plugin field gives up the keyboard (the side region switched tabs).
 pub fn blur_fields(app: &mut App) {
     for edit in app.plugins.editors.get_mut().values_mut() {
         edit.focused = false;
     }
 }
 
-/// Whether a plugin's field has the keyboard.
 pub fn field_focused(app: &App) -> bool {
     editors::any_focused(app)
 }
 
-/// A key a plugin's field hands over (`UiFieldProps.keys`): its editor's `KeyPressed` fires with
-/// the key's name.
 pub fn key_pressed(app: &mut App, plugin: &str, index: usize, key: &str, tx: &mut Tx) {
     if let Some(i) = app.plugins.find(plugin) {
         fire_named(app, i, &format!("editor.{index}.KeyPressed"), Data::String(key.to_owned()));
@@ -497,7 +399,6 @@ pub fn key_pressed(app: &mut App, plugin: &str, index: usize, key: &str, tx: &mu
     requests::carry_out(app, tx);
 }
 
-/// Enter in a plugin's field: its editor's `Submitted` fires with the text.
 pub fn submitted(app: &mut App, plugin: &str, index: usize, tx: &mut Tx) {
     let text = editors::text_in(app, plugin, index);
     if let Some(i) = app.plugins.find(plugin) {
@@ -506,9 +407,6 @@ pub fn submitted(app: &mut App, plugin: &str, index: usize, tx: &mut Tx) {
     requests::carry_out(app, tx);
 }
 
-/// Text changed in a plugin's bare field: fires `editor.{index}.Changed` synchronously so
-/// address-bar inline completion and suggestion rows update in the same frame as the keystroke,
-/// then syncs the editor & address-selection watch stamps against the post-handler state.
 pub fn input_changed(app: &mut App, plugin: &str, index: usize, tx: &mut Tx) {
     let text = editors::text_in(app, plugin, index);
     if let Some(i) = app.plugins.find(plugin) {
@@ -520,7 +418,6 @@ pub fn input_changed(app: &mut App, plugin: &str, index: usize, tx: &mut Tx) {
     requests::carry_out(app, tx);
 }
 
-/// `--plugin-index`: each plugin, where it runs from, its state, and what it contributed.
 pub fn print_index(app: &App) {
     for p in &app.plugins.list {
         eprintln!(
@@ -566,9 +463,6 @@ pub fn print_index(app: &App) {
     }
 }
 
-/// `--plugin-metrics`: as the window goes, each plugin's VM entries, renders, memo hits, rows,
-/// time in the VM and heap, in all and since the first poll at or after `--plugin-metrics-from
-/// <seconds>` (the idle window a proof measures).
 impl Drop for PluginHost {
     fn drop(&mut self) {
         dormant::close(self);
@@ -601,7 +495,6 @@ impl Drop for PluginHost {
     }
 }
 
-/// Notes the counters at the mark `--plugin-metrics-from` names, once.
 pub(super) fn mark(host: &PluginHost, now: f64) {
     if !host.baseline.borrow().is_empty() || host.mark_hits.get() != (0, 0) {
         return;

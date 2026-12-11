@@ -1,12 +1,8 @@
-//! A server's event stream as its data sync sees it, and the endpoint its transport uses
-//! (`runtime/server/server-sync/machine.ts` and `endpoint-machine.ts`, ported transition for
-//! transition). Each live server runs one of each.
 
 use rune::machine::{Attempt, Effects};
 
 use super::probe::HttpBase;
 
-/// The event stream's status as the client reports it (`ClientConnectionStatus`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum StreamStatus {
     Connecting,
@@ -14,10 +10,6 @@ pub enum StreamStatus {
     Disconnected,
 }
 
-/// `ConnectionSyncState` (`server-sync/machine.ts:3-13`). A stream is live once the client
-/// reports it connected and its `server.connected` handshake has arrived, in either order.
-/// `stale`: an earlier stream already reported connected, so the bootstrap query may hold a fetch
-/// it started, and going live restarts it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Connection {
     #[default]
@@ -37,13 +29,10 @@ pub enum ConnectionEvent {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ConnectionEffect {
-    /// Drop the server's cached queries.
     Invalidate,
-    /// Fetch the bootstrap data; `restart` cancels one a stale stream started.
     Sync { restart: bool },
 }
 
-/// `transitionConnectionSync` (`server-sync/machine.ts:31-70`).
 pub fn step_connection(state: &mut Connection, event: ConnectionEvent) -> Effects<ConnectionEffect> {
     use Connection as S;
     if *state == S::Disposed {
@@ -94,9 +83,6 @@ pub fn step_connection(state: &mut Connection, event: ConnectionEvent) -> Effect
     }
 }
 
-/// `EndpointSyncState` (`endpoint-machine.ts:3-10`): the endpoint a server's transport uses. The
-/// stream's reconnect resolves one and a plugin can report another at any time; a resolution the
-/// plugin overtook while it ran never replaces the newer endpoint.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Endpoint {
     Idle { http: HttpBase, attempt: Attempt },
@@ -120,12 +106,10 @@ pub enum EndpointEffect {
 }
 
 impl Endpoint {
-    /// `createEndpointSyncState` (`endpoint-machine.ts:28-30`).
     pub fn new(http: HttpBase) -> Endpoint {
         Endpoint::Idle { http, attempt: Attempt(0) }
     }
 
-    /// The resolution to stamp a `resolve` with, while one runs.
     pub fn resolving(&self) -> Option<Attempt> {
         match self {
             Endpoint::Resolving { attempt, .. } => Some(*attempt),
@@ -134,7 +118,6 @@ impl Endpoint {
     }
 }
 
-/// `transitionEndpointSync` (`endpoint-machine.ts:32-58`).
 pub fn step_endpoint(state: &mut Endpoint, event: EndpointEvent) -> Effects<EndpointEffect> {
     let (http, attempt) = match &*state {
         Endpoint::Disposed => return Effects::none(),
@@ -149,7 +132,6 @@ pub fn step_endpoint(state: &mut Endpoint, event: EndpointEvent) -> Effects<Endp
             *state = Endpoint::Resolving { http, attempt: Attempt(attempt.0 + 1) };
             Effects::none()
         }
-        // A resolution still running is now stale: its result arrives in `Idle` and is ignored.
         EndpointEvent::Reported(next) => {
             if next == http {
                 return Effects::none();

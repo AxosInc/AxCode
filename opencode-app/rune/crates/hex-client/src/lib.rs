@@ -1,15 +1,3 @@
-//! Hex's desktop capture API (the one its SDK's `connect()` uses): an app borrows Hex's
-//! microphone (the one the user chose in Hex) and model for one recording and gets the whole
-//! transcript back from `finish`, with the words so far on the way where Hex offers them
-//! (`partials`). Unlike `hex dictation start`, nothing ends it but the app (Smart Turn never
-//! stops it on a pause), and nothing is pasted. `transcribe` turns a WAV the app recorded itself
-//! into words. Hex writes where it listens to `local-api.json`, and removes the file when it quits.
-//!
-//! `stream` is the other way round: the app records and pushes the audio, and Hex sends
-//! partials, segments, and the final (`stream.rs`). An older Windows Hex offers only that.
-//!
-//! `dictate` (`session/`) runs a whole dictation on whichever of the two the running Hex offers,
-//! and `install.rs` finds, starts, and offers to download Hex.
 
 #[cfg(target_arch = "wasm32")]
 extern crate ureq_web as ureq;
@@ -31,9 +19,6 @@ pub use installed::installed;
 pub use session::*;
 pub use stream::*;
 
-/// Why a capture Hex has already ended can't be finished, from the code Hex answers a
-/// heartbeat or finish with: a mic event cleared it, the app's cancel or a lapsed lease ended it,
-/// its recording was gone, or the mic never gave any audio. None for a code worth trying again.
 pub fn ended(code: &str) -> Option<&'static str> {
     match code {
         "dictation-not-active" | "dictation-not-found" => Some(STOPPED),
@@ -49,7 +34,6 @@ const CANCELLED: &str = "Hex cancelled the recording";
 const LOST: &str = "Hex lost the recording";
 const NO_MIC: &str = "The microphone gave no audio";
 
-/// `finish` failed because Hex had already ended the capture, so asking again won't help.
 pub fn is_ended(why: &str) -> bool {
     [STOPPED, CANCELLED, LOST, NO_MIC].contains(&why)
 }
@@ -58,9 +42,7 @@ pub fn is_ended(why: &str) -> bool {
 pub struct Hex {
     base: String,
     token: String,
-    /// The name Hex shows for who is recording.
     source: String,
-    /// What `start` says when this Hex can't record (`OUTDATED` unless the app words it).
     outdated: String,
 }
 
@@ -70,12 +52,9 @@ pub struct Capture {
     owner: String,
 }
 
-/// What the running Hex's local API offers (`/capabilities`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Capabilities {
-    /// Hex records a capture itself (`/dictations`). Windows Hex before it did says no.
     pub capture: bool,
-    /// A capture started with partials sends the words so far (`/dictations/{id}/partials`).
     pub partials: bool,
 }
 
@@ -83,8 +62,6 @@ pub const NOT_RUNNING: &str = "Hex isn't running";
 pub const BUSY: &str = "Hex is already recording";
 pub const OUTDATED: &str = "This Hex can't record and needs an update";
 
-/// Hex's endpoint file: `SEER_HEX` names one (tests, or a Hex elsewhere), else Hex's own in
-/// `HEX_APPLICATION_SUPPORT_DIR` or `support` (the app passes Hex's Application Support folder).
 pub fn discovery(support: &Path) -> PathBuf {
     if let Some(p) = std::env::var_os("SEER_HEX") {
         return p.into();
@@ -94,7 +71,6 @@ pub fn discovery(support: &Path) -> PathBuf {
 }
 
 impl Hex {
-    /// Hex at its usual endpoint file under `support`, recording for `source`.
     pub fn connect(support: &Path, source: &str) -> Result<Hex, String> {
         Self::connect_at(&discovery(support), source)
     }
@@ -106,13 +82,11 @@ impl Hex {
         Ok(Hex { base: format!("http://127.0.0.1:{port}"), token: token.to_owned(), source: source.to_owned(), outdated: OUTDATED.to_owned() })
     }
 
-    /// The app's own words for a Hex that can't record.
     pub fn outdated_says(mut self, words: &str) -> Hex {
         self.outdated = words.to_owned();
         self
     }
 
-    /// One request; a reply Hex refused comes back as its code.
     fn call(&self, path: &str, owner: Option<&str>, body: Option<Value>, wait: Duration) -> Result<Value, String> {
         let agent: ureq::Agent = net_trust::agent_config_for(&self.base).timeout_global(Some(wait)).http_status_as_error(false).build().into();
         let mut req = agent.post(format!("{}{path}", self.base)).header("Authorization", &format!("Bearer {}", self.token)).header("Content-Type", "application/json");
@@ -128,7 +102,6 @@ impl Hex {
         Ok(v)
     }
 
-    /// What this Hex offers; None when it doesn't answer (it quit, or it's too old to say).
     pub fn capabilities(&self) -> Option<Capabilities> {
         let agent: ureq::Agent = net_trust::agent_config_for(&self.base).timeout_global(Some(Duration::from_secs(5))).http_status_as_error(false).build().into();
         let mut resp = agent.get(format!("{}/capabilities", self.base)).header("Authorization", &format!("Bearer {}", self.token)).call().ok()?;
@@ -139,15 +112,11 @@ impl Hex {
         Some(Capabilities { capture: v["serviceCapture"] == true, partials: v["dictationPartials"] == true })
     }
 
-    /// Starts a capture on Hex's microphone, asking for the words so far (`partials`), which a
-    /// Hex without them ignores. `records`: this Hex said it records captures, so one it can't
-    /// start yet has its listener off or still loading its model, rather than being too old.
     pub fn start(&self, records: bool) -> Result<Capture, String> {
         let body = json!({ "source": self.source, "partials": true });
         let v = self.call("/dictations", None, Some(body), Duration::from_secs(10)).map_err(|code| match code.as_str() {
             "dictation-busy" => BUSY.to_owned(),
             "service-capture-unavailable" | "service-capture-busy" if records => NO_ENGINE.to_owned(),
-            // An older Hex has the API but no capture behind it, or no `/dictations` at all.
             "service-capture-unavailable" | "not_found" => self.outdated.clone(),
             _ if code.contains("running") => code,
             _ => format!("Hex couldn't start: {code}"),
@@ -158,13 +127,10 @@ impl Hex {
         }
     }
 
-    /// Keeps the capture alive (Hex drops one that misses 10 s of heartbeats). Fails once Hex
-    /// has ended it: Escape, or Hex quitting.
     pub fn heartbeat(&self, c: &Capture) -> Result<(), String> {
         self.call(&format!("/dictations/{}/heartbeat", c.id), Some(&c.owner), None, Duration::from_secs(5)).map(|_| ())
     }
 
-    /// Transcribes a kept recording with the first model Hex has ready.
     pub fn transcribe(&self, wav: &Path) -> Result<String, String> {
         let bytes = whole(std::fs::read(wav).map_err(|_| "the recording is gone".to_owned())?);
         let agent: ureq::Agent = net_trust::agent_config_for(&self.base).timeout_global(Some(Duration::from_secs(10))).http_status_as_error(false).build().into();
@@ -187,7 +153,6 @@ impl Hex {
         Ok(v["transcript"].as_str().unwrap_or("").to_owned())
     }
 
-    /// Stops the microphone and waits for the full transcript.
     pub fn finish(&self, c: &Capture) -> Result<String, String> {
         let v = self.call(&format!("/dictations/{}/finish", c.id), Some(&c.owner), None, Duration::from_secs(130)).map_err(|code| ended(&code).map_or_else(|| format!("Hex couldn't finish: {code}"), str::to_owned))?;
         Ok(v["transcript"].as_str().unwrap_or("").to_owned())
@@ -197,9 +162,6 @@ impl Hex {
         self.call(&format!("/dictations/{}/cancel", c.id), Some(&c.owner), None, Duration::from_secs(5)).ok();
     }
 
-    /// The words so far of a capture started with partials, as (`stable`, which won't change,
-    /// `tentative`, which may), until the capture ends. Hex sends them while its model streams
-    /// (on a GPU); `finish` has the transcript either way. Read them on their own thread.
     pub fn partials(&self, c: &Capture) -> Result<impl Iterator<Item = (String, String)> + Send + 'static, String> {
         let agent: ureq::Agent = net_trust::agent_config_for(&self.base).timeout_connect(Some(Duration::from_secs(5))).http_status_as_error(false).build().into();
         let resp = agent
@@ -220,8 +182,6 @@ impl Hex {
 
 }
 
-/// A kept WAV with its sizes set from its length: one the app stopped writing mid-stream still
-/// says it holds no samples.
 pub fn whole(mut wav: Vec<u8>) -> Vec<u8> {
     if wav.len() >= 44 && &wav[..4] == b"RIFF" && &wav[36..40] == b"data" {
         let data = (wav.len() - 44) as u32 / 2 * 2;
@@ -232,7 +192,6 @@ pub fn whole(mut wav: Vec<u8>) -> Vec<u8> {
     wav
 }
 
-/// A 16-bit mono WAV header for `samples` samples at `rate`.
 pub fn wav_header(rate: u32, samples: u32) -> [u8; 44] {
     let data = samples * 2;
     let mut h = [0u8; 44];

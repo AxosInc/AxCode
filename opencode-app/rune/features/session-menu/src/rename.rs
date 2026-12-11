@@ -1,9 +1,3 @@
-//! A session's title edited in place, as Desktop's tab rename machine runs it
-//! (`shell/titlebar/tab-rename-machine.ts`): `Arming` makes the title editable while focus
-//! settles (the closing menu or the double-click still move it, so a blur then doesn't end the
-//! edit), `Editing` ends on Enter, Escape or a blur. A changed title saves; while saves overlap
-//! only the latest decides, and one that fails or takes longer than 15 s puts back the title the
-//! server last accepted (`confirmed`) and says so.
 
 use opencode_kit::client::Write;
 use opencode_kit::servers::ServerKey;
@@ -13,19 +7,13 @@ use rune::{TextEdit, Tx};
 use crate::host::{Offered, SessionMenuHost, on_server};
 use crate::{Spot, Target};
 
-/// `TAB_RENAME_SAVE_TIMEOUT_MS`.
 pub const SAVE_TIMEOUT: f64 = 15.0;
 
-/// What a failed save has to say, which decides who shows its one toast.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Why {
-    /// Nothing: no answer in time, or a failure that came without words.
     Unsaid,
-    /// The write never left this machine.
     NotSent,
-    /// The build may not send: ours only, so it says so in our words.
     ReadOnly,
-    /// The server refused, in its words: `session_write_replied` shows them.
     Refused,
 }
 
@@ -33,12 +21,10 @@ pub(crate) enum Why {
 pub enum Edit {
     #[default]
     Idle,
-    /// The field shows; it hasn't had focus yet.
     Arming { target: Target, initial: String },
     Editing { target: Target, initial: String },
 }
 
-/// The title's save (`TabRenameSave`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Save {
     #[default]
@@ -47,30 +33,20 @@ pub enum Save {
 }
 
 pub enum Event<'a> {
-    /// `edit.start`: `title` is the title now.
     Start { target: Target, title: String },
-    /// The field has focus (`edit.armed`).
     Armed,
-    /// The field lost focus after it had it.
     Blurred { draft: &'a str, now: f64 },
-    /// Enter (`edit.submit`).
     Submit { draft: &'a str, now: f64 },
-    /// Escape (`edit.cancel`).
     Cancel,
-    /// `server` answered a save of `session` to `title`.
     Replied { session: &'a str, server: &'a ServerKey, title: &'a str, ok: bool, current: Option<&'a str> },
     Tick { now: f64, current: Option<&'a str> },
 }
 
 #[derive(Debug, PartialEq)]
 pub enum Effect {
-    /// The field opens on `title`, all of it selected, and takes focus.
     Arm(String),
-    /// The field goes.
     Disarm,
-    /// Show `title` for `session` on `server` now (`session.remember`).
     Remember { session: String, server: ServerKey, title: String },
-    /// Send the save to `server` (`save.start`).
     Save { session: String, server: ServerKey, title: String },
     WakeAt(f64),
     Failed,
@@ -78,7 +54,6 @@ pub enum Effect {
 
 pub fn step(seq: &mut Seq, edit: &mut Edit, save: &mut Save, event: Event<'_>) -> Effects<Effect> {
     match event {
-        // A rename already open keeps its title, its draft and its blur handling.
         Event::Start { target, title } => {
             if *edit != Edit::Idle {
                 return Effects::none();
@@ -126,7 +101,6 @@ fn close(edit: &mut Edit) -> Effects<Effect> {
     Effects::one(Effect::Disarm)
 }
 
-/// Ends the edit, saving a changed title that isn't empty.
 fn commit(seq: &mut Seq, edit: &mut Edit, save: &mut Save, draft: &str, now: f64) -> Effects<Effect> {
     let (Edit::Arming { target, initial } | Edit::Editing { target, initial }) = std::mem::take(edit) else {
         return Effects::none();
@@ -135,7 +109,6 @@ fn commit(seq: &mut Seq, edit: &mut Edit, save: &mut Save, draft: &str, now: f64
     if next.is_empty() || next == initial {
         return Effects::one(Effect::Disarm);
     }
-    // An overlapping save keeps the last title the server accepted, never the previous optimistic one.
     let confirmed = match save {
         Save::Saving { session, server, confirmed, .. } if *session == target.id && *server == target.server => confirmed.clone(),
         _ => initial,
@@ -150,8 +123,6 @@ fn commit(seq: &mut Seq, edit: &mut Edit, save: &mut Save, draft: &str, now: f64
     ])
 }
 
-/// A failed or timed-out latest save puts back the accepted title, unless the server pushed
-/// another meanwhile.
 fn failed(save: &Save, ok: bool, current: Option<&str>) -> Effects<Effect> {
     let Save::Saving { session, server, optimistic, confirmed, .. } = save else {
         return Effects::none();
@@ -170,7 +141,6 @@ fn failed(save: &Save, ok: bool, current: Option<&str>) -> Effects<Effect> {
     }
 }
 
-/// Starts editing `t`'s title in place, all of it selected; one open elsewhere ends first.
 pub fn begin_rename(host: &mut dyn SessionMenuHost, t: &Target) {
     if host.menus().generating(&t.server, &t.id) {
         return;
@@ -182,7 +152,6 @@ pub fn begin_rename(host: &mut dyn SessionMenuHost, t: &Target) {
     dispatch(host, Event::Start { target: t.clone(), title }, Why::Unsaid);
 }
 
-/// Ends the edit: with `save`, a changed, non-empty title is sent. Nothing when none is open.
 pub fn finish_rename(host: &mut dyn SessionMenuHost, save: bool) {
     if host.menus().renaming().is_none() {
         return;
@@ -193,8 +162,6 @@ pub fn finish_rename(host: &mut dyn SessionMenuHost, save: bool) {
     dispatch(host, event, Why::Unsaid);
 }
 
-/// Runs `event` through the rename machine and carries out what it asks. `why` is what a
-/// failure in `event` has to say.
 pub(crate) fn dispatch(host: &mut dyn SessionMenuHost, event: Event<'_>, why: Why) {
     let waiting = match &host.menus().save {
         Save::Saving { session, optimistic, .. } => Some((session.clone(), optimistic.clone())),
@@ -208,7 +175,6 @@ pub(crate) fn dispatch(host: &mut dyn SessionMenuHost, event: Event<'_>, why: Wh
         match effect {
             Effect::Arm(title) => {
                 let mut edit = TextEdit::new(title);
-                // The caret sits at the start, so a long title shows from its first word.
                 edit.anchor = edit.text.len();
                 edit.focus = 0;
                 edit.focused = true;
@@ -230,9 +196,6 @@ pub(crate) fn dispatch(host: &mut dyn SessionMenuHost, event: Event<'_>, why: Wh
                 });
             }
             Effect::Save { session, server, title } => {
-                // A story's write goes nowhere and a build that can't write sends none: each
-                // answers at once.
-                // The write says nothing itself when it can't go: this machine's one toast does.
                 let (offered, current) = on_server(host, &server, |h| {
                     let offered = h.write_server_quiet(Write::Rename { session: session.clone(), title: title.clone() });
                     (offered, h.session(&session).map(|i| i.title.clone()))
@@ -252,20 +215,13 @@ pub(crate) fn dispatch(host: &mut dyn SessionMenuHost, event: Event<'_>, why: Wh
                     );
                 }
             }
-            // `poll_rename` keeps the save's deadline.
             Effect::WakeAt(_) => {}
-            // One toast for a failed save, Desktop's (`tab-rename-machine.ts:274-283`,
-            // `tab-nav.tsx:354-357`: `common.requestFailed`, the error's words under it).
             Effect::Failed => match why {
-                // No answer in time: no words under it (`tab-rename-machine.ts:282`).
                 Why::Unsaid => {
                     host.menus_mut().gave_up = waiting.clone();
                     host.toast_fail(opencode_i18n::t!("common.requestFailed"), "");
                 }
-                // Not sent: Desktop takes the description from `error.message`
-                // (`tab-nav.tsx:354-357`); ours has a real cause, no connection to a server.
                 Why::NotSent => host.toast_fail(opencode_i18n::t!("common.requestFailed"), opencode_i18n::t!("rune.send.disconnected")),
-                // A read-only build is ours alone: it says what any write says there.
                 Why::ReadOnly => host.toast_fail(opencode_i18n::t!("rune.send.nothingSent"), opencode_i18n::t!("rune.jobs.readOnly")),
                 Why::Refused => {}
             },
@@ -273,9 +229,6 @@ pub(crate) fn dispatch(host: &mut dyn SessionMenuHost, event: Event<'_>, why: Wh
     }
 }
 
-/// Desktop's rename from a dialog or a palette command: the trimmed title, unless it's empty
-/// or the same, goes to `session.update`. The list and the tab show it at once; the server's
-/// event confirms it.
 pub fn rename_session(host: &mut dyn SessionMenuHost, id: &str, title: &str) -> bool {
     let title = title.trim();
     let Some(current) = host.session(id).map(|s| s.title.as_str()) else {
@@ -296,9 +249,6 @@ pub fn rename_session(host: &mut dyn SessionMenuHost, id: &str, title: &str) -> 
     true
 }
 
-/// The field's focus and the save's deadline: focus arms the edit, and losing it afterwards
-/// is a click away (Home's row cancels, the tab and the header save, as Desktop's blur
-/// handlers do).
 pub fn poll_rename(host: &mut dyn SessionMenuHost, now: f64, tx: &mut Tx) -> bool {
     let gen_changed = crate::generate_title::poll(host, now, tx);
     let before = host.menus().renaming();
@@ -313,7 +263,6 @@ pub fn poll_rename(host: &mut dyn SessionMenuHost, now: f64, tx: &mut Tx) -> boo
     }
     if let Save::Saving { session, server, due, .. } = &host.menus().save {
         let (session, server, due) = (session.clone(), server.clone(), *due);
-        // Only the deadline needs the title: another server is checked out just for it.
         if now + 1e-9 >= due {
             let title = on_server(host, &server, |h| h.session(&session).map(|i| i.title.clone())).flatten();
             dispatch(host, Event::Tick { now, current: title.as_deref() }, Why::Unsaid);

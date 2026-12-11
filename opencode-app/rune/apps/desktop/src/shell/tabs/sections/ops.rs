@@ -1,6 +1,3 @@
-//! What a person does to sections and the selected tabs: gather them, move them (tabs anywhere in
-//! the list, sections anywhere among its tabs), fold, rename, remove a section (Undo puts it
-//! back), and close, archive or delete several tabs at once.
 
 use std::time::Duration;
 
@@ -19,7 +16,6 @@ pub fn clear_selection(s: &mut App) {
     }
 }
 
-/// `uids` in the order the sidebar lists them.
 fn in_list_order(s: &App, uids: &[String]) -> Vec<String> {
     listed_uids(s).into_iter().filter(|u| uids.contains(u)).collect()
 }
@@ -45,14 +41,11 @@ pub fn naming_step(s: &mut App, event: naming::Event<'_>, tx: &mut Tx) {
     }
 }
 
-/// The name the titles of `uids` plainly share, if any.
 fn shared_name(s: &App, uids: &[String]) -> Option<String> {
     let titles: Vec<String> = uids.iter().filter_map(|u| s.tab(u)).map(|t| crate::view::tab_strip::face(s, t).title.clone()).collect();
     naming::suggest(&titles.iter().map(String::as_str).collect::<Vec<_>>())
 }
 
-/// A new section of `uids` in place where the first of them stands, its name field open on the
-/// name their titles share, or empty (an empty ⏎ keeps "New section").
 pub fn create(s: &mut App, uids: &[String], tx: &mut Tx) {
     let uids = in_list_order(s, uids);
     if uids.is_empty() {
@@ -68,27 +61,22 @@ pub fn create(s: &mut App, uids: &[String], tx: &mut Tx) {
     naming_step(s, naming::Event::Start { section: &id, text, before: &name, created: true }, tx);
 }
 
-/// Rename section `id` in place.
 pub fn start_rename(s: &mut App, id: &str, tx: &mut Tx) {
     let Some(sec) = state(s).doc.get(id).cloned() else { return };
     naming_step(s, naming::Event::Start { section: id, text: &sec.name, before: &sec.name, created: false }, tx);
 }
 
-/// `uids` to the end of section `id`.
 pub fn move_to(s: &mut App, uids: &[String], id: &str) {
     let uids = in_list_order(s, uids);
     rearrange(s, |items| model::land(items, &uids, &Drop::Into { id: id.to_owned(), prepend: false }));
     clear_selection(s);
 }
 
-/// `uids` out of their sections, each just below the one it left.
 pub fn ungroup(s: &mut App, uids: &[String]) {
     rearrange(s, |items| model::ungroup(items, uids));
     clear_selection(s);
 }
 
-/// The list's top level changed by `f`, then saved: the sections, and the tabs in its order
-/// (keeping any pinned tabs ahead of `shown` in their relative order).
 fn rearrange(s: &mut App, f: impl FnOnce(&mut Vec<Item>)) {
     let mut items = shown_items(s);
     f(&mut items);
@@ -111,8 +99,6 @@ pub fn toggle(s: &mut App, id: &str, tx: &mut Tx) {
     }
 }
 
-/// Section `id` goes, its tabs left where they are, none closed: only its header fades. The
-/// toast's Undo puts it back.
 pub fn remove_section(s: &mut App, id: &str, tx: &mut Tx) {
     let before = state(s).doc.clone();
     if before.get(id).is_none() {
@@ -124,14 +110,12 @@ pub fn remove_section(s: &mut App, id: &str, tx: &mut Tx) {
     crate::undo::offer(s, t!("rune.sections.removed"), crate::undo::Undoable::Sections(Box::new(before)));
 }
 
-/// A press on section `id`'s header (its click): it folds, unless it ended a drag.
 pub fn header_press(s: &mut App, id: &str, tx: &mut Tx) {
     if drag::step(&mut state_mut(s).drag, drag::Event::Press(Some(id.to_owned()))) == drag::Effect::Click {
         toggle(s, id, tx);
     }
 }
 
-/// A drag on section `id`'s header: past 4 points it carries the section to another place.
 pub fn header_drag(s: &mut App, id: &str, d: &mut Drag, tx: &mut Tx) {
     if tx.button() != PointerButton::Primary {
         return;
@@ -174,7 +158,6 @@ pub fn header_drag(s: &mut App, id: &str, d: &mut Drag, tx: &mut Tx) {
     }
 }
 
-/// Whether a header's press is on its end slot (Remove, under the pointer).
 fn in_end_slot(d: &Drag) -> bool {
     let from_end = if opencode_i18n::direction() == opencode_i18n::Direction::Rtl { d.start_x } else { d.w - d.start_x };
     from_end <= 4.0 + 20.0
@@ -192,8 +175,6 @@ fn scroll_offset(s: &App) -> f32 {
     s.kernel.slots.untracked(&LIVE).scroll_pos.get().offset[1]
 }
 
-/// Scrolls `sidebar-sections-scroll` smoothly when a dragged tab or section approaches the top or
-/// bottom edge of the viewport, scheduling 60 Hz drag repeats while held there.
 fn auto_scroll(s: &App, d: &Drag, tx: &mut Tx) {
     const ACCEL: f32 = 9.0;
     const TOLERANCE: f32 = 24.0;
@@ -230,12 +211,10 @@ fn auto_scroll(s: &App, d: &Drag, tx: &mut Tx) {
     }
 }
 
-/// Section `id` moved to index `to` among the list's top-level entries (`0..items.len()`).
 pub fn reorder_section(s: &mut App, id: &str, to: usize) {
     rearrange(s, |items| model::place_section(items, id, to));
 }
 
-/// Undo on a removed section's toast: the sections as they were, less tabs closed since.
 pub fn put_back(s: &mut App, mut doc: Doc) {
     let open: Vec<String> = s.tabs.iter().map(Tab::uid).collect();
     doc.retain_open(&open);
@@ -250,7 +229,6 @@ pub fn close_tabs(s: &mut App, uids: &[String], tx: &mut Tx) {
     }
 }
 
-/// The sessions behind `uids` (drafts have none): server and id.
 fn sessions_of(s: &App, uids: &[String]) -> Vec<(ServerKey, String)> {
     uids.iter().filter_map(|u| s.tab(u)).filter(|t| !t.is_draft()).map(|t| (t.server.clone(), t.id.clone())).collect()
 }
@@ -259,7 +237,6 @@ pub fn session_count(s: &App, uids: &[String]) -> usize {
     sessions_of(s, uids).len()
 }
 
-/// Archive each session (each tab closes; the last archive's toast offers its session back).
 pub fn archive(s: &mut App, uids: &[String], tx: &mut Tx) {
     clear_selection(s);
     for (server, id) in sessions_of(s, uids) {
@@ -267,8 +244,6 @@ pub fn archive(s: &mut App, uids: &[String], tx: &mut Tx) {
     }
 }
 
-/// Delete each session, once confirmed: they and their subagents leave the list at once and one
-/// toast offers them all back; the deletes go only when it does (`session_menu::delete`).
 pub fn delete(s: &mut App, uids: &[String]) {
     clear_selection(s);
     let mut gone = Vec::new();
@@ -296,16 +271,12 @@ pub fn delete(s: &mut App, uids: &[String]) {
     crate::undo::offer(s, &t!("rune.undo.sessionsDeleted", count = n), crate::undo::Undoable::DeletedMany(gone));
 }
 
-/// Opens `uid` when it isn't already the active visible page (including leaving Settings when
-/// clicking the previously active tab).
 fn open_tab(s: &mut App, uid: &str, tx: &mut Tx) {
     if s.settings_open() || s.current_tab().as_deref() != Some(uid) {
         s.select_tab(uid, tx);
     }
 }
 
-/// A press on tab `uid` (its click): ⌘ toggles it in the selection, ⇧ takes the run to it, a
-/// plain click opens it and drops the selection.
 pub fn press(s: &mut App, uid: &str, tx: &mut Tx) {
     if drag::step(&mut state_mut(s).drag, drag::Event::Press(Some(uid.to_owned()))) != drag::Effect::Click {
         return;
@@ -327,7 +298,6 @@ pub fn press(s: &mut App, uid: &str, tx: &mut Tx) {
     open_tab(s, uid, tx);
 }
 
-/// A drag on tab `uid` (at `index` in the window's tabs).
 pub fn tab_drag(s: &mut App, uid: &str, index: usize, d: &mut Drag, tx: &mut Tx) {
     if tx.button() != PointerButton::Primary {
         return;
@@ -337,11 +307,9 @@ pub fn tab_drag(s: &mut App, uid: &str, index: usize, d: &mut Drag, tx: &mut Tx)
     let live = s.kernel.slots.untracked(&LIVE);
     if d.phase == Phase::Down {
         if live.cmd.get() || live.shift.get() {
-            // A ⌘- or ⇧-click picks on release; ignore drag moves and tear-out until up.
             drag::step(&mut state_mut(s).drag, drag::Event::Ignore);
             return;
         }
-        // A fresh plain press must never stay trapped in a stale `Ignoring` or tear-out state.
         crate::tabs::groups::cancel_tab_tear(s);
         if matches!(state(s).drag, drag::DragState::Ignoring) {
             state_mut(s).drag = drag::DragState::Idle;
@@ -360,8 +328,6 @@ pub fn tab_drag(s: &mut App, uid: &str, index: usize, d: &mut Drag, tx: &mut Tx)
         );
         return;
     }
-    // Single-tab horizontal tear-out to a new window: park in-sidebar preview while torn out, and
-    // resume seamlessly if dragged back over the sidebar before release.
     if !state(s).drag.multi_dragging() && crate::tabs::groups::handle_tab_tear(s, uid, index, d, tx) {
         if d.phase == Phase::Up {
             state_mut(s).drag = if !d.cancelled() && on_element(s, d) {
@@ -374,9 +340,6 @@ pub fn tab_drag(s: &mut App, uid: &str, index: usize, d: &mut Drag, tx: &mut Tx)
         }
         return;
     }
-    // If horizontal pointer jitter (> 4 pt) suppressed Rune's `on_press` while the press stayed
-    // `Pending` (never crossed vertical drag slop or horizontal tear-out), releasing over the tab
-    // still opens it (important for selected tabs and touch taps whose selection defers to release).
     let pending_horizontal_tap = d.phase == Phase::Up
         && !d.cancelled()
         && matches!(&state(s).drag, drag::DragState::Pending { lead, .. } if lead == uid)
@@ -432,7 +395,6 @@ pub fn tab_drag(s: &mut App, uid: &str, index: usize, d: &mut Drag, tx: &mut Tx)
     }
 }
 
-/// `uids` land at `drop`: in a section, or anywhere in the list out of one.
 pub fn land(s: &mut App, uids: &[String], drop: &Drop) {
     rearrange(s, |items| model::land(items, uids, drop));
     if let Some(shown) = visible_uids(s) {

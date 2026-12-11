@@ -1,8 +1,3 @@
-//! Causal Adaptive Drip for streaming assistant replies.
-//!
-//! Smooths 32 ms or 100 ms server delta batches into steady per-frame byte flow, strictly causal
-//! (`cursor <= arrived`), Markdown-safe (never flashes unclosed `*`, `` ` ``, `[label](url`, or
-//! dangling block markers), strictly monotonic, and draining over 80 ms when a turn ends.
 
 use std::collections::{HashMap, HashSet};
 
@@ -10,7 +5,6 @@ use rune::Tx;
 
 use crate::TimelineHost;
 
-/// Per-session part key: `(session_id, message_id, part_index)`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct PartKey {
     session: String,
@@ -18,27 +12,20 @@ struct PartKey {
     part: usize,
 }
 
-/// How much of each live streaming text part shows while Adaptive Drip paces batches.
 #[derive(Clone, Default, PartialEq)]
 pub struct Hold {
     drip: HashMap<PartKey, Drip>,
-    /// Keys that already completed a drip so switching tabs back to a live session never replays
-    /// an already-settled short preamble from 0.
     seen: HashSet<PartKey>,
 }
 
-/// Explicit lifecycle phase for one dripping text part.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum DripPhase {
     #[default]
     Streaming,
-    /// Turn ended with buffered bytes still unreleased; drains linearly over [`DRAIN`].
     Draining { started_at: f64, from: usize },
-    /// Fully caught up after the turn ended.
     Done,
 }
 
-/// Continuous leaky-bucket Adaptive Drip state for one streaming text part.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Drip {
     phase: DripPhase,
@@ -51,10 +38,8 @@ struct Drip {
     shown: usize,
 }
 
-/// How long a reply's remaining buffer drains once its turn ends: 80 ms, linearly.
 const DRAIN: f64 = 0.08;
 
-/// Target drip cadence: 120 Hz on ProMotion displays, 60 Hz otherwise.
 fn drip_step(hz: Option<f64>) -> f64 {
     let hz = hz.filter(|h| h.is_finite() && *h >= 30.0).unwrap_or(60.0).clamp(60.0, 120.0);
     1.0 / hz
@@ -75,7 +60,6 @@ impl Drip {
         }
     }
 
-    /// Advances the drip state against `text` at `now`, returning `(changed, next_wake)`.
     fn step(&mut self, text: &str, live: bool, instant: bool, now: f64, step_dt: f64) -> (bool, Option<f64>) {
         let len = text.len();
         if instant || len < self.last_len {
@@ -150,7 +134,6 @@ impl Drip {
 }
 
 impl Hold {
-    /// Bytes of part `part` of `message` in `session` revealed so far while Adaptive Drip runs.
     pub fn paced(&self, session: &str, message: &str, part: usize) -> Option<usize> {
         if self.drip.is_empty() {
             return None;
@@ -161,8 +144,6 @@ impl Hold {
             .map(|(_, d)| d.shown)
     }
 
-    /// True while Adaptive Drip is still releasing buffered bytes for `message` in `session`, so
-    /// the turn's `Working` status waits until the final word lands before handing off to `Copy`.
     pub fn is_draining(&self, session: &str, message: &str) -> bool {
         if self.drip.is_empty() {
             return false;
@@ -173,7 +154,6 @@ impl Hold {
     }
 }
 
-/// Advances Adaptive Drip for the active session's live turn with zero string clones.
 pub fn poll<S: TimelineHost>(s: &mut S, now: f64, tx: &mut Tx) -> bool {
     if !crate::experiments::drip(s.knobs()) {
         if s.line_hold().drip.is_empty() {
@@ -238,10 +218,6 @@ pub fn poll<S: TimelineHost>(s: &mut S, now: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-/// Snaps `n` back to a clean word boundary and strips any dangling bare block marker (`1. `,
-/// `- `, `### `, ``` ``` ```, `| ---`) or incomplete table row so a new block never mounts
-/// half-empty. Inline delimiter closing (`**`, `` ` ``, `[label](url`) is handled by
-/// `rune-kit::markdown::stream`.
 fn snap_stream_slice(text: &str, mut n: usize) -> usize {
     if n >= text.len() {
         return text.len();
@@ -264,8 +240,6 @@ fn snap_stream_slice(text: &str, mut n: usize) -> usize {
     if w > 0 && text.is_char_boundary(w) && (n - w) < 16 {
         n = w;
     }
-    // Hold back an incomplete trailing Markdown table row (`| ...` without its closing `\n`)
-    // so columns never snap mid-row before the cells finish.
     let cur_ls = text[..n].rfind('\n').map_or(0, |i| i + 1);
     let cur_line = text[cur_ls..n].trim_start();
     if cur_line.starts_with('|') && (n - cur_ls) < 280 {
