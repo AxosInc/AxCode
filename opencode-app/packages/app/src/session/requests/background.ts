@@ -130,41 +130,49 @@ export function createSessionBackground(input: {
   // Like the TUI, a subagent runs exactly while its session, or any session below it, is running. Subagents always run
   // in the background, so every running descendant is background work, and so is an idle one whose tree still runs a
   // job. A subagent job belongs to the child it runs.
-  const subagents = createMemo(() => {
+  const parents = createMemo(() => new Map(input.sessions().map((info) => [info.id, info.parentID])))
+
+  const descends = (sessionID: string, ancestor: string) => {
+    const seen = new Set<string>()
+    let parentID = parents().get(sessionID)
+
+    while (parentID && !seen.has(parentID)) {
+      if (parentID === ancestor) return true
+      seen.add(parentID)
+      parentID = parents().get(parentID)
+    }
+
+    return false
+  }
+
+  // Jobs in a child's tree that the child's own Stop cancels.
+  const ownedJobs = (sessionID: string) => {
+    const jobs = (input.jobs?.() ?? []).filter((job) => job.status === "running")
+
+    return jobs.filter((job) => {
+      const owner = job.kind === "subagent" ? job.childSessionID : job.sessionID
+
+      return owner === sessionID || descends(owner, sessionID)
+    })
+  }
+
+  const children = createMemo(() => {
     const id = input.sessionID()
 
     if (!id) return []
-    const current = history()
-    const sessions = input.sessions()
-    const parents = new Map(sessions.map((info) => [info.id, info.parentID]))
 
-    const descends = (sessionID: string, ancestor: string) => {
-      const seen = new Set<string>()
-      let parentID = parents.get(sessionID)
-
-      while (parentID && !seen.has(parentID)) {
-        if (parentID === ancestor) return true
-        seen.add(parentID)
-        parentID = parents.get(parentID)
-      }
-
-      return false
-    }
-
-    const jobs = (input.jobs?.() ?? []).filter((job) => job.status === "running")
-
-    // The latest call for a child names it; its own session or its tree's jobs decide whether it still runs. The
-    // session list is most recently updated first, so its order would move a child each time its info is read again.
+    // The session list is most recently updated first, so its order would move a child each time its info is read again.
     return oldestFirst(
-      sessions.filter((info) => descends(info.id, id)),
+      input.sessions().filter((info) => descends(info.id, id)),
       (info) => info.time.created,
-    ).flatMap((info): Subagent[] => {
-      const owned = jobs.filter((job) => {
-        const owner = job.kind === "subagent" ? job.childSessionID : job.sessionID
+    )
+  })
 
-        return owner === info.id || descends(owner, info.id)
-      })
+  const subagents = createMemo(() => {
+    const current = history()
 
+    return children().flatMap((info): Subagent[] => {
+      const owned = ownedJobs(info.id)
       const running = input.status(info.id) === "running"
 
       if (!running && owned.length === 0) return []
@@ -183,6 +191,31 @@ export function createSessionBackground(input: {
       if (owned.length > 0) item.jobs = owned.map((job) => job.id)
 
       return [item]
+    })
+  })
+
+  // A child that stopped without a result: its call still shows running after the session went idle (an app update
+  // kills the run), or the call failed. Continuing it sends one more prompt into the child's own history.
+  const stopped = createMemo(() => {
+    const current = history()
+
+    return children().flatMap((info): Subagent[] => {
+      if (input.status(info.id) === "running" || ownedJobs(info.id).length > 0) return []
+
+      const latest = current.calls.get(info.id)
+
+      if (!latest || (latest.status !== "running" && latest.status !== "error")) return []
+
+      return [
+        {
+          id: info.id,
+          type: "subagent",
+          sessionID: info.id,
+          label: latest.label ?? info.title ?? info.id,
+          agent: latest.agent,
+          started: latest.started,
+        },
+      ]
     })
   })
 
@@ -241,10 +274,10 @@ export function createSessionBackground(input: {
     })
   })
 
-  return { blocking, tasks, scripts }
+  return { blocking, tasks, scripts, stopped }
 }
 
-type SubagentCall = { label: string | undefined; agent: string | undefined; started: number }
+type SubagentCall = { label: string | undefined; agent: string | undefined; started: number; status: string }
 
 // One message's part in the history: the subagents it called, the scripts it moved to the background, and whether it
 // is still open. Later parts of a message come later in each list, as later messages do in the transcript.
@@ -273,6 +306,7 @@ function messageFacts(message: SessionMessageInfo) {
             label: text(part.state.input.description),
             agent: text(part.state.input.agent),
             started: part.time.ran ?? part.time.created,
+            status: part.state.status,
           },
         ],
       ]

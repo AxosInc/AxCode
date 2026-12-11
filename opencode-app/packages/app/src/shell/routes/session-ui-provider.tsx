@@ -8,6 +8,7 @@ import type { ServerConnection } from "@/runtime/server/registry"
 import { sessionHref } from "@/shell/routes/session"
 import { useData } from "@/runtime/server/current"
 import { useServerSDK } from "@/runtime/server/client"
+import { CONTINUE_PROMPT } from "@/session/requests/model"
 import { formatServerError, isSessionNotFoundError } from "@/runtime/server/errors"
 import { findSessionTab, useTabs } from "@/shell/tabs/tabs"
 import { readLocalImage } from "@/runtime/server/image"
@@ -159,6 +160,11 @@ export function SessionUIProvider(
   const navigateToSession = (sessionID: string) =>
     dispatchNavigation({ type: "child.requested", origin: untrack(origin), targetSessionID: sessionID })
 
+  // A stopped subagent picks up from its own history with one more prompt; the same call its card's Continue makes.
+  const resumeSubagent = async (sessionID: string) => {
+    await serverSDK.api.session.prompt({ sessionID, text: CONTINUE_PROMPT })
+  }
+
   const openReferencedSession = (sessionID: string) =>
     dispatchNavigation({ type: "referenced.requested", origin: untrack(origin), targetSessionID: sessionID })
 
@@ -271,6 +277,7 @@ export function SessionUIProvider(
         toolFile={toolFile}
         turnDiff={turnDiff()}
         onNavigateToSession={navigateToSession}
+        onResumeSubagent={resumeSubagent}
         onSessionHref={href}
       >
         <MarkdownProvider
