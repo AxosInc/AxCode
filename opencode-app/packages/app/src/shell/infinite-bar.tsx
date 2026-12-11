@@ -6,7 +6,7 @@ import { useGlobal } from "@/runtime/server/runtime"
 import { globalConfigDocuments } from "@/settings/general/controllers"
 import { autoRotate as auto, setAutoRotate as setAuto, verboseStatus, anyRecovering, advancedMode, setAdvancedMode } from "@/shell/infinite-state"
 import { initLook } from "@/shell/infinite-look"
-import { SettingsDialog } from "@/shell/settings-dialog"
+import { useSettingsDialog } from "@/settings/command"
 import { addHistory } from "@/shell/infinite-history"
 import { ConnectionDialog } from "@/shell/connection-dialog"
 import { fixConnection } from "@/shell/infinite-doctor"
@@ -74,6 +74,8 @@ const writeFlag = (key: string, value: string) => {
 export function InfiniteBar() {
   const platform = usePlatform()
   const dialog = useDialog()
+  // The bar's Settings button opens the app's one Settings screen; the old dialog is gone from here.
+  const openSettings = useSettingsDialog()
   const global = useGlobal()
   const infinite = platform.infinite
   const [mode, setMode] = createSignal<Mode>("NONE")
@@ -365,7 +367,7 @@ export function InfiniteBar() {
           <span class="size-2 shrink-0 rounded-full" classList={{ "bg-green-500": autoJb(), "bg-v2-text-text-faint": !autoJb() }} />
           Auto JB
         </button>
-        <button type="button" class={button} title="Connection options, appearance and window size." onClick={() => void dialog.show(() => <SettingsDialog />)}>
+        <button type="button" class={button} title="Settings: connection, appearance and everything else." onClick={openSettings}>
           Settings
         </button>
 

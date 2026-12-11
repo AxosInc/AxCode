@@ -536,7 +536,7 @@ export function ProxySection() {
   )
 }
 
-// Which WARP the app drives: Cloudflare's own client, the tunnel built into OpenCode, or whichever is there.
+// Which WARP the app drives: Cloudflare's own client, the tunnel built into Axcode, or whichever is there.
 export function WarpEngineSection() {
   const infinite = usePlatform().infinite
   const [engine, setEngine] = createSignal<"auto" | "client" | "builtin">("auto")
@@ -581,12 +581,12 @@ export function WarpEngineSection() {
   }
 
   return (
-    <Card title="WARP" hint="Two ways to reach Cloudflare: their app, or the tunnel that ships inside OpenCode.">
+    <Card title="WARP" hint="Two ways to reach Cloudflare: their app, or the tunnel that ships inside Axcode.">
       <div class="flex flex-col gap-3">
         <For
           each={[
             { id: "auto" as const, title: "Automatic", hint: "The Cloudflare app when it is installed, the built-in tunnel otherwise." },
-            { id: "builtin" as const, title: "Built into OpenCode", hint: "Per-agent WARP pool: every agent run gets its own exit, warm tunnels stand ready, and a rate limit is swapped out silently." },
+            { id: "builtin" as const, title: "Build Into Axcode", hint: "Per-agent WARP pool: every agent run gets its own exit, warm tunnels stand ready, and a rate limit is swapped out silently." },
             { id: "client" as const, title: "Cloudflare app", hint: "Uses the installed WARP client and its proxy on port 40000; falls back to the built-in tunnel if it is absent." },
           ]}
         >
