@@ -310,6 +310,14 @@ impl session_view::TimelineHost for App {
     fn open_subagent(&mut self, parent: &str, child: &str, title: &str, agent: &str, tx: &mut Tx) {
         self.open_child(parent, child, title, agent, tx);
     }
+    fn can_continue_subagent(&self) -> bool {
+        true
+    }
+    fn continue_subagent(&mut self, child: &str, _tx: &mut Tx) {
+        // One more prompt in the stopped child's own history picks its run up where it ended
+        // (`packages/app/src/session/requests/model.ts:39,238`).
+        self.resume_subagent(child);
+    }
     fn can_open_session(&self) -> bool {
         true
     }

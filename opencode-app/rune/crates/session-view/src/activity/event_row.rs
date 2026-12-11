@@ -194,6 +194,11 @@ static INFO: Icon = Icon {
     view: 16.0,
     body: r#"<circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 7.4v3.4M8 5.3v.1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>"#,
 };
+static ARROW: Icon = Icon {
+    name: "subagent-continue",
+    view: 16.0,
+    body: r#"<path d="M3.5 8h8M8.25 4.5L11.75 8l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
 
 /// State colour for a subagent status pill or mark (`timeline-next.css:309-328`).
 fn state_ink(p: &Pal, m: Mark) -> Color {
@@ -217,7 +222,8 @@ pub fn subagent<S: TimelineHost>(s: &S, p: &Pal, session: &str, e: &Event) -> El
         None => opencode_i18n::t!("ui.tool.agent.default").to_owned(),
     };
     let status = events::subagent_status(e);
-    let ink = state_ink(p, Mark::of(e));
+    let mark = Mark::of(e);
+    let ink = state_ink(p, mark);
     let title = e.title.clone().unwrap_or_default();
     let child = s.resolve_subagent(session, e.session.as_deref(), &title).map(str::to_owned).filter(|_| s.can_open_subagent());
     let said = [status, name.as_str(), title.as_str()].iter().filter(|w| !w.is_empty()).copied().collect::<Vec<_>>().join(" ");
@@ -231,6 +237,7 @@ pub fn subagent<S: TimelineHost>(s: &S, p: &Pal, session: &str, e: &Event) -> El
         .children((!shown_title.is_empty()).then(|| text(shown_title).key("title").dir(rune::Direction::Auto).font(UI).color(p.text).truncate_fade().shrink().min_w(0.0)))
         .children(crate::tools::codemode::repeat_badge(p, e.count));
     let Some(child) = child else { return row().w_full().child(line.role("group")) };
+    let resume_child = child.clone();
     let (parent, agent) = (session.to_owned(), e.agent.clone().unwrap_or_default());
     let line = line.role("link").radius(4.0).focus_default(p)
         .on_press_tx(move |s: &mut S, tx: &mut Tx| {
@@ -240,5 +247,27 @@ pub fn subagent<S: TimelineHost>(s: &S, p: &Pal, session: &str, e: &Event) -> El
                 s.open_subagent(&parent, &child, &title, &agent, tx);
             }
         });
-    row().w_full().child(line)
+    // A call left running after its child went idle, or one that failed, is picked up again from
+    // the child's own history: one more prompt in it (`task-tool-continue`,
+    // `packages/session-ui/src/tools/tool-renderer.tsx:2043-2060`).
+    let resume = (s.can_continue_subagent() && matches!(mark, Mark::Stopped | Mark::Failed))
+        .then(|| continue_button::<S>(p, resume_child));
+    let outer = row().key("subagent-row").w_full().gap(2.0).center_y().hover_group().child(line.grow(1.0));
+    outer.children(resume)
+}
+
+/// The Continue button beside a stopped subagent's row: a 24 pt ghost button whose arrow rests
+/// hidden and appears while the pointer is over the row, as Desktop's `task-tool-action` does.
+fn continue_button<S: TimelineHost>(p: &Pal, child: String) -> El {
+    let word = opencode_i18n::t!("rune.subagent.continue").to_owned();
+    el().key("continue").size(24.0, 24.0).center().radius(6.0)
+        .role("button").label(word.clone()).help(word)
+        .hover(p.hover).press(p.pressed)
+        .hover_motion(INSTANT, INSTANT)
+        .group_opacity(if crate::style::hover_none() { 1.0 } else { 0.0 }, 1.0)
+        .child(icon(&ARROW, 14.0).key("glyph").color(p.icon_muted))
+        .on_press_tx(move |s: &mut S, tx: &mut Tx| {
+            tx.instant();
+            s.continue_subagent(&child, tx);
+        })
 }

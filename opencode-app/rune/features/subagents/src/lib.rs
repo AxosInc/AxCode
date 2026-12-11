@@ -15,7 +15,7 @@ pub mod shells;
 
 use std::collections::HashSet;
 
-use opencode_kit::model::{self, Message, Part, SessionInfo, Transcript};
+use opencode_kit::model::{self, Message, Part, SessionInfo, ToolStatus, Transcript};
 use rune::{Edge, Effect, El, KeyEvent, Reveal, SpringPair, Transition, Tx, col, row, text};
 use rune_knobs::{Knob, Knobs};
 use session_view::focus::FocusExt;
@@ -130,6 +130,11 @@ pub trait SubagentsHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback 
     /// Opens subagent `child` from `parent` (inserting placeholder `SessionInfo` + fetching info
     /// when not yet loaded, then navigating to `child`).
     fn open_subagent_session(&mut self, parent: &str, child: &str, title: &str, agent: &str, tx: &mut Tx);
+    /// One more prompt in a stopped child's own history picks its run up where it ended
+    /// (`session/requests/model.ts:238`). Hosts that can't send leave it.
+    fn continue_subagent(&mut self, child: &str, tx: &mut Tx) {
+        let _ = (child, tx);
+    }
     /// Navigates to session `id` (used when returning from a subagent to its parent).
     fn navigate_to_session(&mut self, id: &str, tx: &mut Tx);
     /// Called after the activity capsule toggles (e.g. to close sibling composer popovers such
@@ -225,6 +230,44 @@ pub fn running_subagents(host: &dyn SubagentsHost, id: &str) -> Vec<Running> {
         .collect();
     out.sort_by(|a, b| (a.started, &a.session).cmp(&(b.started, &b.session)));
     out
+}
+
+/// Subagents that stopped without a result: their call still reads running (an app update killed
+/// it) or failed, and the child is idle, so one more prompt in it picks the run up
+/// (`session/requests/model.ts:228-243`).
+pub fn stopped_subagents<'a>(host: &'a dyn SubagentsHost, id: &str) -> Vec<&'a SessionInfo> {
+    let mut out: Vec<&SessionInfo> = Vec::new();
+    for m in host.transcript(id).map_or(&[][..], |t| &t.messages[..]) {
+        let Message::Assistant(a) = m else { continue };
+        for p in &a.parts {
+            let Part::Tool { name, status, input, metadata, .. } = p else { continue };
+            if !matches!(name.as_str(), "task" | "subagent") {
+                continue;
+            }
+            if !matches!(status, ToolStatus::Running | ToolStatus::Error) {
+                continue;
+            }
+            let Some(child) = model::subagent_session(input, metadata) else { continue };
+            if host.running_sessions().contains(child) {
+                continue;
+            }
+            let Some(info) = host.session_info(child) else { continue };
+            if out.iter().any(|x| x.id == info.id) {
+                continue;
+            }
+            out.push(info);
+        }
+    }
+    out
+}
+
+/// One more prompt in each stopped child's own history, as Desktop's Continue all does
+/// (`session/requests/model.ts:242-244`).
+pub fn continue_stopped(host: &mut dyn SubagentsHost, id: &str, tx: &mut Tx) {
+    let stopped: Vec<String> = stopped_subagents(host, id).into_iter().map(|i| i.id.clone()).collect();
+    for child in stopped {
+        host.continue_subagent(&child, tx);
+    }
 }
 
 /// Closes the activity menu and opens a subagent's session from its parent's timeline.

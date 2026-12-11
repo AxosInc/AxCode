@@ -119,6 +119,10 @@ impl SubagentsHost for App {
         self.open(id, tx);
     }
 
+    fn continue_subagent(&mut self, child: &str, _tx: &mut Tx) {
+        self.resume_subagent(child);
+    }
+
     fn on_activity_toggled(&mut self, _open: bool) {
         *self.kernel.slots.get_mut(&crate::todos::TODO_OPEN) = false;
     }
@@ -196,6 +200,28 @@ impl App {
     pub fn send_write(&self, session: &str, prompt: Prompt) -> Write {
         reply::send_write(self, session, prompt)
     }
+
+    /// One more prompt in a stopped child's own history picks its run up where it ended
+    /// (`packages/app/src/session/requests/model.ts:39,238`).
+    pub fn resume_subagent(&mut self, child: &str) {
+        const CONTINUE_PROMPT: &str = "Continue where you left off.";
+        let prompt = Prompt { text: CONTINUE_PROMPT.to_owned(), ..Default::default() };
+        let write = self.send_write(child, prompt);
+        self.write(write);
+    }
+
+    /// The subagents below `id` that stopped without a result.
+    pub fn stopped_subagents(&self, id: &str) -> Vec<&SessionInfo> {
+        stopped_subagents(self, id)
+    }
+
+    /// One more prompt in each stopped child of `id` (`continueStopped`).
+    pub fn continue_stopped(&mut self, id: &str) {
+        let stopped: Vec<String> = self.stopped_subagents(id).into_iter().map(|i| i.id.clone()).collect();
+        for child in stopped {
+            self.resume_subagent(&child);
+        }
+    }
 }
 
 /// Kernel feature registration for subagents activity and background shells polling.
@@ -219,6 +245,20 @@ impl Feature<App> for SubagentsFeature {
             )
             .bind_id(Bind::Background.id())
             .when(|s| s.active_session_id().is_some_and(|id| !crate::background::blocking(s, id).is_empty())),
+        );
+        // No `/name` and no keybind, as Desktop's (`use-session-commands.tsx:593`).
+        builder.add_command(
+            CommandEntry::<App>::from_key(
+                "continueAgents",
+                opencode_i18n::key!("command.session.continueAgents"),
+                crate::commands::order::CONTINUE_AGENTS,
+                |s, _tx| {
+                    if let Some(id) = s.active_session_id().map(str::to_owned) {
+                        s.continue_stopped(&id);
+                    }
+                },
+            )
+            .when(|s| s.active_session_id().is_some_and(|id| !s.stopped_subagents(id).is_empty())),
         );
         builder.register_escape_layer(
             EscapeLayer::<App>::new(

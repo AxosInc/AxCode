@@ -1,5 +1,7 @@
 {
   "command.quickOpen": "Open project or session",
+  "command.session.continueAgents": "Continue stopped agents",
+  "command.session.continueAgents.description": "Send each stopped subagent another prompt so it picks up where it left off.",
   "command.tab.closeSession": "Close session tab",
   "palette.group.projects": "Projects",
   "palette.quickOpen.placeholder": "Open a project or session",
@@ -386,6 +388,7 @@
   "rune.storage.waiting.title": "OpenCode is finishing a save",
   "rune.storage.writeFailed.description": "OpenCode couldn't save ({{why}}). What you change stays while it runs, and is saved as soon as it can be.",
   "rune.subagent.background": "{{title}} (background)",
+  "rune.subagent.continue": "Continue",
   "rune.subagent.starting": "Starting",
   "rune.subagent.steered": "Steered",
   "rune.tabs.reopen": "Reopen {{title}}",

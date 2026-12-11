@@ -382,6 +382,14 @@ pub trait TimelineHost: Sized + 'static {
     }
     fn prefetch_subagent(&self, _child: &str) {}
     fn open_subagent(&mut self, _parent: &str, _child: &str, _title: &str, _agent: &str, _tx: &mut Tx) {}
+    /// Whether a stopped or failed subagent's row offers Continue: the host can send one more
+    /// prompt into a known child's own history (`task-tool-continue`).
+    fn can_continue_subagent(&self) -> bool {
+        false
+    }
+    /// One more prompt in a stopped child's own history picks its run up where it ended
+    /// (`packages/app/src/session/requests/model.ts:238`).
+    fn continue_subagent(&mut self, _child: &str, _tx: &mut Tx) {}
     /// Whether a session mention's badge in a prompt opens that session ([`open_session`]).
     ///
     /// [`open_session`]: TimelineHost::open_session
