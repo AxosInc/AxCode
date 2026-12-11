@@ -34,8 +34,8 @@ These live in the CLI that both shells bundle, so one implementation serves both
 | Pets settings page | `settings/pets/pets.tsx` | — | **missing** |
 | Auto JB | `settings/autojb/auto-jb.tsx` | — | **missing** |
 | IP rotation slot bench, handshake reasons | `settings/warp/warp.tsx` | `features/infinite` (modes only) | **missing** |
-| Subagent Continue on a stopped card | `session-ui/tools/tool-renderer.tsx` | `activity/event_row.rs`, `timeline/subagents.rs` | **missing** |
-| Continue stopped agents (bulk) | `session/commands/use-session-commands.tsx` | `commands` | **missing** |
+| Subagent Continue on a stopped card | `session-ui/tools/tool-renderer.tsx` | `activity/event_row.rs` (Continue on a stopped/failed subagent row), `timeline/subagents.rs` | **ported** |
+| Continue stopped agents (bulk) | `session/commands/use-session-commands.tsx` | `features/subagents` (`continue_stopped`) + `continueAgents` command | **ported** |
 | Discord / support links | `shell/commands/desktop-menu.ts` | `shell/menus/app_menu.rs`, `menubar.rs` | **ported** |
 | Settings search | `settings/search-*.ts` | `features/settings/src/search` | **ported** (own implementation) |
 | Timeline, composer, tabs, sidebar, inbox, browser, office, terminal | `session/`, `shell/`, `workspaces/` | `session/`, `shell/`, `surfaces/`, `crates/session-view` | **ported** |
@@ -43,7 +43,7 @@ These live in the CLI that both shells bundle, so one implementation serves both
 
 ## Order of work
 
-1. Subagent Continue and Continue stopped agents — state already exists, the affordance does not.
+1. ~~Subagent Continue and Continue stopped agents~~ — done (`2ba650a0`).
 2. IP rotation slot bench — data and rows, no renderer work.
 3. Auto JB settings page.
 4. Ambience (particles, effects, weather, scene) and its settings page.
