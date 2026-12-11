@@ -771,6 +771,9 @@ export const dict = {
   "session.background.moveRunning": "Move to background",
   "session.background.moveInline": "Press {{keybind}} to move running work to the background",
   "command.session.background": "Move to background",
+  "command.session.continueAgents": "Continue stopped agents",
+  "command.session.continueAgents.description":
+    "Send one more prompt to each subagent that stopped without finishing, such as after an app update.",
   "session.freeLimit.title": "Free limit reached",
   "session.freeLimit.reset": "Free usage resets at {{time}}. Connect a provider or subscribe to Go to continue.",
   "session.freeLimit.noReset": "Connect a provider or subscribe to Go to continue.",
@@ -1089,6 +1092,21 @@ export const dict = {
   "settings.experimental.flags.browser_stream_tunnel.title": "Browser stream tunnel",
   "settings.experimental.flags.browser_stream_tunnel.description":
     "Stream remote desktop browser traffic over one prewarmed binary WebSocket per live attachment instead of per-chunk RPC.",
+  "settings.experimental.flags.heartbeat.title": "Heartbeat",
+  "settings.experimental.flags.heartbeat.description":
+    "Watch repo, log and command signals on an interval, stay quiet when nothing needs attention, and raise one bounded alert when something does.",
+  "settings.experimental.flags.guardrails.title": "Guardrails",
+  "settings.experimental.flags.guardrails.description":
+    "Stop tool calls before they run when they touch a secret file or a destructive command, with an allow list for the exceptions.",
+  "settings.experimental.flags.marketplace.title": "Plugin marketplaces",
+  "settings.experimental.flags.marketplace.description":
+    "Read Claude Code style plugin marketplaces and adapt their skills, commands, agents and MCP servers into this config.",
+  "settings.experimental.flags.panel.title": "Browser panel",
+  "settings.experimental.flags.panel.description":
+    "Serve a PIN-guarded panel over your LAN with session and automation state, alerts and prompts.",
+  "settings.experimental.flags.remote.title": "Chat bots",
+  "settings.experimental.flags.remote.description":
+    "Run the configured Telegram and Discord bots, which answer a closed command set from an allow list of chats or channels.",
   "settings.general.row.navigation.title": "Navigation",
   "settings.general.row.navigation.description":
     "Keep the sessions you're working on as tabs, or see every session in one list.",
