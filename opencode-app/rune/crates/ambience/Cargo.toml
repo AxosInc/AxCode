@@ -1,0 +1,14 @@
+[package]
+name = "opencode-ambience"
+version = "0.0.1"
+description = "Weather, effects, pets and the scene document shared by Rune's ambience renderer and its settings page"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+opencode-platform = { path = "../opencode-platform" }
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+
+[lints]
+workspace = true

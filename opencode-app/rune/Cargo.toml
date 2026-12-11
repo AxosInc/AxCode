@@ -36,6 +36,7 @@ members = [
     "features/updater",
     "features/workspace-tools",
     "crates/authenticode",
+    "crates/ambience",
     "crates/browser-extensions",
     "crates/browser-pane",
     "crates/browser-policy",
