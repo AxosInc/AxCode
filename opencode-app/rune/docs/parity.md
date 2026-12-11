@@ -33,7 +33,7 @@ These live in the CLI that both shells bundle, so one implementation serves both
 | Ambience settings page | `settings/ambience/ambience.tsx` | — | **missing** |
 | Pets settings page | `settings/pets/pets.tsx` | — | **missing** |
 | Auto JB | `settings/autojb/auto-jb.tsx` | — | **missing** |
-| IP rotation slot bench, handshake reasons | `settings/warp/warp.tsx` | `features/infinite` (modes only) | **missing** |
+| IP rotation slot bench, handshake reasons | `settings/warp/warp.tsx` | `features/infinite/src/pool.rs` (slots, exits, events, rotate all / one) + `infinite-core/src/engine/warp_pool.rs` | **built, not yet run** |
 | Subagent Continue on a stopped card | `session-ui/tools/tool-renderer.tsx` | `activity/event_row.rs` (Continue on a stopped/failed subagent row), `timeline/subagents.rs` | **ported** |
 | Continue stopped agents (bulk) | `session/commands/use-session-commands.tsx` | `features/subagents` (`continue_stopped`) + `continueAgents` command | **ported** |
 | Discord / support links | `shell/commands/desktop-menu.ts` | `shell/menus/app_menu.rs`, `menubar.rs` | **ported** |
@@ -44,7 +44,7 @@ These live in the CLI that both shells bundle, so one implementation serves both
 ## Order of work
 
 1. ~~Subagent Continue and Continue stopped agents~~ — done (`2ba650a0`).
-2. IP rotation slot bench — data and rows, no renderer work.
+2. ~~IP rotation slot bench~~ — built (`pool.rs`, `warp_pool.rs`); needs a run against a 1.0.13 service.
 3. Auto JB settings page.
 4. Ambience (particles, effects, weather, scene) and its settings page.
 5. Pets and their settings page.

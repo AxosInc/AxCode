@@ -6,6 +6,8 @@
 #[cfg(not(target_arch = "wasm32"))]
 pub mod view;
 #[cfg(not(target_arch = "wasm32"))]
+mod pool;
+#[cfg(not(target_arch = "wasm32"))]
 mod worker;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -213,6 +215,12 @@ pub struct InfiniteState {
     pub booted: bool,
     pub last_token_poll: f64,
     pub last_ip_poll: f64,
+    /// The builtin WARP pool the service answered last (`Warp.State`), or why it couldn't.
+    pub pool: Option<Value>,
+    pub pool_error: Option<String>,
+    /// A rotate is in flight; its reply clears it.
+    pub pool_busy: bool,
+    pub last_pool_poll: f64,
     pub pending_sidecar_restart: bool,
     pub agents_md_enabled: bool,
     pub agents_md_custom: bool,
@@ -291,6 +299,10 @@ impl Default for InfiniteState {
             booted: false,
             last_token_poll: 0.0,
             last_ip_poll: 0.0,
+            last_pool_poll: 0.0,
+            pool: None,
+            pool_error: None,
+            pool_busy: false,
             pending_sidecar_restart: false,
             agents_md_enabled: false,
             agents_md_custom: false,
@@ -615,6 +627,18 @@ pub fn poll(host: &mut dyn InfiniteHost, now: f64, _tx: &mut Tx) -> bool {
                     st.current_ip = ip_str;
                 }
             }
+            worker::WorkerMsg::Pool { state, rotated } => {
+                if rotated {
+                    st.pool_busy = false;
+                }
+                match state {
+                    Ok(pool) => {
+                        st.pool = Some(pool);
+                        st.pool_error = None;
+                    }
+                    Err(why) => st.pool_error = Some(why),
+                }
+            }
         }
     }
 
@@ -643,11 +667,49 @@ pub fn poll(host: &mut dyn InfiniteHost, now: f64, _tx: &mut Tx) -> bool {
                 st.last_ip_poll = now;
                 st.tx.clone()
             };
-            worker::spawn_check_ip(tx, waker);
+            worker::spawn_check_ip(tx, waker.clone());
+        }
+        // The builtin pool is the service's, so its rows come from its route. Desktop reads it
+        // every 4 s while the page is visible (`settings/warp/warp.tsx:39,102-108`).
+        if pool_shown(host) && now - host.infinite().last_pool_poll >= 4.0 {
+            let endpoint = host.sidecar_endpoint();
+            let tx = {
+                let st = host.infinite_mut();
+                st.last_pool_poll = now;
+                st.tx.clone()
+            };
+            if let Some((base, pass)) = endpoint {
+                worker::spawn_refresh_pool(tx, waker, base, pass);
+            }
         }
     }
 
     changed
+}
+
+/// Whether the WARP page is on screen with the builtin pool as its route: the only state in which
+/// its rows mean anything (`service_env` starts the service with `OPENCODE_WARP_POOL=1` then).
+#[cfg(not(target_arch = "wasm32"))]
+fn pool_shown(host: &dyn InfiniteHost) -> bool {
+    let st = host.infinite();
+    st.warp_engine == "builtin"
+        && st.mode == "WARP"
+        && matches!(st.dialog, DialogKind::Status | DialogKind::SettingsBasic | DialogKind::SettingsAdvanced)
+}
+
+/// Rotates the builtin pool: `{ "all": true }`, `{ "slot": n }` or `{ "key": "ses_…" }`. The route
+/// answers as soon as the rebuild is queued, so the poll shows it advancing (`warp.tsx:85-100`).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn rotate_pool(host: &mut dyn InfiniteHost, request: Value) {
+    let Some((base, pass)) = host.sidecar_endpoint() else { return };
+    let waker = host.waker();
+    let st = host.infinite_mut();
+    if st.pool_busy {
+        return;
+    }
+    st.pool_busy = true;
+    st.pool_error = None;
+    worker::spawn_rotate_pool(st.tx.clone(), waker, base, pass, request);
 }
 
 #[cfg(not(target_arch = "wasm32"))]

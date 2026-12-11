@@ -9,6 +9,7 @@ mod probe;
 mod psiphon;
 mod tor_proxy;
 mod urnetwork;
+pub mod warp_pool;
 pub(crate) mod warp;
 
 pub(crate) use warp::kill_lingering;

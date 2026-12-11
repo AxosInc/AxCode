@@ -129,7 +129,7 @@ fn percent_slider<H: InfiniteHost + 'static>(
 }
 
 const TITLE: TextStyle = TextStyle::new(15.0, 530.0).lh(20.0).tracking(-0.13);
-const SMALL: TextStyle = TextStyle::new(12.0, 440.0).lh(16.0).tracking(-0.02);
+pub(crate) const SMALL: TextStyle = TextStyle::new(12.0, 440.0).lh(16.0).tracking(-0.02);
 const PILL_TEXT: TextStyle = TextStyle::new(11.5, 450.0).lh(16.0);
 
 fn chip<H: InfiniteHost + 'static>(
@@ -1051,6 +1051,11 @@ fn advanced_settings_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
     }
     if let Some(note) = &st.warp_note {
         warp_col = warp_col.child(text(note.clone()).font(SMALL).color(p.muted).wrap());
+    }
+    // The pool is the service's, so its page sits with the engine that owns it, and only while
+    // that engine is the one carrying the traffic.
+    if st.warp_engine == "builtin" {
+        warp_col = warp_col.child(crate::pool::panel(s, p));
     }
 
     let proxy_file_btn = button("Choose file…", ButtonVariant::Ghost)

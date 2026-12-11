@@ -329,6 +329,13 @@ pub enum WorkerMsg {
         message: String,
         ip: Option<String>,
     },
+    /// The builtin pool as the service answered it (`GET /api/experimental/warp`), or why it
+    /// didn't. `rotated` marks the reply to a rotate, so the panel drops its busy state even when
+    /// the rebuild is still running on the service.
+    Pool {
+        state: Result<Value, String>,
+        rotated: bool,
+    },
 }
 
 fn wake(waker: &Option<Waker>) {
@@ -1029,6 +1036,23 @@ pub fn spawn_refresh_tokens(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>) {
     infinite_core::watch::runtime().spawn(async move {
         let stats = infinite_core::watch::get_token_stats();
         send_wake(&tx, &waker, WorkerMsg::TokensRefreshed(stats));
+    });
+}
+
+/// Reads the builtin WARP pool from the service that owns it.
+pub fn spawn_refresh_pool(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>, base: String, pass: Option<String>) {
+    infinite_core::watch::runtime().spawn(async move {
+        let state = infinite_core::engine::warp_pool::state(&base, pass.as_deref()).await;
+        send_wake(&tx, &waker, WorkerMsg::Pool { state, rotated: false });
+    });
+}
+
+/// Moves the pool onto fresh exits: `{ "all": true }`, `{ "slot": n }` or `{ "key": "ses_…" }`
+/// (`Warp.RotatePayload`).
+pub fn spawn_rotate_pool(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>, base: String, pass: Option<String>, request: Value) {
+    infinite_core::watch::runtime().spawn(async move {
+        let state = infinite_core::engine::warp_pool::rotate(&base, pass.as_deref(), request).await;
+        send_wake(&tx, &waker, WorkerMsg::Pool { state, rotated: true });
     });
 }
 
