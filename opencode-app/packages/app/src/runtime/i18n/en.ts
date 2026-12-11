@@ -313,6 +313,10 @@ export const dict = {
   "provider.connect.chatgptWelcome.description": "Eligible requests in AxCode can use your ChatGPT plan.",
   "provider.connect.chatgptWelcome.usage": "Manage usage in ChatGPT settings",
   "provider.connect.chatgptWelcome.confirm": "Got it",
+  "provider.connect.codexAuth.description":
+    "Paste the contents of the Codex CLI's auth.json, at ~/.codex/auth.json on macOS and Linux and %USERPROFILE%\\.codex\\auth.json on Windows. Run `codex login` first if that file does not exist.",
+  "provider.connect.codexAuth.label": "auth.json contents",
+  "provider.connect.codexAuth.placeholder": '{ "auth_mode": "chatgpt", "tokens": { "access_token": "…" } }',
   "provider.connect.models.list": "Models available from {{provider}}",
   "provider.connect.models.search": "Search {{provider}} models",
   "provider.connect.chatgptUsageLimit.title": "ChatGPT usage limit reached",

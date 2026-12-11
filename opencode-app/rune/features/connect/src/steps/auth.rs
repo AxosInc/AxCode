@@ -276,18 +276,34 @@ pub(super) fn console_key<H: ConnectHost + 'static>(s: &H, p: &Pal, sign_in: Opt
 pub(super) fn code<H: ConnectHost + 'static>(s: &H, p: &Pal) -> El {
     let c = current(s);
     let name = crate::provider_name(s, &provider_id(s));
+    let codex = conn::method(c).and_then(|m| m.id.as_deref()) == Some("codex-auth-json");
     let method = conn::method(c).map(|m| m.title()).unwrap_or_default();
-    let browser_btn = matches!(conn::signin(c), Some(conn::Signin::Code { .. })).then(|| open_browser::<H>(p));
+    let browser_btn = (!codex && matches!(conn::signin(c), Some(conn::Signin::Code { .. }))).then(|| open_browser::<H>(p));
+    let description = if codex {
+        opencode_i18n::t!("provider.connect.codexAuth.description").to_owned()
+    } else {
+        opencode_i18n::t!("provider.connect.oauth.code.description", provider = name)
+    };
+    let label = if codex {
+        opencode_i18n::t!("provider.connect.codexAuth.label").to_owned()
+    } else {
+        opencode_i18n::t!("provider.connect.oauth.code.label", method = method)
+    };
+    let placeholder = if codex {
+        opencode_i18n::t!("provider.connect.codexAuth.placeholder").to_owned()
+    } else {
+        opencode_i18n::t!("provider.connect.oauth.code.placeholder").to_owned()
+    };
     col()
         .key("connect-code")
         .px(8.0)
         .gap(20.0)
-        .child(step_text(p, opencode_i18n::t!("provider.connect.oauth.code.description", provider = name)))
+        .child(step_text(p, description))
         .child(entry_form(
             s,
             p,
-            opencode_i18n::t!("provider.connect.oauth.code.label", method = method),
-            opencode_i18n::t!("provider.connect.oauth.code.placeholder"),
+            label,
+            &placeholder,
             entry_error(c, true),
             conn::submitting(c),
             false,

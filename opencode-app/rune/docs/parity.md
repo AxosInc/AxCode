@@ -34,6 +34,7 @@ These live in the CLI that both shells bundle, so one implementation serves both
 | Pets settings page | `settings/pets/pets.tsx` | — | **missing** |
 | Auto JB | `settings/autojb/auto-jb.tsx` | `features/settings/src/pages/auto_jb.rs` (switch, scope, extensions, discovery, per-model entries, presets) + `jobs.rs`'s `LoadAutoJb`/`PatchAutoJb` | **built, not yet run** |
 | IP rotation slot bench, handshake reasons | `settings/warp/warp.tsx` | `features/infinite/src/pool.rs` (slots, exits, events, rotate all / one) + `infinite-core/src/engine/warp_pool.rs` | **built, not yet run** |
+| Codex login: paste the Codex CLI's `~/.codex/auth.json` | `providers/connect/dialog.tsx` (paste view) + `packages/core/src/plugin/provider/openai.ts` (`codex-auth-json`) | same connect dialog port in `features/connect/src/steps/auth.rs` | **built, not yet run** |
 | Subagent Continue on a stopped card | `session-ui/tools/tool-renderer.tsx` | `activity/event_row.rs` (Continue on a stopped/failed subagent row), `timeline/subagents.rs` | **ported** |
 | Continue stopped agents (bulk) | `session/commands/use-session-commands.tsx` | `features/subagents` (`continue_stopped`) + `continueAgents` command | **ported** |
 | Discord / support links | `shell/commands/desktop-menu.ts` | `shell/menus/app_menu.rs`, `menubar.rs` | **ported** |

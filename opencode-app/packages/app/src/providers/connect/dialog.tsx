@@ -1087,19 +1087,36 @@ function ProviderSteps(props: { provider: string; controller: ProviderDialogCont
       codeInput?.focus({ preventScroll: true })
     })
 
+    const codexAuth = () => {
+      const method = connect().method
+      return method?.type === "oauth" && String(method.id) === "codex-auth-json"
+    }
+
     return (
       <form onSubmit={(event) => submitEntry(event, "code")} class={STEP_CLASS}>
-        <p>{language.t("provider.connect.oauth.code.description", { provider: name() })}</p>
+        <p>
+          {language.t(
+            codexAuth() ? "provider.connect.codexAuth.description" : "provider.connect.oauth.code.description",
+            { provider: name() },
+          )}
+        </p>
         <EntryField
           name="code"
-          label={language.t("provider.connect.oauth.code.label", { method: connect().method?.label ?? "" })}
-          placeholder={language.t("provider.connect.oauth.code.placeholder")}
+          label={language.t(
+            codexAuth() ? "provider.connect.codexAuth.label" : "provider.connect.oauth.code.label",
+            { method: connect().method?.label ?? "" },
+          )}
+          placeholder={language.t(
+            codexAuth() ? "provider.connect.codexAuth.placeholder" : "provider.connect.oauth.code.placeholder",
+          )}
           ref={(el) => (codeInput = el)}
         />
         <StepActions>
-          <Button variant="ghost" onClick={() => props.controller.input({ type: "browser.open" })}>
-            {language.t("provider.connect.oauth.openBrowser")}
-          </Button>
+          <Show when={!codexAuth()}>
+            <Button variant="ghost" onClick={() => props.controller.input({ type: "browser.open" })}>
+              {language.t("provider.connect.oauth.openBrowser")}
+            </Button>
+          </Show>
           <Button type="submit" variant="submit" disabled={connect().submitting} aria-busy={connect().submitting}>
             {language.t("common.continue")}
           </Button>
