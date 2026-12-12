@@ -163,6 +163,7 @@ pub fn app(s: &App, cx: &mut Cx<App>) -> El {
         .hover_motion_within(INSTANT, INSTANT)
         .child(crate::glitch::wrap(s, el().key("zoomed").w_full().h_full().child(inner)))
         .child(crate::knobs::layer(s))
+        .child(crate::surfaces::ambience::effects(s, p, cx))
 }
 
 fn shell(s: &App, cx: &mut Cx<App>) -> El {

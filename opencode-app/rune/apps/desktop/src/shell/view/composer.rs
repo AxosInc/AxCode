@@ -81,6 +81,7 @@ pub(super) fn composer_dock(s: &App, p: &Pal) -> El {
         } else {
             composer(s, p)
         };
+        let band = crate::surfaces::ambience::band(s, p);
         col()
             .key("composer-dock")
             .w_full()
@@ -89,6 +90,7 @@ pub(super) fn composer_dock(s: &App, p: &Pal) -> El {
             .pb(crate::view::DOCK_SIDE)
             .children(recovery)
             .children(queue)
+            .children(band)
             .child(body)
     })
 }

@@ -28,7 +28,8 @@ These live in the CLI that both shells bundle, so one implementation serves both
 | Surface | Electron source | Rune source | State |
 | --- | --- | --- | --- |
 | Animated backgrounds (modes, presets, live preview) | `settings/background/background.tsx`, `shell/background-animation.ts` | — | **missing** |
-| Ambience: particles, effects, weather, scene layers | `ambience/` (`particles.tsx`, `effects.tsx`, `weather.ts`, `scene/`) | — | **missing** |
+| Ambience: weather band, particles, tactile effects | `ambience/` (`particles.tsx`, `effects.tsx`, `weather.ts`) | `features/ambience/` on `crates/ambience/src/weather.rs`; mounted by `apps/desktop/src/surfaces/ambience.rs` | **ported** |
+| Ambience: scene layers, props, HUD | `ambience/scene/` (`layers.ts`, `scene.tsx`) | — | **missing** |
 | Pets (roster, sprites, machine) | `ambience/pets/` | — | **missing** |
 | Ambience settings page | `settings/ambience/ambience.tsx` | `features/settings/src/pages/ambience.rs` (general switches, presets, particle modes and dials, effects and resets, scene editor with presets, layers, props, snap and HUD chips, export/import) on `crates/ambience` | **ported** |
 | Pets settings page | `settings/pets/pets.tsx` | — | **missing** |

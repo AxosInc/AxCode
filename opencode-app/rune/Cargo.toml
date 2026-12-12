@@ -6,6 +6,7 @@ members = [
     "apps/desktop-thin",
     "apps/installer",
     "apps/web",
+    "features/ambience",
     "features/annotations",
     "features/composer-input",
     "features/connect",

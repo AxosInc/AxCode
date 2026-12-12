@@ -3600,6 +3600,7 @@ dependencies = [
  "mimalloc",
  "net-trust",
  "opencode-code-view",
+ "opencode-feature-ambience",
  "opencode-feature-annotations",
  "opencode-feature-composer-input",
  "opencode-feature-connect",
@@ -3684,6 +3685,16 @@ name = "opencode-desktop-thin"
 version = "0.0.1"
 dependencies = [
  "win-install",
+]
+
+[[package]]
+name = "opencode-feature-ambience"
+version = "0.0.1"
+dependencies = [
+ "opencode-ambience",
+ "opencode-kernel",
+ "opencode-ui",
+ "rune",
 ]
 
 [[package]]
@@ -4031,6 +4042,7 @@ name = "opencode-feature-settings"
 version = "0.0.1"
 dependencies = [
  "harness-log",
+ "opencode-ambience",
  "opencode-i18n",
  "opencode-kernel",
  "opencode-kit",
