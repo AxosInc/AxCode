@@ -16,6 +16,17 @@ The work is **additive and corrective**. Never delete working Rune code to resta
 projects, worktrees, search, keybinds, 121 stories, 65 commands. A surface is ported by reading its Electron
 source, rebuilding its behaviour in Rune's own widgets, building, running, and clicking it.
 
+## Keep working
+
+This job runs continuously. A surface landing is not a stopping point: the next row in the table gets picked
+up in the same run, read, briefed, built, run, committed, pushed, and then the one after it. Do not end a turn
+to ask which surface comes next, do not offer the next ticket as an option, and do not wait for a go-ahead
+between rows. The only stops are the end of the table, a red guardrail that has to be cleared first, or the
+operator saying stop.
+
+Reporting happens at the end of a run, not between surfaces. One commit per surface, ledger and brief updated
+in the same commit, pushed to `dev` before the next surface is read.
+
 ## Working folder
 
 Everything this job produces that is not Rust or a settings key lives under `rune/port/`:
