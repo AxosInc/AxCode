@@ -16,7 +16,7 @@ const NAV_FADE: rune::Anim = rune::Anim::new(rune::Curve::tween(0.12, rune::Easi
 
 pub fn groups(s: &dyn SettingsHost) -> Vec<Vec<Page>> {
     let client = vec![Page::General, Page::Appearance, Page::Notifications, Page::Shortcuts, Page::AutoJb];
-    let mut server = vec![Page::Providers, Page::Models, Page::Extensions, Page::Projects, Page::Worktrees, Page::Servers];
+    let mut server = vec![Page::Providers, Page::Models, Page::Extensions, Page::Warp, Page::Projects, Page::Worktrees, Page::Servers];
     let mut plugins = Vec::new();
     let mut last = Vec::new();
     for p in s.plugin_pages() {

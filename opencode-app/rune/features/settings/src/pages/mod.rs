@@ -18,6 +18,7 @@ pub mod servers;
 pub mod shortcuts;
 pub mod sidebar_nav;
 pub mod theme_picker;
+pub mod warp;
 
 pub mod timeline;
 pub mod worktrees;
@@ -46,6 +47,7 @@ pub enum Page {
     Notifications,
     Shortcuts,
     AutoJb,
+    Warp,
     Servers,
     Experimental,
     About,
@@ -66,6 +68,7 @@ impl Page {
             Page::Notifications => "notifications",
             Page::Shortcuts => "shortcuts",
             Page::AutoJb => "auto-jb",
+            Page::Warp => "warp",
             Page::Servers => "servers",
             Page::Experimental => "experimental",
             Page::About => "about",
@@ -86,6 +89,7 @@ impl Page {
             "notifications" => Page::Notifications,
             "shortcuts" | "keybinds" => Page::Shortcuts,
             "auto-jb" | "autojb" => Page::AutoJb,
+            "warp" | "ip-rotation" => Page::Warp,
             "servers" | "server" => Page::Servers,
             "experimental" => Page::Experimental,
             "about" => Page::About,
@@ -106,6 +110,7 @@ impl Page {
             Page::Notifications => t!("settings.tab.notifications"),
             Page::Shortcuts => t!("settings.shortcuts.title"),
             Page::AutoJb => t!("settings.autoJb.title"),
+            Page::Warp => t!("settings.warp.title"),
             Page::Servers => t!("settings.section.server"),
             Page::Experimental => t!("settings.tab.experimental"),
             Page::About => t!("settings.tab.about"),
@@ -122,7 +127,7 @@ impl Page {
     }
 
     pub fn per_server(&self) -> bool {
-        matches!(self, Page::Providers | Page::Models | Page::Extensions | Page::Projects | Page::Worktrees | Page::Project(..))
+        matches!(self, Page::Providers | Page::Models | Page::Extensions | Page::Projects | Page::Worktrees | Page::Warp | Page::Project(..))
     }
 
     pub fn icon(&self) -> &'static Icon {
@@ -137,6 +142,7 @@ impl Page {
             Page::Notifications => &ic::NOTIFICATIONS,
             Page::Shortcuts => &ic::KEYBOARD,
             Page::AutoJb => &ic::SHIELD,
+            Page::Warp => &ic::SERVER,
             Page::Servers => &ic::SERVER,
             Page::Experimental => &ic::FLASK,
             Page::About => &ic::INFO,
@@ -178,6 +184,7 @@ pub struct State {
     pub server: servers::Scope,
     pub timeline: timeline::State,
     pub auto_jb: auto_jb::State,
+    pub warp: warp::State,
     pub project: project::State,
     scratch_account_rename: TextEdit,
     scratch_theme_query: TextEdit,
@@ -240,6 +247,7 @@ pub fn show_page(host: &mut dyn SettingsHost, page: Page) {
         }
         Page::Servers => servers::load(host),
         Page::AutoJb => auto_jb::load(host),
+        Page::Warp => warp::load(host),
         Page::Worktrees => {
             host.settings_pages_mut().worktrees.filter = worktrees::Filter::All;
             worktrees::load(host);
@@ -649,6 +657,7 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
             Page::Models => ("settings-models-page", t!("settings.models.title"), t!("settings.models.description")),
             Page::Extensions => ("settings-extensions-page", t!("settings.tab.extensions"), t!("settings.extensions.description")),
             Page::Worktrees => ("settings-workspaces-page", t!("settings.tab.workspaces"), t!("settings.workspaces.description")),
+            Page::Warp => ("settings-warp-page", t!("settings.warp.title"), t!("settings.warp.description")),
             _ => ("settings-projects-page", t!("settings.projects.title"), t!("settings.projects.description")),
         };
         return servers::unavailable::view(s, p, key, title, description);
@@ -664,6 +673,7 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
         Page::Notifications => notifications::view(s, p),
         Page::Shortcuts => shortcuts::view(s, p),
         Page::AutoJb => auto_jb::view(s, p),
+        Page::Warp => warp::view(s, p),
         Page::Servers => servers::view(s, p),
         Page::Experimental => experimental::view(s, p),
         Page::About => about::view(s, p),

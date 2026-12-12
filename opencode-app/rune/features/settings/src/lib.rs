@@ -535,6 +535,7 @@ pub fn poll(host: &mut dyn SettingsHost, now: f64, tx: &mut Tx) -> bool {
     pages::servers::unavailable::poll(host, tx);
     changed |= pages::worktrees::poll(host, tx);
     changed |= pages::project::poll(host, tx);
+    changed |= pages::warp::poll(host, now, tx);
     changed |= pages::about::poll(host, now, tx);
     changed |= pages::projects::poll(host);
     changed

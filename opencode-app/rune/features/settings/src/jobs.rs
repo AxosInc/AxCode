@@ -17,6 +17,7 @@ use crate::pages::project::Field as ProjectField;
 use crate::pages::project_extensions::{Lsp, SkillPairs, configured_lsps_entries};
 use crate::pages::models_title::extract_global_title_model;
 use crate::pages::servers::global_shell;
+use crate::pages::warp;
 use crate::pages::worktrees::{self, Inspection, Skip, Target};
 
 #[derive(Clone, Debug)]
@@ -115,6 +116,10 @@ pub enum SettingsRequest {
     LoadAutoJb,
     PatchAutoJb {
         body: Value,
+    },
+    LoadWarpPool,
+    RotateWarpPool {
+        request: Value,
     },
 }
 
@@ -222,6 +227,10 @@ pub enum SettingsReply {
     },
     AutoJbPatched {
         result: Result<(), String>,
+    },
+    WarpPoolLoaded {
+        state: Result<Value, String>,
+        rotated: bool,
     },
 }
 
@@ -441,6 +450,14 @@ pub fn execute_request(srv: &Server, request: SettingsRequest) -> SettingsReply 
             let result = srv.patch_json("/api/experimental/config", &body).map_err(|e| format_wire_error(&e));
             SettingsReply::AutoJbPatched { result }
         }
+        SettingsRequest::LoadWarpPool => {
+            let state = srv.get("/api/experimental/warp").map_err(|e| format_wire_error(&e));
+            SettingsReply::WarpPoolLoaded { state, rotated: false }
+        }
+        SettingsRequest::RotateWarpPool { request } => {
+            let state = srv.write("POST", "/api/experimental/warp/rotate", Some(request)).map_err(|e| format_wire_error(&e));
+            SettingsReply::WarpPoolLoaded { state, rotated: true }
+        }
     }
 }
 
@@ -635,6 +652,10 @@ pub fn apply_reply(host: &mut dyn SettingsHost, reply: SettingsReply, tx: &mut T
         SettingsReply::AutoJbPatched { result } => {
             tx.instant();
             auto_jb::apply_patched(host, result);
+        }
+        SettingsReply::WarpPoolLoaded { state, rotated } => {
+            tx.instant();
+            warp::apply_pool(host, state, rotated);
         }
     }
 }

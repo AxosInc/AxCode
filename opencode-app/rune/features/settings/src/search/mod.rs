@@ -158,6 +158,7 @@ pub fn index(s: &dyn SettingsHost) -> Vec<Entry> {
             Page::Providers => "connect api key credentials",
             Page::Models => "model picker visibility",
             Page::AutoJb => "auto jb jailbreak instructions attach markdown presets",
+            Page::Warp => "warp ip rotation pool tunnels exits rotate cloudflare limit",
             _ => "",
         };
         out.push(entry(&page, &label, &label, None, keywords, "", true));
@@ -396,6 +397,9 @@ const ROWS: &[Row] = &[
     (Page::AutoJb, "settings-auto-jb-extensions", key!("settings.autoJb.extensions.title"), None, Some(key!("settings.autoJb.extensions.description")), "auto jb extensions project file types markdown txt"),
     (Page::AutoJb, "settings-auto-jb-discovery", key!("settings.autoJb.discovery.title"), None, Some(key!("settings.autoJb.discovery.description")), "auto jb discovery folder project drop file agents md"),
     (Page::AutoJb, "settings-auto-jb-models", key!("settings.autoJb.models.title"), None, Some(key!("settings.autoJb.models.description")), "auto jb models add remove change file entry"),
+    (Page::Warp, "settings-warp-pool", key!("settings.warp.state.title"), None, Some(key!("settings.warp.state.description")), "warp ip rotation pool tunnels warm standing distinct builtin cloudflare rotate"),
+    (Page::Warp, "settings-warp-slots", key!("settings.warp.slots.title"), None, Some(key!("settings.warp.slots.description")), "warp tunnels slots exits endpoints agents attempts starting error"),
+    (Page::Warp, "settings-warp-events", key!("settings.warp.events.title"), None, Some(key!("settings.warp.events.description")), "warp events recent limit rotate history newest")
 ];
 
 pub fn rank(query: &str, items: Vec<Entry>) -> Vec<Entry> {
