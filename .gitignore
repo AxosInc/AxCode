@@ -24,3 +24,5 @@ ARCHITECTURE-good.md
 CURRENT_CAPABILITIES.md
 PLAN.md
 PROGRESS.md
+# Build output
+dist/
