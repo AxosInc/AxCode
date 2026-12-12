@@ -15,7 +15,7 @@ const BACK: rune::TextStyle = rune::TextStyle::new(13.0, 440.0).lh(16.0);
 const NAV_FADE: rune::Anim = rune::Anim::new(rune::Curve::tween(0.12, rune::Easing::EASE_IN_OUT));
 
 pub fn groups(s: &dyn SettingsHost) -> Vec<Vec<Page>> {
-    let client = vec![Page::General, Page::Appearance, Page::Notifications, Page::Shortcuts, Page::AutoJb, Page::Ambience, Page::Pets];
+    let client = vec![Page::General, Page::Appearance, Page::Notifications, Page::Shortcuts, Page::AutoJb, Page::Ambience, Page::Background, Page::Pets];
     let mut server = vec![Page::Providers, Page::Models, Page::Extensions, Page::Warp, Page::Projects, Page::Worktrees, Page::Servers, Page::Automation];
     let mut plugins = Vec::new();
     let mut last = Vec::new();

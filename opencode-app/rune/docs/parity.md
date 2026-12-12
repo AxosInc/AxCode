@@ -27,7 +27,7 @@ These live in the CLI that both shells bundle, so one implementation serves both
 
 | Surface | Electron source | Rune source | State |
 | --- | --- | --- | --- |
-| Animated backgrounds (modes, presets, live preview) | `settings/background/background.tsx`, `shell/background-animation.ts` | — | **missing** |
+| Animated backgrounds (modes, presets, live preview) | `settings/background/background.tsx`, `shell/background-animation.ts` | `features/settings/src/pages/background.rs` (kind, live preview, mode picker, six presets, five stops, cycle, flow dials, seed, pause, resolution, quality, frame cap) on `crates/ambience/src/wall/{mod,shaders}.rs`; wall mounted by `features/wall/` and `apps/desktop/src/surfaces/wall.rs` | **ported** |
 | Ambience: weather band, particles, tactile effects | `ambience/` (`particles.tsx`, `effects.tsx`, `weather.ts`) | `features/ambience/` on `crates/ambience/src/weather.rs`; mounted by `apps/desktop/src/surfaces/ambience.rs` | **ported** |
 | Ambience: scene layers, props, HUD | `ambience/scene/` (`layers.ts`, `scene.tsx`) | — | **missing** |
 | Pets renderer (roster, sprites, machine) | `ambience/pets/` (`pets.tsx`, `machine.ts`, `roster.ts`) | `features/pets/` (the slot, the 60 Hz frame, the drawing of one companion, the bubbles) on `crates/ambience/src/pets.rs` + `roster.rs`; mounted by `apps/desktop/src/surfaces/pets.rs` on the composer's top edge | **ported** |

@@ -3779,6 +3779,7 @@ dependencies = [
  "opencode-feature-timeline-extras",
  "opencode-feature-tips",
  "opencode-feature-updater",
+ "opencode-feature-wall",
  "opencode-feature-workspace-tools",
  "opencode-i18n",
  "opencode-kernel",
@@ -4319,6 +4320,14 @@ dependencies = [
  "win-install",
  "windows-registry",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "opencode-feature-wall"
+version = "0.0.1"
+dependencies = [
+ "opencode-ambience",
+ "rune",
 ]
 
 [[package]]

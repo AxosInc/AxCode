@@ -285,7 +285,8 @@ pub(crate) fn background_layer(_s: &App) -> Option<rune::El> {
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn window_pal(s: &App, p: &'static crate::palette::Pal) -> &'static crate::palette::Pal {
     let st = s.infinite();
-    let pct = if st.bg_image.is_none() && st.bg_video.is_none() { 100 } else { st.look.bg_opacity };
+    let wall = crate::surfaces::wall::translucent(s);
+    let pct = if (st.bg_image.is_none() && st.bg_video.is_none()) && !wall { 100 } else { st.look.bg_opacity };
     opencode_feature_infinite::view::faded_pal_static(p, pct, parse_hex_color(&st.look.accent_color))
 }
 

@@ -169,6 +169,7 @@ pub fn app(s: &App, cx: &mut Cx<App>) -> El {
 
 fn shell(s: &App, cx: &mut Cx<App>) -> El {
     let p = crate::surfaces::infinite::window_pal(s, pal(s.dark(cx)));
+    let wall = crate::surfaces::wall::translucent(s);
     cx.time_scale(crate::knobs::time_scale(s));
     cx.reduced_motion(*s.appearance_state.reduced_motion);
     cx.time_scale(crate::knobs::time_scale(s));
@@ -215,7 +216,7 @@ fn shell(s: &App, cx: &mut Cx<App>) -> El {
     let main = [s.sidebar_shown_w(), chrome().main_top()];
     let surface = |frame: El| {
         let frame = frame.grow(1.0).shrink().ml(inset).mt(chrome().top()).mr(inset).mb(8.0 + bottom_reserve + chrome().foot())
-            .radius(10.0).fill(p.bg_base).elevate(p.raised).clip_soft(0.0);
+            .radius(10.0).fill(if wall { p.bg_base.alpha(0.55) } else { p.bg_base }).elevate(p.raised).clip_soft(0.0);
         if switching { frame.motion(GLIDE).raise() } else { frame.motion(crate::panels::view::SIDE_SPRING).motion_snaps() }
     };
     let page = col()
@@ -244,7 +245,7 @@ fn shell(s: &App, cx: &mut Cx<App>) -> El {
     let mut root = row()
         .key("window")
         .role("window")
-        .fill(p.bg_deep)
+        .fill(if wall { rune::Color::TRANSPARENT } else { p.bg_deep })
         .w_full()
         .h_full();
     #[cfg(not(target_arch = "wasm32"))]
@@ -298,22 +299,23 @@ fn shell(s: &App, cx: &mut Cx<App>) -> El {
     let bottom = crate::plugin_host::slot(s, p, "window.bottom", sid);
     let touch_bar = composer::touch::bar(s, p).map(|bar| bar.pl(8.0 + inset_l).pr(8.0 + inset_r).min_h(57.0 + inset_b).h(57.0 + inset_b).pb(inset_b));
     let foot_clear = if touch_bar.is_none() { inset_b } else { 0.0 };
+    let wall = crate::surfaces::wall::translucent(s);
     let window = col()
         .key("window-column")
         .w_full()
         .h_full()
-        .fill(p.bg_deep)
+        .fill(if wall { rune::Color::TRANSPARENT } else { p.bg_deep })
         .child(el().key("window-main").w_full().grow(1.0).min_h(0.0).child(root))
         .children((!crate::headless() && s.fixture_run.stage.is_none()).then(|| crate::surfaces::infinite::bottom_bar(s, p)))
         .children((!bottom.is_empty()).then(|| col().key("plugin-window-bottom").w_full().children(bottom)))
         .children(touch_bar)
         .pb(foot_clear);
-    let window = match crate::surfaces::infinite::background_layer(s) {
+    let window = match crate::surfaces::wall::layer(s).or_else(|| crate::surfaces::infinite::background_layer(s)) {
         Some(bg) if !crate::headless() && s.fixture_run.stage.is_none() => el()
             .key("window-bg-host")
             .w_full()
             .h_full()
-            .fill(p.bg_deep)
+            .fill(if wall { rune::Color::TRANSPARENT } else { p.bg_deep })
             .child(bg)
             .child(window),
         _ => window,

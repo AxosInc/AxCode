@@ -10,6 +10,7 @@ pub mod models;
 pub mod models_title;
 pub mod notifications;
 pub mod ambience;
+pub mod background;
 pub mod automation;
 mod pets;
 pub mod plugin_update;
@@ -51,6 +52,7 @@ pub enum Page {
     Shortcuts,
     AutoJb,
     Ambience,
+    Background,
     Pets,
     Automation,
     Warp,
@@ -75,6 +77,7 @@ impl Page {
             Page::Shortcuts => "shortcuts",
             Page::AutoJb => "auto-jb",
             Page::Ambience => "ambience",
+            Page::Background => "background",
             Page::Pets => "pets",
             Page::Automation => "automation",
             Page::Warp => "warp",
@@ -99,6 +102,7 @@ impl Page {
             "shortcuts" | "keybinds" => Page::Shortcuts,
             "auto-jb" | "autojb" => Page::AutoJb,
             "ambience" | "weather" => Page::Ambience,
+            "background" | "wallpaper" => Page::Background,
             "pets" => Page::Pets,
             "automation" => Page::Automation,
             "warp" | "ip-rotation" => Page::Warp,
@@ -123,6 +127,7 @@ impl Page {
             Page::Shortcuts => t!("settings.shortcuts.title"),
             Page::AutoJb => t!("settings.autoJb.title"),
             Page::Ambience => t!("settings.tab.ambience"),
+            Page::Background => t!("settings.tab.background"),
             Page::Pets => t!("settings.tab.pets"),
             Page::Automation => t!("settings.tab.automation"),
             Page::Warp => t!("settings.warp.title"),
@@ -158,6 +163,7 @@ impl Page {
             Page::Shortcuts => &ic::KEYBOARD,
             Page::AutoJb => &ic::SHIELD,
             Page::Ambience => &ic::APPEARANCE,
+            Page::Background => &ic::PHOTO,
             Page::Pets => &ic::APPEARANCE,
             Page::Automation => &ic::TERMINAL,
             Page::Warp => &ic::SERVER,
@@ -203,6 +209,7 @@ pub struct State {
     pub timeline: timeline::State,
     pub auto_jb: auto_jb::State,
     pub ambience: ambience::State,
+    pub background: background::State,
     pub pets: pets::State,
     pub automation: automation::State,
     pub warp: warp::State,
@@ -269,6 +276,7 @@ pub fn show_page(host: &mut dyn SettingsHost, page: Page) {
         Page::Servers => servers::load(host),
         Page::AutoJb => auto_jb::load(host),
         Page::Ambience => ambience::load(host),
+        Page::Background => background::load(host),
         Page::Pets => pets::load(host),
         Page::Automation => automation::load_all(host),
         Page::Warp => warp::load(host),
@@ -376,7 +384,7 @@ pub fn page_with(p: &Pal, key: &str, header: El, body: El, sectioned: bool) -> E
                 .key("settings-tab-header-band")
                 .w_full()
                 .pt(if crate::compact() { 12.0 } else { 48.0 })
-                .fill(p.bg_base)
+                .fill(p.bg_base.alpha(1.0))
                 .sticky_top(0.0)
                 .child(header)
                 .child(fade),
@@ -698,6 +706,7 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
         Page::Shortcuts => shortcuts::view(s, p),
         Page::AutoJb => auto_jb::view(s, p),
         Page::Ambience => ambience::view(s, p),
+        Page::Background => background::view(s, p),
         Page::Pets => pets::view(s, p),
         Page::Automation => automation::view(s, p),
         Page::Warp => warp::view(s, p),

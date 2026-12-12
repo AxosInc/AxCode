@@ -1,0 +1,14 @@
+[package]
+name = "opencode-feature-wall"
+version = "0.0.1"
+description = "Animated backgrounds: the wall Rune draws behind the window from a WGSL fragment pass (Rune)"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+opencode-ambience = { path = "../../crates/ambience" }
+rune.workspace = true
+
+[lints]
+workspace = true

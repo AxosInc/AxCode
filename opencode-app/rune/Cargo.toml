@@ -24,6 +24,7 @@ members = [
     "features/open-in",
     "features/panels",
     "features/pets",
+    "features/wall",
     "features/projects",
     "features/restore",
     "features/review",

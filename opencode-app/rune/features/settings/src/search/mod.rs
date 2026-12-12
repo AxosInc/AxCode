@@ -160,7 +160,8 @@ pub fn index(s: &dyn SettingsHost) -> Vec<Entry> {
             Page::AutoJb => "auto jb jailbreak instructions attach markdown presets",
             Page::Warp => "warp ip rotation pool tunnels exits rotate cloudflare limit",
             Page::Ambience => "ambience weather snow rain fog particles effects scene presets",
-            Page::Pets => "pets companions snowman snowman block bot cat fox ghost golem crab owl dragon slime roster skins",
+            Page::Background => "background wallpaper animation modes presets colours stops speed glow render",
+    Page::Pets => "pets companions snowman snowman block bot cat fox ghost golem crab owl dragon slime roster skins",
             Page::Automation => "automation heartbeat telegram discord bots panel pin lan schedule",
             _ => "",
         };
@@ -407,7 +408,12 @@ const ROWS: &[Row] = &[
     (Page::Ambience, "settings-ambience-calm", key!("settings.ambience.calm.title"), None, Some(key!("settings.ambience.calm.description")), "ambience calm focus mode pause"),
     (Page::Ambience, "settings-ambience-particles", key!("settings.ambience.section.particles"), None, None, "ambience particles snow stars rain drizzle fog storm density speed wind"),
     (Page::Ambience, "settings-ambience-effects", key!("settings.ambience.section.effects"), None, None, "ambience effects ripples glow bursts glass blur accent"),
-    (Page::Ambience, "settings-ambience-scene", key!("settings.ambience.section.scene"), None, None, "ambience scene layers props hud snap export import presets")
+    (Page::Ambience, "settings-ambience-scene", key!("settings.ambience.section.scene"), None, None, "ambience scene layers props hud snap export import presets"),
+    (Page::Background, "settings-background-kind", key!("settings.background.kind.title"), None, Some(key!("settings.background.kind.description")), "background picture video animation kind"),
+    (Page::Background, "settings-background-mode", key!("settings.background.mode.title"), None, Some(key!("settings.background.mode.description")), "background mode brushed light silk fold sculpted grain haze grid jewel liquid chrome"),
+    (Page::Background, "settings-background-preset", key!("settings.background.colors.preset.title"), None, Some(key!("settings.background.colors.preset.description")), "background colours preset original sunset aurora ocean mono ember custom"),
+    (Page::Background, "settings-background-flow", key!("settings.background.flow.title"), None, Some(key!("settings.background.flow.description")), "background speed streaks softness detail contrast glow seed pause"),
+    (Page::Background, "settings-background-render", key!("settings.background.render.title"), None, Some(key!("settings.background.render.description")), "background render resolution quality frame cap fps")
 ];
 
 pub fn rank(query: &str, items: Vec<Entry>) -> Vec<Entry> {
