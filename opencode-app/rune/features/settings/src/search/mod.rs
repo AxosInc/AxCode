@@ -159,7 +159,9 @@ pub fn index(s: &dyn SettingsHost) -> Vec<Entry> {
             Page::Models => "model picker visibility",
             Page::AutoJb => "auto jb jailbreak instructions attach markdown presets",
             Page::Warp => "warp ip rotation pool tunnels exits rotate cloudflare limit",
-            Page::Ambience => "ambience weather snow rain fog particles effects scene pets presets",
+            Page::Ambience => "ambience weather snow rain fog particles effects scene presets",
+            Page::Pets => "pets companions snowman snowman block bot cat fox ghost golem crab owl dragon slime roster skins",
+            Page::Automation => "automation heartbeat telegram discord bots panel pin lan schedule",
             _ => "",
         };
         out.push(entry(&page, &label, &label, None, keywords, "", true));

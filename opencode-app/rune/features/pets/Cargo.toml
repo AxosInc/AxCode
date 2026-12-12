@@ -1,0 +1,15 @@
+[package]
+name = "opencode-feature-pets"
+version = "0.0.1"
+description = "Pets renderer: the companions that walk, rest and perch along the top of the prompt (Rune)"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+opencode-ambience = { path = "../../crates/ambience" }
+opencode-i18n = { path = "../../crates/opencode-i18n" }
+rune.workspace = true
+
+[lints]
+workspace = true

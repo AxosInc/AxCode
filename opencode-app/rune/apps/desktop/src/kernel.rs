@@ -92,6 +92,7 @@ pub fn build() -> Kernel<App> {
     register_core_systems(&mut b);
     b.with_feature(&crate::surfaces::automations::AutomationsFeature);
     b.with_feature(&crate::surfaces::ambience::AmbienceFeature);
+    b.with_feature(&crate::surfaces::pets::PetsFeature);
     b.with_feature(&crate::surfaces::egg::EggFeature);
     b.with_feature(&crate::surfaces::infinite::InfiniteFeature);
     #[cfg(feature = "office")]

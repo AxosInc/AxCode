@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! The ambience renderer: the weather band above the composer, the drift it leaves on the rim, the
 //! lightning, and the tactile layer on the composer itself.
 //!

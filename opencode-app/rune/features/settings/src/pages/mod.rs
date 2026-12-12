@@ -10,6 +10,8 @@ pub mod models;
 pub mod models_title;
 pub mod notifications;
 pub mod ambience;
+pub mod automation;
+mod pets;
 pub mod plugin_update;
 pub mod project;
 pub mod project_extensions;
@@ -49,6 +51,8 @@ pub enum Page {
     Shortcuts,
     AutoJb,
     Ambience,
+    Pets,
+    Automation,
     Warp,
     Servers,
     Experimental,
@@ -71,6 +75,8 @@ impl Page {
             Page::Shortcuts => "shortcuts",
             Page::AutoJb => "auto-jb",
             Page::Ambience => "ambience",
+            Page::Pets => "pets",
+            Page::Automation => "automation",
             Page::Warp => "warp",
             Page::Servers => "servers",
             Page::Experimental => "experimental",
@@ -93,6 +99,8 @@ impl Page {
             "shortcuts" | "keybinds" => Page::Shortcuts,
             "auto-jb" | "autojb" => Page::AutoJb,
             "ambience" | "weather" => Page::Ambience,
+            "pets" => Page::Pets,
+            "automation" => Page::Automation,
             "warp" | "ip-rotation" => Page::Warp,
             "servers" | "server" => Page::Servers,
             "experimental" => Page::Experimental,
@@ -115,6 +123,8 @@ impl Page {
             Page::Shortcuts => t!("settings.shortcuts.title"),
             Page::AutoJb => t!("settings.autoJb.title"),
             Page::Ambience => t!("settings.tab.ambience"),
+            Page::Pets => t!("settings.tab.pets"),
+            Page::Automation => t!("settings.tab.automation"),
             Page::Warp => t!("settings.warp.title"),
             Page::Servers => t!("settings.section.server"),
             Page::Experimental => t!("settings.tab.experimental"),
@@ -148,6 +158,8 @@ impl Page {
             Page::Shortcuts => &ic::KEYBOARD,
             Page::AutoJb => &ic::SHIELD,
             Page::Ambience => &ic::APPEARANCE,
+            Page::Pets => &ic::APPEARANCE,
+            Page::Automation => &ic::TERMINAL,
             Page::Warp => &ic::SERVER,
             Page::Servers => &ic::SERVER,
             Page::Experimental => &ic::FLASK,
@@ -191,6 +203,8 @@ pub struct State {
     pub timeline: timeline::State,
     pub auto_jb: auto_jb::State,
     pub ambience: ambience::State,
+    pub pets: pets::State,
+    pub automation: automation::State,
     pub warp: warp::State,
     pub project: project::State,
     scratch_account_rename: TextEdit,
@@ -255,6 +269,8 @@ pub fn show_page(host: &mut dyn SettingsHost, page: Page) {
         Page::Servers => servers::load(host),
         Page::AutoJb => auto_jb::load(host),
         Page::Ambience => ambience::load(host),
+        Page::Pets => pets::load(host),
+        Page::Automation => automation::load_all(host),
         Page::Warp => warp::load(host),
         Page::Worktrees => {
             host.settings_pages_mut().worktrees.filter = worktrees::Filter::All;
@@ -682,6 +698,8 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
         Page::Shortcuts => shortcuts::view(s, p),
         Page::AutoJb => auto_jb::view(s, p),
         Page::Ambience => ambience::view(s, p),
+        Page::Pets => pets::view(s, p),
+        Page::Automation => automation::view(s, p),
         Page::Warp => warp::view(s, p),
         Page::Servers => servers::view(s, p),
         Page::Experimental => experimental::view(s, p),

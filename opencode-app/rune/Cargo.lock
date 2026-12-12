@@ -3618,6 +3618,7 @@ dependencies = [
  "opencode-feature-office",
  "opencode-feature-open-in",
  "opencode-feature-panels",
+ "opencode-feature-pets",
  "opencode-feature-projects",
  "opencode-feature-restore",
  "opencode-feature-review",
@@ -3971,6 +3972,15 @@ dependencies = [
  "rune-knobs",
  "rune-theme-opencode",
  "serde_json",
+]
+
+[[package]]
+name = "opencode-feature-pets"
+version = "0.0.1"
+dependencies = [
+ "opencode-ambience",
+ "opencode-i18n",
+ "rune",
 ]
 
 [[package]]

@@ -164,6 +164,7 @@ pub fn app(s: &App, cx: &mut Cx<App>) -> El {
         .child(crate::glitch::wrap(s, el().key("zoomed").w_full().h_full().child(inner)))
         .child(crate::knobs::layer(s))
         .child(crate::surfaces::ambience::effects(s, p, cx))
+        .child(crate::surfaces::pets::layer(s, cx, p.dark).unwrap_or_else(|| el().key("pets-layer")))
 }
 
 fn shell(s: &App, cx: &mut Cx<App>) -> El {

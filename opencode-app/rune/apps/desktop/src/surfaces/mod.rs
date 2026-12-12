@@ -1,4 +1,5 @@
 pub mod ambience;
+pub mod pets;
 pub mod automations;
 pub mod browser;
 pub mod code_view;

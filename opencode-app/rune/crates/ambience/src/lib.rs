@@ -1,4 +1,6 @@
 pub mod contract;
+pub mod pets;
+pub mod roster;
 pub mod scene;
 pub mod store;
 pub mod weather;
@@ -9,4 +11,6 @@ pub use scene::{
     painted, remove_layer, remove_prop, snap_position, update_layer, update_prop,
 };
 pub use weather::{COLLAPSE_SECONDS, EMPTY_FIELD, Field, FrameInput, LIGHTNING_AFTER, collapse, cursor_force, particle_count, pile_target, piles_up, step, wind};
+pub use pets::{Critter, Event, Options, Phase};
+pub use roster::{PETS, Pet, PetSkin, cell_color, cheerful, columns, distressed, pet, resting, skin};
 pub use store::{Ambience, glyph_prop, hud_widgets, load, load_pets, save, save_pets, snap_grid, stars_layer, wash_layer};
