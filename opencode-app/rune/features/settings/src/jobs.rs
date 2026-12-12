@@ -121,6 +121,25 @@ pub enum SettingsRequest {
     RotateWarpPool {
         request: Value,
     },
+    LoadHeartbeat,
+    ToggleHeartbeat {
+        enabled: bool,
+    },
+    LoadRemote,
+    ToggleRemote {
+        enabled: bool,
+    },
+    SaveRemoteBot {
+        body: Value,
+    },
+    RemoveRemoteBot {
+        kind: String,
+    },
+    LoadPanel,
+    TogglePanel {
+        body: Value,
+    },
+    RotatePanelPin,
 }
 
 #[derive(Clone, Debug)]
@@ -231,6 +250,17 @@ pub enum SettingsReply {
     WarpPoolLoaded {
         state: Result<Value, String>,
         rotated: bool,
+    },
+    HeartbeatLoaded {
+        state: Result<Value, String>,
+    },
+    RemoteLoaded {
+        state: Result<Value, String>,
+        saved: Option<String>,
+    },
+    PanelLoaded {
+        state: Result<Value, String>,
+        pin: Option<String>,
     },
 }
 
@@ -458,6 +488,65 @@ pub fn execute_request(srv: &Server, request: SettingsRequest) -> SettingsReply 
             let state = srv.write("POST", "/api/experimental/warp/rotate", Some(request)).map_err(|e| format_wire_error(&e));
             SettingsReply::WarpPoolLoaded { state, rotated: true }
         }
+        SettingsRequest::LoadHeartbeat => {
+            let state = srv.get("/api/heartbeat").map_err(|e| format_wire_error(&e));
+            SettingsReply::HeartbeatLoaded { state }
+        }
+        SettingsRequest::ToggleHeartbeat { enabled } => {
+            let body = serde_json::json!({ "heartbeat": { "enabled": enabled } });
+            let _ = srv.patch_json("/api/experimental/config", &body);
+            let state = srv.get("/api/heartbeat").map_err(|e| format_wire_error(&e));
+            SettingsReply::HeartbeatLoaded { state }
+        }
+        SettingsRequest::LoadRemote => {
+            let state = srv.get("/api/remote").map_err(|e| format_wire_error(&e));
+            SettingsReply::RemoteLoaded { state, saved: None }
+        }
+        SettingsRequest::ToggleRemote { enabled } => {
+            let body = serde_json::json!({ "remote": { "enabled": enabled } });
+            let _ = srv.patch_json("/api/experimental/config", &body);
+            let state = srv.get("/api/remote").map_err(|e| format_wire_error(&e));
+            SettingsReply::RemoteLoaded { state, saved: None }
+        }
+        SettingsRequest::SaveRemoteBot { body } => {
+            let kind = body.get("type").and_then(|v| v.as_str()).unwrap_or("bot").to_owned();
+            let written = srv.write("POST", "/api/remote/bot", Some(body)).map_err(|e| format_wire_error(&e));
+            let state = match written {
+                Ok(_) => srv.get("/api/remote").map_err(|e| format_wire_error(&e)),
+                Err(err) => Err(err),
+            };
+            SettingsReply::RemoteLoaded { state, saved: Some(kind) }
+        }
+        SettingsRequest::RemoveRemoteBot { kind } => {
+            let body = serde_json::json!({ "type": kind, "remove": true });
+            let written = srv.write("POST", "/api/remote/bot", Some(body)).map_err(|e| format_wire_error(&e));
+            let state = match written {
+                Ok(_) => srv.get("/api/remote").map_err(|e| format_wire_error(&e)),
+                Err(err) => Err(err),
+            };
+            SettingsReply::RemoteLoaded { state, saved: None }
+        }
+        SettingsRequest::LoadPanel => {
+            let state = srv.get("/api/panel").map_err(|e| format_wire_error(&e));
+            SettingsReply::PanelLoaded { state, pin: None }
+        }
+        SettingsRequest::TogglePanel { body } => {
+            let written = srv.write("PATCH", "/api/panel", Some(body)).map_err(|e| format_wire_error(&e));
+            let state = match written {
+                Ok(_) => srv.get("/api/panel").map_err(|e| format_wire_error(&e)),
+                Err(err) => Err(err),
+            };
+            SettingsReply::PanelLoaded { state, pin: None }
+        }
+        SettingsRequest::RotatePanelPin => {
+            let body = serde_json::json!({});
+            let pin = srv
+                .write("POST", "/api/panel/pin/rotate", Some(body))
+                .ok()
+                .and_then(|value| value.get("pin").and_then(|v| v.as_str()).map(str::to_owned));
+            let state = srv.get("/api/panel").map_err(|e| format_wire_error(&e));
+            SettingsReply::PanelLoaded { state, pin }
+        }
     }
 }
 
@@ -656,6 +745,18 @@ pub fn apply_reply(host: &mut dyn SettingsHost, reply: SettingsReply, tx: &mut T
         SettingsReply::WarpPoolLoaded { state, rotated } => {
             tx.instant();
             warp::apply_pool(host, state, rotated);
+        }
+        SettingsReply::HeartbeatLoaded { state } => {
+            tx.instant();
+            crate::pages::automation::apply_heartbeat(host, state);
+        }
+        SettingsReply::RemoteLoaded { state, saved } => {
+            tx.instant();
+            crate::pages::automation::apply_remote(host, state, saved);
+        }
+        SettingsReply::PanelLoaded { state, pin } => {
+            tx.instant();
+            crate::pages::automation::apply_panel(host, state, pin);
         }
     }
 }
