@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 use opencode_ambience::wall::{self, Wall};
 use rune::{El, ElementShader, ShaderSpec};
 

@@ -135,7 +135,6 @@ fn chip<H: SettingsHost + 'static>(p: &Pal, key: &str, label: String, press: imp
         .outline(1.0, 0.0, p.border_muted)
         .focus_default(p)
         .hit()
-        .cursor(rune::Cursor::Pointer)
         .on_press(move |s: &mut H| press(s))
         .child(text(label).font(CHIP).color(p.text))
 }
@@ -156,7 +155,6 @@ fn chip_tx<H: SettingsHost + 'static>(
         .outline(1.0, 0.0, p.border_muted)
         .focus_default(p)
         .hit()
-        .cursor(rune::Cursor::Pointer)
         .on_press_tx(move |s: &mut H, tx: &mut Tx| press(s, tx))
         .child(text(label).font(CHIP).color(p.text))
 }

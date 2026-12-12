@@ -165,7 +165,6 @@ fn swatch<H: SettingsHost + 'static>(p: &Pal, id: PetId, colors: &opencode_ambie
         .role("button")
         .label(colors.name.to_owned())
         .hit()
-        .cursor(rune::Cursor::Pointer)
         .on_press(move |s: &mut H| {
             edit(s, |pets| {
                 pets.skins.insert(id.name().to_owned(), skin_id.to_owned());
@@ -180,7 +179,7 @@ fn card<H: SettingsHost + 'static>(s: &dyn SettingsHost, p: &Pal, pet: &Pet, ful
     let id = pet.id;
     let blocked = full && !picked;
     let chosen_skin = skin(pet.id, pets.skins.get(pet.id.name()).map(String::as_str));
-    let mut toggle = glyph(pet, chosen_skin).hit().cursor(rune::Cursor::Pointer);
+    let mut toggle = glyph(pet, chosen_skin).hit();
     if !blocked {
         toggle = toggle.on_press(move |s: &mut H| {
             edit(s, |pets| pets.chosen = toggle_chosen(pets, id));
@@ -216,7 +215,7 @@ fn card<H: SettingsHost + 'static>(s: &dyn SettingsHost, p: &Pal, pet: &Pet, ful
             if blocked {
                 label
             } else {
-                label.hit().cursor(rune::Cursor::Pointer).on_press(move |s: &mut H| {
+                label.hit().on_press(move |s: &mut H| {
                     edit(s, |pets| pets.chosen = toggle_chosen(pets, id));
                 })
             }
@@ -303,7 +302,6 @@ fn rows_of<H: SettingsHost + 'static>(s: &dyn SettingsHost, p: &Pal) -> Vec<(&'s
                     .fill(p.layer2)
                     .focus_default(p)
                     .hit()
-                    .cursor(rune::Cursor::Pointer)
                     .on_press(|s: &mut H| {
                         edit(s, |pets| *pets = PetsTuning::default());
                     })
