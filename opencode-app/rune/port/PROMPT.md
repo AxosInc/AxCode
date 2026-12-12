@@ -1,7 +1,7 @@
 # Rune port — goal prompt
 
-Paste this as the goal for a long-running session. Everything below is the standing order; nothing here
-depends on a previous conversation.
+`GOAL.md` is a 3.8k-character `/goal` line, under the 4k ceiling, that names the scope and points here. This
+file is the standing order behind it; nothing here depends on a previous conversation.
 
 ---
 
@@ -116,8 +116,11 @@ You have subagents. Use them; do not let them be the last word.
 - **general** for mechanical ports that are already specified by a brief you wrote, for example translating a
   finished `contract.ts` into Rust, or drafting the i18n key list. Give them the brief path, the target file
   paths, the no-comments rule, and the file ceiling.
-- Subagents never push and never edit `rune/docs/parity.md`. They report; you verify with a build; you commit.
-- Anything touching a shared type, a state machine, or `apps/desktop` wiring is yours, not a subagent's.
+- **A `general` subagent builds its own work.** It runs `cargo check -p <crate>` as it goes and the
+  release-thin bundle for what it touched, so it hands back code that compiled, not code that looks done. Say
+  so in the brief: build it, iterate on the errors, report the exact commands that passed.
+- Subagents never push, never edit `rune/docs/parity.md`, and never touch a shared type, a state machine, or
+  `apps/desktop` wiring. They report what built and what ran; you verify with your own build; you commit.
 - Keep every subagent brief self-contained: fresh sessions know nothing.
 
 ## Definition of done for the whole job
