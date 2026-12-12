@@ -159,6 +159,7 @@ pub fn index(s: &dyn SettingsHost) -> Vec<Entry> {
             Page::Models => "model picker visibility",
             Page::AutoJb => "auto jb jailbreak instructions attach markdown presets",
             Page::Warp => "warp ip rotation pool tunnels exits rotate cloudflare limit",
+            Page::Ambience => "ambience weather snow rain fog particles effects scene pets presets",
             _ => "",
         };
         out.push(entry(&page, &label, &label, None, keywords, "", true));
@@ -399,7 +400,12 @@ const ROWS: &[Row] = &[
     (Page::AutoJb, "settings-auto-jb-models", key!("settings.autoJb.models.title"), None, Some(key!("settings.autoJb.models.description")), "auto jb models add remove change file entry"),
     (Page::Warp, "settings-warp-pool", key!("settings.warp.state.title"), None, Some(key!("settings.warp.state.description")), "warp ip rotation pool tunnels warm standing distinct builtin cloudflare rotate"),
     (Page::Warp, "settings-warp-slots", key!("settings.warp.slots.title"), None, Some(key!("settings.warp.slots.description")), "warp tunnels slots exits endpoints agents attempts starting error"),
-    (Page::Warp, "settings-warp-events", key!("settings.warp.events.title"), None, Some(key!("settings.warp.events.description")), "warp events recent limit rotate history newest")
+    (Page::Warp, "settings-warp-events", key!("settings.warp.events.title"), None, Some(key!("settings.warp.events.description")), "warp events recent limit rotate history newest"),
+    (Page::Ambience, "settings-ambience-enabled", key!("settings.ambience.enabled.title"), None, Some(key!("settings.ambience.enabled.description")), "ambience visual weather effects enable on off"),
+    (Page::Ambience, "settings-ambience-calm", key!("settings.ambience.calm.title"), None, Some(key!("settings.ambience.calm.description")), "ambience calm focus mode pause"),
+    (Page::Ambience, "settings-ambience-particles", key!("settings.ambience.section.particles"), None, None, "ambience particles snow stars rain drizzle fog storm density speed wind"),
+    (Page::Ambience, "settings-ambience-effects", key!("settings.ambience.section.effects"), None, None, "ambience effects ripples glow bursts glass blur accent"),
+    (Page::Ambience, "settings-ambience-scene", key!("settings.ambience.section.scene"), None, None, "ambience scene layers props hud snap export import presets")
 ];
 
 pub fn rank(query: &str, items: Vec<Entry>) -> Vec<Entry> {

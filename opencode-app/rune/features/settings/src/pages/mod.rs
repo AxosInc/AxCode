@@ -9,6 +9,7 @@ pub mod general;
 pub mod models;
 pub mod models_title;
 pub mod notifications;
+pub mod ambience;
 pub mod plugin_update;
 pub mod project;
 pub mod project_extensions;
@@ -47,6 +48,7 @@ pub enum Page {
     Notifications,
     Shortcuts,
     AutoJb,
+    Ambience,
     Warp,
     Servers,
     Experimental,
@@ -68,6 +70,7 @@ impl Page {
             Page::Notifications => "notifications",
             Page::Shortcuts => "shortcuts",
             Page::AutoJb => "auto-jb",
+            Page::Ambience => "ambience",
             Page::Warp => "warp",
             Page::Servers => "servers",
             Page::Experimental => "experimental",
@@ -89,6 +92,7 @@ impl Page {
             "notifications" => Page::Notifications,
             "shortcuts" | "keybinds" => Page::Shortcuts,
             "auto-jb" | "autojb" => Page::AutoJb,
+            "ambience" | "weather" => Page::Ambience,
             "warp" | "ip-rotation" => Page::Warp,
             "servers" | "server" => Page::Servers,
             "experimental" => Page::Experimental,
@@ -110,6 +114,7 @@ impl Page {
             Page::Notifications => t!("settings.tab.notifications"),
             Page::Shortcuts => t!("settings.shortcuts.title"),
             Page::AutoJb => t!("settings.autoJb.title"),
+            Page::Ambience => t!("settings.tab.ambience"),
             Page::Warp => t!("settings.warp.title"),
             Page::Servers => t!("settings.section.server"),
             Page::Experimental => t!("settings.tab.experimental"),
@@ -142,6 +147,7 @@ impl Page {
             Page::Notifications => &ic::NOTIFICATIONS,
             Page::Shortcuts => &ic::KEYBOARD,
             Page::AutoJb => &ic::SHIELD,
+            Page::Ambience => &ic::APPEARANCE,
             Page::Warp => &ic::SERVER,
             Page::Servers => &ic::SERVER,
             Page::Experimental => &ic::FLASK,
@@ -184,6 +190,7 @@ pub struct State {
     pub server: servers::Scope,
     pub timeline: timeline::State,
     pub auto_jb: auto_jb::State,
+    pub ambience: ambience::State,
     pub warp: warp::State,
     pub project: project::State,
     scratch_account_rename: TextEdit,
@@ -247,6 +254,7 @@ pub fn show_page(host: &mut dyn SettingsHost, page: Page) {
         }
         Page::Servers => servers::load(host),
         Page::AutoJb => auto_jb::load(host),
+        Page::Ambience => ambience::load(host),
         Page::Warp => warp::load(host),
         Page::Worktrees => {
             host.settings_pages_mut().worktrees.filter = worktrees::Filter::All;
@@ -673,6 +681,7 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
         Page::Notifications => notifications::view(s, p),
         Page::Shortcuts => shortcuts::view(s, p),
         Page::AutoJb => auto_jb::view(s, p),
+        Page::Ambience => ambience::view(s, p),
         Page::Warp => warp::view(s, p),
         Page::Servers => servers::view(s, p),
         Page::Experimental => experimental::view(s, p),

@@ -30,7 +30,7 @@ These live in the CLI that both shells bundle, so one implementation serves both
 | Animated backgrounds (modes, presets, live preview) | `settings/background/background.tsx`, `shell/background-animation.ts` | — | **missing** |
 | Ambience: particles, effects, weather, scene layers | `ambience/` (`particles.tsx`, `effects.tsx`, `weather.ts`, `scene/`) | — | **missing** |
 | Pets (roster, sprites, machine) | `ambience/pets/` | — | **missing** |
-| Ambience settings page | `settings/ambience/ambience.tsx` | — | **missing** |
+| Ambience settings page | `settings/ambience/ambience.tsx` | `features/settings/src/pages/ambience.rs` (general switches, presets, particle modes and dials, effects and resets, scene editor with presets, layers, props, snap and HUD chips, export/import) on `crates/ambience` | **ported** |
 | Pets settings page | `settings/pets/pets.tsx` | — | **missing** |
 | Auto JB | `settings/autojb/auto-jb.tsx` | `features/settings/src/pages/auto_jb.rs` (switch, scope, extensions, discovery, per-model entries, presets) + `jobs.rs`'s `LoadAutoJb`/`PatchAutoJb` | **built, not yet run** |
 | IP rotation slot bench, handshake reasons | `settings/warp/warp.tsx` | `features/settings/src/pages/warp.rs` (pool status, per-slot and all-slot rotate, events, failure row) + `jobs.rs`'s `LoadWarpPool`/`RotateWarpPool`; connection-option cards stay in `features/infinite/src/pool.rs` | **ported** |
@@ -49,7 +49,8 @@ These live in the CLI that both shells bundle, so one implementation serves both
    connection options, see `port/briefs/warp.md`).
 3. ~~Auto JB settings page~~ — built (`pages/auto_jb.rs`); the Infinite window's own AGENTS.md
    dialog is gone, so the page is the only surface. Needs a run.
-4. Ambience (particles, effects, weather, scene) and its settings page.
+4. ~~Ambience settings page~~ — done (`pages/ambience.rs`, reads and writes `crates/ambience` directly,
+   no jobs). The renderer — particles, effects, weather, scene drawing — is next.
 5. Pets and their settings page.
 6. Animated backgrounds — needs a decision first: native GPU pass in Rune's renderer, or the
    Chromium surface. The web app draws these with CSS/DOM and one PNG, so a native port is new
