@@ -9,6 +9,7 @@ mod band;
 mod effects;
 mod grain;
 mod rng;
+pub mod scene;
 
 use std::cell::Cell;
 use std::time::Duration;

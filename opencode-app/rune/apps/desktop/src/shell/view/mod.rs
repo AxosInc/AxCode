@@ -310,7 +310,8 @@ fn shell(s: &App, cx: &mut Cx<App>) -> El {
         .children((!bottom.is_empty()).then(|| col().key("plugin-window-bottom").w_full().children(bottom)))
         .children(touch_bar)
         .pb(foot_clear);
-    let window = match crate::surfaces::wall::layer(s).or_else(|| crate::surfaces::infinite::background_layer(s)) {
+    let scene_size = cx.window_layout("window-main").map(|r| [r[2], r[3]]).unwrap_or([win_w, 0.0]);
+    let window = match crate::surfaces::scene::layer(p, scene_size).or_else(|| crate::surfaces::wall::layer(s)).or_else(|| crate::surfaces::infinite::background_layer(s)) {
         Some(bg) if !crate::headless() && s.fixture_run.stage.is_none() => el()
             .key("window-bg-host")
             .w_full()
@@ -320,6 +321,9 @@ fn shell(s: &App, cx: &mut Cx<App>) -> El {
             .child(window),
         _ => window,
     };
+    let window = window.on_pointer_move_any(move |event, _tx| {
+        crate::surfaces::scene::track_pointer(event, scene_size[0], scene_size[1]);
+    });
     if !cfg!(target_arch = "wasm32") {
         return window;
     }

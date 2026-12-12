@@ -38,7 +38,8 @@ pub fn layer(s: &App) -> Option<El> {
     opencode_feature_wall::layer(s)
 }
 
-/// Whether the window itself has to let the wall show through.
+/// Whether the window itself has to let a background show through: the wall, or a scene that paints
+/// over it.
 pub fn translucent(s: &App) -> bool {
-    opencode_feature_wall::active(s)
+    opencode_feature_wall::active(s) || crate::surfaces::scene::active()
 }

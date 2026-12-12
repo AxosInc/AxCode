@@ -10,6 +10,7 @@ pub mod infinite;
 #[cfg(feature = "office")]
 pub mod office;
 pub mod review;
+pub mod scene;
 pub mod terminal;
 pub mod updater;
 pub mod wall;
