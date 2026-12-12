@@ -3747,6 +3747,7 @@ dependencies = [
  "libc",
  "mimalloc",
  "net-trust",
+ "opencode-ambience",
  "opencode-code-view",
  "opencode-feature-ambience",
  "opencode-feature-annotations",
