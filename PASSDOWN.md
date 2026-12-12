@@ -40,6 +40,11 @@ The fork is `AxosInc/AxCode` on GitHub. Local branch is `main`, pushed as **`dev
 - **One build target per command.** Never a multi-target build.
 - **Never publish a release without the owner saying "release".** Pushing to `dev` is always fine.
 - **Never restart the owner's live service.** Never `taskkill /IM wireproxy.exe`.
+- **When testing the app, kill the exact PID, never the image name.** AxCode, OpenCode and Rune all
+  run the same binaries (`AxCode.exe`, `opencode-desktop.exe`, `opencode-cli.exe`). A
+  `Stop-Process -Name` or `taskkill /IM` takes out the owner's live windows and the shared service
+  alongside the build under test. Find the process by `ExecutablePath`
+  (`Get-CimInstance Win32_Process`), read its `ProcessId`, kill that id only.
 - **Never delete working code to restart a surface.** All Rune port work is additive and corrective.
 - **A user-visible feature lands in both trees in the same change**, or `rune/docs/parity.md`
   gets a row saying which tree is behind and why.
