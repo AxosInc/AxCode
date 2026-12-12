@@ -16,6 +16,9 @@ use super::{
 use crate::App;
 use crate::palette::{Pal, kit};
 use crate::view::{UI, UI_MED, UI_SMALL};
+use crate::widgets::DialogSize;
+
+const PROMPT_CARD_SIZE: DialogSize = DialogSize::Normal;
 
 const NOTICE: rune::TextStyle = rune::TextStyle::new(13.0, 440.0).lh(24.0);
 const NOTICE_TARGET: rune::TextStyle = rune::TextStyle::new(12.0, 440.0).lh(20.0);
@@ -624,7 +627,7 @@ fn modal_frame(
         .no_focus_ring()
         .label(title)
         .w_full()
-        .max_w(480.0)
+        .max_w(PROMPT_CARD_SIZE.width(f32::INFINITY))
         .padding(16.0)
         .radius(12.0)
         .fill(p.layer1)

@@ -9,7 +9,7 @@ pub use crate::ended::Ended;
 #[cfg(feature = "engine")]
 use sha2::{Digest, Sha256};
 
-pub const ENGINE_REVISION: u32 = 33;
+pub const ENGINE_REVISION: u32 = 34;
 #[cfg(not(any(windows, target_os = "linux")))]
 pub const ENGINE_BUNDLE_NAME: &str = "OpenCode Browser Engine.app";
 #[cfg(not(any(windows, target_os = "linux")))]

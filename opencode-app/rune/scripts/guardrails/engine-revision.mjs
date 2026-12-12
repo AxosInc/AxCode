@@ -42,6 +42,11 @@ const INSTALLER = "crates/browser-pane/src/installer.rs";
 const ENGINE = "apps/browser-engine";
 
 const read = (rel) => readFileSync(join(root, rel), "utf8");
+// `git hash-object --stdin-paths` resolves names from the repository top level, not from the
+// working directory, so a checkout where this folder sits below the git root has to prefix them.
+const gitSlash = (p) => posix.normalize(p.replaceAll("\\", "/").replace(/^([A-Za-z]):/, (_, d) => d.toLowerCase() + ":"));
+const gitPrefix = posix.relative(gitSlash(execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: root, encoding: "utf8" }).trim()), gitSlash(root));
+const gitPath = (rel) => (gitPrefix ? `${gitPrefix}/${rel}` : rel);
 const norm = (p) => posix.normalize(p.replaceAll("\\", "/")).replace(/\/$/, "");
 
 function revision() {
@@ -91,7 +96,7 @@ function inputs() {
   const extra = [...files].filter((f) => !inFolder(f)).sort();
   const listed = [...new Set(tracked([...sorted, ...extra]).filter((f) => existsSync(join(root, f))))].sort();
   const blobs = listed.length
-    ? execFileSync("git", ["hash-object", "--stdin-paths"], { cwd: root, input: listed.join("\n") + "\n", encoding: "utf8", maxBuffer: 1 << 26 }).trim().split(/\r?\n/)
+    ? execFileSync("git", ["hash-object", "--stdin-paths"], { cwd: root, input: listed.map(gitPath).join("\n") + "\n", encoding: "utf8", maxBuffer: 1 << 26 }).trim().split(/\r?\n/)
     : [];
   return { sources: [...sorted, ...extra], files: new Map(listed.map((f, i) => [f, blobs[i]])) };
 }
