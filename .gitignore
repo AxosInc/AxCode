@@ -6,6 +6,9 @@ node_modules/
 # AxWarped lives in its own repository: https://github.com/AxosInc/AxWarped
 AxWarped/
 
+# Third-party source dumps kept locally for reading, never part of this tree.
+features/
+
 # Build output and packaged artifacts live on the build machine, not in the repo.
 release/*.exe
 release/*.zip
