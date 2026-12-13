@@ -874,4 +874,31 @@ describe("ConfigNormalize", () => {
     })
     expect(result.encoded.share).toBeUndefined()
   })
+
+  test("reads Claude Code MCP server shapes into canonical ones", () => {
+    const config = decoded({
+      mcp: {
+        servers: {
+          local: { command: "npx", args: ["-y", "docs-mcp"], env: { TOKEN: "x" } },
+          stdio: { type: "stdio", command: "bunx", args: ["srv"] },
+          remote: { type: "http", url: "https://docs.acme.com/mcp", headers: { Authorization: "Bearer x" } },
+          sse: { type: "sse", url: "https://sse.acme.com/mcp" },
+          line: "npx -y other-mcp --flag",
+        },
+      },
+    })
+    expect(config.mcp?.servers?.local).toEqual({
+      type: "local",
+      command: ["npx", "-y", "docs-mcp"],
+      environment: { TOKEN: "x" },
+    })
+    expect(config.mcp?.servers?.stdio).toEqual({ type: "local", command: ["bunx", "srv"] })
+    expect(config.mcp?.servers?.remote).toEqual({
+      type: "remote",
+      url: "https://docs.acme.com/mcp",
+      headers: { Authorization: "Bearer x" },
+    })
+    expect(config.mcp?.servers?.sse).toEqual({ type: "remote", url: "https://sse.acme.com/mcp" })
+    expect(config.mcp?.servers?.line).toEqual({ type: "local", command: ["npx", "-y", "other-mcp", "--flag"] })
+  })
 })

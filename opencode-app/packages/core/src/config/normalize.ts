@@ -303,7 +303,7 @@ function normalizeMcp(input: Record<string, unknown>, encoded: Record<string, un
         }
         if (name === "servers" && !isDirectLegacyMcp(value)) {
           Object.entries(
-            decodeMap(expandServerTimeouts(value), ConfigMCP.Server, path, diagnostics, decodeEncoded),
+            decodeMap(expandServerTimeouts(value), ConfigMCP.ServerInput, path, diagnostics, decodeEncoded),
           ).forEach(([key, server]) => setOwn(nativeServers, key, server))
           return
         }

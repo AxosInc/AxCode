@@ -1,6 +1,6 @@
 export * as Mcp from "./mcp.js"
 
-import { Schema } from "effect"
+import { Schema, SchemaGetter } from "effect"
 import { optional, PositiveInt } from "./schema.js"
 import { IntegrationID } from "./integration-id.js"
 
@@ -73,6 +73,87 @@ export class RemoteConfig extends Schema.Class<RemoteConfig>("Mcp.RemoteConfig")
 
 export const ServerConfig = Schema.Union([LocalConfig, RemoteConfig]).pipe(Schema.toTaggedUnion("type"))
 export type ServerConfig = typeof ServerConfig.Type
+
+/** Claude Code's stdio entry: a command and its arguments as separate fields, environment under `env`. */
+const ClaudeLocal = Schema.Struct({
+  command: Schema.String,
+  args: Schema.Array(Schema.String).pipe(optional),
+  env: Schema.Record(Schema.String, Schema.String).pipe(optional),
+  cwd: Schema.String.pipe(optional),
+  type: Schema.Literal("stdio").pipe(optional),
+  disabled: Schema.Boolean.pipe(optional),
+})
+
+/** Claude Code's remote entry: `http` or `sse` instead of `remote`. */
+const ClaudeRemote = Schema.Struct({
+  url: Schema.String,
+  type: Schema.Literals(["http", "sse"]),
+  headers: Schema.Record(Schema.String, Schema.String).pipe(optional),
+  disabled: Schema.Boolean.pipe(optional),
+})
+
+/** `"npx -y some-server"`: a whole command line in one string. */
+const CommandLine = Schema.String.check(Schema.isMinLength(1))
+
+/**
+ * What a config file may hold for one server. Canonical entries decode as themselves; the Claude Code shapes decode
+ * into the canonical ones so an existing `.mcp.json` or plugin manifest needs no rewriting.
+ */
+export const ConfigServer = Schema.Union([
+  LocalConfig,
+  RemoteConfig,
+  ClaudeLocal.pipe(
+    Schema.decodeTo(LocalConfig, {
+      decode: SchemaGetter.transform((value: typeof ClaudeLocal.Type) =>
+        LocalConfig.make({
+          type: "local",
+          command: [value.command, ...(value.args ?? [])],
+          ...(value.env === undefined ? {} : { environment: value.env }),
+          ...(value.cwd === undefined ? {} : { cwd: value.cwd }),
+          ...(value.disabled === undefined ? {} : { disabled: value.disabled }),
+        }),
+      ),
+      encode: SchemaGetter.transform((value: LocalConfig) =>
+        ClaudeLocal.make({
+          command: value.command[0] ?? "",
+          ...(value.command.length > 1 ? { args: value.command.slice(1) } : {}),
+          ...(value.environment === undefined ? {} : { env: value.environment }),
+          ...(value.cwd === undefined ? {} : { cwd: value.cwd }),
+          ...(value.disabled === undefined ? {} : { disabled: value.disabled }),
+        }),
+      ),
+    }),
+  ),
+  ClaudeRemote.pipe(
+    Schema.decodeTo(RemoteConfig, {
+      decode: SchemaGetter.transform((value: typeof ClaudeRemote.Type) =>
+        RemoteConfig.make({
+          type: "remote",
+          url: value.url,
+          ...(value.headers === undefined ? {} : { headers: value.headers }),
+          ...(value.disabled === undefined ? {} : { disabled: value.disabled }),
+        }),
+      ),
+      encode: SchemaGetter.transform((value: RemoteConfig) =>
+        ClaudeRemote.make({
+          type: "http",
+          url: value.url,
+          ...(value.headers === undefined ? {} : { headers: value.headers }),
+          ...(value.disabled === undefined ? {} : { disabled: value.disabled }),
+        }),
+      ),
+    }),
+  ),
+  CommandLine.pipe(
+    Schema.decodeTo(LocalConfig, {
+      decode: SchemaGetter.transform((value: string) =>
+        LocalConfig.make({ type: "local", command: value.trim().split(/\s+/u) }),
+      ),
+      encode: SchemaGetter.transform((value: LocalConfig) => value.command.join(" ")),
+    }),
+  ),
+])
+export type ConfigServer = typeof ConfigServer.Type
 
 const Connected = Schema.Struct({ status: Schema.Literal("connected") }).annotate({
   identifier: "Mcp.Status.Connected",
