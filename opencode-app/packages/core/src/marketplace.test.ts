@@ -140,6 +140,33 @@ describe("MarketplaceScan.scan", () => {
     expect(scanned.readme).toContain("Review kit")
     expect(MarketplaceScan.kinds(scanned)).toEqual(["skill", "command", "agent", "mcp", "hook"])
   })
+
+  test("follows a manifest that points at another layout", () => {
+    const scanned = MarketplaceScan.scan([
+      file(
+        ".claude-plugin/plugin.json",
+        JSON.stringify({
+          name: "flat",
+          commands: ["./src/cmd", "./one-off.md"],
+          agents: "./src/agents",
+          skills: "./src/skills",
+          mcpServers: "./src/mcp.json",
+        }),
+      ),
+      file("src/cmd/deploy/staging.md", "Deploy to staging"),
+      file("src/cmd/release.md", "Cut a release"),
+      file("one-off.md", "Run once"),
+      file("src/agents/checker.md", "Check it"),
+      file("src/skills/summarise/SKILL.md", ["---", "description: Summarise", "---", "Summarise"].join("\n")),
+      file("src/skills/release.md", ["---", "description: Release notes", "---", "Write notes"].join("\n")),
+      file("src/mcp.json", JSON.stringify({ mcpServers: { docs: { command: "npx", args: ["docs"] } } })),
+    ])
+    expect(scanned.commands.map((command) => command.id)).toEqual(["deploy/staging", "one-off", "release"])
+    expect(scanned.agents.map((agent) => agent.id)).toEqual(["checker"])
+    expect(scanned.skills.map((skill) => skill.id)).toEqual(["release", "summarise"])
+    expect(Object.keys(scanned.mcp ?? {})).toEqual(["docs"])
+    expect(scanned.other).toEqual([])
+  })
 })
 
 describe("MarketplaceAdapt.plan", () => {
