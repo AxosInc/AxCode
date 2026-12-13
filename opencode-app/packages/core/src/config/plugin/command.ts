@@ -5,7 +5,7 @@ import type { Entry } from "@axcode/schema/config"
 import { ConfigCommand } from "@axcode/schema/config/command"
 import { AppProcess } from "@axcode/util/process"
 import path from "path"
-import { Effect, Result, SchemaIssue, SchemaParser } from "effect"
+import { Effect, Result, SchemaIssue, SchemaParser, Stream } from "effect"
 import { ChildProcess } from "effect/process"
 import { Agent } from "../../agent.js"
 import { Command } from "../../command.js"
@@ -45,8 +45,28 @@ export const Plugin = define({
     const sessions = yield* Session.Service
     const agents = yield* Agent.Service
     const subagents = yield* SubagentJob.Service
+    const compatibility = () =>
+      config.compatibility
+        ? config.compatibility()
+        : Effect.succeed({ claude: [] as readonly string[], agents: [] as readonly string[] })
+    const loadCompatibility = Effect.fnUntraced(function* () {
+      const roots = yield* compatibility()
+      const documents: { commands: Record<string, ConfigCommand.Info>; source: "user" | "project" }[] = []
+      for (const root of [...roots.claude, ...roots.agents]) {
+        const commands = yield* loadDirectory(fs, root)
+        if (commands.length === 0) continue
+        documents.push({
+          commands: Object.fromEntries(commands.map((command) => [command.name, command.info])),
+          source: path.dirname(root) === global.home ? "user" : "project",
+        })
+      }
+      return documents
+    })
     const load = Effect.fn("ConfigCommandPlugin.load")(function* () {
-      return yield* Effect.forEach(yield* config.entries(), loadEntry).pipe(Effect.map((documents) => documents.flat()))
+      const configured = yield* Effect.forEach(yield* config.entries(), loadEntry).pipe(
+        Effect.map((documents) => documents.flat()),
+      )
+      return [...configured, ...(yield* loadCompatibility())]
     })
     const loaded = yield* ConfigEntryObserver.observeSources({
       config,
@@ -55,6 +75,23 @@ export const Plugin = define({
       load,
       reload: ctx.command.reload(),
     })
+    yield* config.changes().pipe(
+      Stream.filterEffect((update) =>
+        Effect.map(compatibility(), (roots) =>
+          [...roots.claude, ...roots.agents].some(
+            (root) => FSUtil.contains(root, update.path) || path.basename(update.path) === path.basename(root),
+          ),
+        ),
+      ),
+      Stream.debounce("100 millis"),
+      Stream.runForEach(() =>
+        load().pipe(
+          Effect.tap((documents) => Effect.sync(() => (loaded.documents = documents))),
+          Effect.andThen(ctx.command.reload()),
+        ),
+      ),
+      Effect.forkScoped({ startImmediately: true }),
+    )
     yield* ctx.command.transform((editor) => {
       for (const document of loaded.documents) {
         for (const [name, command] of Object.entries(document.commands ?? {})) {

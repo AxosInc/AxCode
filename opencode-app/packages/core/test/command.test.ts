@@ -26,7 +26,6 @@ describe("Command", () => {
           description: "Manage the session goal",
           kind: "prompt",
           source: "builtin",
-          hidden: false,
         }),
       )
       const invocation = {
@@ -53,7 +52,6 @@ describe("Command", () => {
           description: "Second",
           kind: "prompt",
           source: "builtin",
-          hidden: false,
         }),
       ])
     }),
