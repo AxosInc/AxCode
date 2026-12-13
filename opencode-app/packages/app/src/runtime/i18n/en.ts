@@ -108,6 +108,8 @@ export const dict = {
   "command.category.mcp": "MCP",
   "command.category.agent": "Agent",
   "command.category.permissions": "Permissions",
+  "command.plugin.marketplace": "Plugins",
+  "command.plugin.marketplace.description": "Browse and install Claude Code plugins",
   "command.category.workspace": "Worktree",
   "command.category.settings": "Settings",
   "command.source.builtin": "Built-in",

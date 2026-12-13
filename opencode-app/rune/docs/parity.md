@@ -41,6 +41,8 @@ These live in the CLI that both shells bundle, so one implementation serves both
 | Continue stopped agents (bulk) | `session/commands/use-session-commands.tsx` | `features/subagents` (`continue_stopped`) + `continueAgents` command | **ported** |
 | Discord / support links | `shell/commands/desktop-menu.ts` | `shell/menus/app_menu.rs`, `menubar.rs` | **ported** |
 | Settings search | `settings/search-*.ts` | `features/settings/src/search` | **ported** (own implementation) |
+| Slash command source badge and argument hint | `composer/editor/editor.tsx` (badge after the label, hint on the active row), `composer/model.ts` | `features/composer-input/src/slash.rs` (`Command`/`Item` read `source`, `plugin`, `argumentHint`; the row trail shows the plugin, else the source), compiled with `cargo check -p opencode-feature-composer-input` | **behind** — the Rust side compiles, but the Rune app has not been run since `command.list` gained the fields, so the row still says what the ledger rule requires |
+| `/plugin` opens the marketplace | `composer/commands.tsx` (`plugin.marketplace` opens Settings → Extensions) | none — Rune has no marketplace page | **behind** — Electron only; the engine side (install, list, `command.updated`) is shared, so a Rune marketplace page would light up without engine work |
 | Timeline, composer, tabs, sidebar, inbox, browser, office, terminal | `session/`, `shell/`, `workspaces/` | `session/`, `shell/`, `surfaces/`, `crates/session-view` | **ported** |
 | Settings pages: general, appearance, models, notifications, extensions, project(s), about, experimental | `settings/*` | `features/settings/src/*` and `dialogs/settings/pages` | **ported** |
 
