@@ -42,8 +42,7 @@
 }
 
 .nav__links a {
-  font-family: var(--font-mono);
-  font-size: var(--fs-label);
+  font-size: 0.875rem;
   color: var(--ink-2);
   transition: color var(--t-fast) var(--ease);
 }
@@ -55,7 +54,7 @@
 .nav__cta {
   height: 2.125rem;
   padding-inline: 0.85rem;
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
 }
 
 @media (max-width: 860px) {

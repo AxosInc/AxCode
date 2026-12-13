@@ -110,7 +110,7 @@
   background: var(--bg-raised);
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1080px) {
   .compat__grid {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -6,7 +6,7 @@
   --bg-sunken: light-dark(#f3f3f3, #0c0c0c);
   --bg-inset: light-dark(rgba(0, 0, 0, 0.031), rgba(255, 255, 255, 0.034));
 
-  --line: light-dark(rgba(0, 0, 0, 0.09), rgba(255, 255, 255, 0.09));
+  --line: light-dark(rgba(0, 0, 0, 0.11), rgba(255, 255, 255, 0.1));
   --line-soft: light-dark(rgba(0, 0, 0, 0.055), rgba(255, 255, 255, 0.055));
   --line-strong: light-dark(rgba(0, 0, 0, 0.16), rgba(255, 255, 255, 0.18));
 

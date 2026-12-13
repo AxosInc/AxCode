@@ -1,5 +1,5 @@
 .close {
-  padding-block: clamp(4rem, 10vw, 9rem);
+  padding-block: clamp(3rem, 6.5vw, 5.5rem);
   border-top: 1px solid var(--line);
 }
 
@@ -90,8 +90,7 @@
   display: flex;
   align-items: center;
   gap: 1.25rem;
-  font-family: var(--font-mono);
-  font-size: var(--fs-label);
+  font-size: 0.8125rem;
   color: var(--ink-2);
 }
 

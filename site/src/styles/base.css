@@ -118,8 +118,7 @@ samp {
   padding-inline: 1.05rem;
   border: 1px solid transparent;
   border-radius: var(--r-sm);
-  font-family: var(--font-mono);
-  font-size: var(--fs-label);
+  font-size: 0.8125rem;
   font-weight: 500;
   letter-spacing: 0.005em;
   cursor: pointer;
@@ -156,8 +155,7 @@ samp {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  font-family: var(--font-mono);
-  font-size: var(--fs-label);
+  font-size: 0.8125rem;
   color: var(--ink-2);
   transition: color var(--t-fast) var(--ease);
 }
@@ -214,14 +212,16 @@ kbd {
   white-space: nowrap;
 }
 
-[data-reveal] {
-  opacity: 0;
-  transform: translate3d(0, 1.25rem, 0);
-}
+@media (scripting: enabled) {
+  [data-reveal] {
+    opacity: 0;
+    transform: translate3d(0, 1.25rem, 0);
+  }
 
-.no-motion [data-reveal] {
-  opacity: 1;
-  transform: none;
+  .no-motion [data-reveal] {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 html.lenis,
@@ -233,14 +233,33 @@ html.lenis body {
   scroll-behavior: auto !important;
 }
 
-.copy__check {
-  display: none;
+::selection {
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+  color: var(--ink);
 }
 
-.copy[data-copied="true"] .copy__glyph {
-  display: none;
+html {
+  caret-color: var(--accent);
+  scrollbar-color: var(--line-strong) transparent;
+  scrollbar-width: thin;
 }
 
-.copy[data-copied="true"] .copy__check {
-  display: block;
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: content-box;
+  background-color: var(--line-strong);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--ink-3);
 }

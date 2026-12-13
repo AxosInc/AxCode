@@ -3,20 +3,14 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>AxCode — an open source coding agent that runs Claude Code plugins as-is</title>
-    <meta
-      name="description"
-      content="AxCode is an open source coding agent with one engine behind two shells. Claude Code plugins, slash commands, skills, hooks and MCP servers install and run without a rewrite."
-    />
+    <title>AxCode — a desktop coding agent</title>
+    <meta name="description" content="AxCode is a desktop coding agent for Windows, macOS and Linux. Sessions and workspaces sit in the sidebar, every change arrives as a diff you approve, and the agent keeps working while you read." />
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#101010" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f8f8f8" media="(prefers-color-scheme: light)" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="AxCode" />
-    <meta
-      property="og:description"
-      content="One engine behind two shells. Claude Code plugins, commands, skills, hooks and MCP servers run unchanged."
-    />
+    <meta property="og:description" content="AxCode is a desktop coding agent for Windows, macOS and Linux. Sessions and workspaces sit in the sidebar, every change arrives as a diff you approve, and the agent keeps working while you read." />
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23101010'/%3E%3Crect x='11' y='8' width='10' height='16' fill='%2386a9ff'/%3E%3C/svg%3E"
@@ -36,429 +30,190 @@
         AxCode
       </a>
       <nav class="nav__links" aria-label="Sections">
-        <a href="#compatibility">Compatibility</a>
-        <a href="#engine">Engine</a>
-        <a href="#features">Features</a>
-        <a href="#install">Install</a>
+        <a href="#app">Interface</a>
+        <a href="features.html">Features</a>
+        <a href="https://github.com/AxosInc/AxCode">GitHub</a>
       </nav>
-      <a class="btn btn--ink nav__cta" href="#install">Download</a>
+      <a class="btn btn--ink nav__cta" href="#download">Download</a>
     </header>
 
     <main id="top">
       <section class="hero shell" data-section="hero">
         <div class="hero__head">
-          <p class="label" data-reveal>Open source coding agent</p>
           <h1 class="hero__title" data-hero-title>
-            <span class="mk"><span>Runs your</span></span>
-            <span class="mk"><span>Claude Code</span></span>
-            <span class="mk"><span>plugins as-is.</span></span>
+            <span class="mk"><span>A coding agent</span></span>
+            <span class="mk"><span>that lives in a window.</span></span>
           </h1>
         </div>
 
         <div class="hero__row">
           <p class="hero__lead" data-reveal>
-            One engine behind two shells, a desktop app and a native terminal. A Claude Code plugin
-            installs with its commands, skills, hooks and MCP servers intact, and
-            <strong>nothing is rewritten to make it work</strong>.
+            Sessions and workspaces sit in the sidebar, every change arrives as a diff you approve,
+            and the agent keeps working while you read. Install it once and open a folder.
           </p>
           <div class="hero__actions" data-reveal>
-            <a class="btn btn--ink" href="#install">
+            <a class="btn btn--ink" href="#download">
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path
-                  d="M8 2.5v8m0 0 3-3m-3 3-3-3M3 12.5h10"
-                  stroke="currentColor"
-                  stroke-width="1.5"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
+                <path d="M8 2.5v8m0 0 3-3m-3 3-3-3M3 12.5h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
               Download
             </a>
-            <a class="btn btn--quiet" href="#compatibility">Read the docs</a>
+            <a class="btn btn--quiet" href="features.html">Features</a>
           </div>
         </div>
+      </section>
 
-        <figure class="viewer" data-viewer aria-label="The AxCode composer with its command palette open">
-          <div class="viewer__bar">
-            <span class="caret" aria-hidden="true"></span>
-            <span class="viewer__path">axcode · Jewish-Code</span>
-            <span class="viewer__version">v1.0.15</span>
-          </div>
-
-          <div class="viewer__main" aria-hidden="true">
-            <p class="turn turn--ask">
-              <span class="turn__key">›</span>
-              <span>add the release command to the plugin</span>
-            </p>
-            <p class="turn">
-              <span class="turn__key">●</span>
-              <span>read <code>commands/release-kit/changelog.md</code></span>
-            </p>
-            <p class="turn turn--done">
-              <span class="turn__key">●</span>
-              <span>registered 4 commands, 2 skills, 1 server</span>
-            </p>
-          </div>
-
-          <div class="palette">
-            <p class="palette__query">
-              <span class="palette__typed" data-typed>/</span>
-              <span class="caret" aria-hidden="true"></span>
-            </p>
-            <ul class="palette__list" data-palette>
-              <li class="cmd" data-active="true">
-                <span>
-                  <span class="cmd__name">/plugin</span>
-                  <span class="cmd__hint">Install and manage plugins</span>
-                </span>
-                <span class="badge">Builtin</span>
-              </li>
-              <li class="cmd">
-                <span>
-                  <span class="cmd__name">/changelog</span>
-                  <span class="cmd__hint">Draft notes from the commit range</span>
-                </span>
-                <span class="badge badge--accent">release-kit</span>
-              </li>
-              <li class="cmd">
-                <span>
-                  <span class="cmd__name">/release</span>
-                  <span class="cmd__hint">Cut a version and publish</span>
-                </span>
-                <span class="badge badge--accent">release-kit</span>
-              </li>
-              <li class="cmd">
-                <span>
-                  <span class="cmd__name">/review</span>
-                  <span class="cmd__hint">Read the working tree</span>
-                </span>
-                <span class="badge">User</span>
-              </li>
-              <li class="cmd">
-                <span>
-                  <span class="cmd__name">/goal</span>
-                  <span class="cmd__hint">Keep a session on one objective</span>
-                </span>
-                <span class="badge">Skill</span>
-              </li>
-            </ul>
-            <div class="palette__foot">
-              <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
-              <span><kbd>↵</kbd> run</span>
+      <section class="stage shell" id="app" data-section="interface">
+        <figure class="app" data-app role="img" aria-label="The AxCode desktop window with a session open">
+          <div aria-hidden="true">
+            <div class="app__titlebar">
+              <span class="caret"></span>
+              <span>AxCode</span>
+              <span class="app__controls">
+                <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2 5h6" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" /></svg>
+                <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><rect x="2.2" y="2.2" width="5.6" height="5.6" rx="0.8" stroke="currentColor" stroke-width="1.2" /></svg>
+                <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="m2.5 2.5 5 5m0-5-5 5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" /></svg>
+              </span>
             </div>
-          </div>
 
-          <div class="composer">
-            <span class="caret" aria-hidden="true"></span>
-            <span class="composer__text">/plugin</span>
-            <span class="composer__hint">Install and manage plugins</span>
+            <div class="app__body">
+              <aside class="app__side">
+                <div class="app__project">
+                  <span class="app__avatar"></span>
+                  <span>Jewish-Code</span>
+                  <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="m2.5 3.8 2.5 2.5 2.5-2.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                </div>
+                <div class="app__search">
+                  <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><circle cx="5.4" cy="5.4" r="3.4" stroke="currentColor" stroke-width="1.2" /><path d="m8 8 2 2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" /></svg>
+                  <span>Search</span>
+                  <span>⌘K</span>
+                </div>
+                <p class="app__section">Recent</p>
+                <ul class="app__sessions">
+                  <li data-active="true"><span>Add the release command</span><em>2m</em></li>
+                  <li><span>Fix the Windows path join</span><em>18m</em></li>
+                  <li><span>Why does the updater stall</span><em>1h</em></li>
+                  <li><span>Trace the tunnel pool</span><em>3h</em></li>
+                  <li><span>Merge the session store</span><em>1d</em></li>
+                </ul>
+                <div class="app__sidefoot">
+                  <span>Settings</span>
+                  <span>Help</span>
+                </div>
+              </aside>
+
+              <div class="app__main">
+                <div class="app__head">
+                  <span>Jewish-Code</span>
+                  <span>/</span>
+                  <strong>Add the release command</strong>
+                </div>
+
+                <div class="app__thread">
+                  <p class="msg msg--user">Add a release command to the plugin and wire it to the changelog.</p>
+                  <div class="msg msg--agent">
+                    <p>Reading the command folder and the changelog it should call.</p>
+                    <div class="tool">
+                      <span class="tool__name">read</span>
+                      <span class="tool__arg">commands/changelog.md</span>
+                      <span class="tool__state">done</span>
+                    </div>
+                    <div class="tool">
+                      <span class="tool__name">edit</span>
+                      <span class="tool__arg">commands/release.md</span>
+                      <span class="tool__state">+38 −0</span>
+                    </div>
+                    <p>Added <code>release.md</code>, pointed it at the changelog, and registered the command.</p>
+                  </div>
+                </div>
+
+                <div class="app__composer">
+                  <span class="app__placeholder">
+                    Ask anything, / for commands, @ for files
+                    <span class="caret"></span>
+                  </span>
+                  <div class="app__composerbar">
+                    <span class="chip">Claude Opus 5.5</span>
+                    <span class="send">
+                      <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M6 9.5v-7m0 0L3 5.5M6 2.5l3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </figure>
       </section>
 
-      <section class="compat shell" id="compatibility" data-section="compatibility">
-        <div class="compat__grid">
-          <div class="compat__head">
-            <p class="label">Compatibility</p>
-            <h2>What loads without a rewrite</h2>
-            <p>
-              Each artifact is read where Claude Code already puts it. Nothing needs converting
-              first, and nothing is silently dropped.
-            </p>
-            <div class="compat__meta">
-              <span>Artifacts read</span>
-              <span>06</span>
-            </div>
-            <span class="compat__rail" aria-hidden="true"><span data-rail></span></span>
+      <section class="shell" data-section="points">
+        <dl class="ledger">
+          <div class="ledger__row" data-reveal>
+            <dt>Every change is a diff</dt>
+            <dd>
+              Edits, patches and commands arrive as cards in the thread. Read the change, approve it,
+              and keep it out of the way when it is done.
+            </dd>
           </div>
-
-          <div class="compat__rows">
-            <article class="compat__row" data-reveal>
-              <span class="compat__idx">01</span>
-              <h3>Plugin manifests</h3>
-              <div class="compat__body">
-                <p>
-                  A root plugin.json or a .claude-plugin directory. The installer follows its
-                  commands, agents, skills, hooks and mcpServers pointers instead of guessing at
-                  folder names.
-                </p>
-                <span class="compat__path">.claude-plugin/plugin.json</span>
-              </div>
-            </article>
-
-            <article class="compat__row" data-reveal>
-              <span class="compat__idx">02</span>
-              <h3>Slash commands</h3>
-              <div class="compat__body">
-                <p>
-                  Markdown with frontmatter. argument-hint, aliases and allowed-tools are read as
-                  written, and the command lands namespaced to the plugin that shipped it.
-                </p>
-                <span class="compat__path">commands/&lt;plugin&gt;/&lt;id&gt;.md</span>
-              </div>
-            </article>
-
-            <article class="compat__row" data-reveal>
-              <span class="compat__idx">03</span>
-              <h3>Skills</h3>
-              <div class="compat__body">
-                <p>
-                  A SKILL.md in its own folder or a flat .md beside the others, both exposed as
-                  commands. Choosing one attaches the skill to the turn it belongs to.
-                </p>
-                <span class="compat__path">skills/&lt;name&gt;/SKILL.md</span>
-              </div>
-            </article>
-
-            <article class="compat__row" data-reveal>
-              <span class="compat__idx">04</span>
-              <h3>Hooks</h3>
-              <div class="compat__body">
-                <p>
-                  JSON hook documents on PreToolUse, PostToolUse, UserPromptSubmit, Stop,
-                  SessionEnd and SubagentStop. A hook that exits 2 stops the tool call and returns
-                  its message.
-                </p>
-                <span class="compat__path">hooks/&lt;plugin&gt;.json</span>
-              </div>
-            </article>
-
-            <article class="compat__row" data-reveal>
-              <span class="compat__idx">05</span>
-              <h3>MCP servers</h3>
-              <div class="compat__body">
-                <p>
-                  stdio, http and sse shapes, each accepted in the form Claude Code writes it,
-                  down to a bare command string. Decoding widens at the file boundary only.
-                </p>
-                <span class="compat__path">mcpServers</span>
-              </div>
-            </article>
-
-            <article class="compat__row" data-reveal>
-              <span class="compat__idx">06</span>
-              <h3>Command precedence</h3>
-              <div class="compat__body">
-                <p>
-                  Builtin, MCP, skill, plugin, marketplace, config, user, project. A repository
-                  cannot shadow the agent's own names, and equal rank lets the later registration
-                  win.
-                </p>
-                <span class="compat__path">builtin 0 → project 7</span>
-              </div>
-            </article>
+          <div class="ledger__row" data-reveal>
+            <dt>A sidebar of real work</dt>
+            <dd>
+              Sessions group by project and stay open across restarts. Worktrees let two sessions
+              touch the same repository without stepping on each other.
+            </dd>
           </div>
-        </div>
-      </section>
-
-      <section class="engine shell" id="engine" data-section="engine">
-        <div class="engine__grid">
-          <div class="engine__copy">
-            <p class="label" data-reveal>Engine</p>
-            <h2 data-reveal>One process, two shells</h2>
-            <p data-reveal>
-              Both shells drive the same bundled CLI over the same API. Work added to the engine
-              reaches every surface, so a command behaves the same in the terminal as it does in
-              the app.
-            </p>
-            <ul class="facts" data-reveal>
-              <li>Sessions live in one database, so either shell opens the other's work</li>
-              <li>The engine owns the wire contract, so a new field lands in both shells at once</li>
-              <li>The terminal is a separate Rust build reading the same API</li>
-            </ul>
+          <div class="ledger__row" data-reveal>
+            <dt>It keeps working</dt>
+            <dd>
+              Long jobs and subagents carry on in the background. The window tells you when a session
+              needs an answer and leaves you alone when it does not.
+            </dd>
           </div>
-
-          <div class="diagram" data-diagram data-reveal>
-            <div class="diagram__core">
-              <span>engine</span>
-              <strong>axcode</strong>
-              <span>bun · single binary</span>
-            </div>
-            <span class="diagram__wire diagram__wire--v" aria-hidden="true"></span>
-            <span class="diagram__wire diagram__wire--h" aria-hidden="true"></span>
-            <div class="diagram__drops" aria-hidden="true">
-              <span class="diagram__wire diagram__wire--v"></span>
-              <span class="diagram__wire diagram__wire--v"></span>
-            </div>
-            <div class="diagram__shells">
-              <div class="diagram__shell">
-                <strong>Electron desktop</strong>
-                <span>solid · windows, macOS, linux</span>
-              </div>
-              <div class="diagram__shell">
-                <strong>Rune terminal</strong>
-                <span>rust · same session store</span>
-              </div>
-            </div>
-            <p class="diagram__foot">one protocol · one session database</p>
-          </div>
-        </div>
-      </section>
-
-      <section class="parts shell" id="features" data-section="features">
-        <div class="parts__head">
-          <div>
-            <p class="label" data-reveal>Inside the engine</p>
-            <h2 data-reveal>Four places the work went</h2>
-          </div>
-          <span class="parts__count">04</span>
-        </div>
-
-        <div class="parts__grid">
-          <article class="card card--wide" data-reveal>
-            <span class="card__label">Command registry</span>
-            <h3>A repository cannot shadow the core</h3>
-            <p>
-              Every source of commands registers at a fixed rank. Equal rank replaces, so the plugin
-              installed most recently wins, and the agent's own names stay reserved.
-            </p>
-            <div class="card__slot">
-              <ul class="rank">
-                <li><b>0</b> builtin</li>
-                <li><b>1</b> mcp</li>
-                <li><b>2</b> skill</li>
-                <li><b>3</b> plugin</li>
-                <li><b>4</b> marketplace</li>
-                <li><b>5</b> config</li>
-                <li><b>6</b> user</li>
-                <li data-last="true"><b>7</b> project</li>
-              </ul>
-            </div>
-          </article>
-
-          <article class="card card--narrow" data-reveal>
-            <span class="card__label">On disk</span>
-            <h3>Two plugins can ship the same file name</h3>
-            <p>
-              Installed commands and agents keep a folder each, so a changelog command from one
-              plugin never lands on top of another's.
-            </p>
-            <div class="card__slot">
-              <div class="snippet">
-                <span><i>commands/</i></span>
-                <span>&nbsp;&nbsp;<b>release-kit/</b>changelog.md</span>
-                <span>&nbsp;&nbsp;<b>release-kit/</b>release.md</span>
-                <span><i>agents/</i></span>
-                <span>&nbsp;&nbsp;<b>release-kit/</b>reviewer.md</span>
-              </div>
-            </div>
-          </article>
-
-          <article class="card card--narrow" data-reveal>
-            <span class="card__label">Config</span>
-            <h3>Claude Code shapes decode at the edge</h3>
-            <p>
-              The wire contract stays canonical. Only the file reader widens, so a bare command
-              string and a typed stdio server reach the same place.
-            </p>
-            <div class="card__slot">
-              <div class="snippet">
-                <span>{</span>
-                <span>&nbsp;&nbsp;<i>"type"</i>: <span class="key">"stdio"</span>,</span>
-                <span>&nbsp;&nbsp;<i>"command"</i>: <b>"npx"</b>,</span>
-                <span>&nbsp;&nbsp;<i>"args"</i>: [<b>"-y"</b>, <b>"gone"</b>]</span>
-                <span>}</span>
-              </div>
-            </div>
-          </article>
-
-          <article class="card card--wide" data-reveal>
-            <span class="card__label">Hooks</span>
-            <h3>A hook can stop a tool call before it runs</h3>
-            <p>
-              PreToolUse hooks receive the call as JSON. Exiting 2 blocks it and returns the hook's
-              message, and a permissionDecision of deny does the same with a reason of its own.
-            </p>
-            <div class="card__slot">
-              <div class="snippet">
-                <span>{</span>
-                <span>&nbsp;&nbsp;<i>"hookSpecificOutput"</i>: {</span>
-                <span>&nbsp;&nbsp;&nbsp;&nbsp;<i>"permissionDecision"</i>: <span class="key">"deny"</span>,</span>
-                <span>&nbsp;&nbsp;&nbsp;&nbsp;<i>"permissionDecisionReason"</i>: <b>"blocked by policy"</b></span>
-                <span>&nbsp;&nbsp;}</span>
-                <span>}</span>
-              </div>
-            </div>
-          </article>
-        </div>
-      </section>
-
-      <section class="market shell" id="market" data-section="market">
-        <div class="market__grid">
-          <div class="market__copy">
-            <p class="label" data-reveal>Marketplace</p>
-            <h2 data-reveal>Install a plugin from inside the app</h2>
-            <p data-reveal>
-              /plugin opens Settings on the Extensions tab, where the marketplace lists what a
-              repository publishes. Installing writes the plugin's commands and agents into the
-              config directory and keeps every server it declares.
-            </p>
-            <ol class="steps" data-reveal>
-              <li><b>01</b><span>Type <code>/plugin</code> in the composer</span></li>
-              <li><b>02</b><span>Open Marketplace under Extensions</span></li>
-              <li><b>03</b><span>Pick a plugin and read the plan</span></li>
-              <li><b>04</b><span>Install. Commands and servers land in config</span></li>
-            </ol>
-          </div>
-
-          <div class="plan" data-reveal>
-            <div class="plan__bar">
-              <span>install plan</span>
-              <span class="badge badge--accent">release-kit</span>
-            </div>
-            <ul class="plan__list">
-              <li><i>+</i><span>commands/release-kit/changelog.md</span><em>command</em></li>
-              <li><i>+</i><span>commands/release-kit/release.md</span><em>command</em></li>
-              <li><i>+</i><span>agents/release-kit/reviewer.md</span><em>agent</em></li>
-              <li><i>+</i><span>skills/release-kit/SKILL.md</span><em>skill</em></li>
-              <li><i>+</i><span>mcp servers</span><em>1 server</em></li>
-            </ul>
-            <div class="plan__foot">5 files · nothing overwritten</div>
-          </div>
-        </div>
-      </section>
-
-      <section class="close shell" id="install" data-section="install">
-        <div class="close__inner">
-          <p class="label" data-reveal>Install</p>
-          <h2 data-reveal>Point it at the setup you already have</h2>
-          <p data-reveal>
-            Existing .claude commands, skills and hooks are picked up from the directories you
-            already keep. Nothing has to be migrated first.
-          </p>
-          <div class="hero__actions" data-reveal>
-            <span class="hero__install">
-              <code>npm i -g @axcode/cli</code>
-              <button
-                class="copy"
-                type="button"
-                data-copy="npm i -g @axcode/cli"
-                aria-label="Copy the install command"
-              >
-                <svg class="copy__glyph" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                  <rect x="5.75" y="5.75" width="7.5" height="7.5" rx="1.25" stroke="currentColor" stroke-width="1.5" />
-                  <path d="M10.25 3.75v-.5a1 1 0 0 0-1-1h-5.5a1 1 0 0 0-1 1v5.5a1 1 0 0 0 1 1h.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-                </svg>
-                <svg class="copy__check" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                  <path d="m3.5 8.5 3 3 6-7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-                </svg>
-              </button>
-            </span>
-            <a class="link" href="#top">
-              Back to the top
-              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                <path d="M2 6h8m0 0L6.5 2.5M10 6 6.5 9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-            </a>
-          </div>
-        </div>
-
-        <dl class="stats">
-          <div><dt>Version</dt><dd>1.0.15</dd></div>
-          <div><dt>License</dt><dd>MIT</dd></div>
-          <div><dt>Engine</dt><dd>1 process</dd></div>
-          <div><dt>Shells</dt><dd>2</dd></div>
         </dl>
+
+        <div class="more">
+          <a class="link" href="features.html">
+            The full feature list
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+              <path d="M2 6h8m0 0L6.5 2.5M10 6 6.5 9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </a>
+        </div>
+      </section>
+
+      <section class="close shell" id="download" data-section="download">
+        <div class="close__inner">
+          <h2 data-reveal>Install it, then open a folder</h2>
+          <p data-reveal>
+            There is no account to create and no project to import. Point the window at a folder and
+            the first session starts.
+          </p>
+        </div>
+        <ul class="platforms" data-reveal>
+          <li>
+            <a href="https://github.com/AxosInc/AxCode/releases/latest">
+              <span>Windows<em>x64 installer</em></span>
+              <svg class="platforms__go" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 6h8m0 0L6.5 2.5M10 6 6.5 9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            </a>
+          </li>
+          <li>
+            <a href="https://github.com/AxosInc/AxCode/releases/latest">
+              <span>macOS<em>Apple silicon</em></span>
+              <svg class="platforms__go" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 6h8m0 0L6.5 2.5M10 6 6.5 9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            </a>
+          </li>
+          <li>
+            <a href="https://github.com/AxosInc/AxCode/releases/latest">
+              <span>macOS<em>Intel</em></span>
+              <svg class="platforms__go" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 6h8m0 0L6.5 2.5M10 6 6.5 9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            </a>
+          </li>
+          <li>
+            <a href="https://github.com/AxosInc/AxCode/releases/latest">
+              <span>Linux<em>deb · rpm · AppImage</em></span>
+              <svg class="platforms__go" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 6h8m0 0L6.5 2.5M10 6 6.5 9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            </a>
+          </li>
+        </ul>
       </section>
     </main>
 
@@ -469,8 +224,9 @@
           AxCode
         </span>
         <nav class="foot__links" aria-label="Elsewhere">
+          <a href="index.html">Home</a>
+          <a href="features.html">Features</a>
           <a href="https://github.com/AxosInc/AxCode">GitHub</a>
-          <a href="https://github.com/AxosInc/AxCode/tree/dev/docs">Docs</a>
           <a href="https://discord.gg/ojailbreaks">Discord</a>
         </nav>
         <span class="foot__state">Experimental build</span>
@@ -481,7 +237,5 @@
         the maintained project.
       </p>
     </footer>
-
-    <p class="sr-only" role="status" aria-live="polite" data-copy-status></p>
   </body>
 </html>

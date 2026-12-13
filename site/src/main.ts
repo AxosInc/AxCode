@@ -7,53 +7,12 @@ gsap.registerPlugin(ScrollTrigger)
 
 const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches
 const nav = document.querySelector<HTMLElement>("[data-nav]")
-const status = document.querySelector<HTMLElement>("[data-copy-status]")
 
 const setStuck = () => {
   if (nav) nav.dataset.stuck = String(window.scrollY > 8)
 }
 
 setStuck()
-
-const copyWithSelection = (value: string) => {
-  const field = document.createElement("textarea")
-  field.value = value
-  field.setAttribute("readonly", "")
-  field.style.position = "fixed"
-  field.style.top = "0"
-  field.style.opacity = "0"
-  field.style.pointerEvents = "none"
-  document.body.append(field)
-  field.select()
-  const copied = document.execCommand("copy")
-  field.remove()
-  return copied
-}
-
-for (const button of document.querySelectorAll<HTMLButtonElement>("[data-copy]")) {
-  button.addEventListener("click", async () => {
-    const value = button.dataset.copy ?? ""
-    if (!value) return
-    let copied = false
-    if (navigator.clipboard) {
-      copied = await navigator.clipboard.writeText(value).then(
-        () => true,
-        () => false,
-      )
-    }
-    if (!copied) copied = copyWithSelection(value)
-    if (!copied) {
-      if (status) status.textContent = "Copy failed"
-      return
-    }
-    button.dataset.copied = "true"
-    if (status) status.textContent = "Copied"
-    window.setTimeout(() => {
-      button.dataset.copied = "false"
-      if (status) status.textContent = ""
-    }, 1800)
-  })
-}
 
 let lenis: Lenis | undefined
 
@@ -67,27 +26,12 @@ if (reduced) {
 
   const titleLines = gsap.utils.toArray<HTMLElement>("[data-hero-title] .mk > span")
   const heroReveals = gsap.utils.toArray<HTMLElement>("[data-reveal]").filter((el) => el.closest(".hero"))
-  const viewer = document.querySelector<HTMLElement>("[data-viewer]")
-  const commands = gsap.utils.toArray<HTMLElement>("[data-palette] .cmd")
-  const typed = document.querySelector<HTMLElement>("[data-typed]")
 
   const intro = gsap.timeline({ defaults: { ease: "power4.out" } })
 
   intro.from(titleLines, { yPercent: 112, duration: 1.05, stagger: 0.075 }, 0.05)
   if (heroReveals.length) {
     intro.to(heroReveals, { opacity: 1, y: 0, duration: 0.9, stagger: 0.09, ease: "power3.out" }, 0.35)
-  }
-  if (viewer) intro.from(viewer, { y: 64, autoAlpha: 0, duration: 1.1, ease: "power3.out" }, 0.4)
-  if (commands.length) {
-    intro.from(commands, { y: 12, autoAlpha: 0, duration: 0.45, stagger: 0.055 }, 0.7)
-  }
-  if (typed) {
-    intro.fromTo(
-      typed,
-      { clipPath: "inset(0 100% 0 0)" },
-      { clipPath: "inset(0 0% 0 0)", duration: 0.42, ease: "steps(6)" },
-      0.62,
-    )
   }
 
   const reveals = gsap.utils.toArray<HTMLElement>("[data-reveal]").filter((el) => !el.closest(".hero"))
