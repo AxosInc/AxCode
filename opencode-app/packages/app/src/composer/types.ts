@@ -54,6 +54,9 @@ export type ComposerSuggestion = {
   description?: string
   path?: string
   keybind?: string[]
+  source?: "builtin" | "config" | "user" | "project" | "plugin" | "marketplace" | "mcp" | "skill"
+  plugin?: string
+  argumentHint?: string
   recent?: boolean
   history?: ComposerHistoryEntry
   mention?: ComposerFilePart | ComposerAgentPart | ComposerSkillPart | ComposerSessionPart

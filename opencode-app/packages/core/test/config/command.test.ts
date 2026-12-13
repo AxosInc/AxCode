@@ -59,6 +59,7 @@ const it = testEffect(
       Job.node,
       SubagentJob.node,
       Agent.node,
+      Global.node,
     ]),
     [
       Mcp.node.replace(emptyMcpLayer),
@@ -239,9 +240,11 @@ Review files`,
             Command.Info.make({
               name: "review",
               description: "File review",
+              kind: "prompt",
+              source: "project",
             }),
-            Command.Info.make({ name: "empty" }),
-            Command.Info.make({ name: "nested/docs" }),
+            Command.Info.make({ name: "empty", kind: "prompt", source: "project" }),
+            Command.Info.make({ name: "nested/docs", kind: "prompt", source: "project" }),
           ])
           yield* command.execute({
             name: "nested/docs",

@@ -21,7 +21,13 @@ describe("Command", () => {
       })
 
       expect(yield* command.get("goal")).toEqual(
-        Command.Info.make({ name: "goal", description: "Manage the session goal" }),
+        Command.Info.make({
+          name: "goal",
+          description: "Manage the session goal",
+          kind: "prompt",
+          source: "builtin",
+          hidden: false,
+        }),
       )
       const invocation = {
         sessionID: Session.ID.make("ses_test"),
@@ -41,7 +47,15 @@ describe("Command", () => {
         editor.add({ name: "goal", description: "Second", execute: () => Effect.void })
       })
 
-      expect(yield* command.list()).toEqual([Command.Info.make({ name: "goal", description: "Second" })])
+      expect(yield* command.list()).toEqual([
+        Command.Info.make({
+          name: "goal",
+          description: "Second",
+          kind: "prompt",
+          source: "builtin",
+          hidden: false,
+        }),
+      ])
     }),
   )
 

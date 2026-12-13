@@ -25,6 +25,7 @@ import { Loader } from "@axcode/ui/loader"
 import { ProviderModelIcon } from "@/providers/models/provider-group"
 import { usePlatform } from "@/runtime/platform/platform"
 import { useI18n } from "@axcode/ui/context/i18n"
+import { useLanguage } from "@/runtime/i18n/language"
 import { Button } from "@axcode/ui/button"
 import { Keybind } from "@axcode/ui/keybind"
 import { Menu } from "@axcode/ui/menu"
@@ -1303,6 +1304,7 @@ function ComposerEditorPopover(props: {
   onSelect: (item: ComposerSuggestion) => void
 }) {
   const i18n = useI18n()
+  const language = useLanguage()
   const listID = props.id ?? createUniqueId()
   const active = createSelector(() => props.activeID)
   let container: HTMLDivElement | undefined
@@ -1466,6 +1468,14 @@ function ComposerEditorPopover(props: {
                   <bdi dir="auto" class="shrink-0 text-v2-text-text-base">
                     {item().label}
                   </bdi>
+                  <Show when={item().source && item().source !== "builtin"}>
+                    <span class="shrink-0 rounded-sm bg-v2-overlay-simple-overlay-hover px-1 text-v2-text-text-muted">
+                      {item().plugin ?? language.t(commandSourceKey[item().source!])}
+                    </span>
+                  </Show>
+                  <Show when={item().argumentHint && active(item().id)}>
+                    <span class="shrink-0 text-v2-text-text-muted">{item().argumentHint}</span>
+                  </Show>
                   <Show when={item().description}>
                     <span class="min-w-0 truncate text-v2-text-text-muted">{item().description}</span>
                   </Show>
@@ -1779,6 +1789,17 @@ function ComposerEditorTouchBar(props: { controller: ComposerEditorModel; docked
     </div>
   )
 }
+
+const commandSourceKey = {
+  builtin: "command.source.builtin",
+  config: "command.source.config",
+  user: "command.source.user",
+  project: "command.source.project",
+  plugin: "command.source.plugin",
+  marketplace: "command.source.marketplace",
+  mcp: "command.source.mcp",
+  skill: "command.source.skill",
+} as const
 
 function ComposerSuggestionIcon(props: { item: ComposerSuggestion }) {
   if (props.item.kind === "session") return <Icon name="comment" class="shrink-0" />

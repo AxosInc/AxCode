@@ -107,6 +107,7 @@ type ComposerSubmitInput = {
   notify: {
     missingSelection: () => void
     unqueueable: () => void
+    unknownCommand?: (command: string) => void
     // oxlint-disable-next-line anti-slop/no-unknown-parameters -- a rejected send is opaque; the notifier formats it
     failed: (kind: "shell" | "command" | "prompt", error: unknown) => void
   }
@@ -183,6 +184,8 @@ export function createComposerSubmit(input: ComposerSubmitInput) {
     if (effect.type === "notify.missing-selection") return input.notify.missingSelection()
 
     if (effect.type === "notify.unqueueable") return input.notify.unqueueable()
+
+  if (effect.type === "notify.unknown-command") return input.notify.unknownCommand?.(effect.command)
 
     if (effect.type === "interrupt") {
       if (input.adapter.kind !== "active-session") return

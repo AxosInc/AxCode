@@ -18,6 +18,9 @@ use crate::suggestions::{Suggest, SuggestionsHost};
 pub struct Command {
     pub name: String,
     pub description: String,
+    pub source: Option<String>,
+    pub plugin: Option<String>,
+    pub argument_hint: Option<String>,
 }
 
 const ORDER: [&str; 14] = ["new", "undo", "redo", "compact", "fork", "export", "open", "terminal", "mcp", "model", "connect", "reload", "agent", "btw"];
@@ -41,6 +44,9 @@ pub struct Item {
     pub keys: Vec<Chord>,
     pub builtin: Option<&'static str>,
     pub args: bool,
+    pub source: Option<String>,
+    pub plugin: Option<String>,
+    pub argument_hint: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -232,6 +238,9 @@ pub fn commands(v: &Value) -> Vec<Command> {
             Some(Command {
                 name: c["name"].as_str()?.to_owned(),
                 description: c["description"].as_str().unwrap_or("").to_owned(),
+                source: c["source"].as_str().map(str::to_owned),
+                plugin: c["plugin"].as_str().map(str::to_owned),
+                argument_hint: c["argumentHint"].as_str().map(str::to_owned),
             })
         })
         .collect()
@@ -258,6 +267,9 @@ pub fn slash_list(host: &dyn SlashHost) -> Vec<Item> {
         keys: Vec::new(),
         builtin: None,
         args: false,
+        source: c.source.clone(),
+        plugin: c.plugin.clone(),
+        argument_hint: c.argument_hint.clone(),
     });
     let mut own: Vec<Item> = host
         .builtin_slash_commands()
@@ -270,6 +282,9 @@ pub fn slash_list(host: &dyn SlashHost) -> Vec<Item> {
             keys: c.keys,
             builtin: Some(c.id),
             args: c.args,
+            source: None,
+            plugin: None,
+            argument_hint: None,
         })
         .collect();
     own.sort_by_key(|c| ORDER.iter().position(|n| *n == c.name).unwrap_or(ORDER.len()));
@@ -443,7 +458,10 @@ fn prepare_commands_view(host: &dyn SlashHost, width: f32, boundary: Option<f32>
             label: format!("/{}", c.name),
             lead: None,
             description: c.description.clone(),
-            trail: (!c.keys.is_empty()).then(|| c.keys.iter().map(|chord| opencode_ui::keymap::caps(*chord).join("+")).collect::<Vec<_>>().join(" ")),
+            trail: (!c.keys.is_empty())
+                .then(|| c.keys.iter().map(|chord| opencode_ui::keymap::caps(*chord).join("+")).collect::<Vec<_>>().join(" "))
+                .or_else(|| c.plugin.clone())
+                .or_else(|| c.source.clone()),
         })
         .collect();
     let label = opencode_i18n::t!("ui.promptInput.commands");

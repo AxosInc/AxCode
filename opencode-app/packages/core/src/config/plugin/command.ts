@@ -15,6 +15,7 @@ import { Session } from "../../session.js"
 import { SubagentJob } from "../../session/subagent-job.js"
 import { ShellSelect } from "../../shell/select.js"
 import { FSUtil } from "@axcode/util/fs-util"
+import { Global } from "@axcode/util/global"
 import { ConfigMarkdown } from "../markdown.js"
 import { ConfigEntryObserver } from "./entry-observer.js"
 
@@ -26,11 +27,17 @@ export const Plugin = define({
   effect: Effect.fn(function* (ctx) {
     const config = yield* Config.Service
     const fs = yield* FSUtil.Service
+    const global = yield* Global.Service
     const loadEntry = Effect.fnUntraced(function* (entry: Entry) {
-      if (entry.type === "document") return [{ commands: entry.info.commands }]
+      if (entry.type === "document") return [{ commands: entry.info.commands, source: "config" as const }]
       if (entry.type !== "directory") return []
       const commands = yield* loadDirectory(fs, entry.path)
-      return [{ commands: Object.fromEntries(commands.map((command) => [command.name, command.info])) }]
+      return [
+        {
+          commands: Object.fromEntries(commands.map((command) => [command.name, command.info])),
+          source: FSUtil.contains(global.config, entry.path) ? ("user" as const) : ("project" as const),
+        },
+      ]
     })
     const location = yield* Location.Service
     const processes = yield* AppProcess.Service
@@ -55,6 +62,10 @@ export const Plugin = define({
           editor.add({
             name,
             description: command.description,
+            source: document.source,
+            argumentHint: command["argument-hint"],
+            aliases: typeof command.aliases === "string" ? [command.aliases] : command.aliases,
+            hidden: command["user-invocable"] === false ? true : undefined,
             execute: (input) =>
               Effect.gen(function* () {
                 const agent = command.agent === undefined ? undefined : Agent.ID.make(command.agent)

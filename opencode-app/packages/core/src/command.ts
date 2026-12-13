@@ -22,12 +22,46 @@ export interface Invocation {
 export interface Definition {
   readonly name: string
   readonly description?: string
+  readonly kind?: Command.Kind
+  readonly source?: Command.Source
+  readonly plugin?: string
+  readonly argumentHint?: string
+  readonly aliases?: readonly string[]
+  readonly hidden?: boolean
   readonly execute: (input: Invocation) => Effect.Effect<void, unknown>
 }
 
 export type Editor = {
   add: (definition: Definition) => void
 }
+
+export const precedence: Record<Command.Source, number> = {
+  builtin: 0,
+  mcp: 1,
+  skill: 2,
+  plugin: 3,
+  marketplace: 4,
+  config: 5,
+  user: 6,
+  project: 7,
+}
+
+export const reserved: ReadonlySet<string> = new Set([
+  "model",
+  "connect",
+  "reload",
+  "agent",
+  "preset",
+  "new",
+  "undo",
+  "redo",
+  "compact",
+  "fork",
+  "export",
+  "open",
+  "mcp",
+  "plugin",
+])
 
 export class NotFoundError extends Schema.TaggedError<NotFoundError>()("Command.NotFoundError", {
   command: Schema.String,
@@ -50,6 +84,10 @@ export interface Interface extends State.Transformable<Editor> {
 
 export class Service extends Context.Service<Service, Interface>()("@opencode/Command") {}
 
+function resolve(commands: Map<string, Definition>, name: string) {
+  return commands.get(name) ?? Array.from(commands.values()).find((definition) => definition.aliases?.includes(name))
+}
+
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -57,13 +95,24 @@ export const layer = Layer.effect(
     const info = (definition: Definition) =>
       Info.make({
         name: definition.name,
-        description: definition.description,
+        kind: definition.kind ?? "prompt",
+        source: definition.source ?? "builtin",
+        ...(definition.description === undefined ? {} : { description: definition.description }),
+        ...(definition.plugin === undefined ? {} : { plugin: definition.plugin }),
+        ...(definition.argumentHint === undefined ? {} : { argumentHint: definition.argumentHint }),
+        ...(definition.aliases === undefined ? {} : { aliases: definition.aliases }),
+        ...(definition.hidden === undefined ? {} : { hidden: definition.hidden }),
       })
     const state = State.create<Map<string, Definition>, Editor>({
       name: "command",
       initial: () => new Map(),
       editor: (editor) => ({
-        add: (definition) => editor.set(definition.name, definition),
+        add: (definition) => {
+          if (reserved.has(definition.name) && definition.source !== "builtin") return
+          const current = editor.get(definition.name)
+          if (current && precedence[definition.source ?? "builtin"] < precedence[current.source ?? "builtin"]) return
+          editor.set(definition.name, definition)
+        },
       }),
       notify: State.changes(
         (commands) => Array.from(commands.values(), info),
@@ -76,18 +125,18 @@ export const layer = Layer.effect(
       transform: state.transform,
       get: Effect.fn("Command.get")((name) =>
         Effect.sync(() => {
-          const definition = state.get().get(name)
+          const definition = resolve(state.get(), name)
           return definition ? info(definition) : undefined
         }),
       ),
       list: Effect.fn("Command.list")(() => Effect.sync(() => Array.from(state.get().values(), info))),
       execute: Effect.fn("Command.execute")(function* (input) {
-        const definition = state.get().get(input.name)
+        const definition = resolve(state.get(), input.name)
         if (!definition)
           return yield* new NotFoundError({ command: input.name, message: `Command not found: ${input.name}` })
         return yield* definition.execute(input.invocation).pipe(
-          Effect.tapError((error) => Effect.logError("command execution failed", { command: input.name, error })),
-          Effect.mapError((error) => new ExecutionError({ command: input.name, message: errorMessage(error) })),
+          Effect.tapError((error) => Effect.logError("command execution failed", { command: definition.name, error })),
+          Effect.mapError((error) => new ExecutionError({ command: definition.name, message: errorMessage(error) })),
         )
       }),
     })

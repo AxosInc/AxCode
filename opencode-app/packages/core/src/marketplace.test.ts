@@ -148,8 +148,8 @@ describe("MarketplaceAdapt.plan", () => {
     const planned = MarketplaceAdapt.plan("review-kit", "acme/plugins", scanned, "1.2.0")
     const targets = planned.files.map((entry) => entry.path).toSorted()
     expect(targets).toEqual([
-      "agents/review-kit-checker.md",
-      "commands/review-kit-review.md",
+      "agents/review-kit/checker.md",
+      "commands/review-kit/review.md",
       "skills/review-kit-summarise/SKILL.md",
       "skills/review-kit-summarise/scripts/run.sh",
     ])
@@ -204,8 +204,8 @@ describe("MarketplaceInstall", () => {
       }),
     )
     expect(applied.files.toSorted()).toEqual([
-      "agents/review-kit-checker.md",
-      "commands/review-kit-review.md",
+      "agents/review-kit/checker.md",
+      "commands/review-kit/review.md",
       "skills/review-kit-summarise/SKILL.md",
       "skills/review-kit-summarise/scripts/run.sh",
     ])
@@ -216,7 +216,7 @@ describe("MarketplaceInstall", () => {
     const lock = JSON.parse(await readFile(path.join(directory, ".marketplace.lock.json"), "utf8"))
     expect(lock.items).toHaveLength(1)
     expect(lock.items[0].name).toBe("review-kit")
-    expect(await stat(path.join(directory, "commands/review-kit-review.md"))).toBeDefined()
+    expect(await stat(path.join(directory, "commands/review-kit/review.md"))).toBeDefined()
 
     await run(
       Effect.gen(function* () {
@@ -224,7 +224,7 @@ describe("MarketplaceInstall", () => {
         return yield* MarketplaceInstall.revert(fs, { directory, serversDirectory: directory }, "review-kit")
       }),
     )
-    await expect(stat(path.join(directory, "commands/review-kit-review.md"))).rejects.toThrow()
+    await expect(stat(path.join(directory, "commands/review-kit/review.md"))).rejects.toThrow()
     const after = JSON.parse(await readFile(path.join(directory, "axcode.json"), "utf8"))
     expect(after.mcp.servers.docs).toBeUndefined()
     const emptyLock = JSON.parse(await readFile(path.join(directory, ".marketplace.lock.json"), "utf8"))
@@ -253,8 +253,8 @@ describe("MarketplaceInstall", () => {
     )
 
     // The markdown belongs to the project; the server entry is global, and the project lock says so.
-    expect(await readFile(path.join(project, "commands/review-kit-review.md"), "utf8")).toContain("Review")
-    await expect(stat(path.join(global, "commands/review-kit-review.md"))).rejects.toThrow()
+    expect(await readFile(path.join(project, "commands/review-kit/review.md"), "utf8")).toContain("Review")
+    await expect(stat(path.join(global, "commands/review-kit/review.md"))).rejects.toThrow()
     const document = JSON.parse(await readFile(path.join(global, "axcode.json"), "utf8"))
     expect(document.mcp.servers.docs).toEqual({ type: "local", command: ["npx", "docs-server"] })
     await expect(stat(path.join(project, "axcode.json"))).rejects.toThrow()
@@ -269,7 +269,7 @@ describe("MarketplaceInstall", () => {
       }),
     )
 
-    await expect(stat(path.join(project, "commands/review-kit-review.md"))).rejects.toThrow()
+    await expect(stat(path.join(project, "commands/review-kit/review.md"))).rejects.toThrow()
     const after = JSON.parse(await readFile(path.join(global, "axcode.json"), "utf8"))
     expect(after.mcp.servers.docs).toBeUndefined()
   })

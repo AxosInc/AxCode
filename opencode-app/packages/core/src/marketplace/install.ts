@@ -1,9 +1,11 @@
-﻿export * as MarketplaceInstall from "./install.js"
+export * as MarketplaceInstall from "./install.js"
 
 import { Marketplace } from "@axcode/schema/marketplace"
 import { FSUtil } from "@axcode/util/fs-util"
 import { Effect, Option, Schema } from "effect"
 import path from "path"
+import { Bus } from "../bus.js"
+import { Command } from "../command.js"
 import type { Plan, PlannedServer } from "./adapt.js"
 
 /** The install lock. It names every file and MCP server an install wrote, so removal touches nothing else. */
@@ -40,6 +42,13 @@ export const readLock = Effect.fn("MarketplaceInstall.readLock")(function* (
 export const writeLock = (fs: FSUtil.Interface, directory: string, lock: Lock) =>
   fs.writeWithDirs(path.join(directory, LOCK), JSON.stringify(lock, null, 2))
 
+const announce = Effect.fn("MarketplaceInstall.announce")(function* (changed: boolean) {
+  if (!changed) return
+  const bus = Option.getOrUndefined(yield* Effect.serviceOption(Bus.Service))
+  if (bus === undefined) return
+  yield* bus.publish(Command.Event.Updated, {}).pipe(Effect.asVoid)
+})
+
 /** Where one install writes: the files and the lock in one config directory, the MCP servers in another. */
 export interface Directories {
   readonly directory: string
@@ -58,6 +67,7 @@ export const apply = Effect.fn("MarketplaceInstall.apply")(function* (
     (file) => fs.writeWithDirs(path.join(dirs.directory, file.path), file.content),
     { concurrency: 4, discard: true },
   )
+  yield* announce(planned.files.length > 0)
   const merged = yield* mergeServers(fs, dirs.serversDirectory, planned.servers)
   const lock = yield* readLock(fs, dirs.directory)
   const installed: Marketplace.Installed = {
@@ -94,6 +104,7 @@ export const revert = Effect.fn("MarketplaceInstall.revert")(function* (
       ),
     { concurrency: 4, discard: true },
   )
+  yield* announce(entry.files.length > 0)
   const notes = yield* removeServers(fs, dirs.serversDirectory, entry.mcp)
   yield* writeLock(fs, dirs.directory, {
     version: lock.version,

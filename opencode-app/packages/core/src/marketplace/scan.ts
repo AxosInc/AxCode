@@ -87,7 +87,8 @@ const idFromPath = (file: string, directory: string) =>
  * `.mcp.json`, hooks as paths only. Anything else is listed so a preview can say what it does not install.
  */
 export function scan(files: readonly File[]): Scan {
-  const metaFile = files.find((file) => file.path === ".claude-plugin/plugin.json")
+  const metaFile =
+    files.find((file) => file.path === ".claude-plugin/plugin.json") ?? files.find((file) => file.path === "plugin.json")
   const meta = metaFile ? readMeta(metaFile.content) : { keywords: [] as readonly string[] }
   const skillRoots = new Set<string>()
   for (const file of files) {
@@ -147,6 +148,7 @@ export function scan(files: readonly File[]): Scan {
 
   const consumed = (file: string) =>
     file === ".claude-plugin/plugin.json" ||
+    file === "plugin.json" ||
     file === ".mcp.json" ||
     file === "hooks/hooks.json" ||
     /^readme\.md$/iu.test(file) ||

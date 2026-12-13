@@ -333,7 +333,9 @@ export type PermissionSource = { type: "tool"; messageID: string; id: string }
 
 export type PermissionSavedID = string
 
-export type CommandInfo = { name: string; description?: string }
+export type CommandKind = "prompt" | "local"
+
+export type CommandSource = "builtin" | "config" | "user" | "project" | "plugin" | "marketplace" | "mcp" | "skill"
 
 export type RpcOutput = { output?: any }
 
@@ -1047,6 +1049,17 @@ export type PermissionSavedInfo = {
   action: string
   resource: string
   time: { created: number; updated: number }
+}
+
+export type CommandInfo = {
+  name: string
+  description?: string
+  kind?: CommandKind
+  source?: CommandSource
+  plugin?: string
+  argumentHint?: string
+  aliases?: Array<string>
+  hidden?: boolean
 }
 
 export type Pty = {
@@ -2993,6 +3006,13 @@ export type ConfigEntry =
             model?: ConfigModelShort | { providerID: string; model: string; variant?: string }
             subagent?: boolean
             subtask?: boolean
+            "argument-hint"?: string
+            aliases?: string | Array<string>
+            "allowed-tools"?: string | Array<string>
+            "user-invocable"?: boolean
+            "disable-model-invocation"?: boolean
+            context?: "inline" | "fork"
+            paths?: string | Array<string>
           }
         }
         instructions?: Array<string>

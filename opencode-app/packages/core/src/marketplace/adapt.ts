@@ -31,6 +31,15 @@ const yaml = (value: string) => JSON.stringify(value)
 
 const bytesOf = (content: string) => Buffer.byteLength(content)
 
+const segments = (value: string) =>
+  value
+    .split("/")
+    .map((segment) => segment.replace(/[^A-Za-z0-9._-]/gu, "-"))
+    .filter((segment) => segment !== "" && segment !== "." && segment !== "..")
+
+const namespaced = (kind: "agents" | "commands", plugin: string, id: string) =>
+  `${kind}/${[...segments(plugin), ...segments(id)].join("/")}.md`
+
 /**
  * Turns a scanned Claude Code plugin into the files this config loads.
  *
@@ -81,12 +90,16 @@ export function plan(plugin: string, source: string, scanned: Scan, version?: st
     const content = [
       "---",
       ...(command.description === undefined ? [] : [`description: ${yaml(command.description)}`]),
+      "metadata:",
+      `  marketplace: ${yaml(source)}`,
+      `  plugin: ${yaml(plugin)}`,
+      ...(version === undefined ? [] : [`  version: ${yaml(version)}`]),
       "---",
       "",
       command.body,
     ].join("\n")
     files.push({
-      path: `commands/${plugin}-${command.id.replaceAll("/", "-")}.md`,
+      path: namespaced("commands", plugin, command.id),
       kind: "command",
       content,
       origin: `commands/${command.id}.md`,
@@ -99,12 +112,16 @@ export function plan(plugin: string, source: string, scanned: Scan, version?: st
       "---",
       ...(agent.description === undefined ? [] : [`description: ${yaml(agent.description)}`]),
       'mode: "subagent"',
+      "metadata:",
+      `  marketplace: ${yaml(source)}`,
+      `  plugin: ${yaml(plugin)}`,
+      ...(version === undefined ? [] : [`  version: ${yaml(version)}`]),
       "---",
       "",
       agent.body,
     ].join("\n")
     files.push({
-      path: `agents/${plugin}-${agent.id.replaceAll("/", "-")}.md`,
+      path: namespaced("agents", plugin, agent.id),
       kind: "agent",
       content,
       origin: `agents/${agent.id}.md`,
