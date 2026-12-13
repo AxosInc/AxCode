@@ -1,0 +1,65 @@
+.nav {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  height: 4rem;
+  padding-inline: var(--edge);
+  border-bottom: 1px solid transparent;
+  background: transparent;
+  transition: background-color var(--t-base) var(--ease), border-color var(--t-base) var(--ease);
+}
+
+.nav[data-stuck="true"] {
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  border-bottom-color: var(--line);
+  backdrop-filter: blur(12px) saturate(120%);
+}
+
+.nav__mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-family: var(--font-mono);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  margin-inline-end: auto;
+}
+
+.nav__mark .caret {
+  width: 0.42em;
+  height: 0.95em;
+}
+
+.nav__links {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+}
+
+.nav__links a {
+  font-family: var(--font-mono);
+  font-size: var(--fs-label);
+  color: var(--ink-2);
+  transition: color var(--t-fast) var(--ease);
+}
+
+.nav__links a:hover {
+  color: var(--ink);
+}
+
+.nav__cta {
+  height: 2.125rem;
+  padding-inline: 0.85rem;
+  font-size: 0.75rem;
+}
+
+@media (max-width: 860px) {
+  .nav__links {
+    display: none;
+  }
+}
