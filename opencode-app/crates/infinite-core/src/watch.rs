@@ -371,7 +371,7 @@ async fn trigger_rotate_async(
     loop {
     let now = now_ms();
     if !session_id.is_empty()
-        && super::engine::is_session_blocked(session_id.clone(), from_stream, Some(now))
+        && super::engine::is_session_blocked(&session_id, from_stream, Some(now))
             .ok()
             .and_then(|v| v.as_bool())
             == Some(true)
