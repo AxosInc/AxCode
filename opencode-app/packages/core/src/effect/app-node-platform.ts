@@ -1,22 +1,22 @@
-import { AI } from "@axcode/ai/effect"
+﻿import { AI } from "@axcode/ai/effect"
 import { RequestExecutor } from "@axcode/ai/route"
-import { Effect, Layer, Option } from "effect"
-import { FetchHttpClient, HttpClient, HttpClientError } from "effect/http"
+import { Context, Effect, Layer, Option } from "effect"
+import { FetchHttpClient, HttpClient, HttpClientError, HttpClientRequest } from "effect/http"
 import { Socket } from "effect/socket"
 import { makeGlobalNode } from "@axcode/util/effect/app-node"
 import { httpClient } from "@axcode/util/effect/app-node-platform"
 import { ClientTls } from "#client-tls"
+import { FetchTimeout } from "#fetch-timeout"
+import { App } from "../app.js"
 import { WebSocketConstructor } from "./websocket-constructor.js"
 
-// Bun's fetch ends a request after five quiet minutes, before provider routes' own header and chunk timeouts.
-const withoutBunTimeout = Layer.effect(
+// Bun's and Node's fetch end a quiet request after five minutes, before provider routes' own header and chunk
+// timeouts.
+const withoutFetchTimeout = Layer.effect(
   HttpClient.HttpClient,
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
-    return HttpClient.transformResponse(
-      client,
-      Effect.provideService(FetchHttpClient.RequestInit, { timeout: false } as BunFetchRequestInit),
-    )
+    return HttpClient.transformResponse(client, Effect.provideService(FetchHttpClient.RequestInit, FetchTimeout.init))
   }),
 )
 
@@ -59,6 +59,24 @@ export const requestExecutor = makeGlobalNode({
   service: RequestExecutor.Service,
   layer: RequestExecutor.layer.pipe(Layer.provide(withoutBunTimeout), Layer.provide(withClientCertificate)),
   deps: [httpClient],
+})
+
+/** The HTTP client behind `AI`: model requests, media downloads and Realtime. */
+export class AIHttpClient extends Context.Service<AIHttpClient, HttpClient.HttpClient>()("@axcode/AIHttpClient") {}
+
+export const aiHttpClient = makeGlobalNode({
+  service: AIHttpClient,
+  layer: Layer.effect(
+    AIHttpClient,
+    Effect.gen(function* () {
+      const userAgent = App.useragent(yield* App.Service)
+      // Chat requests and provider plugins that set their own User-Agent keep it.
+      return HttpClient.mapRequest(yield* HttpClient.HttpClient, (request) =>
+        request.headers["user-agent"] ? request : HttpClientRequest.setHeader(request, "User-Agent", userAgent),
+      )
+    }),
+  ).pipe(Layer.provide(withoutFetchTimeout), Layer.provide(withClientCertificate)),
+  deps: [App.node, httpClient],
 })
 
 export const aiClient = makeGlobalNode({ service: AI.Service, layer: AI.layer, deps: [requestExecutor] })
