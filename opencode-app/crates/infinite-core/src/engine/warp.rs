@@ -310,6 +310,9 @@ fn remembered_endpoint() -> Option<String> {
 }
 
 pub(crate) async fn register_warp_profile() -> Result<Value, String> {
+    if registration_blocked() {
+        return Err(registration_blocked_message());
+    }
     use x25519_dalek::{PublicKey, StaticSecret};
     let secret = StaticSecret::random_from_rng(rand_core::OsRng);
     let pubkey = STANDARD.encode(PublicKey::from(&secret).as_bytes());
@@ -964,21 +967,47 @@ pub(super) fn registration_blocked() -> bool {
     now_ms() < REG_BLOCKED_UNTIL.load(Ordering::Relaxed)
 }
 
+fn registration_blocked_remaining_ms() -> u64 {
+    REG_BLOCKED_UNTIL.load(Ordering::Relaxed).saturating_sub(now_ms())
+}
+
+fn registration_blocked_message_for(remaining_ms: u64) -> String {
+    let mins = remaining_ms.div_ceil(60_000).max(1);
+    format!(
+        "Cloudflare is refusing new WARP registrations (HTTP 429). Cooling down for ~{mins} min; try Psiphon or Lantern, or wait before rotating WARP again."
+    )
+}
+
+pub(super) fn registration_blocked_message() -> String {
+    registration_blocked_message_for(registration_blocked_remaining_ms())
+}
+
 fn mark_registration_blocked() {
     REG_BLOCKED_UNTIL.store(now_ms() + REG_BLOCK_MS, Ordering::Relaxed);
 }
 
-/// The shapes a refusal takes: warp-cli's API error text and the bundled tunnel's own register
+/// The shapes a refusal takes: warp-cli's API error text (including the generic IPC line it emits
+/// for HTTP 429: "Failed to communicate with the WARP API.") and the bundled tunnel's own register
 /// error ("Cloudflare refused the WARP registration (HTTP 429).").
 fn registration_refused(out: &str) -> bool {
     let l = out.to_ascii_lowercase();
-    l.contains("429") || l.contains("rate limit") || l.contains("too many requests") || l.contains("exceeded")
+    l.contains("429")
+        || l.contains("rate limit")
+        || l.contains("too many requests")
+        || l.contains("exceeded")
+        || l.contains("failed to communicate with the warp api")
 }
 
 pub(super) async fn new_warp_registration() -> (Value, Option<String>) {
     if should_warp_direct().await {
-        return connect_builtin(true).await;
-    }
+        if registration_blocked() {
+            let (mut res, loc) = connect_builtin(false).await;
+            res["ok"] = Value::Bool(false);
+            res["rateLimited"] = Value::Bool(true);
+            res["message"] = Value::String(registration_blocked_message());
+            return (res, loc);
+        }
+        return connect_builtin(true).await;    }
     warp_direct_stop().await;
     if let Ok(mut g) = st().lock() {
         g.warp_tunnel = false;
@@ -987,11 +1016,14 @@ pub(super) async fn new_warp_registration() -> (Value, Option<String>) {
     drop_gate_tunnels();
     // Deleting the registration to mint a new one is exactly the call Cloudflare rate-limits, and
     // the machine ends up with no registration at all when it is refused. While the block is
-    // fresh, rotate through the bundled tunnel instead: a cached profile reconnects without the
-    // registration API, and Auto falls through to Psiphon or Lantern for a genuinely new exit.
+    // fresh, keep a cached wireproxy profile alive without calling the registration API, and mark
+    // the rotation rate-limited so loops stop hammering WARP and Auto moves on to Psiphon/Lantern.
     if registration_blocked() {
-        return connect_builtin(true).await;
-    }
+        let (mut res, loc) = connect_builtin(false).await;
+        res["ok"] = Value::Bool(false);
+        res["rateLimited"] = Value::Bool(true);
+        res["message"] = Value::String(registration_blocked_message());
+        return (res, loc);    }
     if registration_is_free(&run_warp(&["registration", "show"]).await.1) {
         run_warp(&["registration", "delete"]).await;
         for _ in 0..15 {
@@ -1001,8 +1033,13 @@ pub(super) async fn new_warp_registration() -> (Value, Option<String>) {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
     }
-    connect_warp().await
-}
+    let (mut res, loc) = connect_warp().await;
+    if registration_blocked() {
+        res["ok"] = Value::Bool(false);
+        res["rateLimited"] = Value::Bool(true);
+        res["message"] = Value::String(registration_blocked_message());
+    }
+    (res, loc)}
 
 pub(super) async fn rotate_warp() -> Value {
     let want = load_saved().country;
@@ -1058,9 +1095,21 @@ mod tests {
         assert!(registration_refused("Cloudflare refused the WARP registration (HTTP 429)."));
         assert!(registration_refused("Error: API returned rate limit response"));
         assert!(registration_refused("too many requests"));
+        assert!(registration_refused("Failed to communicate with the WARP API."));
         assert!(!registration_refused("Cloudflare refused the WARP registration (HTTP 500)."));
         assert!(!registration_refused("Unable to reach the Cloudflare API."));
         assert!(!registration_refused(""));
+    }
+
+    #[test]
+    fn registration_blocked_message_reports_rounded_minutes() {
+        let msg_15 = super::registration_blocked_message_for(15 * 60_000);
+        assert!(msg_15.contains("~15 min"));
+        assert!(msg_15.contains("HTTP 429"));
+        let msg_1 = super::registration_blocked_message_for(1_000);
+        assert!(msg_1.contains("~1 min"));
+        let msg_0 = super::registration_blocked_message_for(0);
+        assert!(msg_0.contains("~1 min"));
     }
 
     #[test]
