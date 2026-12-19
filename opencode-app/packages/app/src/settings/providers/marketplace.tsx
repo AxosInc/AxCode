@@ -37,6 +37,9 @@ const STATUS_KEYS = {
   available: "settings.marketplace.status.available",
 } as const
 
+const describeNotes = (notes: readonly string[] | undefined) =>
+  notes === undefined || notes.length === 0 ? undefined : notes.join("\n")
+
 /** Extensions › Marketplace: search the configured catalogs and install, update or remove one entry at a time. */
 export const SettingsMarketplace: Component<{ directory?: string; headerAction?: JSX.Element }> = (props) => {
   const language = useLanguage()
@@ -102,13 +105,22 @@ export const SettingsMarketplace: Component<{ directory?: string; headerAction?:
     return current.status === "ready" ? current.value.data : undefined
   }
 
-  // One call per operation, so `run` picks the request by the operation's own tag.
-  const request = (input: MarketplaceOperation) =>
+  const request = (input: MarketplaceOperation): Promise<string | undefined> =>
     ({
       install: () =>
-        serverSdk.api["server.marketplace"].install({ location: location(), name: input.name, scope: scope() }),
-      remove: () => serverSdk.api["server.marketplace"].remove({ location: location(), name: input.name }),
-      update: () => serverSdk.api["server.marketplace"].update({ location: location(), name: input.name }),
+        serverSdk.api["server.marketplace"]
+          .install({ location: location(), name: input.name, scope: scope() })
+          .then((result) => describeNotes(result.data.notes)),
+      remove: () =>
+        serverSdk.api["server.marketplace"]
+          .remove({ location: location(), name: input.name })
+          .then((result) => describeNotes(result.data.notes)),
+      update: () =>
+        serverSdk.api["server.marketplace"]
+          .update({ location: location(), name: input.name })
+          .then((result) =>
+            describeNotes(result.data.changes.find((change) => change.name === input.name)?.notes),
+          ),
     })[input.type]()
 
   // An install writes files the other tabs read: refresh skills, commands and agents so they show up without a reload.
@@ -134,9 +146,13 @@ export const SettingsMarketplace: Component<{ directory?: string; headerAction?:
     const operation = effect.operation
 
     void request(operation).then(
-      () => {
+      (message) => {
         refreshInstalled()
-        dispatch({ type: "operation.succeeded", name: operation.name })
+        dispatch({
+          type: "operation.succeeded",
+          name: operation.name,
+          ...(message === undefined ? {} : { message }),
+        })
       },
       (error) =>
         dispatch({
@@ -169,6 +185,7 @@ export const SettingsMarketplace: Component<{ directory?: string; headerAction?:
 
     showToast({
       title: language.t(NOTICE_KEYS[notice.operation], { name: notice.name }),
+      ...(notice.message === undefined ? {} : { description: notice.message }),
     })
   })
 
@@ -264,6 +281,8 @@ export const SettingsMarketplace: Component<{ directory?: string; headerAction?:
 
                   const statusLabel = () => language.t(STATUS_KEYS[item.status])
 
+                  const replaceable = () => item.pinned !== true || item.status === "available"
+
                   return (
                     <div class="settings-extension-row">
                       <div class="settings-extension-lead">
@@ -275,6 +294,7 @@ export const SettingsMarketplace: Component<{ directory?: string; headerAction?:
                               item.version,
                               kinds(item),
                               statusLabel(),
+                              item.pinned ? language.t("settings.marketplace.pinned") : undefined,
                               item.installedScope
                                 ? language.t("settings.marketplace.installedIn", { scope: scopeLabel(item.installedScope) })
                                 : undefined,
@@ -296,7 +316,7 @@ export const SettingsMarketplace: Component<{ directory?: string; headerAction?:
                             <Button
                               size="small"
                               variant="ghost-muted"
-                              disabled={row().disabled}
+                              disabled={row().disabled || !replaceable()}
                               aria-busy={row().busy === "install"}
                               onClick={() =>
                                 dispatch({ type: "operation.requested", operation: { type: "install", name: item.name } })

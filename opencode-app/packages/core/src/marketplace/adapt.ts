@@ -40,6 +40,10 @@ const segments = (value: string) =>
 const namespaced = (kind: "agents" | "commands", plugin: string, id: string) =>
   `${kind}/${[...segments(plugin), ...segments(id)].join("/")}.md`
 
+export const commandPath = (plugin: string, id: string) => namespaced("commands", plugin, id)
+
+export const agentPath = (plugin: string, id: string) => namespaced("agents", plugin, id)
+
 /**
  * Turns a scanned Claude Code plugin into the files this config loads.
  *
@@ -99,7 +103,7 @@ export function plan(plugin: string, source: string, scanned: Scan, version?: st
       command.body,
     ].join("\n")
     files.push({
-      path: namespaced("commands", plugin, command.id),
+      path: commandPath(plugin, command.id),
       kind: "command",
       content,
       origin: `commands/${command.id}.md`,
@@ -121,7 +125,7 @@ export function plan(plugin: string, source: string, scanned: Scan, version?: st
       agent.body,
     ].join("\n")
     files.push({
-      path: namespaced("agents", plugin, agent.id),
+      path: agentPath(plugin, agent.id),
       kind: "agent",
       content,
       origin: `agents/${agent.id}.md`,

@@ -98,6 +98,11 @@ export const useComposerCommands = (input: { model?: ModelSelection } = {}) => {
     void dialog.show(() => <DialogPresets />)
   }
 
+  const openDoctor = async () => {
+    const { DialogDoctor } = await import("@/diagnostics/doctor")
+    void dialog.show(() => <DialogDoctor />)
+  }
+
   const viewUsage = async () => {
     const { DialogUsage } = await import("@/usage/dialog")
     const current = model.current()
@@ -159,6 +164,13 @@ export const useComposerCommands = (input: { model?: ModelSelection } = {}) => {
       description: language.t("command.provider.connect.description"),
       slash: "connect",
       onSelect: connectProvider,
+    }),
+    serverCommand({
+      id: "doctor.open",
+      title: language.t("command.doctor.open"),
+      description: language.t("command.doctor.open.description"),
+      slash: "doctor",
+      onSelect: () => void openDoctor(),
     }),
     serverCommand({
       id: "config.reload",

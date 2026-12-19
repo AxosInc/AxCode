@@ -3589,6 +3589,7 @@ export type ServerMarketplaceSearchOutput = {
       readonly status: "available" | "installed" | "outdated"
       readonly installedVersion?: string | undefined
       readonly installedScope?: ("global" | "project") | undefined
+      readonly pinned?: boolean | undefined
     }>
     readonly errors: ReadonlyArray<string>
     readonly fetchedAt?: number | undefined
@@ -3621,6 +3622,7 @@ export type ServerMarketplacePreviewOutput = {
       readonly status: "available" | "installed" | "outdated"
       readonly installedVersion?: string | undefined
       readonly installedScope?: ("global" | "project") | undefined
+      readonly pinned?: boolean | undefined
     }
     readonly files: ReadonlyArray<{
       readonly path: string

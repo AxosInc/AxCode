@@ -3,7 +3,7 @@ export * as PatchTool from "./patch.js"
 import type { Context } from "@axcode/plugin/effect/plugin"
 import { ToolFailure } from "@axcode/ai/effect"
 import { FileDiff } from "@axcode/schema/file-diff"
-import { Effect, Result, Schema } from "effect"
+import { Effect, Option, Result, Schema } from "effect"
 import { Bom } from "@axcode/util/bom"
 import { Flag } from "../../flag.js"
 import { toolFailure } from "../runtime.js"
@@ -12,6 +12,7 @@ import { Formatter } from "../../formatter.js"
 import { FileMutation } from "../../file-mutation.js"
 import { FileAccess } from "../../file-access.js"
 import { Patch } from "@axcode/util/patch"
+import { Lsp } from "../../lsp.js"
 import { Permission } from "../../permission.js"
 import DESCRIPTION from "../patch.txt"
 import GRAMMAR from "../patch-grammar.txt"
@@ -55,6 +56,7 @@ export const Plugin = {
     const formatter = yield* Formatter.Service
     const permission = yield* Permission.Service
     const flags = yield* Flag.Service
+    const lsp = Option.getOrUndefined(yield* Effect.serviceOption(Lsp.Service))
 
     yield* ctx.tool
       .transform((editor) =>
@@ -277,6 +279,32 @@ export const Plugin = {
                   }),
                 { discard: true },
               )
+              if (lsp) {
+                yield* Effect.forEach(
+                  prepared,
+                  (change) =>
+                    Effect.gen(function* () {
+                      if (change.type === "delete") {
+                        yield* lsp.close(change.target)
+                        return
+                      }
+                      const moveTarget = change.type === "update" ? change.moveTarget : undefined
+                      if (moveTarget) {
+                        yield* lsp.close(change.target)
+                        yield* lsp.sync(
+                          moveTarget,
+                          formatted.get(FileAccess.key(moveTarget)) ?? change.after,
+                        )
+                        return
+                      }
+                      yield* lsp.sync(
+                        change.target,
+                        formatted.get(FileAccess.key(change.target)) ?? change.after,
+                      )
+                    }),
+                  { discard: true },
+                )
+              }
               const files = prepared.map((change) => {
                 if (change.type === "delete") return patchFile(change)
                 const target = change.type === "update" && change.moveTarget ? change.moveTarget : change.target

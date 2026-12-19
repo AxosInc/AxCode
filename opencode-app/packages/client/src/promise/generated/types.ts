@@ -1345,6 +1345,7 @@ export type MarketplaceItem = {
   status: MarketplaceItemStatus
   installedVersion?: string
   installedScope?: MarketplaceScope
+  pinned?: boolean
 }
 
 export type MarketplaceUpdateResponse = { changes: Array<MarketplaceChange> }
@@ -3039,6 +3040,7 @@ export type ConfigEntry =
           scope?: MarketplaceScope
           autoUpdate?: boolean
           allowScripts?: boolean
+          pinned?: Array<string>
           refresh?: string
         }
         panel?: {

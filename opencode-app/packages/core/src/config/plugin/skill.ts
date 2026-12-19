@@ -15,6 +15,7 @@ import { Skill } from "../../skill.js"
 import { SkillDiscovery } from "../../skill/discovery.js"
 import { SkillFile } from "./skill-file.js"
 import { SkillScan } from "./skill-scan.js"
+import { ClaudePlugins } from "../../claude-plugins.js"
 
 type Source = Skill.DirectorySource | Skill.UrlSource
 
@@ -235,6 +236,8 @@ export const CompatibilityPlugin = define({
   effect: Effect.fn(function* (ctx) {
     const config = yield* Config.Service
     const fs = yield* FSUtil.Service
+    const global = yield* Global.Service
+    const location = yield* Location.Service
     const sources = yield* sourceWatches()
     const skills: Skill.Info[] = []
     const compatibility = () =>
@@ -244,17 +247,32 @@ export const CompatibilityPlugin = define({
       function* () {
         yield* sources.clear
         const roots = yield* compatibility()
-        const directories = [...roots.claude, ...roots.agents].map((root) => path.join(root, "skills"))
+        const directories: { directory: string; plugin?: string }[] = [...roots.claude, ...roots.agents].map(
+          (root) => ({ directory: path.join(root, "skills") }),
+        )
+        const plugins = yield* ClaudePlugins.load(fs, global.home, location.directory)
+        for (const plugin of plugins) {
+          for (const directory of ClaudePlugins.roots(plugin).skills) directories.push({ directory, plugin: plugin.name })
+        }
         const loaded = new Map<Skill.ID, Skill.Info>()
-        for (const directory of directories) {
-          const resolved = yield* fs.realPath(directory).pipe(Effect.orElseSucceed(() => undefined))
+        for (const item of directories) {
+          const resolved = yield* fs.realPath(item.directory).pipe(Effect.orElseSucceed(() => undefined))
           if (!resolved) continue
           yield* sources.watch(resolved, "directory")
           for (const filepath of yield* SkillScan.scan(resolved)) {
             const content = yield* fs.readFileStringSafe(filepath).pipe(Effect.orElseSucceed(() => undefined))
             if (!content) continue
             const parsed = SkillFile.parse(resolved, filepath, content)
-            if (parsed._tag === "Parsed") loaded.set(parsed.skill.id, parsed.skill)
+            if (parsed._tag !== "Parsed") continue
+            const skill =
+              item.plugin === undefined
+                ? parsed.skill
+                : {
+                    ...parsed.skill,
+                    id: Skill.ID.make(`${item.plugin}-${parsed.skill.id}`),
+                    name: Skill.Name.make(`${item.plugin}:${parsed.skill.name}`),
+                  }
+            loaded.set(skill.id, skill)
           }
         }
         skills.splice(0, skills.length, ...loaded.values())

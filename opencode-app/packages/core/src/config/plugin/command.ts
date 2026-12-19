@@ -18,6 +18,7 @@ import { FSUtil } from "@axcode/util/fs-util"
 import { Global } from "@axcode/util/global"
 import { ConfigMarkdown } from "../markdown.js"
 import { ConfigEntryObserver } from "./entry-observer.js"
+import { ClaudePlugins } from "../../claude-plugins.js"
 
 const decodeCommand = SchemaParser.decodeUnknownResult(ConfigCommand.Info)
 const formatIssue = SchemaIssue.makeFormatterDefault()
@@ -40,6 +41,22 @@ export const Plugin = define({
       ]
     })
     const location = yield* Location.Service
+    const loadPlugins = Effect.fnUntraced(function* () {
+      const plugins = yield* ClaudePlugins.load(fs, global.home, location.directory)
+      const documents: { commands: Record<string, ConfigCommand.Info>; source: "plugin"; plugin: string }[] = []
+      for (const plugin of plugins) {
+        for (const root of ClaudePlugins.roots(plugin).commands) {
+          const commands = yield* loadDirectory(fs, root, plugin.name)
+          if (commands.length === 0) continue
+          documents.push({
+            commands: Object.fromEntries(commands.map((command) => [command.name, command.info])),
+            source: "plugin",
+            plugin: plugin.name,
+          })
+        }
+      }
+      return documents
+    })
     const processes = yield* AppProcess.Service
     const shell = yield* ShellSelect.Service
     const sessions = yield* Session.Service
@@ -66,7 +83,7 @@ export const Plugin = define({
       const configured = yield* Effect.forEach(yield* config.entries(), loadEntry).pipe(
         Effect.map((documents) => documents.flat()),
       )
-      return [...configured, ...(yield* loadCompatibility())]
+      return [...configured, ...(yield* loadCompatibility()), ...(yield* loadPlugins())]
     })
     const loaded = yield* ConfigEntryObserver.observeSources({
       config,
@@ -100,6 +117,7 @@ export const Plugin = define({
             name,
             description: command.description,
             source: document.source,
+            plugin: "plugin" in document ? document.plugin : undefined,
             argumentHint: command["argument-hint"],
             aliases: typeof command.aliases === "string" ? [command.aliases] : command.aliases,
             hidden: command["user-invocable"] === false ? true : undefined,
@@ -167,14 +185,14 @@ export const Plugin = define({
 // Keep in sync with the loadDirectory scan pattern and the name-strip regex in decode.
 const sourceDirectories = ["command", "commands"] as const
 
-function loadDirectory(fs: FSUtil.Interface, directory: string) {
+function loadDirectory(fs: FSUtil.Interface, directory: string, prefix?: string) {
   return Effect.gen(function* () {
     const files = yield* fs
       .scan("{command,commands}/**/*.md", { cwd: directory, absolute: true, dot: true, symlink: true })
       .pipe(Effect.orElseSucceed(() => [] as string[]))
     return yield* Effect.forEach(files.toSorted(), (filepath) =>
       fs.readFileStringSafe(filepath).pipe(
-        Effect.flatMap((content) => (content === undefined ? Effect.undefined : decode(directory, filepath, content))),
+        Effect.flatMap((content) => (content === undefined ? Effect.undefined : decode(directory, filepath, content, prefix))),
         Effect.orElseSucceed(() => undefined),
       ),
     ).pipe(
@@ -185,7 +203,7 @@ function loadDirectory(fs: FSUtil.Interface, directory: string) {
   })
 }
 
-const decode = Effect.fnUntraced(function* (directory: string, filepath: string, content: string) {
+const decode = Effect.fnUntraced(function* (directory: string, filepath: string, content: string, prefix?: string) {
   const markdown = ConfigMarkdown.parseOption(content)
   if (!markdown) {
     yield* Effect.logWarning("command file skipped", { filepath, reason: "markdown" })
@@ -207,12 +225,13 @@ const decode = Effect.fnUntraced(function* (directory: string, filepath: string,
     })
     return
   }
+  const name = path
+    .relative(directory, filepath)
+    .replaceAll("\\", "/")
+    .replace(/^(command|commands)\//, "")
+    .replace(/\.md$/, "")
   return {
-    name: path
-      .relative(directory, filepath)
-      .replaceAll("\\", "/")
-      .replace(/^(command|commands)\//, "")
-      .replace(/\.md$/, ""),
+    name: prefix === undefined ? name : `${prefix}/${name}`,
     info: info.success,
   }
 })

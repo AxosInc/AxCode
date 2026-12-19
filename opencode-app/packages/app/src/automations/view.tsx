@@ -1,5 +1,7 @@
+import type { AutomationInfo } from "@axcode/client/promise"
 import { Button } from "@axcode/ui/button"
 import { Icon } from "@axcode/ui/icon"
+import { IconButton } from "@axcode/ui/icon-button"
 import { Tooltip } from "@axcode/ui/tooltip"
 import { Predicate } from "effect"
 import { createMemo, For, Match, Show, Switch, type JSX } from "solid-js"
@@ -7,6 +9,28 @@ import { useLanguage } from "@/runtime/i18n/language"
 import { CodeSurface, CopyPathButton, HighlightedCode } from "./code-block"
 import { formatDate, relativeTime, statusLabel, triggerTimeSpan } from "./format"
 import type { AutomationItem } from "./model"
+import type { QueueAction } from "./queue"
+
+type Language = ReturnType<typeof useLanguage>
+
+function actionIcon(row: AutomationInfo) {
+  switch (row.action.type) {
+    case "shell":
+      return "terminal" as const
+    case "code":
+      return "code" as const
+    case "prompt":
+      return "speech-bubble" as const
+  }
+}
+
+function rowDot(row: AutomationInfo, t: Language["t"]) {
+  if (row.lastOutcome === "failed" && row.status !== "done")
+    return { tone: "danger" as const, label: t("automations.note.failed") }
+
+  if (row.status === "active" && row.trigger.type === "event")
+    return { tone: "live" as const, label: t("automations.note.live") }
+}
 
 export function AutomationListRow(props: {
   entry: AutomationItem
@@ -15,25 +39,7 @@ export function AutomationListRow(props: {
 }) {
   const language = useLanguage()
   const row = () => props.entry.row
-
-  const icon = () => {
-    switch (row().action.type) {
-      case "shell":
-        return "terminal" as const
-      case "code":
-        return "code" as const
-      case "prompt":
-        return "speech-bubble" as const
-    }
-  }
-
-  const dot = () => {
-    if (row().lastOutcome === "failed" && row().status !== "done")
-      return { tone: "danger" as const, label: language.t("automations.note.failed") }
-
-    if (row().status === "active" && row().trigger.type === "event")
-      return { tone: "live" as const, label: language.t("automations.note.live") }
-  }
+  const dot = () => rowDot(row(), language.t)
 
   return (
     <button
@@ -45,7 +51,7 @@ export function AutomationListRow(props: {
     >
       <span class="relative inline-flex size-4 shrink-0 items-center justify-center">
         <Icon
-          name={icon()}
+          name={actionIcon(row())}
           class="shrink-0 text-v2-icon-icon-muted transition-colors group-hover:text-v2-icon-icon-base group-data-[state=active]:text-v2-icon-icon-base"
         />
         <Show when={dot()}>
@@ -74,6 +80,118 @@ export function AutomationListRow(props: {
         {(item) => <span class="sr-only">{item().label}</span>}
       </Show>
     </button>
+  )
+}
+
+export function AutomationQueueRow(props: {
+  entry: AutomationItem
+  selected: boolean
+  busy: boolean
+  actions: readonly QueueAction[]
+  onSelect: () => void
+  onAction: (action: QueueAction) => void
+}) {
+  const language = useLanguage()
+  const t = language.t
+  const row = () => props.entry.row
+  const dot = () => rowDot(row(), t)
+
+  const meta = () => {
+    const current = row()
+
+    if (current.status !== "done" && current.lastOutcome === "failed" && current.lastRunAt !== undefined)
+      return relativeTime(current.lastRunAt, language)
+
+    if (current.status === "active" && current.nextDueAt !== undefined) return relativeTime(current.nextDueAt, language)
+
+    if (current.status === "done" && current.lastRunAt !== undefined) return relativeTime(current.lastRunAt, language)
+
+    return props.entry.trigger
+  }
+
+  const label = (action: QueueAction) => {
+    switch (action) {
+      case "fix":
+        return t("automations.action.fixInSession")
+      case "pause":
+        return t("automations.action.pause")
+      case "resume":
+        return t("automations.action.resume")
+      case "delete":
+        return t("automations.delete.button")
+    }
+  }
+
+  const icon = (action: QueueAction) => {
+    switch (action) {
+      case "fix":
+        return "edit" as const
+      case "pause":
+        return "circle-ban-sign" as const
+      case "resume":
+        return "refresh" as const
+      case "delete":
+        return "trash" as const
+    }
+  }
+
+  return (
+    <div
+      data-state={props.selected ? "active" : undefined}
+      class="group flex shrink-0 items-center gap-0.5 rounded-[6px] pe-1 transition-colors hover:bg-v2-background-bg-layer-01 data-[state=active]:bg-v2-background-bg-layer-03"
+    >
+      <button
+        type="button"
+        aria-pressed={props.selected}
+        onClick={props.onSelect}
+        class="flex min-w-0 flex-1 items-start gap-2 rounded-[6px] px-1.5 py-1.5 text-start text-v2-text-text-muted transition-colors hover:text-v2-text-text-base focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-v2-border-border-focus group-data-[state=active]:text-v2-text-text-base"
+      >
+        <span class="relative inline-flex size-4 shrink-0 items-center justify-center">
+          <Icon
+            name={actionIcon(row())}
+            class="shrink-0 text-v2-icon-icon-muted transition-colors group-hover:text-v2-icon-icon-base group-data-[state=active]:text-v2-icon-icon-base"
+          />
+          <Show when={dot()}>
+            {(item) => (
+              <span
+                title={item().label}
+                class="pointer-events-none absolute -top-[1px] -end-0.5 size-1.5 rounded-full ring-[1.5px] ring-v2-background-bg-base transition-colors group-hover:ring-v2-background-bg-layer-01 group-data-[state=active]:ring-v2-background-bg-layer-03"
+                classList={{
+                  "bg-v2-state-fg-danger": item().tone === "danger",
+                  "bg-v2-state-fg-success": item().tone === "live",
+                }}
+                aria-hidden="true"
+              />
+            )}
+          </Show>
+        </span>
+        <span class="flex min-w-0 flex-1 flex-col gap-0.5">
+          <bdi class="min-w-0 truncate text-[13px] leading-4 font-[440] tracking-[-0.04px]">{row().name}</bdi>
+          <span class="truncate text-[11px] leading-[14px] tracking-[-0.02px] text-v2-text-text-faint transition-colors group-data-[state=active]:text-v2-text-text-muted">
+            <bdi>{meta()}</bdi>
+          </span>
+        </span>
+        <Show when={dot()}>
+          {(item) => <span class="sr-only">{item().label}</span>}
+        </Show>
+      </button>
+      <span class="flex shrink-0 items-center gap-0.5">
+        <For each={props.actions}>
+          {(action) => (
+            <Tooltip placement="top" value={label(action)}>
+              <IconButton
+                variant="ghost-muted"
+                size="small"
+                disabled={props.busy}
+                icon={<Icon name={icon(action)} />}
+                aria-label={label(action)}
+                onClick={() => props.onAction(action)}
+              />
+            </Tooltip>
+          )}
+        </For>
+      </span>
+    </div>
   )
 }
 

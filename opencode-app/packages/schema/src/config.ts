@@ -6,6 +6,7 @@ import { Permission } from "./permission.js"
 import { AbsolutePath, NonNegativeInt, optional } from "./schema.js"
 import { ConfigAgent } from "./config/agent.js"
 import { ConfigAutoJb } from "./config/auto-jb.js"
+import { ConfigBudget } from "./config/budget.js"
 import { ConfigMedia } from "./config/media.js"
 import { ConfigCompaction } from "./config/compaction.js"
 import { ConfigCommand } from "./config/command.js"
@@ -135,6 +136,10 @@ export class Info extends Schema.Class<Info>("Config.Info")({
   goal: ConfigGoal.Info.pipe(optional).annotate({
     description:
       "Verification commands a /goal loop must run, and see pass, before it reports the work complete.",
+  }),
+  budget: ConfigBudget.Info.pipe(optional).annotate({
+    description:
+      "Hard cost and token limits per session or per agent; further steps are refused before exceeding them.",
   }),
   marketplace: ConfigMarketplace.Info.pipe(optional).annotate({
     description:

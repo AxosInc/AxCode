@@ -7,15 +7,24 @@ import { Loader } from "@axcode/ui/loader"
 import { TextInput } from "@axcode/ui/text-input"
 import { Tooltip } from "@axcode/ui/tooltip"
 import { For, Show } from "solid-js"
-import { AutomationInspector, AutomationListRow } from "./view"
+import { AutomationInspector, AutomationListRow, AutomationQueueRow } from "./view"
 import { CollapsedSidebarToggleSpace } from "@/shell/sidebar-toggle"
 import { type AutomationItem, createAutomationsController } from "./model"
+import { triageActions, type QueueAction } from "./queue"
 import "./automations.css"
 
 export function AutomationsScreen() {
   const controller = createAutomationsController()
   const dialog = useDialog()
   const language = controller.language
+
+  function runEntryAction(entry: AutomationItem, action: QueueAction) {
+    if (action === "fix") return controller.fixInSession(entry)
+
+    if (action === "delete") return confirmDelete(entry)
+
+    controller.update(entry, action)
+  }
 
   function confirmDelete(entry: AutomationItem) {
     const name = entry.row.name
@@ -137,6 +146,21 @@ export function AutomationsScreen() {
                   autocomplete="off"
                 />
               </div>
+              <div class="flex items-center gap-0.5 rounded-[8px] bg-v2-background-bg-layer-01 p-0.5">
+                <For each={["queue", "all"] as const}>
+                  {(mode) => (
+                    <button
+                      type="button"
+                      aria-pressed={controller.state.mode === mode}
+                      data-state={controller.state.mode === mode ? "active" : undefined}
+                      onClick={() => controller.setMode(mode)}
+                      class="flex h-6 flex-1 items-center justify-center rounded-[6px] px-2 text-[12px] leading-4 font-[530] tracking-[-0.04px] text-v2-text-text-muted transition-colors hover:text-v2-text-text-base focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-v2-border-border-focus data-[state=active]:bg-v2-background-bg-layer-03 data-[state=active]:text-v2-text-text-base"
+                    >
+                      {language.t(`automations.mode.${mode}`)}
+                    </button>
+                  )}
+                </For>
+              </div>
             </div>
 
             <div data-scrollable class="min-h-0 flex-1 overflow-y-auto">
@@ -148,54 +172,82 @@ export function AutomationsScreen() {
                   </div>
                 }
               >
-                <div class="flex flex-col gap-4">
-                  <For each={controller.groups()}>
-                    {(group) => {
-                      const done = () => group.status === "done"
-                      const open = () => !done() || controller.state.showDone || !!controller.state.query.trim()
-
-                      return (
+                <Show when={controller.state.mode === "queue"}>
+                  <div class="flex flex-col gap-4">
+                    <For each={controller.queue()}>
+                      {(group) => (
                         <section class="flex flex-col gap-1">
-                          <Show
-                            when={done()}
-                            fallback={
-                              <Show when={group.status !== "active"}>
-                                <h2 class="flex h-6 items-center px-1.5 text-[12px] leading-4 font-medium tracking-[-0.04px] text-v2-text-text-muted">
-                                  {language.t(`automations.status.${group.status}`)}
-                                </h2>
-                              </Show>
-                            }
-                          >
-                            <button
-                              type="button"
-                              aria-expanded={open()}
-                              onClick={controller.toggleDone}
-                              class="flex h-6 w-full items-center gap-1.5 rounded-[6px] px-1.5 text-start text-[12px] leading-4 font-medium tracking-[-0.04px] text-v2-text-text-muted hover:text-v2-text-text-base"
-                            >
-                              <span>{language.t("automations.status.done")}</span>
-                              <Icon
-                                name="fill-triangle-down"
-                                class="shrink-0 transition-transform"
-                                classList={{ "-rotate-90 rtl:rotate-90": !open() }}
+                          <h2 class="flex h-6 items-center justify-between px-1.5 text-[12px] leading-4 font-medium tracking-[-0.04px] text-v2-text-text-muted">
+                            <span>{language.t(`automations.queue.${group.lane}`)}</span>
+                            <span class="tabular-nums text-v2-text-text-faint">{group.items.length}</span>
+                          </h2>
+                          <For each={group.items}>
+                            {(entry) => (
+                              <AutomationQueueRow
+                                entry={entry}
+                                selected={controller.selected()?.key === entry.key}
+                                busy={controller.busy()}
+                                actions={triageActions(entry.row)}
+                                onSelect={() => controller.select(entry.key)}
+                                onAction={(action) => runEntryAction(entry, action)}
                               />
-                            </button>
-                          </Show>
-                          <Show when={open()}>
-                            <For each={group.items}>
-                              {(entry) => (
-                                <AutomationListRow
-                                  entry={entry}
-                                  selected={controller.selected()?.key === entry.key}
-                                  onSelect={() => controller.select(entry.key)}
-                                />
-                              )}
-                            </For>
-                          </Show>
+                            )}
+                          </For>
                         </section>
-                      )
-                    }}
-                  </For>
-                </div>
+                      )}
+                    </For>
+                  </div>
+                </Show>
+                <Show when={controller.state.mode === "all"}>
+                  <div class="flex flex-col gap-4">
+                    <For each={controller.groups()}>
+                      {(group) => {
+                        const done = () => group.status === "done"
+                        const open = () => !done() || controller.state.showDone || !!controller.state.query.trim()
+
+                        return (
+                          <section class="flex flex-col gap-1">
+                            <Show
+                              when={done()}
+                              fallback={
+                                <Show when={group.status !== "active"}>
+                                  <h2 class="flex h-6 items-center px-1.5 text-[12px] leading-4 font-medium tracking-[-0.04px] text-v2-text-text-muted">
+                                    {language.t(`automations.status.${group.status}`)}
+                                  </h2>
+                                </Show>
+                              }
+                            >
+                              <button
+                                type="button"
+                                aria-expanded={open()}
+                                onClick={controller.toggleDone}
+                                class="flex h-6 w-full items-center gap-1.5 rounded-[6px] px-1.5 text-start text-[12px] leading-4 font-medium tracking-[-0.04px] text-v2-text-text-muted hover:text-v2-text-text-base"
+                              >
+                                <span>{language.t("automations.status.done")}</span>
+                                <Icon
+                                  name="fill-triangle-down"
+                                  class="shrink-0 transition-transform"
+                                  classList={{ "-rotate-90 rtl:rotate-90": !open() }}
+                                />
+                              </button>
+                            </Show>
+                            <Show when={open()}>
+                              <For each={group.items}>
+                                {(entry) => (
+                                  <AutomationListRow
+                                    entry={entry}
+                                    selected={controller.selected()?.key === entry.key}
+                                    onSelect={() => controller.select(entry.key)}
+                                  />
+                                )}
+                              </For>
+                            </Show>
+                          </section>
+                        )
+                      }}
+                    </For>
+                  </div>
+                </Show>
               </Show>
             </div>
           </aside>

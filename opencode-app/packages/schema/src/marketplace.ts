@@ -35,6 +35,10 @@ export const Item = Schema.Struct({
   status: ItemStatus,
   installedVersion: Schema.String.pipe(optional),
   installedScope: Scope.pipe(optional),
+  pinned: Schema.Boolean.pipe(optional).annotate({
+    description:
+      "Set when marketplace.pinned names this entry. A pinned entry keeps the files it was installed with: update and reinstall are refused until it is unpinned.",
+  }),
 }).annotate({ identifier: "Marketplace.Item" })
 export type Item = typeof Item.Type
 

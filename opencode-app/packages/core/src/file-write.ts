@@ -3,11 +3,12 @@ export * as FileWrite from "./file-write.js"
 import { makeLocationNode } from "@axcode/util/effect/app-node"
 import type { FileDiff } from "@axcode/schema/file-diff"
 import { Bom } from "@axcode/util/bom"
-import { Context, Effect, Layer } from "effect"
+import { Context, Effect, Layer, Option } from "effect"
 import { Environment } from "./environment/index.js"
 import { FileAccess } from "./file-access.js"
 import { FileMutation } from "./file-mutation.js"
 import { Formatter } from "./formatter.js"
+import { Lsp } from "./lsp.js"
 import { Permission } from "./permission.js"
 import type { SessionErrors } from "./session/error.js"
 import { fileDiff } from "./tool/plugin/file-diff.js"
@@ -81,11 +82,13 @@ const layer = Layer.effect(
 
     const commit = Effect.fn("FileWrite.commit")(function* (target: FileAccess.Target, content: string) {
       const written = yield* fileMutation.writeTextPreservingBom({ target, content })
-      if (!(yield* formatter.file(target))) return written
-      return {
-        ...written,
-        formatted: yield* FileMutation.syncTextBom(target.environment.files, target.absolute, written.bom),
-      } satisfies Written
+      const formatted = (yield* formatter.file(target))
+        ? yield* FileMutation.syncTextBom(target.environment.files, target.absolute, written.bom)
+        : undefined
+      const lsp = Option.getOrUndefined(yield* Effect.serviceOption(Lsp.Service))
+      if (lsp) yield* lsp.sync(target, formatted ?? Bom.split(content).text)
+      if (formatted === undefined) return written
+      return { ...written, formatted } satisfies Written
     })
 
     const write = Effect.fn("FileWrite.write")(function* (input: WriteInput, context: FileAccess.Invocation) {

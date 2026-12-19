@@ -13,6 +13,7 @@ import { Location } from "./location.js"
 import { MarketplaceAdapt } from "./marketplace/adapt.js"
 import { MarketplaceCatalog } from "./marketplace/catalog.js"
 import { MarketplaceInstall } from "./marketplace/install.js"
+import { MarketplaceMigrate } from "./marketplace/migrate.js"
 import { MarketplaceScan } from "./marketplace/scan.js"
 
 /** Directory inside a project that the config loaders already read. */
@@ -76,6 +77,7 @@ interface Settings {
   readonly scope: MarketplaceSchema.Scope
   readonly autoUpdate: boolean
   readonly allowScripts: boolean
+  readonly pinned: readonly string[]
   readonly refresh?: string
 }
 
@@ -104,6 +106,7 @@ const layer = Layer.effect(
         scope: info.scope ?? "global",
         autoUpdate: info.autoUpdate ?? false,
         allowScripts: info.allowScripts ?? false,
+        pinned: info.pinned ?? [],
         ...(info.refresh === undefined ? {} : { refresh: info.refresh }),
       }
     })
@@ -152,11 +155,16 @@ const layer = Layer.effect(
       }
     })
 
-    const joined = (items: readonly MarketplaceCatalog.Item[], installed: readonly MarketplaceSchema.Installed[]) =>
+    const joined = (
+      items: readonly MarketplaceCatalog.Item[],
+      installed: readonly MarketplaceSchema.Installed[],
+      pinned: readonly string[],
+    ) =>
       items.map((item) =>
         toItem(
           item,
           installed.find((entry) => entry.name === item.name && entry.source === item.source),
+          pinned.includes(item.name),
         ),
       )
 
@@ -180,7 +188,7 @@ const layer = Layer.effect(
         const lock = yield* locks(current)
         const loaded = yield* load(current, input?.force ?? false)
         const term = (input?.query ?? "").trim().toLowerCase()
-        const items = joined(loaded.items, lock.all)
+        const items = joined(loaded.items, lock.all, current.pinned)
           .filter((item) =>
             term === ""
               ? true
@@ -206,10 +214,15 @@ const layer = Layer.effect(
         )
         const scanned = MarketplaceScan.scan(files)
         const planned = MarketplaceAdapt.plan(found.item.name, found.item.source, scanned, found.item.version)
-        const preview = toItem(
-          found.item,
-          lock.all.find((entry) => entry.name === found.item.name && entry.source === found.item.source),
+        const installed = lock.all.find(
+          (entry) => entry.name === found.item.name && entry.source === found.item.source,
         )
+        const pinned = current.pinned.includes(found.item.name)
+        const preview = toItem(found.item, installed, pinned)
+        const replaced =
+          installed === undefined
+            ? []
+            : installed.files.filter((file) => !planned.files.some((candidate) => candidate.path === file))
         return {
           item: { ...preview, kinds: MarketplaceScan.kinds(scanned) },
           files: [
@@ -221,7 +234,23 @@ const layer = Layer.effect(
             })),
             ...planned.skipped.map((file) => ({ path: file.split(":")[0]!, kind: "hook" as const, bytes: 0 })),
           ],
-          notes: [...planned.notes, ...planned.skipped],
+          notes: [
+            ...planned.notes,
+            ...planned.skipped,
+            ...(installed === undefined
+              ? []
+              : [
+                  `${installed.name} is already installed${installed.version === undefined ? "" : ` at version ${installed.version}`}; installing replaces the files it owns`,
+                ]),
+            ...(replaced.length === 0
+              ? []
+              : [`Also removes what the installed version owns and this one does not ship: ${replaced.join(", ")}`]),
+            ...(pinned
+              ? [
+                  `${found.item.name} is pinned in marketplace.pinned; update and reinstall are refused until it is unpinned`,
+                ]
+              : []),
+          ],
           mcp: planned.servers.map((server) => server.name),
           ...(scanned.readme === undefined ? {} : { readme: scanned.readme.slice(0, 8000) }),
           directory: dirs.current,
@@ -236,6 +265,17 @@ const layer = Layer.effect(
         const current = yield* settings()
         const dirs = directories(current, targetScope(current, input.scope))
         const found = yield* lookup(current, input.name, input.source)
+        const lock = yield* locks(current)
+        const installed = lock.all.find(
+          (entry) => entry.name === found.item.name && entry.source === found.item.source,
+        )
+        if (installed !== undefined && current.pinned.includes(found.item.name))
+          return yield* Effect.fail(
+            new InstallFailed({
+              message: `${found.item.name} is pinned in marketplace.pinned; unpin it to replace ${installed.version === undefined ? "the installed copy" : `version ${installed.version}`}`,
+              name: found.item.name,
+            }),
+          )
         const files = yield* catalog.files(found.item, { refresh: current.refresh, force: input.force ?? false }).pipe(
           Effect.mapError(() => new InstallFailed({ message: `Cannot read ${input.name}`, name: input.name })),
         )
@@ -275,46 +315,100 @@ const layer = Layer.effect(
           changed: applied.files.length > 0,
           files: [...applied.files],
           mcp: applied.mcp,
-          notes: [...applied.notes, ...applied.skipped],
+          notes: [
+            ...(installed === undefined
+              ? []
+              : [
+                  `Replaced the copy installed at ${installed.scope} scope${installed.version === undefined ? "" : ` at version ${installed.version}`}`,
+                ]),
+            ...applied.notes,
+            ...applied.skipped,
+          ],
         } satisfies MarketplaceSchema.Change
       }),
       update: Effect.fn("Marketplace.update")(function* (input?: { readonly name?: string }) {
         const current = yield* settings()
+        const dirs = directories(current, current.scope)
+        const migrations = yield* MarketplaceMigrate.run(fs, [dirs.global, dirs.project]).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("marketplace migration failed; installed files left as they are", { error }).pipe(
+              Effect.as([] as readonly MarketplaceMigrate.Migration[]),
+            ),
+          ),
+        )
         const lock = yield* locks(current)
+        const changes = new Map<string, MarketplaceSchema.Change>()
+        const record = (change: MarketplaceSchema.Change) => {
+          const previous = changes.get(change.name)
+          changes.set(
+            change.name,
+            previous === undefined
+              ? change
+              : {
+                  name: change.name,
+                  changed: previous.changed || change.changed,
+                  files: [...new Set([...previous.files, ...change.files])],
+                  mcp: [...new Set([...previous.mcp, ...change.mcp])],
+                  notes: [...previous.notes, ...change.notes],
+                },
+          )
+        }
+        for (const migration of migrations)
+          record({
+            name: migration.name,
+            changed: migration.moves.some((move) => !migration.dropped.includes(move.from)),
+            files: migration.moves.map((move) => move.to),
+            mcp: [],
+            notes: [
+              ...migration.moves.map((move) => `${move.from} moved to ${move.to}`),
+              ...migration.dropped.map((file) => `${file} was already gone; the lock now names its current path`),
+            ],
+          })
         const targets = lock.all.filter((entry) => input?.name === undefined || entry.name === input.name)
-        if (targets.length === 0) return []
+        if (targets.length === 0) return [...changes.values()]
         const loaded = yield* load(current, true)
-        return yield* Effect.forEach(
+        const updated = yield* Effect.forEach(
           targets,
           (entry) =>
             Effect.gen(function* () {
               const item = loaded.items.find(
                 (candidate) => candidate.name === entry.name && candidate.source === entry.source,
               )
-              if (item === undefined || item.version === undefined || item.version === entry.version) return undefined
+              const decision = updateDecision(entry, item, current.pinned)
+              if (decision.action === "skip") return undefined
+              if (decision.action === "pinned")
+                return {
+                  name: entry.name,
+                  changed: false,
+                  files: [],
+                  mcp: [],
+                  notes: [
+                    `${entry.name} is pinned in marketplace.pinned; left at ${entry.version === undefined ? "its installed copy" : `version ${entry.version}`}`,
+                  ],
+                } satisfies MarketplaceSchema.Change
               const paths = {
                 directory: lock.dirs.dir(entry.scope),
                 serversDirectory: lock.dirs.dir(entry.mcpScope ?? entry.scope),
               }
               yield* MarketplaceInstall.revert(fs, paths, entry.name)
               const files = yield* catalog
-                .files(item, { refresh: current.refresh, force: true })
+                .files(decision.item, { refresh: current.refresh, force: true })
                 .pipe(Effect.catch(() => Effect.succeed([])))
               if (files.length === 0) return undefined
               const scanned = MarketplaceScan.scan(files)
-              const planned = MarketplaceAdapt.plan(item.name, item.source, scanned, item.version)
+              const planned = MarketplaceAdapt.plan(decision.item.name, decision.item.source, scanned, decision.item.version)
               const at = yield* Clock.currentTimeMillis
               const applied = yield* MarketplaceInstall.apply(fs, paths, planned, {
-                name: item.name,
-                source: item.source,
+                name: decision.item.name,
+                source: decision.item.source,
                 scope: entry.scope,
                 mcpScope: entry.mcpScope ?? entry.scope,
                 kinds: MarketplaceScan.kinds(scanned),
-                version: item.version,
+                version: decision.item.version,
                 at,
               })
               const change: MarketplaceSchema.Change = {
-                name: item.name,
+                name: decision.item.name,
                 changed: true,
                 files: [...applied.files],
                 mcp: applied.mcp,
@@ -323,11 +417,9 @@ const layer = Layer.effect(
               return change
             }).pipe(Effect.catch(() => Effect.succeed(undefined))),
           { concurrency: 1 },
-        ).pipe(
-          Effect.map((changes) =>
-            changes.filter((change): change is MarketplaceSchema.Change => change !== undefined),
-          ),
         )
+        for (const change of updated) if (change !== undefined) record(change)
+        return [...changes.values()]
       }),
       remove: Effect.fn("Marketplace.remove")(function* (input: { readonly name: string }) {
         const current = yield* settings()
@@ -392,10 +484,24 @@ export const node = makeLocationNode({
   deps: [Config.node, Flag.node, MarketplaceCatalog.node, FSUtil.node, Global.node, Location.node],
 })
 
+export function updateDecision(
+  entry: { readonly name: string; readonly version?: string },
+  item: MarketplaceCatalog.Item | undefined,
+  pinned: readonly string[],
+):
+  | { readonly action: "skip" }
+  | { readonly action: "pinned" }
+  | { readonly action: "update"; readonly item: MarketplaceCatalog.Item } {
+  if (item === undefined || item.version === undefined || item.version === entry.version) return { action: "skip" }
+  if (pinned.includes(entry.name)) return { action: "pinned" }
+  return { action: "update", item }
+}
+
 /** Joins one catalog entry with the lock record for it, if there is one. */
 function toItem(
   item: MarketplaceCatalog.Item,
   local: MarketplaceSchema.Installed | undefined,
+  pinned: boolean,
 ): MarketplaceSchema.Item {
   return {
     name: item.name,
@@ -415,5 +521,6 @@ function toItem(
     ...(item.category === undefined ? {} : { category: item.category }),
     ...(local?.version === undefined ? {} : { installedVersion: local.version }),
     ...(local === undefined ? {} : { installedScope: local.scope }),
+    ...(pinned ? { pinned: true } : {}),
   }
 }

@@ -62,18 +62,35 @@ export const apply = Effect.fn("MarketplaceInstall.apply")(function* (
   planned: Plan,
   entry: Omit<Marketplace.Installed, "files" | "mcp">,
 ) {
+  const lock = yield* readLock(fs, dirs.directory)
+  const previous = lock.items.find((item) => item.name === entry.name)
+  const stale =
+    previous === undefined ? [] : previous.files.filter((file) => !planned.files.some((item) => item.path === file))
+  const staleServers =
+    previous === undefined ? [] : previous.mcp.filter((name) => !planned.servers.some((server) => server.name === name))
   yield* Effect.forEach(
     planned.files,
     (file) => fs.writeWithDirs(path.join(dirs.directory, file.path), file.content),
     { concurrency: 4, discard: true },
   )
-  yield* announce(planned.files.length > 0)
+  yield* Effect.forEach(
+    stale,
+    (file) => fs.remove(path.join(dirs.directory, file), { force: true }).pipe(Effect.ignore),
+    { concurrency: 4, discard: true },
+  )
+  yield* announce(planned.files.length > 0 || stale.length > 0)
+  const removedServers = yield* removeServers(fs, dirs.serversDirectory, staleServers)
   const merged = yield* mergeServers(fs, dirs.serversDirectory, planned.servers)
-  const lock = yield* readLock(fs, dirs.directory)
+  const kept =
+    previous === undefined
+      ? []
+      : previous.mcp.filter(
+          (name) => planned.servers.some((server) => server.name === name) && !merged.added.includes(name),
+        )
   const installed: Marketplace.Installed = {
     ...entry,
     files: planned.files.map((file) => file.path),
-    mcp: merged.added,
+    mcp: [...new Set([...kept, ...merged.added])],
   }
   yield* writeLock(fs, dirs.directory, {
     version: lock.version,
@@ -82,7 +99,14 @@ export const apply = Effect.fn("MarketplaceInstall.apply")(function* (
   return {
     files: installed.files,
     mcp: installed.mcp,
-    notes: [...planned.notes, ...merged.notes],
+    notes: [
+      ...planned.notes,
+      ...merged.notes,
+      ...removedServers,
+      ...(stale.length === 0
+        ? []
+        : [`Removed ${stale.length} file${stale.length === 1 ? "" : "s"} the previous install owned: ${stale.join(", ")}`]),
+    ],
     skipped: planned.skipped,
   }
 })

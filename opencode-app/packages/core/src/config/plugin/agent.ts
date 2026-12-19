@@ -18,6 +18,8 @@ import type { FileAccess } from "../../file-access.js"
 import type { ReadTool } from "../../tool/plugin/read.js"
 import type { EditTool } from "../../tool/plugin/edit.js"
 import { AbsolutePath } from "../../schema.js"
+import { Location } from "../../location.js"
+import { ClaudePlugins } from "../../claude-plugins.js"
 
 const legacySources = [
   { pattern: "{agent,agents}/**/*.md", primary: false },
@@ -39,6 +41,7 @@ export const Plugin = define({
     const config = yield* Config.Service
     const fs = yield* FSUtil.Service
     const global = yield* Global.Service
+    const location = yield* Location.Service
     const loadEntry = Effect.fnUntraced(function* (entry: Entry) {
       if (entry.type === "document") return [entry]
       if (entry.type !== "directory") return []
@@ -50,8 +53,37 @@ export const Plugin = define({
         ),
       ).pipe(Effect.map((documents) => documents.filter((document): document is Document => document !== undefined)))
     })
+    const loadRoots = Effect.fnUntraced(function* (roots: readonly string[], prefix?: string) {
+      const documents: Document[] = []
+      for (const root of roots) {
+        const files = yield* discover(fs, root)
+        for (const file of files) {
+          const content = yield* fs.readFileStringSafe(file.filepath).pipe(Effect.orElseSucceed(() => undefined))
+          if (!content) continue
+          const document = yield* decode(file, content, prefix)
+          if (document) documents.push(document)
+        }
+      }
+      return documents
+    })
+    const loadCompatibility = Effect.fnUntraced(function* () {
+      if (!config.compatibility) return [] as Document[]
+      const roots = yield* config.compatibility()
+      return yield* loadRoots([...roots.claude, ...roots.agents])
+    })
+    const loadPlugins = Effect.fnUntraced(function* () {
+      const plugins = yield* ClaudePlugins.load(fs, global.home, location.directory)
+      const documents: Document[] = []
+      for (const plugin of plugins) {
+        documents.push(...(yield* loadRoots(ClaudePlugins.roots(plugin).agents, plugin.name)))
+      }
+      return documents
+    })
     const load = Effect.fn("ConfigAgentPlugin.load")(function* () {
-      return yield* Effect.forEach(yield* config.entries(), loadEntry).pipe(Effect.map((documents) => documents.flat()))
+      const configured = yield* Effect.forEach(yield* config.entries(), loadEntry).pipe(
+        Effect.map((documents) => documents.flat()),
+      )
+      return [...configured, ...(yield* loadCompatibility()), ...(yield* loadPlugins())]
     })
     const loaded = yield* ConfigEntryObserver.observeSources({
       config,
@@ -147,6 +179,7 @@ function discover(fs: FSUtil.Interface, directory: string) {
 const decode = Effect.fnUntraced(function* (
   file: { directory: string; filepath: string; primary: boolean },
   content: string,
+  prefix?: string,
 ) {
   const markdown = ConfigMarkdown.parseOption(content)
   if (!markdown) {
@@ -162,6 +195,7 @@ const decode = Effect.fnUntraced(function* (
           .replace(/^(agent|agents|mode|modes)\//, "")
           .replace(/\.md$/, "")
   const body = markdown.content.trim()
+  const qualified = prefix === undefined ? name : `${prefix}/${name}`
   const keys = Object.keys(markdown.data)
   const unsupported = keys.filter((key) => !agentKeys.has(key))
   const legacy = unsupported.length > 0 && !keys.some((key) => nativeKeys.includes(key))
@@ -189,7 +223,7 @@ const decode = Effect.fnUntraced(function* (
   }))
   const agent = permissions ? ConfigAgent.Info.make({ ...decoded.success, permissions }) : decoded.success
   const info = Info.make({
-    agents: { [name]: file.primary ? ConfigAgent.Info.make({ ...agent, mode: "primary" }) : agent },
+    agents: { [qualified]: file.primary ? ConfigAgent.Info.make({ ...agent, mode: "primary" }) : agent },
   })
   return new Document({ type: "document", path: AbsolutePath.make(file.filepath), info })
 })
