@@ -1,47 +1,63 @@
 :root {
   color-scheme: light dark;
 
-  --bg: light-dark(#f8f8f8, #101010);
-  --bg-raised: light-dark(#fcfcfc, #151515);
-  --bg-sunken: light-dark(#f3f3f3, #0c0c0c);
-  --bg-inset: light-dark(rgba(0, 0, 0, 0.031), rgba(255, 255, 255, 0.034));
+  --bg: light-dark(#f3f3f1, #0c0c0d);
+  --glass: light-dark(color-mix(in srgb, #ffffff 66%, transparent), color-mix(in srgb, #17171a 66%, transparent));
+  --glass-strong: light-dark(color-mix(in srgb, #ffffff 84%, transparent), color-mix(in srgb, #131316 82%, transparent));
+  --panel: light-dark(#fbfbfa, #121214);
+  --panel-2: light-dark(#efefed, #17171a);
+  --inset: light-dark(rgba(10, 10, 12, 0.045), rgba(255, 255, 255, 0.055));
 
-  --line: light-dark(rgba(0, 0, 0, 0.11), rgba(255, 255, 255, 0.1));
-  --line-soft: light-dark(rgba(0, 0, 0, 0.055), rgba(255, 255, 255, 0.055));
-  --line-strong: light-dark(rgba(0, 0, 0, 0.16), rgba(255, 255, 255, 0.18));
+  --line: light-dark(rgba(12, 12, 14, 0.12), rgba(255, 255, 255, 0.11));
+  --line-soft: light-dark(rgba(12, 12, 14, 0.07), rgba(255, 255, 255, 0.07));
+  --line-strong: light-dark(rgba(12, 12, 14, 0.2), rgba(255, 255, 255, 0.2));
 
-  --ink: light-dark(#171717, rgba(255, 255, 255, 0.936));
-  --ink-2: light-dark(#575757, rgba(255, 255, 255, 0.658));
-  --ink-3: light-dark(#6a6a6a, rgba(255, 255, 255, 0.512));
+  --ink: light-dark(#111113, rgba(255, 255, 255, 0.94));
+  --ink-2: light-dark(#46464b, rgba(255, 255, 255, 0.78));
+  --ink-3: light-dark(#6c6c72, rgba(255, 255, 255, 0.5));
 
   --accent: light-dark(#0b3ee0, #86a9ff);
-  --accent-solid: #0b3ee0;
-  --accent-wash: light-dark(rgba(11, 62, 224, 0.09), rgba(134, 169, 255, 0.12));
+  --accent-wash: light-dark(rgba(11, 62, 224, 0.09), rgba(134, 169, 255, 0.13));
+  --accent-line: light-dark(rgba(11, 62, 224, 0.3), rgba(134, 169, 255, 0.36));
 
-  --shadow-float: 0 1px 2px light-dark(rgba(19, 16, 16, 0.06), rgba(0, 0, 0, 0.4)),
-    0 12px 32px -8px light-dark(rgba(19, 16, 16, 0.1), rgba(0, 0, 0, 0.55));
-  --shadow-raised: 0 1px 2px light-dark(rgba(19, 16, 16, 0.05), rgba(0, 0, 0, 0.35));
+  --ok: light-dark(#157347, #6fd39c);
+  --ok-wash: light-dark(rgba(21, 115, 71, 0.09), rgba(111, 211, 156, 0.12));
+  --ok-line: light-dark(rgba(21, 115, 71, 0.28), rgba(111, 211, 156, 0.32));
+  --plan: light-dark(#8a5a00, #e6ad58);
+  --plan-wash: light-dark(rgba(138, 90, 0, 0.09), rgba(230, 173, 88, 0.12));
+  --plan-line: light-dark(rgba(138, 90, 0, 0.28), rgba(230, 173, 88, 0.32));
+  --stop: light-dark(#a12a20, #f08a80);
+  --stop-wash: light-dark(rgba(161, 42, 32, 0.08), rgba(240, 138, 128, 0.12));
+  --stop-line: light-dark(rgba(161, 42, 32, 0.26), rgba(240, 138, 128, 0.3));
+
+  --shadow-float: 0 1px 0 light-dark(rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0.07)) inset,
+    0 2px 5px light-dark(rgba(14, 15, 22, 0.06), rgba(0, 0, 0, 0.45)),
+    0 34px 70px -30px light-dark(rgba(14, 16, 24, 0.38), rgba(0, 0, 0, 0.85)),
+    0 14px 30px -18px light-dark(rgba(14, 16, 24, 0.22), rgba(0, 0, 0, 0.6));
+  --shadow-panel: 0 1px 0 light-dark(rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0.06)) inset,
+    0 24px 60px -36px light-dark(rgba(14, 16, 24, 0.32), rgba(0, 0, 0, 0.75));
 
   --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, "Cascadia Mono", monospace;
 
-  --fs-display: clamp(2.75rem, 6.4vw, 6rem);
-  --fs-h2: clamp(1.875rem, 3.4vw, 3.125rem);
-  --fs-h3: clamp(1.0625rem, 1.15vw, 1.25rem);
-  --fs-lead: clamp(1.0625rem, 1.35vw, 1.3125rem);
+  --fs-display: clamp(2.85rem, 7.1vw, 6.75rem);
+  --fs-h2: clamp(2rem, 4vw, 3.55rem);
+  --fs-h3: clamp(1.125rem, 1.3vw, 1.4rem);
+  --fs-lead: clamp(1.0625rem, 1.3vw, 1.25rem);
   --fs-body: 1.0625rem;
   --fs-small: 0.875rem;
-  --fs-label: 0.8125rem;
+  --fs-label: 0.75rem;
 
-  --r-xs: 3px;
-  --r-sm: 5px;
-  --r-md: 8px;
-  --r-lg: 12px;
+  --r-xs: 4px;
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 16px;
+  --r-xl: 22px;
+  --r-pill: 999px;
 
-  --page-max: 1400px;
-  --edge: clamp(1.25rem, 4.2vw, 3.5rem);
+  --page-max: 1360px;
+  --edge: clamp(1.125rem, 4vw, 3.25rem);
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-io: cubic-bezier(0.65, 0.05, 0.36, 1);
   --t-fast: 140ms;
-  --t-base: 240ms;
+  --t-base: 260ms;
 }

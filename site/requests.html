@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Feature requests — AxCode</title>
+    <meta name="description" content="Post feature requests for AxCode, vote on what matters most, and watch each request move from open to planned, in progress and shipped." />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#0c0c0d" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f3f3f1" media="(prefers-color-scheme: light)" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="AxCode — feature requests" />
+    <meta property="og:description" content="Post feature requests for AxCode, vote on what matters most, and watch each request move from open to planned, in progress and shipped." />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23101010'/%3E%3Crect x='11' y='8' width='10' height='16' fill='%2386a9ff'/%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
+    />
+    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/src/requests.ts"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <canvas class="brush" data-brush aria-hidden="true"></canvas>
+    <div class="ground" aria-hidden="true"></div>
+
+    <header class="nav" data-nav>
+      <a class="nav__mark" href="index.html" aria-label="AxCode home">
+        <span class="caret" aria-hidden="true"></span>
+        <span>AxCode</span>
+      </a>
+      <nav class="nav__links" aria-label="Primary">
+        <a class="nav__optional" href="index.html#app">Interface</a>
+        <a class="nav__keep" href="features.html">Features</a>
+        <a class="nav__keep" href="requests.html" aria-current="page">Requests</a>
+        <a class="nav__optional" href="https://github.com/AxosInc/AxCode">GitHub</a>
+      </nav>
+      <a class="btn btn--ink nav__cta" href="index.html#download">Download</a>
+    </header>
+
+    <main id="main">
+      <section class="req-hero shell">
+        <div class="req-hero__inner">
+          <p class="kick">
+            <span class="kick__dot" aria-hidden="true"></span>
+            Feature requests
+            <span class="kick__x">/</span>
+            Open board
+          </p>
+          <h1 class="req-hero__title">Feature requests</h1>
+          <p class="req-hero__lead">
+            Post what AxCode should do next, vote for what matters, and the status on each request
+            changes here once the team acts on it.
+          </p>
+        </div>
+      </section>
+
+      <section class="req-main shell" aria-label="Feature request board">
+        <div class="req-layout">
+          <aside class="req-rail" aria-label="Post a request and how voting works">
+            <form class="req-form" id="req-form" novalidate>
+              <div class="req-form__head">
+                <h2 class="req-form__title">Post a request</h2>
+                <p class="req-form__lead">
+                  One thing per post. Say what is missing and what it should do instead.
+                </p>
+              </div>
+
+              <div class="field">
+                <label class="field__label" for="req-title">Title</label>
+                <input
+                  class="input"
+                  id="req-title"
+                  name="title"
+                  type="text"
+                  minlength="6"
+                  maxlength="120"
+                  autocomplete="off"
+                  required
+                />
+                <p class="field__hint">6 to 120 characters.</p>
+              </div>
+
+              <div class="field">
+                <label class="field__label" for="req-body">Details</label>
+                <textarea
+                  class="input"
+                  id="req-body"
+                  name="body"
+                  minlength="20"
+                  maxlength="4000"
+                  rows="7"
+                  required
+                ></textarea>
+                <p class="field__hint">20+ characters. Explain the problem and what should happen.</p>
+              </div>
+
+              <div class="field">
+                <label class="field__label" for="req-author">
+                  Name or handle
+                  <span class="req-opt">optional</span>
+                </label>
+                <input
+                  class="input"
+                  id="req-author"
+                  name="author"
+                  type="text"
+                  maxlength="60"
+                  autocomplete="off"
+                />
+                <p class="field__hint">Shown on the request. Leave blank to stay anonymous.</p>
+              </div>
+
+              <div class="req-hpot" aria-hidden="true">
+                <label for="req-website">Website</label>
+                <input id="req-website" name="website" type="text" tabindex="-1" autocomplete="off" />
+              </div>
+
+              <button class="btn btn--ink req-form__submit" id="req-submit" type="submit">
+                Post request
+              </button>
+              <div class="req-form__notice" id="req-form-notice" aria-live="polite"></div>
+            </form>
+
+            <div class="req-note">
+              <h2 class="req-note__title">How voting works</h2>
+              <p>
+                One vote per request, held against a cookie in this browser. No account, no email.
+              </p>
+              <ul>
+                <li>Press the count again to take a vote back.</li>
+                <li>Top voted puts the loudest requests first.</li>
+                <li>Status only changes when the team acts on it.</li>
+              </ul>
+            </div>
+          </aside>
+
+          <div class="req-board">
+            <div class="req-toolbar">
+              <div class="req-search">
+                <label class="sr-only" for="req-q">Search requests</label>
+                <input
+                  class="input"
+                  id="req-q"
+                  type="search"
+                  name="q"
+                  placeholder="Search requests"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+              </div>
+              <div class="req-sort" role="group" aria-label="Sort requests">
+                <button type="button" data-sort="top" aria-pressed="true">Top voted</button>
+                <button type="button" data-sort="new" aria-pressed="false">Newest</button>
+              </div>
+            </div>
+
+            <div class="req-filters">
+              <div class="req-tabs" id="req-tabs" role="tablist" aria-label="Filter requests by status">
+                <button
+                  class="req-tab"
+                  type="button"
+                  role="tab"
+                  id="req-tab-all"
+                  data-status="all"
+                  aria-selected="true"
+                  aria-controls="req-results"
+                  tabindex="0"
+                >
+                  All <span class="req-tab__n" data-count="all">0</span>
+                </button>
+                <button
+                  class="req-tab"
+                  type="button"
+                  role="tab"
+                  id="req-tab-open"
+                  data-status="open"
+                  aria-selected="false"
+                  aria-controls="req-results"
+                  tabindex="-1"
+                >
+                  Open <span class="req-tab__n" data-count="open">0</span>
+                </button>
+                <button
+                  class="req-tab"
+                  type="button"
+                  role="tab"
+                  id="req-tab-planned"
+                  data-status="planned"
+                  aria-selected="false"
+                  aria-controls="req-results"
+                  tabindex="-1"
+                >
+                  Planned <span class="req-tab__n" data-count="planned">0</span>
+                </button>
+                <button
+                  class="req-tab"
+                  type="button"
+                  role="tab"
+                  id="req-tab-in_progress"
+                  data-status="in_progress"
+                  aria-selected="false"
+                  aria-controls="req-results"
+                  tabindex="-1"
+                >
+                  In progress <span class="req-tab__n" data-count="in_progress">0</span>
+                </button>
+                <button
+                  class="req-tab"
+                  type="button"
+                  role="tab"
+                  id="req-tab-shipped"
+                  data-status="shipped"
+                  aria-selected="false"
+                  aria-controls="req-results"
+                  tabindex="-1"
+                >
+                  Shipped <span class="req-tab__n" data-count="shipped">0</span>
+                </button>
+                <button
+                  class="req-tab"
+                  type="button"
+                  role="tab"
+                  id="req-tab-declined"
+                  data-status="declined"
+                  aria-selected="false"
+                  aria-controls="req-results"
+                  tabindex="-1"
+                >
+                  Declined <span class="req-tab__n" data-count="declined">0</span>
+                </button>
+              </div>
+              <p class="req-count" id="req-count" aria-live="polite"></p>
+            </div>
+
+            <div class="req-flash" id="req-flash" aria-live="polite"></div>
+            <div class="req-error" id="req-error" role="alert"></div>
+
+            <div class="req-results" id="req-results" role="tabpanel" aria-labelledby="req-tab-all">
+              <p class="req-loading" id="req-loading">Loading the board…</p>
+              <div class="req-list" id="req-list"></div>
+              <div class="req-empty" id="req-empty"></div>
+              <button class="btn btn--glass req-more" id="req-more" type="button" hidden>
+                Load more
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot shell">
+      <div class="foot__inner">
+        <span class="foot__mark">
+          <span class="caret" aria-hidden="true"></span>
+          AxCode
+        </span>
+        <nav class="foot__links" aria-label="Elsewhere">
+          <a href="index.html">Home</a>
+          <a href="features.html">Features</a>
+          <a href="requests.html">Requests</a>
+          <a href="https://github.com/AxosInc/AxCode">GitHub</a>
+          <a href="https://discord.gg/ojailbreaks">Discord</a>
+          <a href="admin.html">Admin</a>
+        </nav>
+        <span class="foot__state">Experimental build</span>
+      </div>
+      <p class="foot__note">
+        AxCode is an experimental fork of OpenCode, published as-is while it is still being built.
+        Expect incomplete features and behaviour that changes between builds. Upstream OpenCode is
+        the maintained project.
+      </p>
+    </footer>
+  </body>
+</html>

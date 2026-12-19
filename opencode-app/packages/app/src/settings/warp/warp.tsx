@@ -14,17 +14,16 @@ import {
   setVerboseStatus,
   verboseStatus,
 } from "@/shell/infinite-state"
+import { Card, ToggleRow } from "@/settings/controls"
+import { BasicSection } from "@/settings/warp/basic"
+import { WarpEngineSection } from "@/settings/warp/engine"
 import {
-  BasicSection,
-  Card,
   ChangeIpSection,
   ProxySection,
   SocksSection,
-  ToggleRow,
   UsedIpsSection,
   VpnLocationsSection,
-  WarpEngineSection,
-} from "@/shell/settings-dialog"
+} from "@/settings/warp/proxy"
 import { SettingsList } from "@/settings/list"
 import { SettingsRow } from "@/settings/row"
 

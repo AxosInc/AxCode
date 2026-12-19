@@ -1662,18 +1662,104 @@ export const dict = {
   "settings.warp.dictation.title": "Microphone next to Send",
   "settings.warp.dictation.description":
     "Windows voice typing (Win+H) inside the message box. Talk and your words are typed into the message you are writing; press Enter yourself to send.",
+  "settings.warp.basic.exitCountry.title": "Exit country",
+  "settings.warp.basic.exitCountry.description":
+    "Two letters, like ES or DE, for proxies from that country. Leave empty for any country.",
+  "settings.warp.basic.country.placeholder": "Any",
+  "settings.warp.basic.country.invalid": "Use two letters, like ES.",
+  "settings.warp.basic.country.set": "Exit country set to {{code}}.",
+  "settings.warp.basic.country.any": "Any country.",
+  "settings.warp.basic.speed.title": "Speed",
+  "settings.warp.basic.speed.description":
+    'Fast mode sends "continue" as soon as the IP changes, without checking it first: about 3 to 4 s instead of about 7 s. If the new IP is already limited, the chat hits the limit again and rotates again.',
+  "settings.warp.basic.fast": "Fast mode",
+  "settings.warp.basic.attempts.title": "Auto-rotate attempts",
+  "settings.warp.basic.attempts.description":
+    "How many new IPs Auto-rotate tries, each checked on a temporary session, before it stops and tells you. More attempts find a free IP more often but can take longer. 15 to 50, default 15 — or check Rotate until it works.",
+  "settings.warp.basic.attempts.perRotation": "IPs to try per rotation",
+  "settings.warp.basic.forever.label": "Rotate until it works",
+  "settings.warp.basic.forever.note": "Auto-rotate will keep trying new IPs until one succeeds.",
+  "settings.warp.basic.forever.stopped": "Stopped continuous rotation and turned the option off.",
+  "settings.warp.basic.stop": "Stop",
+  "settings.warp.basic.goal.title": "Goal recovery",
+  "settings.warp.basic.goal.description":
+    'Off by default. Resumes a paused /goal after Auto-rotate finds a working IP only when it paused from "Free usage limit reached". Manual pauses, stops, and other errors stay paused.',
+  "settings.warp.basic.goal.label": "Auto-resume goal on free limit",
+  "settings.warp.basic.goal.note.on":
+    'Will automatically resume a goal only when paused by "Free usage limit reached".',
+  "settings.warp.basic.goal.note.off":
+    "Auto-resume goal turned off (paused goals stay paused until you click Resume).",
+  "settings.warp.basic.recent.title": "Recent connection changes",
+  "settings.warp.basic.recent.description": "The last ten changes on this computer. Nothing is sent anywhere.",
+  "settings.warp.basic.recent.empty": "No changes yet.",
+  "settings.warp.basic.recent.ok": "ok",
+  "settings.warp.basic.recent.failed": "failed",
+  "settings.warp.basic.recent.ip": "IP {{ip}}",
+  "settings.warp.basic.reset.title": "Reset",
+  "settings.warp.basic.reset.description":
+    "Puts back the free proxy list, turns Auto-rotate on and Fast mode off, and removes your background and text color.",
+  "settings.warp.basic.reset.action": "Restore defaults",
+  "settings.warp.basic.reset.done":
+    "Defaults restored: free proxy list, Auto-rotate on, no background, theme colors.",
+
   "settings.warp.proxy.title": "Proxies",
   "settings.warp.proxy.description":
     "One proxy or a whole list: host:port, host:port:user:password or http://user:password@host:port, separated by lines, spaces or commas. HTTP proxies only; SOCKS5 goes below. A rotating proxy goes in the list too. Empty means the free list. Used by the Proxy choice in the bottom bar.",
+  "settings.warp.proxy.file.title": "From a file",
+  "settings.warp.proxy.file.choose": "Choose file…",
+  "settings.warp.proxy.file.formats": ".txt, .csv or .list, one proxy per line",
+  "settings.warp.proxy.url.title": "From a URL",
+  "settings.warp.proxy.url.placeholder": "https://example.com/proxies.txt  or  http://host:3128",
+  "settings.warp.proxy.url.add": "Add",
+  "settings.warp.proxy.list.title": "Your list",
+  "settings.warp.proxy.list.placeholder": "127.0.0.1:8080\nhttp://user:password@host:3128",
+  "settings.warp.proxy.save": "Save",
+  "settings.warp.proxy.free": "Use free list",
+  "settings.warp.proxy.hint":
+    "With a list, Auto-rotate moves to another proxy of it. A single proxy cannot change the IP unless the provider rotates it.",
+  "settings.warp.proxy.note.added": "Proxy added to the list. Press Save to use it.",
+  "settings.warp.proxy.note.downloading": "Downloading the list…",
+  "settings.warp.proxy.note.downloadFailed":
+    "Could not download that URL (check the address and that it is plain text).",
+  "settings.warp.proxy.note.downloaded": "List downloaded and added. Press Save to use it.",
+  "settings.warp.proxy.note.loaded": "Loaded {{name}}. Press Save to use it.",
+  "settings.warp.proxy.note.saving": "Saving…",
+  "settings.warp.proxy.note.testing": "Testing the proxies…",
+  "settings.warp.proxy.note.saved.one": "Saved {{count}} proxy. Used when you pick Proxy.",
+  "settings.warp.proxy.note.saved.other": "Saved {{count}} proxies. Used when you pick Proxy.",
+  "settings.warp.proxy.note.savedSkipped.one":
+    "Saved {{count}} proxy, {{skipped}} invalid skipped. Used when you pick Proxy.",
+  "settings.warp.proxy.note.savedSkipped.other":
+    "Saved {{count}} proxies, {{skipped}} invalid skipped. Used when you pick Proxy.",
+  "settings.warp.proxy.note.savedFree": "Saved. Proxy uses the free list.",
+  "settings.warp.proxy.note.active": "Active. {{message}}",
   "settings.warp.socks.title": "SOCKS5 servers",
   "settings.warp.socks.description":
     "What the SOCKS5 choice in the bottom bar connects through: host:port, host:port:user:password, socks5://host:port or socks5://user:password@host:port, one per line. They are only reachable from this computer.",
+  "settings.warp.socks.placeholder": "host:port\nsocks5://user:password@host:1080",
+  "settings.warp.socks.save": "Save",
+  "settings.warp.socks.note.active": "Active. {{message}}",
+  "settings.warp.socks.note.saved.one": "Saved {{count}} server. Used when you pick SOCKS5.",
+  "settings.warp.socks.note.saved.other": "Saved {{count}} servers. Used when you pick SOCKS5.",
+  "settings.warp.socks.note.cleared": "Cleared.",
   "settings.warp.used.title": "Used IPs",
   "settings.warp.used.description":
     "Moving to another route when this one runs out of clean IPs is what Auto does.",
+  "settings.warp.used.forget.one": "Forget {{count}} used IP",
+  "settings.warp.used.forget.other": "Forget {{count}} used IPs",
+  "settings.warp.used.hint":
+    "A rotation never hands out an IP this run already used. Short lists start over on their own once every entry was used; forget them here to allow a known good one right away.",
+  "settings.warp.changeIp.title": "Change-IP URL (optional)",
+  "settings.warp.changeIp.description":
+    "Some providers change the IP when a URL is opened. Leave empty if your proxy already changes the IP per request.",
+  "settings.warp.changeIp.save": "Save",
+  "settings.warp.changeIp.note.saved": "Saved.",
+  "settings.warp.changeIp.note.cleared": "Cleared.",
   "settings.warp.vpn.title": "VPN locations",
   "settings.warp.vpn.description":
     "Mullvad or Windscribe locations to switch between, separated by commas. Empty means the defaults.",
+  "settings.warp.vpn.save": "Save",
+  "settings.warp.vpn.note.saved": "Saved.",
   "settings.warp.state.title": "Pool",
   "settings.warp.state.description":
     "The pool is on only while the built-in engine is selected and WARP is connected, so a limit on a chat is answered by a swap instead of a stop",
@@ -1697,6 +1783,83 @@ export const dict = {
   "settings.warp.events.description":
     "Newest first. A spent allowance lands as limit, and the swap that followed it lands as rotate",
 
+  "settings.interface.warp.title": "WARP",
+  "settings.interface.warp.description":
+    "Two ways to reach Cloudflare: their app, or the tunnel that ships inside Axcode.",
+  "settings.interface.warp.auto.title": "Automatic",
+  "settings.interface.warp.auto.description":
+    "The Cloudflare app when it is installed, the built-in tunnel otherwise.",
+  "settings.interface.warp.builtin.title": "Build Into Axcode",
+  "settings.interface.warp.builtin.description":
+    "Per-agent WARP pool: every agent run gets its own exit, warm tunnels stand ready, and a rate limit is swapped out silently.",
+  "settings.interface.warp.client.title": "Cloudflare app",
+  "settings.interface.warp.client.description":
+    "Uses the installed WARP client and its proxy on port 40000; falls back to the built-in tunnel if it is absent.",
+  "settings.interface.warp.stable.title": "Reinforced WARP for restrictive networks",
+  "settings.interface.warp.stable.description":
+    "Fixes WARP dropping on some Wi-Fi networks: more Cloudflare endpoints, a safer tunnel MTU, faster failover. Off keeps the previous behaviour.",
+  "settings.interface.warp.note.builtin": "Built-in tunnel selected. Pick WARP in the bottom bar to use it.",
+  "settings.interface.warp.note.client":
+    "Cloudflare app selected. It is used when installed; otherwise the built-in tunnel is used.",
+  "settings.interface.warp.note.auto": "Saved. The app is used when it is installed, the tunnel otherwise.",
+  "settings.interface.warp.note.stable": "Saved. Turn WARP off and on again to apply it.",
+  "settings.interface.title": "Interface",
+  "settings.interface.description": "How the window looks and how solid it is",
+  "settings.interface.window.title": "Window",
+  "settings.interface.opacity.title": "Window opacity",
+  "settings.interface.opacity.description":
+    "How solid this window is. Lower shows more of what is behind it.",
+  "settings.interface.size.title": "Window size",
+  "settings.interface.size.description":
+    "Width and height in pixels. Dragging any edge or corner of this window does the same.",
+  "settings.interface.size.width": "Width",
+  "settings.interface.size.height": "Height",
+  "settings.interface.size.reset": "Reset size",
+  "settings.interface.size.unremembered": "This size cannot be remembered on this computer.",
+  "settings.interface.colors.title": "Colors",
+  "settings.interface.colors.text.title": "Text color",
+  "settings.interface.colors.text.description": "One color for all the text, over any theme.",
+  "settings.interface.colors.accent.title": "Accent color",
+  "settings.interface.colors.accent.description": "Links, highlights and accented icons, over any theme.",
+  "settings.interface.colors.theme": "Use the theme's",
+  "settings.interface.color.pick": "Color {{color}}",
+  "settings.interface.rainbow.title": "Rainbow moves",
+  "settings.interface.rainbow.description": "Only for the Rainbow theme: which part changes color.",
+  "settings.interface.rainbow.text": "Text",
+  "settings.interface.rainbow.background": "Background",
+  "settings.interface.boxes.title": "Boxes",
+  "settings.interface.composer.title": "Composer box",
+  "settings.interface.composer.description": "Color and transparency of the box where you write messages.",
+  "settings.interface.composer.outline.title": "Composer outline",
+  "settings.interface.composer.outline.description": "The border drawn around the composer box.",
+  "settings.interface.composer.opacity.title": "Composer box opacity",
+  "settings.interface.composer.opacity.description": "How solid the composer box is.",
+  "settings.interface.recovery.title": "Changing-IP box",
+  "settings.interface.recovery.description":
+    "Color and transparency of the notice shown while the exit IP is changing.",
+  "settings.interface.recovery.opacity.title": "Changing-IP box opacity",
+  "settings.interface.recovery.opacity.description": "How solid the notice is.",
+  "settings.interface.look.title": "Your look",
+  "settings.interface.look.description":
+    "Save every look setting to a file, load one, or go back to the defaults. The background file itself is not copied.",
+  "settings.interface.look.export": "Export…",
+  "settings.interface.look.import": "Import…",
+  "settings.interface.look.reset": "Reset look",
+  "settings.interface.none": "No outline",
+  "settings.interface.background.title": "Background image or video",
+  "settings.interface.background.choose": "Choose image or video…",
+  "settings.interface.background.remove": "Remove",
+  "settings.interface.background.formats":
+    "PNG, JPG, GIF, WebP, or an MP4/WebM video; GIFs and videos loop, videos play muted",
+  "settings.interface.background.opacity": "Interface opacity {{percent}}%",
+  "settings.interface.background.opacity.description":
+    "Every panel, bar, card, button and field over the background follows this.",
+  "settings.interface.background.blur": "Background blur {{percent}}%",
+  "settings.interface.background.fit": "Fit",
+  "settings.interface.background.fit.fill": "Fill the window",
+  "settings.interface.background.fit.show": "Show all of it",
+  "settings.interface.background.play": "Play video",
+  "settings.interface.background.pause": "Pause video",
   "settings.background.title": "Background",
   "settings.background.description":
     "What is behind the window: a picture or video of your own, or an animated wall drawn live",

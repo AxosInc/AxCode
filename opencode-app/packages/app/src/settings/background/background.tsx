@@ -5,7 +5,7 @@ import { For, Show, createEffect, createSignal, onCleanup, type Component } from
 import { useLanguage } from "@/runtime/i18n/language"
 import { SettingsList } from "@/settings/list"
 import { SettingsRow } from "@/settings/row"
-import { BackgroundSection } from "@/shell/settings-dialog"
+import { BackgroundSection } from "@/settings/background/picture"
 import { applyBackground } from "@/shell/infinite-look"
 import {
   getAnimation,

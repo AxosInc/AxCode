@@ -6,7 +6,7 @@ import { usePlatform } from "@/runtime/platform/platform"
 import { addHistory } from "@/shell/infinite-history"
 import { diagnose, fixConnection, type Mode, type Row } from "@/shell/infinite-doctor"
 import { advancedMode } from "@/shell/infinite-state"
-import { SettingsDialog } from "@/shell/settings-dialog"
+import { useSettingsDialog } from "@/settings/command"
 
 const chip =
   "px-3.5 py-1.5 rounded-xl text-13-regular transition-colors disabled:opacity-50 bg-v2-background-bg-layer-02 text-v2-text-text-base hover:bg-v2-overlay-simple-overlay-hover"
@@ -18,6 +18,7 @@ export function ConnectionDialog(props: { autostart?: boolean }) {
   const platform = usePlatform()
   const infinite = platform.infinite
   const dialog = useDialog()
+  const openSettings = useSettingsDialog("warp")
   const [state, setState] = createStore({
     rows: [] as Row[],
     mode: "" as Mode | "",
@@ -175,7 +176,14 @@ export function ConnectionDialog(props: { autostart?: boolean }) {
                       </button>
                     </Show>
                     <Show when={row.state === "setup"}>
-                      <button type="button" class={chip} onClick={() => dialog.show(() => <SettingsDialog tab="advanced" />)}>
+                      <button
+                        type="button"
+                        class={chip}
+                        onClick={() => {
+                          dialog.close()
+                          openSettings()
+                        }}
+                      >
                         Settings
                       </button>
                     </Show>

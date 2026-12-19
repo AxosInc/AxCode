@@ -45,7 +45,9 @@ export const SettingsPets: Component = () => {
               title={language.t("settings.pets.enabled.title")}
               description={language.t("settings.pets.enabled.description")}
             >
-              <Switch checked={tuning().enabled} onChange={(enabled) => settings.pets.set({ enabled })} />
+              <div data-action="settings-pets-enabled">
+                <Switch checked={tuning().enabled} onChange={(enabled) => settings.pets.set({ enabled })} />
+              </div>
             </SettingsRow>
             <SettingsRow
               title={language.t("settings.pets.count.title")}
@@ -66,6 +68,7 @@ export const SettingsPets: Component = () => {
                   max={PET_SPEED_LIMIT[1]}
                   step={0.25}
                   value={tuning().speed}
+                  data-action="settings-pets-speed"
                   aria-label={language.t("settings.pets.speed.title")}
                   onInput={(event) => settings.pets.set({ speed: Number(event.currentTarget.value) })}
                 />
@@ -76,25 +79,36 @@ export const SettingsPets: Component = () => {
               title={language.t("settings.pets.roaming.title")}
               description={language.t("settings.pets.roaming.description")}
             >
-              <Switch checked={tuning().roaming} onChange={(roaming) => settings.pets.set({ roaming })} />
+              <div data-action="settings-pets-roaming">
+                <Switch checked={tuning().roaming} onChange={(roaming) => settings.pets.set({ roaming })} />
+              </div>
             </SettingsRow>
             <SettingsRow
               title={language.t("settings.pets.reactions.title")}
               description={language.t("settings.pets.reactions.description")}
             >
-              <Switch checked={tuning().reactions} onChange={(reactions) => settings.pets.set({ reactions })} />
+              <div data-action="settings-pets-reactions">
+                <Switch checked={tuning().reactions} onChange={(reactions) => settings.pets.set({ reactions })} />
+              </div>
             </SettingsRow>
             <SettingsRow
               title={language.t("settings.pets.muted.title")}
               description={language.t("settings.pets.muted.description")}
             >
-              <Switch checked={tuning().muted} onChange={(muted) => settings.pets.set({ muted })} />
+              <div data-action="settings-pets-muted">
+                <Switch checked={tuning().muted} onChange={(muted) => settings.pets.set({ muted })} />
+              </div>
             </SettingsRow>
             <SettingsRow
               title={language.t("settings.pets.reset.title")}
               description={language.t("settings.pets.reset.description")}
             >
-              <button type="button" class="ambience-chip" onClick={() => settings.pets.set(DEFAULT_PETS)}>
+              <button
+                type="button"
+                class="ambience-chip"
+                data-action="settings-pets-reset"
+                onClick={() => settings.pets.set(DEFAULT_PETS)}
+              >
                 {language.t("settings.pets.reset.action")}
               </button>
             </SettingsRow>

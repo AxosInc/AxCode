@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Admin — AxCode requests</title>
+    <meta name="description" content="Moderation for the AxCode feature request board. Sign in to triage status, pin and edit requests, and read the audit log." />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#0c0c0d" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f3f3f1" media="(prefers-color-scheme: light)" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="AxCode — request admin" />
+    <meta property="og:description" content="Moderation for the AxCode feature request board. Sign in to triage status, pin and edit requests, and read the audit log." />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23101010'/%3E%3Crect x='11' y='8' width='10' height='16' fill='%2386a9ff'/%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
+    />
+    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/src/admin.ts"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <canvas class="brush" data-brush aria-hidden="true"></canvas>
+    <div class="ground" aria-hidden="true"></div>
+
+    <header class="nav" data-nav>
+      <a class="nav__mark" href="index.html" aria-label="AxCode home">
+        <span class="caret" aria-hidden="true"></span>
+        <span>AxCode</span>
+      </a>
+      <nav class="nav__links" aria-label="Primary">
+        <a class="nav__optional" href="index.html#app">Interface</a>
+        <a class="nav__keep" href="features.html">Features</a>
+        <a class="nav__keep" href="requests.html">Requests</a>
+        <a class="nav__optional" href="https://github.com/AxosInc/AxCode">GitHub</a>
+      </nav>
+      <a class="btn btn--ink nav__cta" href="index.html#download">Download</a>
+    </header>
+
+    <main id="main">
+      <section class="admin-auth shell" id="login-view">
+        <div class="admin-auth__panel">
+          <p class="kick"><span class="kick__dot" aria-hidden="true"></span>Admin</p>
+          <h1 class="admin-auth__title">Sign in</h1>
+          <p class="admin-auth__lead">Request moderation. Sessions run for twelve hours.</p>
+          <p class="notice admin-auth__notice" id="session-notice" role="status" aria-live="polite" hidden></p>
+          <form class="admin-auth__form" id="login-form" novalidate>
+            <div class="field">
+              <label class="field__label" for="login-username">Username</label>
+              <input class="input" id="login-username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required />
+            </div>
+            <div class="field">
+              <label class="field__label" for="login-password">Password</label>
+              <input class="input" id="login-password" name="password" type="password" autocomplete="current-password" required />
+            </div>
+            <p class="notice notice--error" id="login-error" role="status" aria-live="polite" hidden></p>
+            <button class="btn btn--ink admin-auth__submit" id="login-submit" type="submit">Sign in</button>
+          </form>
+        </div>
+      </section>
+
+      <section class="admin shell" id="app-view" hidden>
+        <header class="admin-head">
+          <div class="admin-head__copy">
+            <p class="kick"><span class="kick__dot" aria-hidden="true"></span>Admin</p>
+            <h1 class="admin-head__title">Feature requests</h1>
+          </div>
+          <div class="admin-head__meta">
+            <span class="admin-head__who" id="signed-in"></span>
+            <button class="btn btn--glass" id="logout" type="button">Log out</button>
+          </div>
+        </header>
+
+        <dl class="admin-stats" id="stats" aria-label="Board totals"></dl>
+        <p class="admin-stats__note" id="stats-note"></p>
+
+        <div class="admin-controls">
+          <div class="admin-tabs" role="group" aria-label="Filter by status">
+            <button class="admin-tab" type="button" data-filter="all" aria-pressed="true">All <span class="admin-tab__count" data-count>0</span></button>
+            <button class="admin-tab" type="button" data-filter="open" aria-pressed="false">Open <span class="admin-tab__count" data-count>0</span></button>
+            <button class="admin-tab" type="button" data-filter="planned" aria-pressed="false">Planned <span class="admin-tab__count" data-count>0</span></button>
+            <button class="admin-tab" type="button" data-filter="in_progress" aria-pressed="false">In progress <span class="admin-tab__count" data-count>0</span></button>
+            <button class="admin-tab" type="button" data-filter="shipped" aria-pressed="false">Shipped <span class="admin-tab__count" data-count>0</span></button>
+            <button class="admin-tab" type="button" data-filter="declined" aria-pressed="false">Declined <span class="admin-tab__count" data-count>0</span></button>
+          </div>
+          <div class="admin-controls__end">
+            <div class="field admin-search">
+              <label class="field__label sr-only" for="search">Search requests</label>
+              <input class="input" id="search" type="search" placeholder="Search title, details or author" autocomplete="off" />
+            </div>
+            <button class="btn btn--glass" id="refresh" type="button">Refresh</button>
+          </div>
+        </div>
+
+        <p class="notice notice--error" id="global-error" role="status" aria-live="polite" hidden></p>
+
+        <div class="admin-list">
+          <div class="admin-list__head">
+            <h2 class="admin-list__title">Requests</h2>
+            <span class="admin-list__meta" id="list-meta"></span>
+          </div>
+          <p class="admin-list__status" id="list-status" role="status" aria-live="polite"></p>
+          <div class="admin-rows" id="request-list"></div>
+        </div>
+
+        <section class="admin-audit" aria-labelledby="audit-title">
+          <div class="admin-audit__head">
+            <h2 id="audit-title">Audit log</h2>
+            <span class="admin-audit__meta" id="audit-meta"></span>
+          </div>
+          <ul class="audit" id="audit-list"></ul>
+        </section>
+      </section>
+    </main>
+
+    <footer class="foot shell">
+      <div class="foot__inner">
+        <span class="foot__mark">
+          <span class="caret" aria-hidden="true"></span>
+          AxCode
+        </span>
+        <nav class="foot__links" aria-label="Elsewhere">
+          <a href="index.html">Home</a>
+          <a href="features.html">Features</a>
+          <a href="requests.html">Requests</a>
+          <a href="https://github.com/AxosInc/AxCode">GitHub</a>
+          <a href="https://discord.gg/ojailbreaks">Discord</a>
+          <a href="admin.html">Admin</a>
+        </nav>
+        <span class="foot__state">Experimental build</span>
+      </div>
+      <p class="foot__note">
+        AxCode is an experimental fork of OpenCode, published as-is while it is still being built.
+        Expect incomplete features and behaviour that changes between builds. Upstream OpenCode is
+        the maintained project.
+      </p>
+    </footer>
+  </body>
+</html>

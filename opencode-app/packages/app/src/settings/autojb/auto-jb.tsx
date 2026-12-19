@@ -222,6 +222,7 @@ export const SettingsAutoJb: Component = () => {
           description={language.t("settings.autoJb.scope.description")}
         >
           <Select
+            data-action="settings-auto-jb-scope"
             aria-label={language.t("settings.autoJb.scope.title")}
             appearance="small"
             options={scopes()}
@@ -237,6 +238,7 @@ export const SettingsAutoJb: Component = () => {
         >
           <input
             class="w-40 rounded-lg bg-v2-background-bg-layer-02 px-2.5 py-1.5 text-12-regular text-v2-text-text-base border border-v2-border-border-muted focus:outline-none focus:border-v2-background-bg-accent"
+            data-action="settings-auto-jb-extensions"
             aria-label={language.t("settings.autoJb.extensions.title")}
             placeholder={language.t("settings.autoJb.extensions.placeholder")}
             spellcheck={false}
@@ -256,6 +258,7 @@ export const SettingsAutoJb: Component = () => {
         >
           <div class="flex items-center gap-2">
             <Select
+              data-action="settings-auto-jb-models"
               aria-label={language.t("settings.autoJb.add.placeholder")}
               appearance="small"
               placeholder={language.t("settings.autoJb.add.placeholder")}
@@ -321,6 +324,7 @@ export const SettingsAutoJb: Component = () => {
             description={language.t("settings.autoJb.presets.description")}
           >
             <Select
+              data-action="settings-auto-jb-presets"
               aria-label={language.t("settings.autoJb.presets.model")}
               appearance="small"
               placeholder={language.t("settings.autoJb.presets.model")}
