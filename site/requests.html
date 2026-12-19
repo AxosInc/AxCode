@@ -3,14 +3,13 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Feature requests — AxCode</title>
-    <meta name="description" content="Post feature requests for AxCode, vote on what matters most, and watch each request move from open to planned, in progress and shipped." />
-    <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#0c0c0d" media="(prefers-color-scheme: dark)" />
-    <meta name="theme-color" content="#f3f3f1" media="(prefers-color-scheme: light)" />
+    <title>feature requests — axcode</title>
+    <meta name="description" content="post feature requests for axcode, vote on what you want most, and watch each one move from open to planned, in progress and shipped." />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#0c0c0d" />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="AxCode — feature requests" />
-    <meta property="og:description" content="Post feature requests for AxCode, vote on what matters most, and watch each request move from open to planned, in progress and shipped." />
+    <meta property="og:title" content="axcode — feature requests" />
+    <meta property="og:description" content="post feature requests for axcode, vote on what you want most, and watch each one move from open to planned, in progress and shipped." />
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23101010'/%3E%3Crect x='11' y='8' width='10' height='16' fill='%2386a9ff'/%3E%3C/svg%3E"
@@ -30,17 +29,17 @@
     <div class="ground" aria-hidden="true"></div>
 
     <header class="nav" data-nav>
-      <a class="nav__mark" href="index.html" aria-label="AxCode home">
+      <a class="nav__mark" href="index.html" aria-label="axcode home">
         <span class="caret" aria-hidden="true"></span>
-        <span>AxCode</span>
+        <span>axcode</span>
       </a>
       <nav class="nav__links" aria-label="Primary">
-        <a class="nav__optional" href="index.html#app">Interface</a>
-        <a class="nav__keep" href="features.html">Features</a>
-        <a class="nav__keep" href="requests.html" aria-current="page">Requests</a>
-        <a class="nav__optional" href="https://github.com/AxosInc/AxCode">GitHub</a>
+        <a class="nav__optional" href="index.html#app">interface</a>
+        <a class="nav__keep" href="features.html">features</a>
+        <a class="nav__keep" href="requests.html" aria-current="page">requests</a>
+        <a class="nav__optional" href="https://github.com/AxosInc/AxCode">github</a>
       </nav>
-      <a class="btn btn--ink nav__cta" href="index.html#download">Download</a>
+      <a class="btn btn--ink nav__cta" href="index.html#download">download</a>
     </header>
 
     <main id="main">
@@ -48,14 +47,14 @@
         <div class="req-hero__inner">
           <p class="kick">
             <span class="kick__dot" aria-hidden="true"></span>
-            Feature requests
+            feature requests
             <span class="kick__x">/</span>
-            Open board
+            open board
           </p>
-          <h1 class="req-hero__title">Feature requests</h1>
+          <h1 class="req-hero__title">feature requests</h1>
           <p class="req-hero__lead">
-            Post what AxCode should do next, vote for what matters, and the status on each request
-            changes here once the team acts on it.
+            tell us what axcode should do next, vote on what you want most, and watch the status
+            change here when it gets picked up.
           </p>
         </div>
       </section>
@@ -65,14 +64,14 @@
           <aside class="req-rail" aria-label="Post a request and how voting works">
             <form class="req-form" id="req-form" novalidate>
               <div class="req-form__head">
-                <h2 class="req-form__title">Post a request</h2>
+                <h2 class="req-form__title">post a request</h2>
                 <p class="req-form__lead">
-                  One thing per post. Say what is missing and what it should do instead.
+                  one thing per post. say what is missing and what it should do instead.
                 </p>
               </div>
 
               <div class="field">
-                <label class="field__label" for="req-title">Title</label>
+                <label class="field__label" for="req-title">title</label>
                 <input
                   class="input"
                   id="req-title"
@@ -87,7 +86,7 @@
               </div>
 
               <div class="field">
-                <label class="field__label" for="req-body">Details</label>
+                <label class="field__label" for="req-body">details</label>
                 <textarea
                   class="input"
                   id="req-body"
@@ -97,12 +96,12 @@
                   rows="7"
                   required
                 ></textarea>
-                <p class="field__hint">20+ characters. Explain the problem and what should happen.</p>
+                <p class="field__hint">20+ characters. what is wrong and what should happen instead.</p>
               </div>
 
               <div class="field">
                 <label class="field__label" for="req-author">
-                  Name or handle
+                  name or handle
                   <span class="req-opt">optional</span>
                 </label>
                 <input
@@ -113,7 +112,7 @@
                   maxlength="60"
                   autocomplete="off"
                 />
-                <p class="field__hint">Shown on the request. Leave blank to stay anonymous.</p>
+                <p class="field__hint">shown on the post. leave blank to stay anonymous.</p>
               </div>
 
               <div class="req-hpot" aria-hidden="true">
@@ -122,20 +121,20 @@
               </div>
 
               <button class="btn btn--ink req-form__submit" id="req-submit" type="submit">
-                Post request
+                post it
               </button>
               <div class="req-form__notice" id="req-form-notice" aria-live="polite"></div>
             </form>
 
             <div class="req-note">
-              <h2 class="req-note__title">How voting works</h2>
+              <h2 class="req-note__title">how voting works</h2>
               <p>
-                One vote per request, held against a cookie in this browser. No account, no email.
+                one vote per request, kept in a cookie in this browser. no account, no email.
               </p>
               <ul>
-                <li>Press the count again to take a vote back.</li>
-                <li>Top voted puts the loudest requests first.</li>
-                <li>Status only changes when the team acts on it.</li>
+                <li>press the count again to take a vote back.</li>
+                <li>top voted puts the loudest requests first.</li>
+                <li>status only changes when someone acts on it.</li>
               </ul>
             </div>
           </aside>
@@ -149,14 +148,14 @@
                   id="req-q"
                   type="search"
                   name="q"
-                  placeholder="Search requests"
+                  placeholder="search requests"
                   autocomplete="off"
                   spellcheck="false"
                 />
               </div>
               <div class="req-sort" role="group" aria-label="Sort requests">
-                <button type="button" data-sort="top" aria-pressed="true">Top voted</button>
-                <button type="button" data-sort="new" aria-pressed="false">Newest</button>
+                <button type="button" data-sort="top" aria-pressed="true">top voted</button>
+                <button type="button" data-sort="new" aria-pressed="false">newest</button>
               </div>
             </div>
 
@@ -172,7 +171,7 @@
                   aria-controls="req-results"
                   tabindex="0"
                 >
-                  All <span class="req-tab__n" data-count="all">0</span>
+                  all <span class="req-tab__n" data-count="all">0</span>
                 </button>
                 <button
                   class="req-tab"
@@ -184,7 +183,7 @@
                   aria-controls="req-results"
                   tabindex="-1"
                 >
-                  Open <span class="req-tab__n" data-count="open">0</span>
+                  open <span class="req-tab__n" data-count="open">0</span>
                 </button>
                 <button
                   class="req-tab"
@@ -196,7 +195,7 @@
                   aria-controls="req-results"
                   tabindex="-1"
                 >
-                  Planned <span class="req-tab__n" data-count="planned">0</span>
+                  planned <span class="req-tab__n" data-count="planned">0</span>
                 </button>
                 <button
                   class="req-tab"
@@ -208,7 +207,7 @@
                   aria-controls="req-results"
                   tabindex="-1"
                 >
-                  In progress <span class="req-tab__n" data-count="in_progress">0</span>
+                  in progress <span class="req-tab__n" data-count="in_progress">0</span>
                 </button>
                 <button
                   class="req-tab"
@@ -220,7 +219,7 @@
                   aria-controls="req-results"
                   tabindex="-1"
                 >
-                  Shipped <span class="req-tab__n" data-count="shipped">0</span>
+                  shipped <span class="req-tab__n" data-count="shipped">0</span>
                 </button>
                 <button
                   class="req-tab"
@@ -232,7 +231,7 @@
                   aria-controls="req-results"
                   tabindex="-1"
                 >
-                  Declined <span class="req-tab__n" data-count="declined">0</span>
+                  declined <span class="req-tab__n" data-count="declined">0</span>
                 </button>
               </div>
               <p class="req-count" id="req-count" aria-live="polite"></p>
@@ -242,11 +241,11 @@
             <div class="req-error" id="req-error" role="alert"></div>
 
             <div class="req-results" id="req-results" role="tabpanel" aria-labelledby="req-tab-all">
-              <p class="req-loading" id="req-loading">Loading the board…</p>
+              <p class="req-loading" id="req-loading">loading the board…</p>
               <div class="req-list" id="req-list"></div>
               <div class="req-empty" id="req-empty"></div>
               <button class="btn btn--glass req-more" id="req-more" type="button" hidden>
-                Load more
+                load more
               </button>
             </div>
           </div>
@@ -258,22 +257,22 @@
       <div class="foot__inner">
         <span class="foot__mark">
           <span class="caret" aria-hidden="true"></span>
-          AxCode
+          axcode
         </span>
         <nav class="foot__links" aria-label="Elsewhere">
-          <a href="index.html">Home</a>
-          <a href="features.html">Features</a>
-          <a href="requests.html">Requests</a>
-          <a href="https://github.com/AxosInc/AxCode">GitHub</a>
-          <a href="https://discord.gg/ojailbreaks">Discord</a>
-          <a href="admin.html">Admin</a>
+          <a href="index.html">home</a>
+          <a href="features.html">features</a>
+          <a href="requests.html">requests</a>
+          <a href="https://github.com/AxosInc/AxCode">github</a>
+          <a href="https://discord.gg/ojailbreaks">discord</a>
+          <a href="admin.html">admin</a>
         </nav>
-        <span class="foot__state">Experimental build</span>
+        <span class="foot__state">experimental build</span>
       </div>
       <p class="foot__note">
-        AxCode is an experimental fork of OpenCode, published as-is while it is still being built.
-        Expect incomplete features and behaviour that changes between builds. Upstream OpenCode is
-        the maintained project.
+        axcode is an experimental fork of opencode, published as-is while it is still being built.
+        expect half-finished features and things that move between builds. upstream opencode is the
+        maintained project.
       </p>
     </footer>
   </body>

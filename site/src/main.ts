@@ -15,28 +15,7 @@ const setStuck = () => {
 }
 setStuck()
 
-const scheme = window.matchMedia("(prefers-color-scheme: dark)")
-const palettes = {
-  light: ["#3f4a5c", "#6c7a90", "#9aa6b8", "#cfd5de", "#ffffff"],
-  dark: ["#070b14", "#12203a", "#294671", "#5f83b8", "#d7e6fb"],
-} as const
-let brushes: { destroy: () => void }[] = []
-
-const mountBrushes = () => {
-  for (const brush of brushes) brush.destroy()
-  brushes = []
-  const stops = scheme.matches ? palettes.dark : palettes.light
-  const pageBrush = document.querySelector<HTMLCanvasElement>("[data-brush]")
-  if (pageBrush) {
-    delete pageBrush.dataset.brushState
-    brushes.push(mountBrush(pageBrush, { stops, pointer: true, quality: 360, speed: 1 }))
-  }
-  const appBrush = document.querySelector<HTMLCanvasElement>("[data-brush-app]")
-  if (appBrush) brushes.push(mountBrush(appBrush, { stops, quality: 360, speed: 0.9, time: 4, intensity: 1.05 }))
-}
-
-mountBrushes()
-scheme.addEventListener("change", mountBrushes)
+for (const canvas of document.querySelectorAll<HTMLCanvasElement>("[data-brush], [data-brush-app]")) mountBrush(canvas)
 
 if (reduced) {
   document.documentElement.classList.add("no-motion")

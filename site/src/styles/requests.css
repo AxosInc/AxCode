@@ -19,11 +19,10 @@
 }
 
 .req-hero__lead {
-  font-size: var(--fs-lead);
-  line-height: 1.5;
-  letter-spacing: -0.008em;
+  font-size: 1.05rem;
+  line-height: 1.6;
   color: var(--ink-2);
-  max-width: 54ch;
+  max-width: 56ch;
   text-wrap: pretty;
 }
 
@@ -75,10 +74,9 @@
 .req-note,
 .req-board {
   border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  background: var(--glass);
-  backdrop-filter: blur(18px) saturate(130%);
-  box-shadow: var(--shadow-panel);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--bg) 74%, transparent);
+  backdrop-filter: blur(10px);
 }
 
 .req-form {
@@ -114,8 +112,6 @@
   font-family: var(--font-mono);
   font-size: 0.625rem;
   font-weight: 400;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--ink-3);
 }
 
@@ -162,11 +158,9 @@
 
 .req-note__title {
   font-family: var(--font-mono);
-  font-size: 0.6875rem;
-  font-weight: 400;
-  letter-spacing: 0.045em;
-  text-transform: uppercase;
-  color: var(--ink-3);
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--ink-2);
 }
 
 .req-note p {
@@ -433,8 +427,6 @@
 .req-vote__t {
   font-size: 0.625rem;
   line-height: 1.2;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
   opacity: 0.78;
 }
 

@@ -3,14 +3,13 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>AxCode — a desktop coding agent</title>
-    <meta name="description" content="AxCode is a desktop coding agent for Windows, macOS and Linux. Sessions and workspaces sit in the sidebar, every change arrives as a diff you approve, and the agent keeps working while you read." />
-    <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#0c0c0d" media="(prefers-color-scheme: dark)" />
-    <meta name="theme-color" content="#f3f3f1" media="(prefers-color-scheme: light)" />
+    <title>axcode — a coding agent that lives in a window</title>
+    <meta name="description" content="axcode is an open-source desktop coding agent for Windows, macOS and Linux. Sessions and workspaces live in the sidebar, every edit shows up as a diff you approve, and the agent keeps going while you read." />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#0c0c0d" />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="AxCode" />
-    <meta property="og:description" content="AxCode is a desktop coding agent for Windows, macOS and Linux. Sessions and workspaces sit in the sidebar, every change arrives as a diff you approve, and the agent keeps working while you read." />
+    <meta property="og:title" content="axcode — a coding agent that lives in a window" />
+    <meta property="og:description" content="axcode is an open-source desktop coding agent for Windows, macOS and Linux. Sessions and workspaces live in the sidebar, every edit shows up as a diff you approve, and the agent keeps going while you read." />
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23101010'/%3E%3Crect x='11' y='8' width='10' height='16' fill='%2386a9ff'/%3E%3C/svg%3E"
@@ -29,17 +28,17 @@
     <div class="ground" aria-hidden="true"></div>
 
     <header class="nav" data-nav>
-      <a class="nav__mark" href="index.html" aria-label="AxCode home">
+      <a class="nav__mark" href="index.html" aria-label="axcode home">
         <span class="caret" aria-hidden="true"></span>
-        <span>AxCode</span>
+        <span>axcode</span>
       </a>
       <nav class="nav__links" aria-label="Primary">
-        <a class="nav__optional" href="index.html#app" aria-current="page">Interface</a>
-        <a class="nav__keep" href="features.html">Features</a>
-        <a class="nav__keep" href="requests.html">Requests</a>
-        <a class="nav__optional" href="https://github.com/AxosInc/AxCode">GitHub</a>
+        <a class="nav__optional" href="index.html#app" aria-current="page">interface</a>
+        <a class="nav__keep" href="features.html">features</a>
+        <a class="nav__keep" href="requests.html">requests</a>
+        <a class="nav__optional" href="https://github.com/AxosInc/AxCode">github</a>
       </nav>
-      <a class="btn btn--ink nav__cta" href="index.html#download">Download</a>
+      <a class="btn btn--ink nav__cta" href="index.html#download">download</a>
     </header>
 
     <main id="main">
@@ -47,37 +46,37 @@
         <div class="hero__intro">
           <p class="kick" data-hero-kick>
             <span class="kick__dot" aria-hidden="true"></span>
-            Desktop coding agent
+            desktop coding agent
             <span class="kick__x">/</span>
-            Windows · macOS · Linux
+            windows · macos · linux
           </p>
           <h1 class="hero__title" data-hero-title>
-            <span class="mk"><span>A coding agent</span></span>
+            <span class="mk"><span>a coding agent</span></span>
             <span class="mk"><span>that lives in</span></span>
             <span class="mk"><span>a window.<span class="caret caret--title" aria-hidden="true"></span></span></span>
           </h1>
           <div class="hero__foot">
             <p class="hero__lead" data-reveal>
-              Sessions and workspaces sit in the sidebar, every change arrives as a diff you approve,
-              and the agent keeps working while you read. Install it once and open a folder.
+              sessions and workspaces in the sidebar, every edit shown as a diff before it lands, and
+              the agent keeps working while you read. one install, open a folder.
             </p>
             <div class="hero__actions" data-reveal>
               <a class="btn btn--ink" href="#download">
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2.5v8m0 0 3-3m3 3-3-3M3 12.5h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
-                Download
+                download
               </a>
-              <a class="btn btn--glass" href="#app">See the interface</a>
+              <a class="btn btn--glass" href="#app">see the window</a>
             </div>
           </div>
         </div>
 
-        <figure class="stage" id="app" data-app role="img" aria-label="The AxCode desktop window with a session open">
+        <figure class="stage" id="app" data-app role="img" aria-label="the axcode desktop window with a session open">
           <div class="app" data-app-window>
             <canvas class="app__wall" data-brush-app aria-hidden="true"></canvas>
             <div class="app__ui" aria-hidden="true">
               <div class="app__titlebar">
                 <span class="caret"></span>
-                <span>AxCode</span>
+                <span>axcode</span>
                 <span class="app__tag">Add the release command</span>
                 <span class="app__controls">
                   <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2 5h6" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" /></svg>
@@ -159,60 +158,60 @@
       <section class="strip shell" aria-label="At a glance">
         <dl class="strip__grid">
           <div data-reveal>
-            <dt>One process</dt>
-            <dd>Sessions, models, tools and extensions run below the window.</dd>
+            <dt>one engine</dt>
+            <dd>sessions, models, tools and extensions all run under the window.</dd>
           </div>
           <div data-reveal>
-            <dt>One store</dt>
-            <dd>A session opened in the terminal is the same session the app shows.</dd>
+            <dt>one store</dt>
+            <dd>open a session in the terminal and it is the same one the app shows.</dd>
           </div>
           <div data-reveal>
-            <dt>One window</dt>
-            <dd>Diffs, approvals and questions land in the thread, not in a log.</dd>
+            <dt>one window</dt>
+            <dd>diffs, approvals and questions show up in the thread, not in a log.</dd>
           </div>
           <div data-reveal>
-            <dt>Three systems</dt>
-            <dd>Builds for Windows, macOS on Apple silicon or Intel, and Linux.</dd>
+            <dt>three systems</dt>
+            <dd>builds for windows, macOS on apple silicon or intel, and linux.</dd>
           </div>
         </dl>
       </section>
 
       <section class="points shell" data-section="points">
         <header class="sec-head">
-          <p class="kick" data-reveal><span class="kick__dot" aria-hidden="true"></span>Inside the window</p>
-          <h2 class="sec-title" data-reveal>Read it. Approve it.<br />Move on.</h2>
+          <p class="kick" data-reveal><span class="kick__dot" aria-hidden="true"></span>inside the window</p>
+          <h2 class="sec-title" data-reveal>read the diff. approve it.<br />keep moving.</h2>
         </header>
 
         <div class="ledger">
           <article class="ledger__row" data-reveal>
             <span class="ledger__num">01</span>
-            <h3>Every change is a diff</h3>
+            <h3>every change is a diff</h3>
             <p>
-              Edits, patches and commands arrive as cards in the thread. Read the change, approve it,
-              and keep it out of the way when it is done.
+              edits, patches and commands land as cards in the thread. read it, approve it, collapse
+              it when you are done.
             </p>
           </article>
           <article class="ledger__row" data-reveal>
             <span class="ledger__num">02</span>
-            <h3>A sidebar of real work</h3>
+            <h3>a sidebar full of actual work</h3>
             <p>
-              Sessions group by project and stay open across restarts. Worktrees let two sessions
-              touch the same repository without stepping on each other.
+              sessions group by project and stick around across restarts. worktrees let two sessions
+              work in the same repo without stepping on each other.
             </p>
           </article>
           <article class="ledger__row" data-reveal>
             <span class="ledger__num">03</span>
-            <h3>It keeps working</h3>
+            <h3>it keeps going while you do not</h3>
             <p>
-              Long jobs and subagents carry on in the background. The window tells you when a session
-              needs an answer and leaves you alone when it does not.
+              long jobs and subagents keep running in the background. the window only pings you when
+              a session actually needs an answer.
             </p>
           </article>
         </div>
 
         <div class="more" data-reveal>
           <a class="link" href="features.html">
-            The full feature list
+            all the details
             <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 6h8m0 0L6.5 2.5M10 6 6.5 9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" /></svg>
           </a>
         </div>
@@ -221,15 +220,15 @@
       <section class="board shell" data-section="requests">
         <div class="board__inner" data-reveal>
           <div class="board__copy">
-            <p class="kick"><span class="kick__dot" aria-hidden="true"></span>Feature requests</p>
-            <h2 class="sec-title">Ask for what is missing.</h2>
+            <p class="kick"><span class="kick__dot" aria-hidden="true"></span>feature requests</p>
+            <h2 class="sec-title">wish it did something? ask.</h2>
             <p class="board__lead">
-              The board is open. Post what the app should do next, vote on what others asked for, and
-              watch the status change when it ships.
+              the board is open. post what you want axcode to do next, vote on other people's ideas,
+              and watch the status flip when it ships.
             </p>
             <div class="board__actions">
               <a class="btn btn--ink" href="requests.html">
-                Open the board
+                open the board
                 <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 6h8m0 0L6.5 2.5M10 6 6.5 9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" /></svg>
               </a>
             </div>
@@ -237,23 +236,23 @@
           <dl class="statuses">
             <div>
               <dt><span class="status status--open">Open</span></dt>
-              <dd>Posted and collecting votes.</dd>
+              <dd>posted and collecting votes.</dd>
             </div>
             <div>
               <dt><span class="status status--planned">Planned</span></dt>
-              <dd>Accepted for a future build.</dd>
+              <dd>accepted for a future build.</dd>
             </div>
             <div>
               <dt><span class="status status--in_progress">In progress</span></dt>
-              <dd>Being written right now.</dd>
+              <dd>being written right now.</dd>
             </div>
             <div>
               <dt><span class="status status--shipped">Shipped</span></dt>
-              <dd>Landed in a release.</dd>
+              <dd>landed in a release.</dd>
             </div>
             <div>
               <dt><span class="status status--declined">Declined</span></dt>
-              <dd>Not being built, with a reason on the card.</dd>
+              <dd>not being built, with a reason on the card.</dd>
             </div>
           </dl>
         </div>
@@ -262,42 +261,41 @@
       <section class="close shell" id="download" data-section="download">
         <div class="close__panel" data-reveal>
           <div class="close__copy">
-            <p class="kick"><span class="kick__dot" aria-hidden="true"></span>Download</p>
-            <h2 class="sec-title">Install it, then open a folder.</h2>
+            <p class="kick"><span class="kick__dot" aria-hidden="true"></span>download</p>
+            <h2 class="sec-title">grab it, open a folder.</h2>
             <p>
-              There is no account to create and no project to import. Point the window at a folder and
-              the first session starts.
+              no account, no project import. point the window at a folder and start typing.
             </p>
             <div class="hero__actions">
               <a class="btn btn--ink" href="https://github.com/AxosInc/AxCode/releases/latest">
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2.5v8m0 0 3-3m3 3-3-3M3 12.5h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
-                Download
+                download
               </a>
-              <a class="btn btn--glass" href="https://github.com/AxosInc/AxCode">View on GitHub</a>
+              <a class="btn btn--glass" href="https://github.com/AxosInc/AxCode">source on github</a>
             </div>
           </div>
           <ul class="platforms" aria-label="Download by platform">
             <li>
               <a href="https://github.com/AxosInc/AxCode/releases/latest">
-                <span>Windows<em>x64 installer</em></span>
+                <span>windows<em>x64 installer</em></span>
                 <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 6h8m0 0L6.5 2.5M10 6 6.5 9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" /></svg>
               </a>
             </li>
             <li>
               <a href="https://github.com/AxosInc/AxCode/releases/latest">
-                <span>macOS<em>Apple silicon</em></span>
+                <span>macos<em>apple silicon</em></span>
                 <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 6h8m0 0L6.5 2.5M10 6 6.5 9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" /></svg>
               </a>
             </li>
             <li>
               <a href="https://github.com/AxosInc/AxCode/releases/latest">
-                <span>macOS<em>Intel</em></span>
+                <span>macos<em>intel</em></span>
                 <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 6h8m0 0L6.5 2.5M10 6 6.5 9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" /></svg>
               </a>
             </li>
             <li>
               <a href="https://github.com/AxosInc/AxCode/releases/latest">
-                <span>Linux<em>deb · rpm · AppImage</em></span>
+                <span>linux<em>deb · rpm · appimage</em></span>
                 <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 6h8m0 0L6.5 2.5M10 6 6.5 9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" /></svg>
               </a>
             </li>
@@ -310,22 +308,22 @@
       <div class="foot__inner">
         <span class="foot__mark">
           <span class="caret" aria-hidden="true"></span>
-          AxCode
+          axcode
         </span>
         <nav class="foot__links" aria-label="Elsewhere">
-          <a href="index.html">Home</a>
-          <a href="features.html">Features</a>
-          <a href="requests.html">Requests</a>
-          <a href="https://github.com/AxosInc/AxCode">GitHub</a>
-          <a href="https://discord.gg/ojailbreaks">Discord</a>
-          <a href="admin.html">Admin</a>
+          <a href="index.html">home</a>
+          <a href="features.html">features</a>
+          <a href="requests.html">requests</a>
+          <a href="https://github.com/AxosInc/AxCode">github</a>
+          <a href="https://discord.gg/ojailbreaks">discord</a>
+          <a href="admin.html">admin</a>
         </nav>
-        <span class="foot__state">Experimental build</span>
+        <span class="foot__state">experimental build</span>
       </div>
       <p class="foot__note">
-        AxCode is an experimental fork of OpenCode, published as-is while it is still being built.
-        Expect incomplete features and behaviour that changes between builds. Upstream OpenCode is
-        the maintained project.
+        axcode is an experimental fork of opencode, published as-is while it is still being built.
+        expect half-finished features and things that move between builds. upstream opencode is the
+        maintained project.
       </p>
     </footer>
   </body>

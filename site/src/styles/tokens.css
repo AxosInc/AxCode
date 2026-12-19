@@ -1,5 +1,5 @@
 :root {
-  color-scheme: light dark;
+  color-scheme: dark;
 
   --bg: light-dark(#f3f3f1, #0c0c0d);
   --glass: light-dark(color-mix(in srgb, #ffffff 66%, transparent), color-mix(in srgb, #17171a 66%, transparent));
@@ -30,30 +30,26 @@
   --stop-wash: light-dark(rgba(161, 42, 32, 0.08), rgba(240, 138, 128, 0.12));
   --stop-line: light-dark(rgba(161, 42, 32, 0.26), rgba(240, 138, 128, 0.3));
 
-  --shadow-float: 0 1px 0 light-dark(rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0.07)) inset,
-    0 2px 5px light-dark(rgba(14, 15, 22, 0.06), rgba(0, 0, 0, 0.45)),
-    0 34px 70px -30px light-dark(rgba(14, 16, 24, 0.38), rgba(0, 0, 0, 0.85)),
-    0 14px 30px -18px light-dark(rgba(14, 16, 24, 0.22), rgba(0, 0, 0, 0.6));
-  --shadow-panel: 0 1px 0 light-dark(rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0.06)) inset,
-    0 24px 60px -36px light-dark(rgba(14, 16, 24, 0.32), rgba(0, 0, 0, 0.75));
+  --shadow-float: none;
+  --shadow-panel: none;
 
   --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, "Cascadia Mono", monospace;
 
-  --fs-display: clamp(2.85rem, 7.1vw, 6.75rem);
-  --fs-h2: clamp(2rem, 4vw, 3.55rem);
+  --fs-display: clamp(1.75rem, 5.6vw, 4.75rem);
+  --fs-h2: clamp(1.75rem, 3.6vw, 3rem);
   --fs-h3: clamp(1.125rem, 1.3vw, 1.4rem);
   --fs-lead: clamp(1.0625rem, 1.3vw, 1.25rem);
   --fs-body: 1.0625rem;
   --fs-small: 0.875rem;
   --fs-label: 0.75rem;
 
-  --r-xs: 4px;
-  --r-sm: 6px;
-  --r-md: 10px;
-  --r-lg: 16px;
-  --r-xl: 22px;
-  --r-pill: 999px;
+  --r-xs: 3px;
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 6px;
+  --r-xl: 8px;
+  --r-pill: 4px;
 
   --page-max: 1360px;
   --edge: clamp(1.125rem, 4vw, 3.25rem);

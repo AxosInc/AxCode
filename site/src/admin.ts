@@ -6,11 +6,11 @@ type Status = (typeof STATUSES)[number]
 type StatusFilter = Status | "all"
 
 const STATUS_LABEL: Record<Status, string> = {
-  open: "Open",
-  planned: "Planned",
-  in_progress: "In progress",
-  shipped: "Shipped",
-  declined: "Declined",
+  open: "open",
+  planned: "planned",
+  in_progress: "in progress",
+  shipped: "shipped",
+  declined: "declined",
 }
 
 type Counts = { open: number; planned: number; in_progress: number; shipped: number; declined: number; all: number }
@@ -157,22 +157,22 @@ async function request<T>(path: string, options: FetchOptions = {}): Promise<Api
 }
 
 function loginErrorMessage(fail: ApiFail): string {
-  if (fail.status === 401) return "Invalid username or password."
+  if (fail.status === 401) return "wrong username or password."
   if (fail.status === 429) {
     const minutes = Math.max(1, Math.ceil((fail.retryAfter ?? 60) / 60))
-    return "Too many attempts. Try again in " + minutes + (minutes === 1 ? " minute." : " minutes.")
+    return "too many tries. wait " + minutes + (minutes === 1 ? " minute." : " minutes.")
   }
-  if (fail.status === 0) return "Cannot reach the server. Check the connection and try again."
-  return "Sign-in failed. Try again."
+  if (fail.status === 0) return "cannot reach the server. check the connection and try again."
+  return "could not sign in. try again."
 }
 
 function mutationMessage(fail: ApiFail): string {
-  if (fail.status === 0) return "Cannot reach the server. Check the connection and try again."
+  if (fail.status === 0) return "cannot reach the server. check the connection and try again."
   if (fail.status === 400) return fail.error
-  if (fail.status === 403) return "That action was rejected. Reload the page and sign in again."
-  if (fail.status === 404) return "That request no longer exists. Refresh the list."
-  if (fail.status === 429) return "Too many requests. Wait a moment and try again."
-  return "Something went wrong. Try again."
+  if (fail.status === 403) return "that action was rejected. reload and sign in again."
+  if (fail.status === 404) return "that request is gone. refresh the list."
+  if (fail.status === 429) return "too many requests. wait a moment and try again."
+  return "something broke. try again."
 }
 
 function showGlobalError(message: string): void {
@@ -208,7 +208,7 @@ function clearLoginError(): void {
 function setLoginPending(pending: boolean): void {
   loginPending = pending
   loginSubmit.disabled = pending
-  loginSubmit.textContent = pending ? "Signing in…" : "Sign in"
+  loginSubmit.textContent = pending ? "signing in…" : "sign in"
 }
 
 function showLogin(message: string | null): void {
@@ -243,17 +243,17 @@ function sessionExpired(): void {
   csrfToken = null
   adminUsername = null
   clearDashboard()
-  showLogin("Your session ended. Sign in again.")
+  showLogin("session ended. sign in again.")
 }
 
 function renderStats(stats: StatsPayload): void {
   const figures: { label: string; value: number }[] = [
-    { label: "Open", value: stats.requests.open },
-    { label: "Planned", value: stats.requests.planned },
-    { label: "In progress", value: stats.requests.in_progress },
-    { label: "Shipped", value: stats.requests.shipped },
-    { label: "Declined", value: stats.requests.declined },
-    { label: "Total votes", value: stats.votes },
+    { label: "open", value: stats.requests.open },
+    { label: "planned", value: stats.requests.planned },
+    { label: "in progress", value: stats.requests.in_progress },
+    { label: "shipped", value: stats.requests.shipped },
+    { label: "declined", value: stats.requests.declined },
+    { label: "total votes", value: stats.votes },
   ]
 
   const cells = figures.map((figure) => {
@@ -319,8 +319,8 @@ function buildEditForm(item: RequestItem): HTMLFormElement {
 
   const grid = el("div", "req__edit-grid")
   grid.append(
-    labelledField("Title", titleInput, "edit-title-" + item.id),
-    labelledField("Author", authorInput, "edit-author-" + item.id),
+    labelledField("title", titleInput, "edit-title-" + item.id),
+    labelledField("author", authorInput, "edit-author-" + item.id),
   )
 
   const message = el("p", "notice notice--error req__form-msg")
@@ -330,14 +330,14 @@ function buildEditForm(item: RequestItem): HTMLFormElement {
   message.setAttribute("aria-live", "polite")
 
   const actions = el("div", "req__edit-actions")
-  const save = el("button", "btn btn--ink req__btn", "Save")
+  const save = el("button", "btn btn--ink req__btn", "save")
   save.type = "submit"
-  const cancel = el("button", "btn btn--glass req__btn", "Cancel")
+  const cancel = el("button", "btn btn--glass req__btn", "cancel")
   cancel.type = "button"
   cancel.dataset.action = "edit-cancel"
   actions.append(save, cancel)
 
-  form.append(grid, labelledField("Details", bodyInput, "edit-body-" + item.id), message, actions)
+  form.append(grid, labelledField("details", bodyInput, "edit-body-" + item.id), message, actions)
   return form
 }
 
@@ -356,10 +356,10 @@ function buildRow(item: RequestItem): HTMLElement {
   const main = el("div", "req__main")
   const top = el("div", "req__top")
   top.append(statusPill(item.status), el("span", "req__id", "#" + item.id))
-  if (item.pinned) top.append(el("span", "req__pin", "Pinned"))
+  if (item.pinned) top.append(el("span", "req__pin", "pinned"))
 
   const meta = el("p", "req__meta")
-  const parts = [item.author === null || item.author === "" ? "Anonymous" : item.author, formatDate(item.createdAt)]
+  const parts = [item.author === null || item.author === "" ? "anonymous" : item.author, formatDate(item.createdAt)]
   if (item.updatedAt !== item.createdAt) parts.push("updated " + formatDate(item.updatedAt))
   meta.textContent = parts.join(" · ")
 
@@ -368,7 +368,7 @@ function buildRow(item: RequestItem): HTMLElement {
   const controls = el("div", "req__controls")
 
   const statusWrap = el("div", "req__control")
-  const selectLabel = el("label", "sr-only", "Status")
+  const selectLabel = el("label", "sr-only", "status")
   const selectId = "status-" + item.id
   selectLabel.htmlFor = selectId
   const select = el("select", "input req__select")
@@ -382,24 +382,24 @@ function buildRow(item: RequestItem): HTMLElement {
   select.value = item.status
   statusWrap.append(selectLabel, select)
 
-  const pin = el("button", "btn btn--glass req__btn", item.pinned ? "Unpin" : "Pin")
+  const pin = el("button", "btn btn--glass req__btn", item.pinned ? "unpin" : "pin")
   pin.type = "button"
   pin.dataset.action = "pin"
 
-  const edit = el("button", "btn btn--glass req__btn", "Edit")
+  const edit = el("button", "btn btn--glass req__btn", "edit")
   edit.type = "button"
   edit.dataset.action = "edit"
 
-  const remove = el("button", "btn btn--glass req__btn req__btn--stop", "Delete")
+  const remove = el("button", "btn btn--glass req__btn req__btn--stop", "delete")
   remove.type = "button"
   remove.dataset.action = "delete"
 
   const confirm = el("div", "req__confirm")
   confirm.hidden = true
-  const confirmDelete = el("button", "btn btn--ink req__btn req__btn--stop", "Confirm delete")
+  const confirmDelete = el("button", "btn btn--ink req__btn req__btn--stop", "confirm delete")
   confirmDelete.type = "button"
   confirmDelete.dataset.action = "delete-confirm"
-  const cancelDelete = el("button", "btn btn--glass req__btn", "Cancel")
+  const cancelDelete = el("button", "btn btn--glass req__btn", "cancel")
   cancelDelete.type = "button"
   cancelDelete.dataset.action = "delete-cancel"
   confirm.append(confirmDelete, cancelDelete)
@@ -422,7 +422,7 @@ function renderRequests(payload: ListPayload): void {
 
   if (payload.items.length === 0) {
     listStatus.textContent =
-      statusFilter === "all" && query === "" ? "No requests yet." : "Nothing matches this filter."
+      statusFilter === "all" && query === "" ? "no requests yet." : "nothing matches that filter."
     requestList.replaceChildren()
     return
   }
@@ -435,7 +435,7 @@ function renderAudit(items: AuditItem[]): void {
   auditMeta.textContent = items.length === 0 ? "" : items.length + " latest"
 
   if (items.length === 0) {
-    auditList.replaceChildren(el("li", "audit__empty", "No activity yet."))
+    auditList.replaceChildren(el("li", "audit__empty", "no activity yet."))
     return
   }
 
@@ -478,7 +478,7 @@ async function loadRequests(): Promise<void> {
   }
 
   if (!Array.isArray(result.data.items)) {
-    listStatus.textContent = "Could not read the response."
+    listStatus.textContent = "could not read the response."
     return
   }
 

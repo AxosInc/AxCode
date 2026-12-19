@@ -1,6 +1,6 @@
 # axcode-site
 
-The public site for the AxCode desktop app, plus the feature-request board and its admin panel.
+The public site for the axcode desktop app, plus the feature-request board and its admin panel.
 Vite builds four static pages; a small Bun server in `server/` serves `dist/` and the `/api` the
 board and admin panel run on.
 
@@ -42,7 +42,7 @@ writes. Change a claim only after the code changes.
 The autoupdater is deliberately not claimed anywhere. It has not completed an end-to-end update on
 a real install yet.
 
-The footer states that AxCode is an experimental fork, because it is.
+The footer states that axcode is an experimental fork, because it is.
 
 The app window on the landing page is a CSS reconstruction of the real window, not a screenshot.
 Its copy comes from `opencode-app/packages/app/src/runtime/i18n/en.ts` and its colours from
@@ -54,7 +54,7 @@ Its copy comes from `opencode-app/packages/app/src/runtime/i18n/en.ts` and its c
 | --- | --- |
 | `index.html`, `features.html`, `requests.html`, `admin.html` | One `h1` each, in reading order. |
 | `src/main.ts` | Background brushes, hero intro, reveal sweep, nav stuck state, smooth scrolling. |
-| `src/brush.ts` | WebGL port of the app's `brushed-light` flow and paint shaders (`public/assets/brushed-light.png`). |
+| `src/brush.ts` | Exact WebGL port of the app's `brushed-light` flow and paint shaders (`public/assets/brushed-light.png`, same file as the app). |
 | `src/requests.ts`, `src/admin.ts` | Board and admin panel logic. DOM built with `createElement`/`textContent`. |
 | `src/styles/tokens.css` | Colour, type and spacing tokens. |
 | `src/styles/base.css`, `background.css`, `nav.css`, `landing.css`, `features.css` | Shared chrome and page styles. |
@@ -75,11 +75,16 @@ variables, endpoints and deployment notes are in `server/README.md`.
 
 - Tokens come from the desktop app, plus the board status colours (accent blue, plan amber, ok
   green, stop red). No hue gradients, no gradient text, no glows, no emoji.
-- Every colour is a `light-dark()` pair, so the page follows the system scheme with no toggle.
-- Inter for reading, JetBrains Mono for labels, commands, paths and figures.
-- Lists of things are ledgers with rules between rows, not grids of cards.
-- The background canvas is a port of the app's `brushed-light` shader preset (flow + paint), using
-  the app's texture and a palette per scheme. It renders a still frame under reduced motion.
+- The site is dark-only (`color-scheme: dark`); the dark side of each `light-dark()` pair renders,
+  with no theme toggle.
+- Inter for body copy, JetBrains Mono for headings, labels, commands, paths and figures. Headings,
+  labels and actions are lowercase; kickers carry a `//` prefix.
+- Flat bordered panels at a small radius, rules between ledger rows, no floating glass cards or
+  decorative shadows. The tone is a developer tool's docs, not a startup landing page.
+- The background canvas is an exact port of the app's `brushed-light` renderer: the same flow and
+  paint shaders, the app's texture, the `Original` palette and the app defaults (seed 7, quality
+  540, 30 fps, speed/intensity/soft/detail/contrast/glow = 1/1/1/40/1/1). A 24% dark scrim over the
+  canvas keeps the text readable; the renderer still paints a still frame under reduced motion.
 - The admin and board pages never write user data with `innerHTML`; the server sends a strict CSP
   that disallows inline styles and scripts, so HTML uses external entries and classes only.
 

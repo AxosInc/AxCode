@@ -40,17 +40,17 @@ const AUTHOR_MAX = 60
 const QUERY_MAX = 120
 
 const STATUS_LABEL: Record<Filter, string> = {
-  all: "All",
-  open: "Open",
-  planned: "Planned",
-  in_progress: "In progress",
-  shipped: "Shipped",
-  declined: "Declined",
+  all: "all",
+  open: "open",
+  planned: "planned",
+  in_progress: "in progress",
+  shipped: "shipped",
+  declined: "declined",
 }
 
 const DATE_FORMAT = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric" })
-const RATE_MESSAGE = "Too many requests. Try again in a moment."
-const OFFLINE_MESSAGE = "Could not reach the server. Check the connection and try again."
+const RATE_MESSAGE = "slow down a second. too many requests."
+const OFFLINE_MESSAGE = "cannot reach the server. check the connection and try again."
 
 function need<T extends Element>(selector: string): T {
   const element = document.querySelector<T>(selector)
@@ -182,10 +182,10 @@ async function submissionError(res: Response): Promise<string> {
   const parsed: unknown = await res.json().catch(() => null)
   if (typeof parsed === "object" && parsed !== null) {
     const record = parsed as { error?: unknown; code?: unknown }
-    if (record.code === "rejected") return "That submission was rejected."
+    if (record.code === "rejected") return "that submission was rejected."
     if (typeof record.error === "string" && record.error.trim() !== "") return record.error
   }
-  return "The request could not be posted. Try again."
+  return "could not post that. try again."
 }
 
 function buildCaret(): SVGSVGElement {
@@ -212,7 +212,7 @@ function updateVoteButton(button: HTMLButtonElement, item: RequestItem): void {
   const count = button.querySelector<HTMLSpanElement>(".req-vote__n")
   if (count !== null) count.textContent = String(item.votes)
   const label = button.querySelector<HTMLSpanElement>(".req-vote__t")
-  if (label !== null) label.textContent = item.voted ? " Voted" : " Vote"
+  if (label !== null) label.textContent = item.voted ? " voted" : " vote"
 }
 
 function renderItem(item: RequestItem): HTMLElement {
@@ -233,7 +233,7 @@ function renderItem(item: RequestItem): HTMLElement {
   voteCount.textContent = String(item.votes)
   const voteText = document.createElement("span")
   voteText.className = "req-vote__t"
-  voteText.textContent = item.voted ? " Voted" : " Vote"
+  voteText.textContent = item.voted ? " voted" : " vote"
   const voteFor = document.createElement("span")
   voteFor.className = "sr-only"
   voteFor.textContent = ` for ${item.title}`
@@ -254,7 +254,7 @@ function renderItem(item: RequestItem): HTMLElement {
   if (item.pinned) {
     const pin = document.createElement("span")
     pin.className = "req__pin"
-    pin.textContent = "Pinned"
+    pin.textContent = "pinned"
     top.append(pin)
   }
 
@@ -270,7 +270,7 @@ function renderItem(item: RequestItem): HTMLElement {
   meta.className = "req__meta"
   const author = document.createElement("span")
   const handle = item.author === null ? "" : item.author.trim()
-  author.textContent = handle === "" ? "Anonymous" : handle
+  author.textContent = handle === "" ? "anonymous" : handle
   const dot = document.createElement("span")
   dot.className = "req__dot"
   dot.setAttribute("aria-hidden", "true")
@@ -291,13 +291,13 @@ function buildEmpty(): HTMLElement {
   wrap.className = "req-empty__inner"
   const filtered = filter !== "all" || query !== ""
   const message = document.createElement("p")
-  message.textContent = filtered ? "No requests match." : "No requests yet. Post the first one."
+  message.textContent = filtered ? "nothing matches." : "nothing here yet. post the first one."
   wrap.append(message)
   if (filtered) {
     const clear = document.createElement("button")
     clear.type = "button"
     clear.className = "btn btn--glass"
-    clear.textContent = "Clear filters"
+    clear.textContent = "clear filters"
     clear.addEventListener("click", () => {
       filter = "all"
       sort = "top"
@@ -338,7 +338,7 @@ function showError(message: string): void {
   const retry = document.createElement("button")
   retry.type = "button"
   retry.className = "req-retry"
-  retry.textContent = "Retry"
+  retry.textContent = "retry"
   retry.addEventListener("click", () => {
     void loadRequests(items.length === 0)
   })
@@ -380,7 +380,7 @@ async function loadRequests(reset: boolean): Promise<void> {
     })
     if (seq !== loadSeq) return
     if (!res.ok) {
-      showError(await errorMessage(res, "The board could not be loaded. Try again."))
+      showError(await errorMessage(res, "could not load the board. try again."))
       return
     }
     const data = (await res.json()) as BoardResponse
@@ -411,7 +411,7 @@ async function toggleVote(item: RequestItem, button: HTMLButtonElement): Promise
       credentials: "same-origin",
     })
     if (!res.ok) {
-      setFlash(await errorMessage(res, "That vote did not go through. Try again."))
+      setFlash(await errorMessage(res, "that vote did not go through. try again."))
       return
     }
     const data = (await res.json()) as VoteResponse
@@ -433,34 +433,34 @@ async function submitRequest(): Promise<void> {
   const author = authorInput.value.trim()
 
   if (title.length < TITLE_MIN) {
-    setFormNotice("error", `Give the request a title of at least ${TITLE_MIN} characters.`)
+    setFormNotice("error", `give it a title of at least ${TITLE_MIN} characters.`)
     titleInput.focus()
     return
   }
   if (title.length > TITLE_MAX) {
-    setFormNotice("error", `Keep the title under ${TITLE_MAX} characters.`)
+    setFormNotice("error", `keep the title under ${TITLE_MAX} characters.`)
     titleInput.focus()
     return
   }
   if (body.length < BODY_MIN) {
-    setFormNotice("error", `Add at least ${BODY_MIN} characters of detail.`)
+    setFormNotice("error", `add at least ${BODY_MIN} characters of detail.`)
     bodyInput.focus()
     return
   }
   if (body.length > BODY_MAX) {
-    setFormNotice("error", `Keep the details under ${BODY_MAX} characters.`)
+    setFormNotice("error", `keep the details under ${BODY_MAX} characters.`)
     bodyInput.focus()
     return
   }
   if (author.length > AUTHOR_MAX) {
-    setFormNotice("error", `Keep the name under ${AUTHOR_MAX} characters.`)
+    setFormNotice("error", `keep the name under ${AUTHOR_MAX} characters.`)
     authorInput.focus()
     return
   }
 
   submitting = true
   submitButton.disabled = true
-  submitButton.textContent = "Posting…"
+  submitButton.textContent = "posting…"
   clearFormNotice()
 
   const payload: { title: string; body: string; website: string; author?: string } = {
@@ -488,14 +488,14 @@ async function submitRequest(): Promise<void> {
     searchInput.value = ""
     syncUrl()
     applyControls()
-    setFormNotice("ok", "Posted. It is on the board.")
+    setFormNotice("ok", "posted. it is on the board.")
     void loadRequests(true)
   } catch {
     setFormNotice("error", OFFLINE_MESSAGE)
   } finally {
     submitting = false
     submitButton.disabled = false
-    submitButton.textContent = "Post request"
+    submitButton.textContent = "post it"
   }
 }
 

@@ -5,7 +5,7 @@
   display: flex;
   align-items: center;
   gap: 1.25rem;
-  height: 4.25rem;
+  height: 3.85rem;
   padding-inline: var(--edge);
   border-bottom: 1px solid transparent;
   transition: background-color var(--t-base) var(--ease), border-color var(--t-base) var(--ease);
@@ -44,7 +44,9 @@
 .nav__links a {
   position: relative;
   padding-block: 0.35rem;
-  font-size: 0.875rem;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  text-transform: lowercase;
   color: var(--ink-2);
   transition: color var(--t-fast) var(--ease);
 }
@@ -93,7 +95,7 @@
   }
 
   .nav__links a {
-    font-size: 0.8125rem;
+    font-size: 0.75rem;
   }
 
   .nav__optional {

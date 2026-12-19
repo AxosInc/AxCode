@@ -128,8 +128,6 @@
 .admin-stats__label {
   font-family: var(--font-mono);
   font-size: 0.6875rem;
-  letter-spacing: 0.035em;
-  text-transform: uppercase;
   color: var(--ink-3);
 }
 
@@ -240,8 +238,6 @@
   font-family: var(--font-mono);
   font-size: 0.75rem;
   font-weight: 400;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--ink-2);
 }
 
@@ -292,8 +288,6 @@
 .req__votes-label {
   font-family: var(--font-mono);
   font-size: 0.625rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--ink-3);
 }
 
@@ -323,8 +317,6 @@
   background: var(--inset);
   font-family: var(--font-mono);
   font-size: 0.625rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--ink-2);
 }
 
@@ -449,8 +441,6 @@
   font-family: var(--font-mono);
   font-size: 0.75rem;
   font-weight: 400;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--ink-2);
 }
 
