@@ -64,6 +64,7 @@ export type IpSource = { requestIP(request: Request): { address: string } | null
 export type AppServer = {
   server: { port: number; stop: (closeActiveConnections?: boolean) => void }
   db: Database
+  host: string
   port: number
   stop: () => void
 }
@@ -573,5 +574,5 @@ export async function createServer(options: ConfigOverrides = {}): Promise<AppSe
     }
   }
 
-  return { server, db, port: server.port, stop }
+  return { server, db, host: config.host, port: server.port, stop }
 }

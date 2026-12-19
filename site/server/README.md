@@ -29,7 +29,9 @@ bun run build             # vite build -> dist/
 bun run test:server       # bun test server
 ```
 
-In development, run Vite (`bun run dev`) and proxy `/api` to `http://127.0.0.1:8787`.
+In development, run Vite (`bun run dev`) and proxy `/api` to `http://127.0.0.1:8787`. Vite binds
+`0.0.0.0` too, so phones and other machines on the same network can open `http://<your-lan-ip>:4400`.
+The production server prints every reachable URL on startup.
 
 ## Environment variables
 
@@ -38,7 +40,7 @@ In development, run Vite (`bun run dev`) and proxy `/api` to `http://127.0.0.1:8
 | `DATABASE_PATH` | `<site>/data/site.sqlite3` | SQLite file. Parent directory is created. |
 | `STATIC_DIR` | `<site>/dist` | Static root for production. Missing files return a clean 404 page. |
 | `PORT` | `8787` | Listen port. |
-| `HOST` | `127.0.0.1` | Listen address. Use `0.0.0.0` only behind a proxy or in a container. |
+| `HOST` | `0.0.0.0` | Listen address. `0.0.0.0` serves every IPv4 interface (LAN and loopback); set `127.0.0.1` to keep it local-only. |
 | `APP_SECRET` | generated | 32+ chars, used for voter cookie HMAC and IP hashing. Generated once into `data/secret` (mode 600) when absent. Keep it stable across restarts. |
 | `TRUST_PROXY` | `0` | `1` = read `X-Forwarded-For` and `X-Forwarded-Proto` from a trusted reverse proxy. |
 | `COOKIE_SECURE` | `0` | `1` = force the `Secure` cookie flag and HSTS even without TLS detection. |

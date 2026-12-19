@@ -8,7 +8,7 @@ board and admin panel run on.
 cd site
 bun install
 bun run dev            # Vite on http://localhost:4400, proxies /api to :8787
-bun run server:dev     # API + dist on http://127.0.0.1:8787 (run in a second terminal)
+bun run server:dev     # API + dist on http://0.0.0.0:8787 (run in a second terminal)
 bun run build          # dist/
 bun run server         # production: serves dist/ and /api on PORT (default 8787)
 bun run test:server    # backend test suite
@@ -16,7 +16,9 @@ bun run admin:create   # create an admin user
 ```
 
 In development, run Vite and the backend together: Vite serves the pages on 4400 and proxies
-`/api` to the backend on 8787. For a production run, build first and run only `bun run server`.
+`/api` to the backend on 8787. Both bind `0.0.0.0`, so other devices on the same Wi-Fi can open
+`http://<your-lan-ip>:4400` (dev) or `http://<your-lan-ip>:8787` (production). The server prints
+its reachable addresses on startup. For a production run, build first and run only `bun run server`.
 
 ## Pages
 

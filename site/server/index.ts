@@ -1,8 +1,20 @@
+import { networkInterfaces } from "node:os"
 import { createServer } from "./app"
 
 const app = await createServer()
 
-process.stdout.write(`[server] listening on http://127.0.0.1:${app.port} (host from HOST, port from PORT)\n`)
+function lanAddresses(): string[] {
+  const addresses: string[] = []
+  for (const entries of Object.values(networkInterfaces())) {
+    for (const entry of entries ?? []) {
+      if (entry.family === "IPv4" && !entry.internal && !entry.address.startsWith("169.254.")) addresses.push(entry.address)
+    }
+  }
+  return addresses
+}
+
+const hosts = app.host === "0.0.0.0" || app.host === "::" ? ["127.0.0.1", ...lanAddresses()] : [app.host]
+process.stdout.write(`[server] listening on ${hosts.map((host) => `http://${host}:${app.port}`).join(", ")} (host ${app.host}, port from PORT)\n`)
 
 let closing = false
 
