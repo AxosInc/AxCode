@@ -279,29 +279,21 @@ export function applyBackground() {
   const picture = look.image || look.animation
   const frame = [document.body, document.getElementById("root")]
   for (const element of frame) element?.style.setProperty("background-color", picture ? "transparent" : "")
-  surfaceAlpha = 100
   const solid = getComputedStyle(root)
-  paintSettings(PAINTED.map((name) => [name, solid.getPropertyValue(name).trim()]))
+  const fills = PAINTED.map((name) => [name, solid.getPropertyValue(name).trim()] as const)
+  const windowAlpha = getDialogOpacity()
+  let alpha = windowAlpha
+  if (picture) {
+    const wallpaper = Math.round((1 - Math.sqrt(1 - look.opacity / 100)) * 100)
+    alpha = Math.round((wallpaper * windowAlpha) / 100)
+  }
+  surfaceAlpha = alpha
+  for (const [name, value] of fills) {
+    if (!value) continue
+    root.style.setProperty(name, alpha === 100 ? value : `color-mix(in srgb, ${value} ${alpha}%, transparent)`)
+  }
   applyAnimation()
   paintWallpaper(look)
-  if (!picture) return
-  const alpha = Math.round((1 - Math.sqrt(1 - look.opacity / 100)) * 100)
-  surfaceAlpha = alpha
-  for (const name of PAINTED) {
-    const value = solid.getPropertyValue(name).trim()
-    if (value) root.style.setProperty(name, `color-mix(in srgb, ${value} ${alpha}%, transparent)`)
-  }
-}
-
-function paintSettings(fills: string[][]) {
-  const alpha = getDialogOpacity()
-  const style =
-    document.getElementById("infinite-settings-look") ??
-    document.head.appendChild(Object.assign(document.createElement("style"), { id: "infinite-settings-look" }))
-  style.textContent = `.settings-screen {${fills
-    .filter(([, value]) => value)
-    .map(([name, value]) => `${name}: color-mix(in srgb, ${value} ${alpha}%, transparent);`)
-    .join("")}}`
 }
 
 function paintWallpaper(look: ReturnType<typeof getBackground>) {
