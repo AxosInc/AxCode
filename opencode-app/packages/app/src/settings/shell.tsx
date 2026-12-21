@@ -4,7 +4,6 @@ import { createStore } from "solid-js/store"
 import { useLanguage } from "@/runtime/i18n/language"
 import { usePlatform } from "@/runtime/platform/platform"
 import { useTabs } from "@/shell/tabs/tabs"
-import { applySettingsSize, readSettingsSize } from "@/shell/settings-size"
 import { useGlobal, useServerCtx } from "@/runtime/server/runtime"
 import { ServerConnection } from "@/runtime/server/registry"
 import type { LocalProject } from "@/shell/state/layout"
@@ -101,7 +100,6 @@ export function SettingsScreen() {
   let root: HTMLDivElement | undefined
 
   onMount(() => {
-    applySettingsSize(readSettingsSize())
     root?.focus({ preventScroll: true })
     onCleanup(surface.search.attach(root!))
   })

@@ -54,7 +54,7 @@
   flex: 1;
   min-width: 0;
   min-height: 0;
-  max-width: 728px;
+  max-width: none;
 }
 
 .settings-screen .settings-tab-header {
@@ -924,7 +924,7 @@
 
 @container settings-screen (min-width: 800px) {
   .settings-screen > .settings {
-    padding-inline: max(24px, calc((100% - 1056px) / 2 + 24px));
+    padding-inline: 24px;
     align-items: flex-start;
     overflow-y: auto;
     scrollbar-width: none;

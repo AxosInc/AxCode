@@ -36,13 +36,6 @@ import {
   type LookPreset,
   type RainbowTarget,
 } from "@/shell/infinite-look"
-import {
-  applySettingsSize,
-  readSettingsSize,
-  settingsSizeDefault,
-  settingsSizeMin,
-  writeSettingsSize,
-} from "@/shell/settings-size"
 import "@/settings/settings.css"
 
 const vivid = [
@@ -213,21 +206,8 @@ export const SettingsInterface: Component = () => {
       noticeOpacity: getRecoveryOpacity(),
     })
 
-  const [size, setSize] = createSignal(readSettingsSize())
   const [note, setNote] = createSignal<string>()
   let file: HTMLInputElement | undefined
-
-  const resize = (next: { width: number; height: number }, save = true) => {
-    const width = Math.max(settingsSizeMin.width, Math.round(next.width))
-    const height = Math.max(settingsSizeMin.height, Math.round(next.height))
-    setSize({ width, height })
-    applySettingsSize({ width, height })
-    if (!save) return
-    if (!writeSettingsSize({ width, height })) setNote(language.t("settings.interface.size.unremembered"))
-  }
-
-  const sizeField =
-    "w-24 rounded-lg border border-v2-border-border-muted bg-v2-background-bg-layer-02 px-3 py-2 text-13-regular text-v2-text-text-base outline-none focus:border-v2-border-border-focus"
 
   return (
     <>
@@ -257,41 +237,6 @@ export const SettingsInterface: Component = () => {
                   setLook("opacity", getDialogOpacity())
                 }}
               />
-            </SettingsRow>
-            <SettingsRow
-              title={language.t("settings.interface.size.title")}
-              description={language.t("settings.interface.size.description")}
-            >
-              <div class="flex flex-wrap items-end gap-3">
-                <label class="flex flex-col gap-1 text-12-regular text-v2-text-text-faint">
-                  {language.t("settings.interface.size.width")}
-                  <input
-                    type="number"
-                    class={sizeField}
-                    min={settingsSizeMin.width}
-                    value={size().width}
-                    onInput={(event) => resize({ ...size(), width: Number(event.currentTarget.value) })}
-                  />
-                </label>
-                <label class="flex flex-col gap-1 text-12-regular text-v2-text-text-faint">
-                  {language.t("settings.interface.size.height")}
-                  <input
-                    type="number"
-                    class={sizeField}
-                    min={settingsSizeMin.height}
-                    value={size().height}
-                    onInput={(event) => resize({ ...size(), height: Number(event.currentTarget.value) })}
-                  />
-                </label>
-                <Button
-                  appearance="outline"
-                  size="small"
-                  data-action="settings-interface-size"
-                  onClick={() => resize(settingsSizeDefault)}
-                >
-                  {language.t("settings.interface.size.reset")}
-                </Button>
-              </div>
             </SettingsRow>
           </SettingsList>
           <Show when={note()}>{(value) => <p class="text-12-regular text-text-weak">{value()}</p>}</Show>
