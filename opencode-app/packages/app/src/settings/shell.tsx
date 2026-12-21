@@ -4,6 +4,7 @@ import { createStore } from "solid-js/store"
 import { useLanguage } from "@/runtime/i18n/language"
 import { usePlatform } from "@/runtime/platform/platform"
 import { useTabs } from "@/shell/tabs/tabs"
+import { applySettingsSize, readSettingsSize } from "@/shell/settings-size"
 import { useGlobal, useServerCtx } from "@/runtime/server/runtime"
 import { ServerConnection } from "@/runtime/server/registry"
 import type { LocalProject } from "@/shell/state/layout"
@@ -67,7 +68,6 @@ const serverTabs = [
   { value: "workspaces", icon: pageIcons.workspaces, label: "settings.tab.workspaces" },
 ] as const
 
-// The heading of each per-server page, which its unreachable state keeps.
 const serverPages = {
   providers: { title: "settings.providers.title", description: "settings.providers.description" },
   models: { title: "settings.models.title", description: "settings.models.description" },
@@ -101,6 +101,7 @@ export function SettingsScreen() {
   let root: HTMLDivElement | undefined
 
   onMount(() => {
+    applySettingsSize(readSettingsSize())
     root?.focus({ preventScroll: true })
     onCleanup(surface.search.attach(root!))
   })
@@ -199,7 +200,6 @@ function RootSettings() {
 
   const multiple = createMemo(() => inventory().length > 1)
 
-  // The selected server while its pages can load; an unreachable one shows its pages' unavailable state instead.
   const reachable = createMemo(() => {
     const entry = surface.server()
 
@@ -241,7 +241,6 @@ function RootSettings() {
             icon: pageIcons.servers,
             label: language.t(multiple() ? "settings.tab.servers" : pageLabels.servers),
           },
-          // Pairing is a built-in plugin page, but it belongs with Servers rather than with other plugins' pages.
           ...pluginTabs((page) => page.id === "pairing"),
         ],
       },

@@ -1,7 +1,6 @@
 const SIZE_KEY = "opencode.infinite.settings-size"
 const SIZE_DEFAULT = { width: 1120, height: 840 }
 const SIZE_MIN = { width: 420, height: 320 }
-// The size this window shipped with before it was made bigger counts as untouched.
 const SIZE_LEGACY = { width: 720, height: 640 }
 
 export const settingsSizeDefault = SIZE_DEFAULT
@@ -31,9 +30,8 @@ export function writeSettingsSize(size: { width: number; height: number }) {
   }
 }
 
-// Never bigger than the app window, so the close button and the tabs stay on screen.
 export function applySettingsSize(size: { width: number; height: number }) {
-  const container = document.querySelector(".infinite-settings")
+  const container = document.querySelector(".settings-screen")
   if (!(container instanceof HTMLElement)) return
   container.style.width = `${Math.min(size.width, window.innerWidth - 32)}px`
   container.style.height = `${Math.min(size.height, window.innerHeight - 32)}px`

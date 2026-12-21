@@ -1,6 +1,3 @@
-// Custom background image, custom text color and the moving "rainbow" colors of OpenCode Infinite. Everything lives in the renderer:
-// the image is stored (downscaled) in localStorage, and the surfaces are made translucent by overriding their color
-// variables inline, so the image shows through and the theme keeps working.
 import { animationOn, applyAnimation, destroy as destroyAnimation, setAnimation } from "./background-animation"
 
 const KEY_IMAGE = "infinite-bg"
@@ -17,14 +14,10 @@ const ACCENTS = [
   "--v2-icon-icon-accent",
   "--v2-icon-icon-accent-hover",
 ]
-// A video is too big for localStorage: KEY_IMAGE then holds this marker and the file lives in IndexedDB.
 const VIDEO = "video"
-// The layers that paint the window; the rest of the interface sits on top of them. The rainbow theme repaints these.
 const SURFACES = ["base", "deep", "layer-01", "layer-02", "layer-03", "layer-04"].map(
   (name) => `--v2-background-bg-${name}`,
 )
-// Every other solid fill (buttons, fields, chips, selected rows, code, raised and floating cards): without them these
-// stayed opaque over a see-through window and stood out.
 const FILLS = [
   ...["button-neutral", "accent", "code-path"].map((name) => `--v2-background-bg-${name}`),
   "--background-base",
@@ -49,7 +42,6 @@ const FILLS = [
 ]
 const PAINTED = [...SURFACES, ...FILLS]
 
-// Text tokens by weight: the full color, then the muted and the faint steps mixed from it.
 const TEXTS: [string, number][] = [
   ["--v2-text-text-base", 100],
   ["--text-base", 100],
@@ -59,7 +51,6 @@ const TEXTS: [string, number][] = [
   ["--text-weak", 72],
   ["--v2-text-text-faint", 52],
   ["--text-weaker", 52],
-  // The icons sit beside the text and follow it.
   ["--v2-icon-icon-base", 100],
   ["--v2-icon-icon-muted", 72],
   ["--v2-icon-icon-faint", 52],
@@ -73,7 +64,6 @@ const KEY_COMPOSER_RADIUS = "infinite-composer-radius"
 const KEY_COMPOSER_OUTLINE_WIDTH = "infinite-composer-outline-width"
 const KEY_RECOVERY_COLOR = "infinite-recovery-color"
 const KEY_RECOVERY_OPACITY = "infinite-recovery-opacity"
-// Matches Tailwind's rounded-xl (0.625rem) on the composer box and the outline's shipped 2px stroke.
 const COMPOSER_RADIUS_DEFAULT = 10
 const COMPOSER_RADIUS_MAX = 32
 const COMPOSER_OUTLINE_WIDTH_DEFAULT = 2
@@ -94,7 +84,6 @@ export const getBackground = () => ({
   fit: read(KEY_FIT) === "fit" ? ("fit" as const) : ("fill" as const),
   blur: Math.min(100, Math.max(0, Math.round(Number(read(KEY_BLUR) ?? 0)) || 0)),
   paused: read(KEY_PAUSED) === "true",
-  // An animated wall owns the layer whenever one is applied, even if a picture is still saved behind it.
   animation: animationOn(),
 })
 
@@ -103,30 +92,24 @@ const clampOpacity = (value: number) => (Number.isFinite(value) ? Math.min(100, 
 let observer: MutationObserver | undefined
 let flowing = false
 let lastDrift = -1
-// Share of each surface that stays over the background picture; 100 without a picture.
 let surfaceAlpha = 100
-// Lightness of the rainbow surfaces, in SURFACES order: dark mode, then light mode.
 const RAINBOW_SURFACES = { dark: [15, 11, 18, 22, 26, 30], light: [96, 93, 91, 88, 85, 82] }
 
-/** The text color the user picked ("#rrggbb"), or "" for the theme's own. */
 export const getTextColor = () => {
   const value = read(KEY_TEXT) ?? ""
   return /^#[0-9a-f]{6}$/i.test(value) ? value : ""
 }
 
-/** The color picked for the box where messages are written, or "" for the theme's own. */
 export const getComposerColor = () => {
   const value = read(KEY_COMPOSER_COLOR) ?? ""
   return /^#[0-9a-f]{6}$/i.test(value) ? value : ""
 }
 
-/** How much of the composer box stays visible, 0 (invisible) to 100. */
 export const getComposerOpacity = () => {
   const value = Number(read(KEY_COMPOSER_OPACITY) ?? 100)
   return Number.isFinite(value) ? Math.min(100, Math.max(0, Math.round(value))) : 100
 }
 
-/** The composer box's corner radius in CSS pixels, 0 to 32. */
 export const getComposerRadius = () => {
   const value = Number(read(KEY_COMPOSER_RADIUS) ?? COMPOSER_RADIUS_DEFAULT)
   return Number.isFinite(value) ? Math.min(COMPOSER_RADIUS_MAX, Math.max(0, Math.round(value))) : COMPOSER_RADIUS_DEFAULT
@@ -143,7 +126,6 @@ export function setComposerRadius(value: number) {
   paintComposer()
 }
 
-/** The composer outline's thickness in CSS pixels, 1 to 4. */
 export const getComposerOutlineWidth = () => {
   const value = Number(read(KEY_COMPOSER_OUTLINE_WIDTH) ?? COMPOSER_OUTLINE_WIDTH_DEFAULT)
   return Number.isFinite(value)
@@ -162,7 +144,6 @@ export function setComposerOutlineWidth(value: number) {
   paintComposer()
 }
 
-// The composer reads these variables; without a picked color or a lower opacity it is left to the theme.
 function paintComposer() {
   const root = document.documentElement
   paintComposerRadius()
@@ -188,13 +169,11 @@ function paintComposerRadius() {
   else root.style.setProperty("--infinite-composer-radius", `${radius}px`)
 }
 
-/** The outline picked for the composer box ("#rrggbb"), or "" for none. */
 export const getComposerBorder = () => {
   const value = read(KEY_COMPOSER_BORDER) ?? ""
   return /^#[0-9a-f]{6}$/i.test(value) ? value : ""
 }
 
-// The outline follows the box's opacity, but never fades below 40% so it stays visible on a see-through box.
 function paintComposerBorder(opacity: number) {
   const root = document.documentElement
   const color = getComposerBorder()
@@ -232,13 +211,11 @@ export function setComposerOpacity(value: number) {
   paintComposer()
 }
 
-/** The color of the box that says the IP is changing, or "" for the theme's danger color. */
 export const getRecoveryColor = () => {
   const value = read(KEY_RECOVERY_COLOR) ?? ""
   return /^#[0-9a-f]{6}$/i.test(value) ? value : ""
 }
 
-/** How much of the changing-IP box stays visible, 0 (invisible) to 100. */
 export const getRecoveryOpacity = () => {
   const value = Number(read(KEY_RECOVERY_OPACITY) ?? 100)
   return Number.isFinite(value) ? Math.min(100, Math.max(0, Math.round(value))) : 100
@@ -276,7 +253,6 @@ export function setRecoveryOpacity(value: number) {
   paintRecovery()
 }
 
-// One color for every text weight; undefined gives the theme's colors back.
 function paintText(color: string | undefined) {
   const root = document.documentElement
   for (const [name, share] of TEXTS) {
@@ -285,7 +261,6 @@ function paintText(color: string | undefined) {
   }
 }
 
-/** Saves the picked text color ("" removes it). In the rainbow theme a picked color stops the text from flowing. */
 export function setTextColor(color: string) {
   try {
     if (/^#[0-9a-f]{6}$/i.test(color)) localStorage.setItem(KEY_TEXT, color)
@@ -294,7 +269,6 @@ export function setTextColor(color: string) {
   paintText(getTextColor() || undefined)
 }
 
-/** Paints the stored image or video (or removes it) and re-reads the surface colors, which change with the theme. */
 export function applyBackground() {
   paintComposer()
   paintRecovery()
@@ -302,18 +276,15 @@ export function applyBackground() {
   const root = document.documentElement
   const look = getBackground()
   for (const name of PAINTED) root.style.removeProperty(name)
-  // body and #root paint the same deep color under everything; without a picture they keep it.
   const picture = look.image || look.animation
   const frame = [document.body, document.getElementById("root")]
   for (const element of frame) element?.style.setProperty("background-color", picture ? "transparent" : "")
   surfaceAlpha = 100
-  // The settings window repaints every fill from its solid color at the window opacity.
   const solid = getComputedStyle(root)
   paintSettings(PAINTED.map((name) => [name, solid.getPropertyValue(name).trim()]))
   applyAnimation()
   paintWallpaper(look)
   if (!picture) return
-  // Two translucent layers (window and panel) stack over the picture, so each one gets the alpha that adds up to the setting.
   const alpha = Math.round((1 - Math.sqrt(1 - look.opacity / 100)) * 100)
   surfaceAlpha = alpha
   for (const name of PAINTED) {
@@ -327,16 +298,14 @@ function paintSettings(fills: string[][]) {
   const style =
     document.getElementById("infinite-settings-look") ??
     document.head.appendChild(Object.assign(document.createElement("style"), { id: "infinite-settings-look" }))
-  style.textContent = `.infinite-settings {${fills
+  style.textContent = `.settings-screen {${fills
     .filter(([, value]) => value)
     .map(([name, value]) => `${name}: color-mix(in srgb, ${value} ${alpha}%, transparent);`)
     .join("")}}`
 }
 
-// One fixed layer under the whole app holds the picture or the looping, muted video, so both can be blurred and fitted.
 function paintWallpaper(look: ReturnType<typeof getBackground>) {
   const existing = document.getElementById("infinite-wallpaper")
-  // An animated wall owns the layer, so the picture goes even if one is still saved for later.
   if (!look.image || look.animation) {
     existing?.remove()
     return
@@ -370,8 +339,6 @@ function paintWallpaper(look: ReturnType<typeof getBackground>) {
   })
 }
 
-/** Saves a picked image: shrunk to 1920 px and stored as JPEG so it fits in localStorage. A GIF is kept as it is so it
- * still moves. Returns an error text on failure. */
 export async function setBackgroundFile(file: File): Promise<string | undefined> {
   if (file.type.startsWith("video/")) {
     const saved = await saveVideo(file).then(
@@ -436,7 +403,6 @@ export function setBackgroundPaused(paused: boolean) {
   applyBackground()
 }
 
-/** The color picked for links, highlights and accented icons ("#rrggbb"), or "" for the theme's. */
 export const getAccentColor = () => {
   const value = read(KEY_ACCENT) ?? ""
   return /^#[0-9a-f]{6}$/i.test(value) ? value : ""
@@ -459,7 +425,6 @@ function paintAccent() {
   }
 }
 
-// The look's settings under the names the Rune app's look file uses, so a saved look moves between the two apps.
 const LOOK_FILE: [string, string][] = [
   ["dialogOpacity", KEY_DIALOG_OPACITY],
   ["bgOpacity", KEY_OPACITY],
@@ -478,7 +443,6 @@ const LOOK_FILE: [string, string][] = [
   ["rainbowTarget", KEY_RAINBOW],
 ]
 
-/** Downloads every look setting as JSON. The background file itself is not included. */
 export function exportLook() {
   const look = Object.fromEntries(
     LOOK_FILE.flatMap(([name, key]) => {
@@ -505,7 +469,6 @@ export function exportLook() {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }
 
-/** Applies a look file saved by Export (here or in Rune). Every value is checked again when it is read. */
 export async function importLook(file: File): Promise<string | undefined> {
   const look = await file
     .text()
@@ -525,7 +488,6 @@ export async function importLook(file: File): Promise<string | undefined> {
   restoreLook()
 }
 
-/** One-click palettes for the look controls. Values for light and dark schemes are kept apart so text stays readable. */
 export const LOOK_PRESETS = ["default", "midnight", "paper", "terminal", "warm"] as const
 
 export type LookPreset = (typeof LOOK_PRESETS)[number]
@@ -664,7 +626,6 @@ const LOOK_PALETTES: Record<LookPreset, { dark: LookPalette; light: LookPalette 
   },
 }
 
-/** Applies a named palette for the scheme the app is in now; every value goes through the normal setters. */
 export function applyLookPreset(name: LookPreset) {
   const scheme = document.documentElement.dataset.colorScheme === "light" ? "light" : "dark"
   const palette = LOOK_PALETTES[name][scheme]
@@ -681,7 +642,6 @@ export function applyLookPreset(name: LookPreset) {
   restoreLook()
 }
 
-/** Back to the default look; the background picture or video stays. */
 export function resetLook() {
   try {
     for (const [, key] of LOOK_FILE) localStorage.removeItem(key)
@@ -696,7 +656,6 @@ export function setBackgroundFit(fit: "fill" | "fit") {
   applyBackground()
 }
 
-/** 0 (sharp) to 100; 100 is a 20 px blur. */
 export function setBackgroundBlur(value: number) {
   try {
     localStorage.setItem(KEY_BLUR, String(Math.min(100, Math.max(0, Math.round(value) || 0))))
@@ -710,7 +669,6 @@ function createLayer(tag: string) {
   return layer
 }
 
-// The video file, kept whole in IndexedDB (one record); undefined removes it.
 function videoStore<T>(run: (store: IDBObjectStore) => IDBRequest<T>) {
   return new Promise<T>((resolve, reject) => {
     const open = indexedDB.open("infinite-look", 1)
@@ -727,7 +685,6 @@ const saveVideo = (file: Blob | undefined) =>
   file ? videoStore((store) => store.put(file, "background")) : videoStore((store) => store.delete("background"))
 const loadVideo = () => videoStore<Blob | undefined>((store) => store.get("background")).catch(() => undefined)
 
-/** How much of the settings window stays solid, 0 to 100. */
 export const getDialogOpacity = () => clampOpacity(Number(read(KEY_DIALOG_OPACITY) ?? 95))
 
 export function setDialogOpacity(value: number) {
@@ -744,10 +701,8 @@ export function setBackgroundOpacity(value: number) {
   applyBackground()
 }
 
-/** What the rainbow theme moves: only the text, or only the background. Text is the default. */
 export const getRainbow = (): RainbowTarget => (read(KEY_RAINBOW) === "background" ? "background" : "text")
 
-/** Saves the rainbow target and puts the look back, so the change is seen at once. */
 export function setRainbow(target: RainbowTarget) {
   try {
     localStorage.setItem(KEY_RAINBOW, target)
@@ -755,15 +710,12 @@ export function setRainbow(target: RainbowTarget) {
   restoreLook()
 }
 
-// Back to the theme's own text and background; the rainbow starts again on the next tick if the theme is still rainbow.
 function restoreLook() {
   lastDrift = -1
   paintText(getTextColor() || undefined)
   applyBackground()
 }
 
-// One degree every half second (a full turn in three minutes) so the change is slow enough to read over; a still page
-// when the user asks for less motion.
 function tickRainbow() {
   const root = document.documentElement
   if (root.dataset.theme !== "rainbow") {
@@ -787,11 +739,9 @@ function tickRainbow() {
     })
     return
   }
-  // The text takes the opposite hue of the background, lighter (darker in light mode), so it stays readable.
   if (!getTextColor()) paintText(`hsl(${(drift + 180) % 360} 90% ${dark ? 82 : 26}%)`)
 }
 
-/** Starts both effects once; the theme machine changes data-theme / data-color-scheme and the style element on every switch. */
 export function initLook() {
   if (observer) return
   paintComposer()

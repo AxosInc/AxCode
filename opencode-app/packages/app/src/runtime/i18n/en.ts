@@ -2154,6 +2154,10 @@ export const dict = {
   "settings.models.titleModel.title": "Title generation model",
   "settings.models.titleModel.description": "Model used to generate and regenerate session titles",
   "settings.models.titleModel.automatic": "Automatic",
+  "settings.models.contextLimit.title": "Context limit",
+  "settings.models.contextLimit.description":
+    "Context window used for the free models, in tokens. Reset returns to each model's default.",
+  "settings.models.contextLimit.custom": "Custom",
 
   "settings.permissions.tool.read.title": "Read",
   "settings.permissions.tool.read.description": "Reading a file (matches the file path)",

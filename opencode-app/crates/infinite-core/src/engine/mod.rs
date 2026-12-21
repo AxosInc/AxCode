@@ -112,6 +112,7 @@ pub(self) struct Saved {
     /// The person picked Auto: the route is the first of `AUTO_ORDER` that works, and a spent route may
     /// move on to the next one. Off after any explicit mode pick.
     auto_route: bool,
+    context_limit: Option<u64>,
 }
 
 #[derive(Default)]
@@ -313,6 +314,7 @@ pub(self) fn load_saved() -> Saved {
             auto_resume_goal: raw["autoResumeGoal"].as_bool().unwrap_or(false),
             urn_proxy: raw["urnProxy"].as_str().unwrap_or("").to_string(),
             urn_client: raw["urnClient"].as_str().unwrap_or("").to_string(),
+            context_limit: raw["contextLimit"].as_u64().filter(|v| *v > 0),
         },
         None => Saved {
             mode: "NONE".into(),
@@ -360,6 +362,7 @@ pub(self) fn save_saved(s: &Saved) {
         "warpStable": s.warp_stable,
         "rotateForever": s.rotate_forever,
         "autoResumeGoal": s.auto_resume_goal,
+        "contextLimit": s.context_limit,
     });
     // Written beside the file and renamed over it, so a reader never sees it half-written.
     // Windows refuses the rename while another process reads the file; then it is written in place.
@@ -586,6 +589,7 @@ pub fn get_options() -> Result<Value, String> {
         "warpStable": s.warp_stable,
         "rotateForever": s.rotate_forever,
         "autoResumeGoal": s.auto_resume_goal,
+        "contextLimit": s.context_limit,
     }))
 }
 
@@ -734,6 +738,12 @@ pub async fn set_options(next: Value) -> Result<Value, String> {
     if let Some(b) = next["autoResumeGoal"].as_bool() {
         s.auto_resume_goal = b;
     }
+    if let Some(limit) = next.get("contextLimit").and_then(js::as_number) {
+        s.context_limit = (limit >= 1024.0).then_some(limit.round() as u64);
+    }
+    if next.get("contextLimit").is_some_and(|v| v.is_null()) {
+        s.context_limit = None;
+    }
     save_saved(&s);
     Ok(js::undefined())
 }
@@ -815,38 +825,88 @@ pub fn service_env() -> Result<Value, String> {
             Value::String(dir.to_string_lossy().into_owned()),
         );
     }
-    if std::env::var("OPENCODE_CONFIG_CONTENT")
-        .ok()
-        .is_none_or(|v| v.is_empty())
-    {
-        // The file must match the saved switch before the sidecar reads it: a rebuild can change
-        // the bundled presets, and a fresh install has no file yet.
-        if let Err(err) = crate::agents_md::sync() {
-            eprintln!("agents-md sync failed: {err}");
-        }
-        // While Auto JB has text, the sidecar loads this file instead of the project's AGENTS.md.
-        map.insert(
-            "OPENCODE_INFINITE_AUTO_JB_FILE".into(),
-            Value::String(crate::agents_md::instruction_file().to_string_lossy().into_owned()),
-        );
-        let cfg = serde_json::json!({
-            "instructions": crate::agents_md::instructions(),
-            "providers": {
-                "opencode": {
-                    "models": {
-                        "deepseek-v4.1-flash-free": { "limit": { "context": 262_144 } },
-                        "nemotron-3.5-lightning-free": { "limit": { "context": 490_000 } },
-                        "big-pickle": { "limit": { "context": 305_000, "input": 305_000 } },
-                    }
-                }
-            }
-        });
-        map.insert(
-            "OPENCODE_CONFIG_CONTENT".into(),
-            Value::String(cfg.to_string()),
-        );
+    if let Err(err) = crate::agents_md::sync() {
+        eprintln!("agents-md sync failed: {err}");
     }
+    map.insert(
+        "OPENCODE_INFINITE_AUTO_JB_FILE".into(),
+        Value::String(crate::agents_md::instruction_file().to_string_lossy().into_owned()),
+    );
+    let inherited = std::env::var("OPENCODE_CONFIG_CONTENT").ok();
+    let cfg = merged_config_content(inherited.as_deref(), saved.context_limit);
+    map.insert(
+        "OPENCODE_CONFIG_CONTENT".into(),
+        Value::String(cfg),
+    );
     Ok(Value::Object(map))
+}
+
+/// Merges the sidecar's config with our instruction file and model context limits.
+fn merged_config_content(inherited: Option<&str>, context_limit: Option<u64>) -> String {
+    let mut cfg: Value = inherited
+        .filter(|v| !v.trim().is_empty())
+        .and_then(|v| serde_json::from_str(v).ok())
+        .unwrap_or_else(|| serde_json::json!({}));
+    if !cfg.is_object() {
+        cfg = serde_json::json!({});
+    }
+    let Some(obj) = cfg.as_object_mut() else {
+        return serde_json::json!({}).to_string();
+    };
+    obj.insert(
+        "instructions".into(),
+        serde_json::json!(crate::agents_md::instructions()),
+    );
+    let limits: [(&str, u64, Option<u64>); 3] = [
+        ("deepseek-v4.1-flash-free", 262_144, None),
+        ("nemotron-3.5-lightning-free", 490_000, None),
+        ("big-pickle", 305_000, Some(305_000)),
+    ];
+    let providers = obj
+        .entry("providers")
+        .or_insert_with(|| serde_json::json!({}));
+    if !providers.is_object() {
+        *providers = serde_json::json!({});
+    }
+    let opencode = providers
+        .as_object_mut()
+        .unwrap()
+        .entry("opencode")
+        .or_insert_with(|| serde_json::json!({}));
+    if !opencode.is_object() {
+        *opencode = serde_json::json!({});
+    }
+    let models = opencode
+        .as_object_mut()
+        .unwrap()
+        .entry("models")
+        .or_insert_with(|| serde_json::json!({}));
+    if !models.is_object() {
+        *models = serde_json::json!({});
+    }
+    let models = models.as_object_mut().unwrap();
+    for (name, default_context, default_input) in limits {
+        let model = models
+            .entry(name)
+            .or_insert_with(|| serde_json::json!({}));
+        if !model.is_object() {
+            *model = serde_json::json!({});
+        }
+        let model = model.as_object_mut().unwrap();
+        let limit = model
+            .entry("limit")
+            .or_insert_with(|| serde_json::json!({}));
+        if !limit.is_object() {
+            *limit = serde_json::json!({});
+        }
+        let limit = limit.as_object_mut().unwrap();
+        let context = context_limit.unwrap_or(default_context);
+        limit.insert("context".into(), serde_json::json!(context));
+        if let Some(input) = default_input {
+            limit.insert("input".into(), serde_json::json!(context_limit.unwrap_or(input)));
+        }
+    }
+    cfg.to_string()
 }
 
 /// Port of `prepareMode` (`infinite.ts:1033`) — never blocks local server startup.

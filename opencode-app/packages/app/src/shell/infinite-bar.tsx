@@ -9,8 +9,6 @@ import { ConnectionDialog } from "@/shell/connection-dialog"
 import { fixConnection } from "@/shell/infinite-doctor"
 
 type Mode = "WARP" | "TOR" | "PROXY" | "SOCKS" | "MULLVAD" | "WINDSCRIBE" | "PSIPHON" | "LANTERN" | "URNETWORK" | "NONE"
-// Auto is not a mode of its own: the engine tries WARP, Psiphon and Lantern in that order,
-// keeps the first that works, and the bar keeps showing Auto while that choice stands.
 type Choice = Mode | "AUTO"
 type Result = { ok: boolean; message: string; ip?: string }
 
@@ -28,8 +26,6 @@ const modes: { id: Choice; label: string; title: string }[] = [
   { id: "NONE", label: "None", title: "Direct connection, no proxy." },
 ]
 
-// The bar keeps two modes: Auto and None. Advanced (the same switch as Settings, Advanced mode) shows every mode here
-// without leaving the chat, the same list Status carries.
 const visibleModes = (all: boolean) => (all ? modes : modes.filter((item) => item.id === "AUTO" || item.id === "NONE"))
 
 const button =
@@ -50,7 +46,6 @@ const names: Record<string, string> = {
 }
 const modeLabel = (mode: string) => names[mode] ?? mode
 
-// First-run marker: kept in this app's local storage, like the other per-computer preferences.
 const SETUP_KEY = "opencode.infinite.setup"
 const readFlag = (key: string) => {
   try {
@@ -63,30 +58,22 @@ const writeFlag = (key: string, value: string) => {
   try {
     localStorage.setItem(key, value)
   } catch {
-    // Without storage the setup would repeat; readFlag answers "done" then, so it never loops.
   }
 }
 
-// Bottom bar with the OpenCode Infinite controls: connection choice, limit reset, IP check, auto-rotate and settings.
 export function InfiniteBar() {
   const platform = usePlatform()
   const dialog = useDialog()
-  // The bar's Settings button opens the app's one Settings screen; the old dialog is gone from here.
   const openSettings = useSettingsDialog()
   const infinite = platform.infinite
   const [mode, setMode] = createSignal<Mode>("NONE")
   const [selected, setSelected] = createSignal<Choice>("NONE")
   const [busy, setBusy] = createSignal(false)
-  // What the bar says while busy: a mode switch connects, only a rotation changes the IP.
   const [busyWord, setBusyWord] = createSignal("Changing IP…")
   const [result, setResult] = createSignal<Result | undefined>()
-  // Advanced in the bar: every mode, the same list Status carries. Off by default so the bar stays two buttons wide.
   const allModes = advancedMode
   const toggleAll = () => setAdvancedMode(!allModes())
 
-  // Auto JB is the desktop engine's own switch: `agents_md` in `<data>/agents-md.json` writes the file the
-  // sidecar carries on every request. The bar reads and flips that state, so the dot and the file are the same truth.
-  // Presets and the editor live in Settings › Auto JB.
   const [autoJb, setAutoJb] = createSignal(false)
   const [autoJbBusy, setAutoJbBusy] = createSignal(false)
 
@@ -107,15 +94,12 @@ export function InfiniteBar() {
       .agentsMdSetEnabled(next)
       .then((state) => setAutoJb(state.enabled))
       .catch((cause: unknown) => {
-        // A rejected write puts the switch back where it was; the console keeps the reason the dot did not move.
         console.warn("auto jb switch", cause)
         setAutoJb(!next)
       })
       .finally(() => setAutoJbBusy(false))
   }
 
-  // The window can load before the main-process handlers finish wiring on a first launch. A first call that fails for
-  // that reason is retried instead of surfacing "Desktop IPC handler failed" over the chat.
   const initial = async <T,>(work: () => Promise<T>, tries = 3): Promise<T | undefined> => {
     try {
       return await work()
@@ -145,27 +129,22 @@ export function InfiniteBar() {
     void initial(() => infinite.getOptions()).then((options) => options && setAuto(options.auto))
     window.addEventListener("infinite-connection", refresh)
     window.addEventListener("infinite-auto-jb", loadAutoJb)
-    // First run: set the connection up on its own and show what was found. Never again after that.
     if (readFlag(SETUP_KEY) !== "1") {
       writeFlag(SETUP_KEY, "1")
       dialog.show(() => <ConnectionDialog autostart />)
     }
-    // Keeps the dot honest between clicks, and heals a dead connection: a mode other than Direct whose proxy stopped
-    // answering is repaired (at most every two minutes), so the chats keep working without anyone clicking.
     let lastHeal = 0
     const timer = setInterval(() => {
       if (busy()) return
       void initial(() => infinite.checkIp()).then((checked) => {
         if (busy() || !checked) return
         setResult(checked)
-        // Auto-rotate owns the chosen mode: the doctor switching to Tor in the middle of a limit recovery is what
-        // used to leave WARP "connected" but never answering. Only heal when the user runs without Auto-rotate.
         if (checked.ok || mode() === "NONE" || auto() || anyRecovering() || Date.now() - lastHeal < 120_000) return
         lastHeal = Date.now()
         void run("Connection lost — checking the route…", async () => {
           const at = cuts
           const outcome = await fixConnection(infinite!, (message) => setResult({ ok: true, message }), false, true)
-          if (at === cuts) setMode(outcome.mode) // the highlight stays: the repair keeps the named mode, or Auto
+          if (at === cuts) setMode(outcome.mode)
           return { ok: outcome.ok, message: outcome.message, ip: outcome.ip }
         }, "Connecting…")
       })
@@ -182,10 +161,8 @@ export function InfiniteBar() {
     void infinite?.getOptions().then((options) => infinite.setOptions({ ...options, auto: next }))
   }
 
-  // Bumped by None, which cuts in on a running action: that action's late answer must not flip the bar back.
   let cuts = 0
 
-  // Every action is single-flight, and the service restart behind it can take a while.
   const run = async (label: string, work: () => Promise<Result>, word = "Changing IP…") => {
     if (busy()) return
     const at = cuts
@@ -202,10 +179,6 @@ export function InfiniteBar() {
     }
   }
 
-  // Switches the connection and remembers it in the history. The mode only changes when the switch worked,
-  // except for None: putting the tunnels down can take minutes, and until it ends the bar used to read
-  // "WARP · Connecting…" — the old mode against a word that only fits a connect. None is named at once,
-  // and a failed cut is corrected from what the engine saved.
   const apply = (next: Mode, label: string) =>
     run(next === "NONE" ? `Disconnecting (${label})…` : `Connecting (${label})…`, async () => {
       const at = cuts
@@ -215,11 +188,9 @@ export function InfiniteBar() {
       if (at !== cuts) return applied
       if (applied.ok) {
         setMode(next)
-        // A different route means a different exit IP; the free-limit panel clears its wait on this.
         window.dispatchEvent(new Event("infinite-connection"))
         return applied
       }
-      // The engine may already have saved the new mode: show what it holds now, and Auto if Auto is still on.
       const [now, options] = await Promise.all([infinite!.getMode(), infinite!.getOptions()])
       if (at !== cuts) return applied
       setMode(now)
@@ -227,7 +198,6 @@ export function InfiniteBar() {
       return applied
     }, next === "NONE" ? "Disconnecting…" : "Connecting…")
 
-  // Auto: the engine's ordered search, the same one Rune runs.
   const autoConnect = () => {
     setSelected("AUTO")
     return run("Looking for a working route (Auto)…", async () => {
@@ -243,7 +213,6 @@ export function InfiniteBar() {
   }
 
   const pick = async (item: { id: Choice; label: string }) => {
-    // None always works: it cuts in on the action in flight (the engine supersedes it) instead of waiting.
     if (item.id === "NONE" && busy()) {
       cuts++
       setBusy(false)
@@ -258,7 +227,6 @@ export function InfiniteBar() {
     }
   }
 
-  // Under Auto the bar names the route Auto found: "Auto · WARP".
   const shownMode = () => (selected() === "AUTO" ? `Auto · ${modeLabel(mode())}` : modeLabel(mode()))
 
   return (
@@ -309,7 +277,6 @@ export function InfiniteBar() {
           onClick={() =>
             void run("Getting a new IP…", async () => {
               const changed = await infinite!.newIp()
-              // Under Auto the engine may have moved to the next route: the bar reads it again.
               window.dispatchEvent(new Event("infinite-connection"))
               return changed
             })

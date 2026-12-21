@@ -7,14 +7,6 @@ import { usePlatform, type InfiniteAgentsMd } from "@/runtime/platform/platform"
 import { SettingsList } from "@/settings/list"
 import { SettingsRow } from "@/settings/row"
 
-/**
- * Auto JB: one switch, a preset list and one instruction set the desktop writes to `agents-md/AGENTS.md`.
- *
- * The same mechanism as OpenCode Infinite: presets come from the repository's `agents/` folder (read-only), the
- * user's own `agents-md/custom` folder (read-only) and saved presets. Picking one loads it into the editor; Save
- * makes what is typed the active set. While the switch is on the sidecar carries the file on every request in
- * place of the project and global AGENTS.md. A browser session has no desktop engine, so the page stays empty there.
- */
 export const SettingsAutoJb: Component = () => {
   const language = useLanguage()
   const platform = usePlatform()
@@ -36,7 +28,6 @@ export const SettingsAutoJb: Component = () => {
   const apply = (next: InfiniteAgentsMd) => {
     setState("presets", next)
     setState("text", next.content)
-    // The bottom bar keeps its own dot on this same state; tell it to read again.
     window.dispatchEvent(new Event("infinite-auto-jb"))
   }
 

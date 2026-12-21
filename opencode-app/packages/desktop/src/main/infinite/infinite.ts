@@ -31,15 +31,12 @@ export type Options = {
   vpnLocations: string
   socks: string
   warpEngine: "auto" | "client" | "builtin"
-  /** Opt-in WARP hardening for restrictive Wi-Fi networks. */
   warpStable?: boolean
-  /** Retry IP rotation until a working exit answers. */
   rotateForever?: boolean
-  /** Opt-in: resume a paused /goal only when it stopped from FreeUsageLimitError. */
   autoResumeGoal?: boolean
   burned: number
-  /// The person picked Auto (engine-owned; setOptions leaves it alone).
   autoRoute?: boolean
+  contextLimit?: number | null
 }
 export type AgentsMdPreset = { id: string; name: string; length: number }
 export type AgentsMd = {
@@ -139,7 +136,6 @@ export const parseSocks = (token: string) => native.parseSocks(token)
 export const fetchList = (url: string) => native.fetchList(url)
 export const setOptions = (next: Options) => native.setOptions(next)
 export const getMode = () => native.getMode()
-// An addon built before this function existed lacks it; the copy still works without the logs.
 export const diagnosticsLogs = () => {
   try {
     return native.diagnosticsLogs?.() ?? ""
@@ -208,12 +204,6 @@ export async function cleanupProbeSessions(): Promise<number> {
 
 export const pending = new Set<string>()
 
-/**
- * Told whenever the chats waiting for a new address change, so the list can outlive the process.
- *
- * A rotation that dies with the window is still unfinished work: the next launch seeds `pending` from what this
- * listener last wrote and asks for a rotation again.
- */
 let pendingChanged: ((ids: readonly string[]) => void) | undefined
 export function onPendingChanged(listener: ((ids: readonly string[]) => void) | undefined) {
   pendingChanged = listener
@@ -375,14 +365,6 @@ export const agentsMdSavePreset = (name: string, content: string) => native.agen
 export const agentsMdDeletePreset = (id: string) => native.agentsMdDeletePreset(id)
 export const agentsMdPresetContent = (id: string) => native.agentsMdPresetContent(id)
 
-/**
- * Applies the saved connection to the service that is already running.
- *
- * The service reads `OPENCODE_WARP_POOL` once, when it starts, but the mode and engine are saved
- * here and change while it runs. That is how the bar could say WARP while the pool said Off: the
- * switch arrived after the service was up, and a restart could not always replace the process. The
- * pool now answers for itself, so the switch takes effect in the process that carries the requests.
- */
 export async function syncWarpPool() {
   const sidecar = SidecarCredentials.get()
   if (!sidecar) return
@@ -397,6 +379,4 @@ export async function syncWarpPool() {
   }).catch(() => undefined)
 }
 
-// Every connection and reconnect: the service may have been started by an older build, or adopted
-// from a previous run, and this is the moment its address is known.
 SidecarCredentials.onChange(() => void syncWarpPool())
