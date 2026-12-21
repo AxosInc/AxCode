@@ -92,7 +92,10 @@ export function InfiniteBar() {
     setAutoJbBusy(true)
     void infinite
       .agentsMdSetEnabled(next)
-      .then((state) => setAutoJb(state.enabled))
+      .then((state) => {
+        setAutoJb(state.enabled)
+        window.dispatchEvent(new Event("infinite-auto-jb"))
+      })
       .catch((cause: unknown) => {
         console.warn("auto jb switch", cause)
         setAutoJb(!next)

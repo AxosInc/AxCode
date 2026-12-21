@@ -1,6 +1,6 @@
 import { Button } from "@axcode/ui/button"
 import { Switch } from "@axcode/ui/switch"
-import { createMemo, For, onMount, Show, type Component } from "solid-js"
+import { createMemo, For, onCleanup, onMount, Show, type Component } from "solid-js"
 import { createStore } from "solid-js/store"
 import { useLanguage } from "@/runtime/i18n/language"
 import { usePlatform, type InfiniteAgentsMd } from "@/runtime/platform/platform"
@@ -14,12 +14,14 @@ export const SettingsAutoJb: Component = () => {
   const [state, setState] = createStore<{
     presets: InfiniteAgentsMd | undefined
     text: string
+    saved: string
     name: string
     busy: boolean
     note: { ok: boolean; message: string } | undefined
   }>({
     presets: undefined,
     text: "",
+    saved: "",
     name: "",
     busy: false,
     note: undefined,
@@ -28,7 +30,26 @@ export const SettingsAutoJb: Component = () => {
   const apply = (next: InfiniteAgentsMd) => {
     setState("presets", next)
     setState("text", next.content)
+    setState("saved", next.content)
     window.dispatchEvent(new Event("infinite-auto-jb"))
+  }
+
+  const refresh = () => {
+    const infinite = platform.infinite
+
+    if (!infinite || state.busy) return
+    void infinite
+      .agentsMdState()
+      .then((next) => {
+        if (state.text !== state.saved) {
+          setState("presets", next)
+          return
+        }
+        setState("presets", next)
+        setState("text", next.content)
+        setState("saved", next.content)
+      })
+      .catch(() => {})
   }
 
   const show = async (work: () => Promise<InfiniteAgentsMd>) => {
@@ -56,6 +77,8 @@ export const SettingsAutoJb: Component = () => {
 
   onMount(() => {
     load()
+    window.addEventListener("infinite-auto-jb", refresh)
+    onCleanup(() => window.removeEventListener("infinite-auto-jb", refresh))
   })
 
   const presets = createMemo(() => state.presets)
