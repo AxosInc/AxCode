@@ -215,9 +215,8 @@ pub fn agents_md_delete_preset(id: String) -> Result<Value, String> {
     Ok(infinite_core::agents_md::state())
 }
 
-pub fn agents_md_select_preset(id: String) -> Result<Value, String> {
+pub fn agents_md_preset_content(id: String) -> Result<Value, String> {
     let content = infinite_core::agents_md::preset_content(&id)
-        .ok_or_else(|| "preset not found".to_string())?;
-    infinite_core::agents_md::set_content(&content)?;
-    Ok(infinite_core::agents_md::state())
+        .ok_or_else(|| format!("unknown preset: {id}"))?;
+    Ok(serde_json::json!({ "content": content }))
 }

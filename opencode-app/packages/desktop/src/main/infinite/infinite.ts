@@ -46,7 +46,6 @@ export type AgentsMd = {
   enabled: boolean
   custom: boolean
   content: string
-  default: string
   max: number
   maxPresets: number
   file: string
@@ -108,7 +107,7 @@ const native = loadRustAddon<{
   agentsMdReset(): AgentsMd
   agentsMdSavePreset(name: string, content: string): AgentsMd
   agentsMdDeletePreset(id: string): AgentsMd
-  agentsMdSelectPreset(id: string): AgentsMd
+  agentsMdPresetContent(id: string): { content: string }
 }>("infinite-rs")
 
 const dataDir = () => path.join(process.env.XDG_DATA_HOME ?? path.join(os.homedir(), ".local", "share"), "axcode")
@@ -374,7 +373,7 @@ export const agentsMdSetContent = (content: string) => native.agentsMdSetContent
 export const agentsMdReset = () => native.agentsMdReset()
 export const agentsMdSavePreset = (name: string, content: string) => native.agentsMdSavePreset(name, content)
 export const agentsMdDeletePreset = (id: string) => native.agentsMdDeletePreset(id)
-export const agentsMdSelectPreset = (id: string) => native.agentsMdSelectPreset(id)
+export const agentsMdPresetContent = (id: string) => native.agentsMdPresetContent(id)
 
 /**
  * Applies the saved connection to the service that is already running.

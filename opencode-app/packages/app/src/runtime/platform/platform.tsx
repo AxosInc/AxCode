@@ -26,7 +26,6 @@ export type InfiniteAgentsMd = {
   enabled: boolean
   custom: boolean
   content: string
-  default: string
   max: number
   maxPresets: number
   file: string
@@ -196,7 +195,7 @@ type PlatformBase = {
     agentsMdReset(): Promise<InfiniteAgentsMd>
     agentsMdSavePreset(name: string, content: string): Promise<InfiniteAgentsMd>
     agentsMdDeletePreset(id: string): Promise<InfiniteAgentsMd>
-    agentsMdSelectPreset(id: string): Promise<InfiniteAgentsMd>
+    agentsMdPresetContent(id: string): Promise<{ content: string }>
     /** Opens Windows voice typing (Win+H), which types into the focused field */
     dictate(): Promise<{ ok: boolean; message: string }>
     clearBurned(): Promise<{ ok: boolean; message: string }>

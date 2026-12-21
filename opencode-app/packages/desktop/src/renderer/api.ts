@@ -121,7 +121,7 @@ export const api: ElectronAPI = {
   infiniteAgentsMdSavePreset: (input: { name: string; content: string }) =>
     invoke("InfiniteAgentsMdSavePreset", input).then(mutable),
   infiniteAgentsMdDeletePreset: (id: string) => invoke("InfiniteAgentsMdDeletePreset", { id }).then(mutable),
-  infiniteAgentsMdSelectPreset: (id: string) => invoke("InfiniteAgentsMdSelectPreset", { id }).then(mutable),
+  infiniteAgentsMdPresetContent: (id: string) => invoke("InfiniteAgentsMdPresetContent", { id }).then(mutable),
   infiniteDictate: () => invoke("InfiniteDictate").then(mutable),
   infiniteClearBurned: () => invoke("InfiniteClearBurned").then(mutable),
   infiniteToolPlan: (tool) => invoke("InfiniteToolPlan", { tool }).then(mutable),

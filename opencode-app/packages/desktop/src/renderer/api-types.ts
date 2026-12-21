@@ -18,7 +18,6 @@ export type InfiniteAgentsMd = {
   enabled: boolean
   custom: boolean
   content: string
-  default: string
   max: number
   maxPresets: number
   file: string
@@ -132,7 +131,7 @@ export type ElectronAPI = {
   infiniteAgentsMdReset(): Promise<InfiniteAgentsMd>
   infiniteAgentsMdSavePreset(input: { name: string; content: string }): Promise<InfiniteAgentsMd>
   infiniteAgentsMdDeletePreset(id: string): Promise<InfiniteAgentsMd>
-  infiniteAgentsMdSelectPreset(id: string): Promise<InfiniteAgentsMd>
+  infiniteAgentsMdPresetContent(id: string): Promise<{ content: string }>
   infiniteDictate(): Promise<{ ok: boolean; message: string; ip?: string }>
   infiniteClearBurned(): Promise<{ ok: boolean; message: string }>
   infiniteToolPlan(

@@ -69,8 +69,15 @@ const KEY_RAINBOW = "infinite-rainbow"
 const KEY_COMPOSER_COLOR = "infinite-composer-color"
 const KEY_COMPOSER_OPACITY = "infinite-composer-opacity"
 const KEY_COMPOSER_BORDER = "infinite-composer-border"
+const KEY_COMPOSER_RADIUS = "infinite-composer-radius"
+const KEY_COMPOSER_OUTLINE_WIDTH = "infinite-composer-outline-width"
 const KEY_RECOVERY_COLOR = "infinite-recovery-color"
 const KEY_RECOVERY_OPACITY = "infinite-recovery-opacity"
+// Matches Tailwind's rounded-xl (0.625rem) on the composer box and the outline's shipped 2px stroke.
+const COMPOSER_RADIUS_DEFAULT = 10
+const COMPOSER_RADIUS_MAX = 32
+const COMPOSER_OUTLINE_WIDTH_DEFAULT = 2
+const COMPOSER_OUTLINE_WIDTH_MAX = 4
 export type RainbowTarget = "text" | "background"
 
 const read = (key: string) => {
@@ -119,9 +126,46 @@ export const getComposerOpacity = () => {
   return Number.isFinite(value) ? Math.min(100, Math.max(0, Math.round(value))) : 100
 }
 
-// The composer reads this variable; without a picked color or a lower opacity it is left to the theme.
+/** The composer box's corner radius in CSS pixels, 0 to 32. */
+export const getComposerRadius = () => {
+  const value = Number(read(KEY_COMPOSER_RADIUS) ?? COMPOSER_RADIUS_DEFAULT)
+  return Number.isFinite(value) ? Math.min(COMPOSER_RADIUS_MAX, Math.max(0, Math.round(value))) : COMPOSER_RADIUS_DEFAULT
+}
+
+export function setComposerRadius(value: number) {
+  const next = Number.isFinite(value)
+    ? Math.min(COMPOSER_RADIUS_MAX, Math.max(0, Math.round(value)))
+    : COMPOSER_RADIUS_DEFAULT
+  try {
+    if (next === COMPOSER_RADIUS_DEFAULT) localStorage.removeItem(KEY_COMPOSER_RADIUS)
+    else localStorage.setItem(KEY_COMPOSER_RADIUS, String(next))
+  } catch {}
+  paintComposer()
+}
+
+/** The composer outline's thickness in CSS pixels, 1 to 4. */
+export const getComposerOutlineWidth = () => {
+  const value = Number(read(KEY_COMPOSER_OUTLINE_WIDTH) ?? COMPOSER_OUTLINE_WIDTH_DEFAULT)
+  return Number.isFinite(value)
+    ? Math.min(COMPOSER_OUTLINE_WIDTH_MAX, Math.max(1, Math.round(value)))
+    : COMPOSER_OUTLINE_WIDTH_DEFAULT
+}
+
+export function setComposerOutlineWidth(value: number) {
+  const next = Number.isFinite(value)
+    ? Math.min(COMPOSER_OUTLINE_WIDTH_MAX, Math.max(1, Math.round(value)))
+    : COMPOSER_OUTLINE_WIDTH_DEFAULT
+  try {
+    if (next === COMPOSER_OUTLINE_WIDTH_DEFAULT) localStorage.removeItem(KEY_COMPOSER_OUTLINE_WIDTH)
+    else localStorage.setItem(KEY_COMPOSER_OUTLINE_WIDTH, String(next))
+  } catch {}
+  paintComposer()
+}
+
+// The composer reads these variables; without a picked color or a lower opacity it is left to the theme.
 function paintComposer() {
   const root = document.documentElement
+  paintComposerRadius()
   const color = getComposerColor()
   const opacity = getComposerOpacity()
   if (!color && opacity === 100) {
@@ -135,6 +179,13 @@ function paintComposer() {
     "--infinite-composer-bg",
     opacity === 100 ? base : `color-mix(in srgb, ${base} ${opacity}%, transparent)`,
   )
+}
+
+function paintComposerRadius() {
+  const root = document.documentElement
+  const radius = getComposerRadius()
+  if (radius === COMPOSER_RADIUS_DEFAULT) root.style.removeProperty("--infinite-composer-radius")
+  else root.style.setProperty("--infinite-composer-radius", `${radius}px`)
 }
 
 /** The outline picked for the composer box ("#rrggbb"), or "" for none. */
@@ -153,7 +204,7 @@ function paintComposerBorder(opacity: number) {
   }
   root.style.setProperty(
     "--infinite-composer-outline",
-    `2px solid color-mix(in srgb, ${color} ${Math.max(opacity, 40)}%, transparent)`,
+    `${getComposerOutlineWidth()}px solid color-mix(in srgb, ${color} ${Math.max(opacity, 40)}%, transparent)`,
   )
 }
 
@@ -420,6 +471,8 @@ const LOOK_FILE: [string, string][] = [
   ["composerColor", KEY_COMPOSER_COLOR],
   ["composerOpacity", KEY_COMPOSER_OPACITY],
   ["composerBorder", KEY_COMPOSER_BORDER],
+  ["composerRadius", KEY_COMPOSER_RADIUS],
+  ["composerOutlineWidth", KEY_COMPOSER_OUTLINE_WIDTH],
   ["recoveryColor", KEY_RECOVERY_COLOR],
   ["recoveryOpacity", KEY_RECOVERY_OPACITY],
   ["rainbowTarget", KEY_RAINBOW],
@@ -469,6 +522,162 @@ export async function importLook(file: File): Promise<string | undefined> {
   } catch {
     return "Could not apply that look."
   }
+  restoreLook()
+}
+
+/** One-click palettes for the look controls. Values for light and dark schemes are kept apart so text stays readable. */
+export const LOOK_PRESETS = ["default", "midnight", "paper", "terminal", "warm"] as const
+
+export type LookPreset = (typeof LOOK_PRESETS)[number]
+
+interface LookPalette {
+  readonly accent: string
+  readonly text: string
+  readonly composer: string
+  readonly composerBorder: string
+  readonly composerOpacity: number
+  readonly composerRadius: number
+  readonly composerOutlineWidth: number
+  readonly recovery: string
+  readonly recoveryOpacity: number
+  readonly dialogOpacity: number
+}
+
+const DEFAULT_PALETTE: LookPalette = {
+  accent: "",
+  text: "",
+  composer: "",
+  composerBorder: "",
+  composerOpacity: 100,
+  composerRadius: COMPOSER_RADIUS_DEFAULT,
+  composerOutlineWidth: COMPOSER_OUTLINE_WIDTH_DEFAULT,
+  recovery: "",
+  recoveryOpacity: 100,
+  dialogOpacity: 95,
+}
+
+const LOOK_PALETTES: Record<LookPreset, { dark: LookPalette; light: LookPalette }> = {
+  default: { dark: DEFAULT_PALETTE, light: DEFAULT_PALETTE },
+  midnight: {
+    dark: {
+      accent: "#60a5fa",
+      text: "#dbeafe",
+      composer: "#0b1220",
+      composerBorder: "#3b82f6",
+      composerOpacity: 88,
+      composerRadius: 16,
+      composerOutlineWidth: 2,
+      recovery: "#0f172a",
+      recoveryOpacity: 90,
+      dialogOpacity: 94,
+    },
+    light: {
+      accent: "#2563eb",
+      text: "#1e3a8a",
+      composer: "#eff6ff",
+      composerBorder: "#93c5fd",
+      composerOpacity: 92,
+      composerRadius: 16,
+      composerOutlineWidth: 2,
+      recovery: "#eff6ff",
+      recoveryOpacity: 92,
+      dialogOpacity: 94,
+    },
+  },
+  paper: {
+    dark: {
+      accent: "#fbbf24",
+      text: "#fef3c7",
+      composer: "#292524",
+      composerBorder: "#78716c",
+      composerOpacity: 94,
+      composerRadius: 8,
+      composerOutlineWidth: 1,
+      recovery: "#1c1917",
+      recoveryOpacity: 94,
+      dialogOpacity: 96,
+    },
+    light: {
+      accent: "#b45309",
+      text: "#1c1917",
+      composer: "#faf7f2",
+      composerBorder: "#d6d3d1",
+      composerOpacity: 96,
+      composerRadius: 8,
+      composerOutlineWidth: 1,
+      recovery: "#fef2f2",
+      recoveryOpacity: 96,
+      dialogOpacity: 96,
+    },
+  },
+  terminal: {
+    dark: {
+      accent: "#22c55e",
+      text: "#bbf7d0",
+      composer: "#052e16",
+      composerBorder: "#15803d",
+      composerOpacity: 100,
+      composerRadius: 2,
+      composerOutlineWidth: 1,
+      recovery: "#450a0a",
+      recoveryOpacity: 100,
+      dialogOpacity: 100,
+    },
+    light: {
+      accent: "#15803d",
+      text: "#052e16",
+      composer: "#f0fdf4",
+      composerBorder: "#16a34a",
+      composerOpacity: 100,
+      composerRadius: 2,
+      composerOutlineWidth: 1,
+      recovery: "#fef2f2",
+      recoveryOpacity: 100,
+      dialogOpacity: 100,
+    },
+  },
+  warm: {
+    dark: {
+      accent: "#fb923c",
+      text: "#ffedd5",
+      composer: "#431407",
+      composerBorder: "#c2410c",
+      composerOpacity: 86,
+      composerRadius: 20,
+      composerOutlineWidth: 2,
+      recovery: "#3b0a0a",
+      recoveryOpacity: 88,
+      dialogOpacity: 90,
+    },
+    light: {
+      accent: "#ea580c",
+      text: "#7c2d12",
+      composer: "#fff7ed",
+      composerBorder: "#fb923c",
+      composerOpacity: 92,
+      composerRadius: 20,
+      composerOutlineWidth: 2,
+      recovery: "#fff1f2",
+      recoveryOpacity: 92,
+      dialogOpacity: 90,
+    },
+  },
+}
+
+/** Applies a named palette for the scheme the app is in now; every value goes through the normal setters. */
+export function applyLookPreset(name: LookPreset) {
+  const scheme = document.documentElement.dataset.colorScheme === "light" ? "light" : "dark"
+  const palette = LOOK_PALETTES[name][scheme]
+  setAccentColor(palette.accent)
+  setTextColor(palette.text)
+  setComposerColor(palette.composer)
+  setComposerBorder(palette.composerBorder)
+  setComposerOpacity(palette.composerOpacity)
+  setComposerRadius(palette.composerRadius)
+  setComposerOutlineWidth(palette.composerOutlineWidth)
+  setRecoveryColor(palette.recovery)
+  setRecoveryOpacity(palette.recoveryOpacity)
+  setDialogOpacity(palette.dialogOpacity)
   restoreLook()
 }
 

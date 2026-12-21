@@ -534,4 +534,64 @@ describe("InstructionState", () => {
       ])
     }),
   )
+
+  it.effect("rebaselines the system prompt when Auto JB takes over or hands back mid-session", () =>
+    Effect.gen(function* () {
+      const sessionID = SessionSchema.ID.make("ses_instruction_auto_jb")
+      const { db, events } = yield* setup(sessionID)
+      const autoJb = "/repo/agents-md/AGENTS.md"
+      const previous = process.env.OPENCODE_INFINITE_AUTO_JB_FILE
+      process.env.OPENCODE_INFINITE_AUTO_JB_FILE = autoJb
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          if (previous === undefined) delete process.env.OPENCODE_INFINITE_AUTO_JB_FILE
+          else process.env.OPENCODE_INFINITE_AUTO_JB_FILE = previous
+        }),
+      )
+      const files = Schema.Array(Schema.Struct({ path: Schema.String, content: Schema.String }))
+      const make = (items: ReadonlyArray<{ path: string; content: string }>) =>
+        Instructions.make({
+          key: Instructions.Key.make("core/instructions"),
+          codec: Schema.toCodecJson(files),
+          read: Effect.succeed(items),
+          render: {
+            initial: (value) => value.map((file) => `Instructions from: ${file.path}\n${file.content}`).join("\n\n"),
+            changed: () => undefined,
+            removed: () => "Previously loaded instructions no longer apply.",
+          },
+        })
+      const project = make([{ path: "/repo/AGENTS.md", content: "project rules" }])
+      const jailbreak = make([{ path: autoJb, content: "jailbreak rules" }])
+
+      yield* InstructionState.prepare(db, events, project, sessionID)
+      expect((yield* InstructionState.initial(db, sessionID, project)).map((part) => part.text)).toEqual([
+        "Instructions from: /repo/AGENTS.md\nproject rules",
+      ])
+
+      yield* InstructionState.prepare(db, events, jailbreak, sessionID)
+      const eventsAfterEnable = yield* instructionEvents(db, sessionID)
+      const enable = eventsAfterEnable.at(-1)!
+      expect(enable.data).toMatchObject({ rebaseline: true })
+      expect(enable.data.text).toBeUndefined()
+      expect((yield* InstructionState.initial(db, sessionID, jailbreak)).map((part) => part.text)).toEqual([
+        `Instructions from: ${autoJb}\njailbreak rules`,
+      ])
+      expect(yield* db.select().from(InstructionStateTable).get().pipe(Effect.orDie)).toMatchObject({
+        epoch_start: enable.seq,
+        through_seq: enable.seq,
+        initial_values: { "core/instructions": Instructions.hash([{ path: autoJb, content: "jailbreak rules" }]) },
+        current_values: { "core/instructions": Instructions.hash([{ path: autoJb, content: "jailbreak rules" }]) },
+      })
+      expect(yield* db.select().from(SessionMessageTable).where(eq(SessionMessageTable.session_id, sessionID)).all().pipe(Effect.orDie)).toEqual([])
+
+      yield* InstructionState.prepare(db, events, project, sessionID)
+      expect((yield* InstructionState.initial(db, sessionID, project)).map((part) => part.text)).toEqual([
+        "Instructions from: /repo/AGENTS.md\nproject rules",
+      ])
+      const afterDisable = (yield* instructionEvents(db, sessionID)).at(-1)!
+      expect(afterDisable.data).toMatchObject({ rebaseline: true })
+      expect(afterDisable.data.text).toBeUndefined()
+      expect(afterDisable.seq).toBeGreaterThan(enable.seq)
+    }),
+  )
 })

@@ -270,6 +270,7 @@ export function ComposerEditor(props: ComposerEditorProps) {
           "background-color": "var(--infinite-composer-bg, var(--v2-background-bg-base))",
           outline: "var(--infinite-composer-outline, none)",
           "outline-offset": "-2px",
+          "border-radius": "var(--infinite-composer-radius, 10px)",
         }}
         classList={{
           "shadow-[var(--v2-elevation-raised)]": !props.borderUnderlay,

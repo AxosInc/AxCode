@@ -3,7 +3,7 @@ import { uuid } from "@axcode/util/uuid"
 import { useLanguage } from "@/runtime/i18n/language"
 import type { PetsTuning, PetID } from "../contract"
 import type { Event, Pet } from "./machine"
-import { cellColor, PETS, cheerful, distressed, pet, resting, skin } from "./roster"
+import { cellColor, PETS, cheerful, distressed, pet, resolveSkin, resting } from "./roster"
 import "./pets.css"
 
 /** The companion events the layer sends: a click, a trick, or a hand on the pet. */
@@ -334,7 +334,7 @@ export function PetsLayer(props: PetsLayerProps) {
           const id = live().id
           const sprite = pet(id)
           const columns = sprite.grid[0]?.length ?? 1
-          const colors = () => skin(id, props.skins()[id])
+          const colors = () => resolveSkin(id, props.skins()[id], props.tuning().colors[id])
 
           const frame = () => ({
             resting: resting(live().mode),

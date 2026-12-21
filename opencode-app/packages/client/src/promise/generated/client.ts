@@ -1707,7 +1707,6 @@ export function make(options: ClientOptions) {
                 panel: input?.["panel"],
                 remote: input?.["remote"],
                 heartbeat: input?.["heartbeat"],
-                auto_jb: input?.["auto_jb"],
               },
               successStatus: 204,
               declaredStatuses: [400, 401, 404],

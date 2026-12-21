@@ -6,27 +6,34 @@ import { useLanguage } from "@/runtime/i18n/language"
 import { SettingsList } from "@/settings/list"
 import { SettingsRow } from "@/settings/row"
 import {
+  applyLookPreset,
   exportLook,
   getAccentColor,
   getComposerBorder,
   getComposerColor,
   getComposerOpacity,
+  getComposerOutlineWidth,
+  getComposerRadius,
   getDialogOpacity,
   getRainbow,
   getRecoveryColor,
   getRecoveryOpacity,
   getTextColor,
   importLook,
+  LOOK_PRESETS,
   resetLook,
   setAccentColor,
   setComposerBorder,
   setComposerColor,
   setComposerOpacity,
+  setComposerOutlineWidth,
+  setComposerRadius,
   setDialogOpacity,
   setRainbow,
   setRecoveryColor,
   setRecoveryOpacity,
   setTextColor,
+  type LookPreset,
   type RainbowTarget,
 } from "@/shell/infinite-look"
 import {
@@ -78,6 +85,14 @@ const darks = [
 ] as const
 
 const rainbowOptions: RainbowTarget[] = ["text", "background"]
+
+const presetLabels = {
+  default: "settings.interface.preset.default",
+  midnight: "settings.interface.preset.midnight",
+  paper: "settings.interface.preset.paper",
+  terminal: "settings.interface.preset.terminal",
+  warm: "settings.interface.preset.warm",
+} as const satisfies Record<LookPreset, string>
 
 const Swatches: Component<{
   colors: readonly string[]
@@ -142,6 +157,30 @@ const Percent: Component<{
   </div>
 )
 
+const Pixels: Component<{
+  value: number
+  min: number
+  max: number
+  onInput: (value: number) => void
+  label: string
+  action?: string
+}> = (props) => (
+  <div class="flex items-center gap-3">
+    <input
+      type="range"
+      min={props.min}
+      max={props.max}
+      step="1"
+      value={props.value}
+      aria-label={props.label}
+      data-action={props.action}
+      class="w-40"
+      onInput={(event) => props.onInput(Number(event.currentTarget.value))}
+    />
+    <span class="w-10 text-right text-12-regular text-text-weak">{props.value}px</span>
+  </div>
+)
+
 export const SettingsInterface: Component = () => {
   const language = useLanguage()
 
@@ -152,10 +191,27 @@ export const SettingsInterface: Component = () => {
     rainbow: getRainbow(),
     composer: getComposerColor(),
     composerOutline: getComposerBorder(),
+    composerOutlineWidth: getComposerOutlineWidth(),
+    composerRadius: getComposerRadius(),
     composerOpacity: getComposerOpacity(),
     notice: getRecoveryColor(),
     noticeOpacity: getRecoveryOpacity(),
   })
+
+  const syncLook = () =>
+    setLook({
+      opacity: getDialogOpacity(),
+      text: getTextColor(),
+      accent: getAccentColor(),
+      rainbow: getRainbow(),
+      composer: getComposerColor(),
+      composerOutline: getComposerBorder(),
+      composerOutlineWidth: getComposerOutlineWidth(),
+      composerRadius: getComposerRadius(),
+      composerOpacity: getComposerOpacity(),
+      notice: getRecoveryColor(),
+      noticeOpacity: getRecoveryOpacity(),
+    })
 
   const [size, setSize] = createSignal(readSettingsSize())
   const [note, setNote] = createSignal<string>()
@@ -239,6 +295,28 @@ export const SettingsInterface: Component = () => {
             </SettingsRow>
           </SettingsList>
           <Show when={note()}>{(value) => <p class="text-12-regular text-text-weak">{value()}</p>}</Show>
+        </div>
+
+        <div class="settings-section">
+          <h3 class="settings-section-title">{language.t("settings.interface.presets.title")}</h3>
+          <p class="text-12-regular text-text-weak">{language.t("settings.interface.presets.description")}</p>
+          <div class="flex flex-wrap items-center gap-2">
+            <For each={LOOK_PRESETS}>
+              {(preset) => (
+                <Button
+                  appearance="outline"
+                  size="small"
+                  data-action={`settings-interface-preset-${preset}`}
+                  onClick={() => {
+                    applyLookPreset(preset)
+                    syncLook()
+                  }}
+                >
+                  {language.t(presetLabels[preset])}
+                </Button>
+              )}
+            </For>
+          </div>
         </div>
 
         <div class="settings-section">
@@ -426,6 +504,38 @@ export const SettingsInterface: Component = () => {
               </div>
             </SettingsRow>
             <SettingsRow
+              title={language.t("settings.interface.composer.outlineWidth.title")}
+              description={language.t("settings.interface.composer.outlineWidth.description")}
+            >
+              <Pixels
+                value={look.composerOutlineWidth}
+                min={1}
+                max={4}
+                action="settings-interface-composer-outline-width"
+                label={language.t("settings.interface.composer.outlineWidth.title")}
+                onInput={(value) => {
+                  setComposerOutlineWidth(value)
+                  setLook("composerOutlineWidth", getComposerOutlineWidth())
+                }}
+              />
+            </SettingsRow>
+            <SettingsRow
+              title={language.t("settings.interface.composer.radius.title")}
+              description={language.t("settings.interface.composer.radius.description")}
+            >
+              <Pixels
+                value={look.composerRadius}
+                min={0}
+                max={32}
+                action="settings-interface-composer-radius"
+                label={language.t("settings.interface.composer.radius.title")}
+                onInput={(value) => {
+                  setComposerRadius(value)
+                  setLook("composerRadius", getComposerRadius())
+                }}
+              />
+            </SettingsRow>
+            <SettingsRow
               title={language.t("settings.interface.composer.opacity.title")}
               description={language.t("settings.interface.composer.opacity.description")}
             >
@@ -509,17 +619,7 @@ export const SettingsInterface: Component = () => {
               size="small"
               onClick={() => {
                 resetLook()
-                setLook({
-                  opacity: getDialogOpacity(),
-                  text: getTextColor(),
-                  accent: getAccentColor(),
-                  rainbow: getRainbow(),
-                  composer: getComposerColor(),
-                  composerOutline: getComposerBorder(),
-                  composerOpacity: getComposerOpacity(),
-                  notice: getRecoveryColor(),
-                  noticeOpacity: getRecoveryOpacity(),
-                })
+                syncLook()
               }}
             >
               {language.t("settings.interface.look.reset")}
@@ -534,7 +634,11 @@ export const SettingsInterface: Component = () => {
               const picked = event.currentTarget.files?.[0]
               event.currentTarget.value = ""
               if (!picked) return
-              setNote(await importLook(picked))
+              const error = await importLook(picked)
+
+              setNote(error)
+
+              if (!error) syncLook()
             }}
           />
         </div>

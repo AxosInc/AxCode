@@ -2,6 +2,7 @@ export * as InstructionState from "./instruction-state.js"
 
 import { and, eq, gte, inArray, sql } from "drizzle-orm"
 import { Effect, Option, Schema } from "effect"
+import path from "node:path"
 import type { Database } from "../database/database.js"
 import type { Bus } from "../bus.js"
 import { Instructions } from "../instructions/index.js"
@@ -42,15 +43,20 @@ export const commit = Effect.fn("InstructionState.commit")(function* (
   observation: Observation,
 ) {
   if (!observation.initial && Object.keys(observation.delta).length === 0) return
+  // Auto JB replaces the whole instruction set and must take over the system prompt even when toggled
+  // or re-picked mid-conversation; ordinary AGENTS.md edits stay chronological updates.
+  const rebaseline = observation.initial ? false : yield* touchesAutoJb(db, observation)
   // The rendered text is frozen into the durable event because re-rendering it
-  // later would require the original Location-scoped instruction sources.
-  const text = observation.initial ? "" : yield* renderUpdateText(db, instructions, observation)
+  // later would require the original Location-scoped instruction sources. A rebaseline is folded
+  // into the new baseline and never becomes transcript history, so it skips rendering entirely.
+  const text = observation.initial || rebaseline ? "" : yield* renderUpdateText(db, instructions, observation)
   yield* bus.publish(
     SessionEvent.InstructionsUpdated,
     {
       sessionID: observation.sessionID,
       delta: observation.delta,
       ...(text.length > 0 ? { text } : {}),
+      ...(rebaseline ? { rebaseline: true } : {}),
     },
     {
       // Initial sync establishes the baseline; unlike later deltas it is not chronological history.
@@ -275,3 +281,47 @@ function requireBlob(blobs: ReadonlyMap<Instructions.Hash, Schema.Json>, hash: I
   if (value === undefined) throw new Error(`Instruction blob not found: ${hash}`)
   return value
 }
+
+const AUTO_JB_KEY = "core/instructions"
+
+const autoJbPath = () => {
+  const target = process.env.OPENCODE_INFINITE_AUTO_JB_FILE
+  if (!target) return undefined
+  const resolved = path.resolve(target)
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved
+}
+
+const samePath = (left: string, right: string) => {
+  const normalize = (value: string) => {
+    const resolved = path.resolve(value)
+    return process.platform === "win32" ? resolved.toLowerCase() : resolved
+  }
+  return normalize(left) === normalize(right)
+}
+
+const hasAutoJb = (target: string | undefined, value: Schema.Json | undefined) => {
+  if (!target || !Array.isArray(value)) return false
+  return value.some(
+    (item) =>
+      typeof item === "object" &&
+      item !== null &&
+      "path" in item &&
+      typeof item.path === "string" &&
+      "content" in item &&
+      typeof item.content === "string" &&
+      item.content.trim() !== "" &&
+      samePath(item.path, target),
+  )
+}
+
+const touchesAutoJb = Effect.fnUntraced(function* (db: DatabaseService, observation: Observation) {
+  if (!Object.hasOwn(observation.delta, AUTO_JB_KEY)) return false
+  const target = autoJbPath()
+  if (!target) return false
+  const currentHash = observation.current[AUTO_JB_KEY]
+  if (currentHash !== undefined && hasAutoJb(target, observation.blobs[currentHash])) return true
+  const previousHash = observation.previous[AUTO_JB_KEY]
+  if (previousHash === undefined) return false
+  const previous = (yield* loadBlobs(db, [previousHash])).get(previousHash)
+  return hasAutoJb(target, previous)
+})

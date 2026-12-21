@@ -5,7 +5,6 @@ import { ephemeral, inventory } from "./event.js"
 import { Permission } from "./permission.js"
 import { AbsolutePath, NonNegativeInt, optional } from "./schema.js"
 import { ConfigAgent } from "./config/agent.js"
-import { ConfigAutoJb } from "./config/auto-jb.js"
 import { ConfigBudget } from "./config/budget.js"
 import { ConfigMedia } from "./config/media.js"
 import { ConfigCompaction } from "./config/compaction.js"
@@ -153,10 +152,6 @@ export class Info extends Schema.Class<Info>("Config.Info")({
     description:
       "Telegram and Discord bots that answer a closed set of commands from an allow list of chats or channels.",
   }),
-  auto_jb: ConfigAutoJb.Info.pipe(optional).annotate({
-    description:
-      "A Markdown file per model, attached to that model's requests as extra instructions while the switch is on.",
-  }),
   providers: Schema.Record(Schema.String, ConfigProvider.Info).pipe(optional),
   experimental: ConfigExperimental.Info.pipe(optional),
 }) {}
@@ -195,14 +190,6 @@ export const Patch = Schema.Struct({
   })
     .pipe(optional)
     .annotate({ description: "Heartbeat switch, written under heartbeat.<key> in the highest-priority config file" }),
-  auto_jb: Schema.Struct({
-    enabled: Schema.Boolean.pipe(optional),
-    entries: ConfigAutoJb.Entry.pipe(Schema.Array, optional),
-  })
-    .pipe(optional)
-    .annotate({
-      description: "Per-model instruction files, written under auto_jb.<key> in the highest-priority config file",
-    }),
 }).annotate({ identifier: "Config.Patch" })
 export interface Patch extends Schema.Schema.Type<typeof Patch> {}
 

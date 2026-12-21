@@ -40,8 +40,11 @@ function fail(message: string) {
  * specification and `roots()` in `packages/util/src/global-roots.ts`, so the client and server
  * always resolve the same registration path.
  */
+// Must match the product directory used by `Global` (packages/util/src/global.ts). A mismatch
+// makes a dev build watch one state file while its CLI registers another, and the app waits on the
+// loading screen until ensure() times out.
 export function fallback() {
-  return join(process.env["XDG_STATE_HOME"] || join(homedir(), ".local", "state"), "opencode", "service.json")
+  return join(process.env["XDG_STATE_HOME"] || join(homedir(), ".local", "state"), "axcode", "service.json")
 }
 
 /** Whether two registrations describe the same service instance. */

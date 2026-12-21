@@ -7,7 +7,7 @@
  * separate is what lets one drawing serve every state — the same snowman blinks, sweats and celebrates.
  */
 
-import type { PetID, PetState } from "../contract"
+import type { PetColors, PetID, PetState } from "../contract"
 
 export interface PetSkin {
   /** Stable id the settings store persists. */
@@ -55,6 +55,21 @@ const SPOOKY: PetSkin[] = [
   { id: "dusk", name: "Dusk", body: "#8b93b8", belly: "#6f7899", accent: "#b6a0d8", eye: "#f2f4ff" },
 ]
 
+const SUMMER: PetSkin[] = [
+  { id: "classic", name: "Classic", body: "#f6e7c1", belly: "#e3cfa0", accent: "#e88f5a", eye: "#2b1c12" },
+  { id: "meadow", name: "Meadow", body: "#c9e4a8", belly: "#a9cb88", accent: "#6aa84f", eye: "#1b2a14" },
+  { id: "berry", name: "Berry", body: "#f2c6d8", belly: "#d9a3bd", accent: "#b44f7e", eye: "#2a1220" },
+]
+
+/** Every colourway family the roster draws from, so a test can prove each pet's skins exist in it. */
+export const PALETTES: Readonly<Record<string, readonly PetSkin[]>> = {
+  winter: WINTER,
+  nature: NATURE,
+  neon: NEON,
+  spooky: SPOOKY,
+  summer: SUMMER,
+}
+
 /**
  * The roster. Every grid is a real drawing, not a placeholder: the silhouette is what makes the pet readable at
  * 24 CSS pixels, which is the size it renders at along the composer rim.
@@ -71,9 +86,9 @@ export const PETS: readonly Pet[] = [
       "##o###o##",
       "#########",
       ".#..#..#.",
-      "##########",
-      ".########.",
-      ".--------.",
+      "#########",
+      ".#######.",
+      ".-------.",
     ],
   },
   {
@@ -220,6 +235,102 @@ export const PETS: readonly Pet[] = [
       "..#####..",
     ],
   },
+  {
+    id: "pocket-drone",
+    name: "Pocket drone",
+    width: 28,
+    skins: NEON,
+    grid: [
+      "..o...o..",
+      "...###...",
+      "..#####..",
+      ".#o###o#.",
+      ".#######.",
+      "..#...#..",
+      ".o.....o.",
+      ".........",
+    ],
+  },
+  {
+    id: "frog",
+    name: "Frog",
+    width: 28,
+    skins: NATURE,
+    grid: [
+      ".o.....o.",
+      "oo.....oo",
+      ".#######.",
+      "#o#####o#",
+      "#########",
+      "##-----##",
+      ".#.#.#.#.",
+      "..#####..",
+    ],
+  },
+  {
+    id: "mushroom",
+    name: "Mushroom",
+    width: 26,
+    skins: SUMMER,
+    grid: [
+      "..#####..",
+      ".#o###o#.",
+      "#########",
+      ".#######.",
+      "..-----..",
+      "...###...",
+      "...###...",
+      "..#####..",
+    ],
+  },
+  {
+    id: "ghost-bat",
+    name: "Ghost bat",
+    width: 28,
+    skins: SPOOKY,
+    grid: [
+      "o.......o",
+      "oo.....oo",
+      "o#o###o#o",
+      ".#o###o#.",
+      ".#######.",
+      "..#####..",
+      ".o.#.#.o.",
+      ".........",
+    ],
+  },
+  {
+    id: "turtle",
+    name: "Turtle",
+    width: 30,
+    skins: NATURE,
+    grid: [
+      "..#####..",
+      ".o#####o.",
+      "#########",
+      "#o#####o#",
+      "#########",
+      "##-----##",
+      ".o.###.o.",
+      "..#...#..",
+    ],
+  },
+  {
+    id: "star",
+    name: "Star",
+    width: 28,
+    skins: SUMMER,
+    grid: [
+      "....o....",
+      "...###...",
+      "..#####..",
+      "#########",
+      ".#######.",
+      "..##-##..",
+      ".o.#.#.o.",
+      ".........",
+    ],
+  },
 ]
 
 const BY_ID = new Map(PETS.map((pet) => [pet.id, pet]))
@@ -239,6 +350,21 @@ export function skin(id: PetID, skinID: string | undefined) {
   if (!pet) return WINTER[0]
 
   return pet.skins.find((candidate) => candidate.id === skinID) ?? pet.skins[0]
+}
+
+/** The chosen skin with any custom colourway layered over it; a slot with no override keeps the skin's colour. */
+export function resolveSkin(id: PetID, skinID: string | undefined, colors?: PetColors): PetSkin {
+  const base = skin(id, skinID)
+
+  if (!colors) return base
+
+  return {
+    ...base,
+    body: colors.body ?? base.body,
+    belly: colors.belly ?? base.belly,
+    accent: colors.accent ?? base.accent,
+    eye: colors.eye ?? base.eye,
+  }
 }
 
 /** The colour one grid cell paints, so the overlay and the settings page cannot disagree about it. */

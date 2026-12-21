@@ -2370,7 +2370,6 @@ const EndpointExperimentalConfigUpdate = (raw: RawClient["server.config"]) => (i
         panel: input?.["panel"],
         remote: input?.["remote"],
         heartbeat: input?.["heartbeat"],
-        auto_jb: input?.["auto_jb"],
       },
     }).pipe(Effect.mapError(mapClientError)),
   )

@@ -24,6 +24,52 @@
   border-color: var(--v2-border-border-muted);
 }
 
+/* Custom colourway controls sit under the skin swatches: four hex pickers and a per-pet reset. */
+.pets-colors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.pets-color {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--v2-border-border-muted);
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
+  appearance: none;
+}
+
+.pets-color::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.pets-color::-webkit-color-swatch {
+  border: none;
+  border-radius: 3px;
+}
+
+.pets-color-reset {
+  padding: 1px 6px;
+  border: 1px solid var(--v2-border-border-muted);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--v2-text-text-muted);
+  font-family: var(--font-family-sans);
+  font-size: 10px;
+  line-height: var(--line-height-compact, 16px);
+  cursor: pointer;
+}
+
+.pets-color-reset:hover {
+  color: var(--v2-text-text-base);
+  border-color: var(--v2-border-border-focus);
+}
+
 /* The "six is the limit" note sits above the roster, where the reason a card is dimmed is next to the cards. */
 .pets-limit {
   margin: 0 0 8px;

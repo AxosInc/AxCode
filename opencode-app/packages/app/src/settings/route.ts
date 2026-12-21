@@ -13,6 +13,7 @@ export type SettingsRootTab =
   | "workspaces"
   | "providers"
   | "models"
+  | "local"
   | "extensions"
   | "automation"
   | "auto-jb"
@@ -32,6 +33,7 @@ export type SettingsServerTab =
   | "workspaces"
   | "providers"
   | "models"
+  | "local"
   | "extensions"
   | "automation"
   | "auto-jb"
@@ -72,6 +74,7 @@ const rootTabs: Record<SettingsRootTab, true> = {
   workspaces: true,
   providers: true,
   models: true,
+  local: true,
   extensions: true,
   automation: true,
   "auto-jb": true,

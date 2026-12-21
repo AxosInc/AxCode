@@ -4,12 +4,32 @@ import { useLanguage } from "@/runtime/i18n/language"
 import { useSettings } from "@/settings/model"
 import { SettingsList } from "@/settings/list"
 import { SettingsRow } from "@/settings/row"
-import { DEFAULT_PETS, PET_LIMIT, PET_SPEED_LIMIT, toggleChosen } from "@/ambience/contract"
-import { cellColor, PETS, pet, skin } from "@/ambience/pets/roster"
+import {
+  DEFAULT_PETS,
+  PET_COLOR_KEYS,
+  PET_LIMIT,
+  PET_SPEED_LIMIT,
+  isHexColor,
+  toggleChosen,
+  type PetColorKey,
+} from "@/ambience/contract"
+import { cellColor, PETS, pet, resolveSkin } from "@/ambience/pets/roster"
 import { previewing, STILL, transition } from "./machine"
 import "@/settings/settings.css"
 import "@/settings/ambience/ambience.css"
 import "./pets.css"
+
+const COLOR_LABEL: Readonly<
+  Record<
+    PetColorKey,
+    "settings.pets.colors.body" | "settings.pets.colors.belly" | "settings.pets.colors.accent" | "settings.pets.colors.eye"
+  >
+> = {
+  body: "settings.pets.colors.body",
+  belly: "settings.pets.colors.belly",
+  accent: "settings.pets.colors.accent",
+  eye: "settings.pets.colors.eye",
+}
 
 export const SettingsPets: Component = () => {
   const language = useLanguage()
@@ -18,8 +38,21 @@ export const SettingsPets: Component = () => {
 
   const tuning = createMemo(() => settings.pets.tuning())
   const skins = createMemo(() => settings.pets.skins())
+  const colors = createMemo(() => tuning().colors)
   const active = createMemo(() => new Set<string>(tuning().chosen))
   const full = createMemo(() => tuning().chosen.length >= PET_LIMIT.max)
+
+  const setColor = (id: string, key: PetColorKey, value: string) => {
+    if (!isHexColor(value)) return
+    const current = colors()
+    settings.pets.set({ colors: { ...current, [id]: { ...current[id], [key]: value.toLowerCase() } } })
+  }
+
+  const resetColors = (id: string) => {
+    const next = { ...colors() }
+    delete next[id]
+    settings.pets.set({ colors: next })
+  }
 
   onMount(() => {
     const timer = setInterval(() => setPreview((current) => transition(current, { type: "tick", dt: 0.1 })), 100)
@@ -123,15 +156,16 @@ export const SettingsPets: Component = () => {
           <div class="pets-roster">
             <For each={PETS}>
               {(entry) => {
-                const choice = () => skin(entry.id, skins()[entry.id])
+                const choice = () => resolveSkin(entry.id, skins()[entry.id], colors()[entry.id])
                 const playing = () => previewing(preview()) === entry.id
                 const on = () => active().has(entry.id)
                 const locked = () => full() && !on()
                 const toggle = () => settings.pets.set({ chosen: [...toggleChosen(tuning(), entry.id)] })
 
                 return (
-                  <button
-                    type="button"
+                  <div
+                    role="button"
+                    tabindex="0"
                     class="pets-card"
                     data-active={on() ? "true" : undefined}
                     data-preview={playing() ? "true" : undefined}
@@ -141,6 +175,13 @@ export const SettingsPets: Component = () => {
                     onPointerEnter={() => setPreview((current) => transition(current, { type: "preview", id: entry.id }))}
                     onFocus={() => setPreview((current) => transition(current, { type: "preview", id: entry.id }))}
                     onClick={() => {
+                      if (locked()) return
+                      toggle()
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.target !== event.currentTarget) return
+                      if (event.key !== "Enter" && event.key !== " ") return
+                      event.preventDefault()
                       if (locked()) return
                       toggle()
                     }}
@@ -171,7 +212,42 @@ export const SettingsPets: Component = () => {
                         )}
                       </For>
                     </span>
-                  </button>
+                    <span class="pets-colors">
+                      <For each={PET_COLOR_KEYS}>
+                        {(key) => {
+                          const label = () => language.t(COLOR_LABEL[key])
+
+                          return (
+                            <input
+                              type="color"
+                              class="pets-color"
+                              data-color={key}
+                              value={choice()[key]}
+                              aria-label={language.t("settings.pets.colors.pick", { name: entry.name, colour: label() })}
+                              title={label()}
+                              onClick={(event) => event.stopPropagation()}
+                              onKeyDown={(event) => event.stopPropagation()}
+                              onInput={(event) => setColor(entry.id, key, event.currentTarget.value)}
+                            />
+                          )
+                        }}
+                      </For>
+                      <button
+                        type="button"
+                        class="pets-color-reset"
+                        data-action="settings-pets-colours-reset"
+                        aria-label={language.t("settings.pets.colors.reset.pet", { name: entry.name })}
+                        title={language.t("settings.pets.colors.reset")}
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          resetColors(entry.id)
+                        }}
+                        onKeyDown={(event) => event.stopPropagation()}
+                      >
+                        {language.t("settings.pets.colors.reset.action")}
+                      </button>
+                    </span>
+                  </div>
                 )
               }}
             </For>
@@ -186,7 +262,8 @@ export const SettingsPets: Component = () => {
 function PetGlyph(props: { id: (typeof PETS)[number]["id"] }) {
   const settings = useSettings()
   const sprite = pet(props.id)
-  const colors = () => skin(props.id, settings.pets.skins()[props.id])
+  const colors = () =>
+    resolveSkin(props.id, settings.pets.skins()[props.id], settings.pets.tuning().colors[props.id])
   const columns = sprite.grid[0]?.length ?? 1
 
   return (

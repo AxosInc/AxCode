@@ -238,7 +238,6 @@ describe("ConfigInstructionPlugin.Plugin", () => {
           const watcher = yield* Watcher.Test
           expect(yield* watcher.subscriptions()).toEqual([
             { path: globalFile, type: "file" },
-            { path: path.join(home, ".claude", "CLAUDE.md"), type: "file" },
             { path: packageFile, type: "file" },
             { path: path.join(directory, "CLAUDE.md"), type: "file" },
             { path: path.join(project, "packages", "AGENTS.md"), type: "file" },
@@ -473,9 +472,9 @@ describe("ConfigInstructionPlugin.Plugin", () => {
             await fs.writeFile(packageClaude, "package claude")
           })
 
+          // A global ~/.claude/CLAUDE.md belongs to another tool and never leaks into a project.
           expect(yield* load()).toBe(
             [
-              `Instructions from: ${claudeGlobal}\nclaude global`,
               `Instructions from: ${packageClaude}\npackage claude`,
               `Instructions from: ${projectAgents}\nproject agents`,
             ].join("\n\n"),
@@ -577,7 +576,6 @@ describe("ConfigInstructionPlugin.Plugin", () => {
           const watcher = yield* Watcher.Test
           expect(yield* watcher.subscriptions()).toEqual([
             { path: path.join(global, "AGENTS.md"), type: "file" },
-            { path: path.join(home, ".claude", "CLAUDE.md"), type: "file" },
             { path: path.join(directory, "AGENTS.md"), type: "file" },
             { path: path.join(directory, "CLAUDE.md"), type: "file" },
             { path: path.join(project, "packages", "AGENTS.md"), type: "file" },
@@ -624,7 +622,6 @@ describe("ConfigInstructionPlugin.Plugin", () => {
             const watcher = yield* Watcher.Test
             expect(yield* watcher.subscriptions()).toEqual([
               { path: path.join(global, "AGENTS.md"), type: "file" },
-              { path: path.join(home, ".claude", "CLAUDE.md"), type: "file" },
               { path: path.join(directory, "AGENTS.md"), type: "file" },
               { path: path.join(directory, "CLAUDE.md"), type: "file" },
             ])

@@ -277,6 +277,11 @@ export const InstructionsUpdated = Event.durable({
      * Absent for the initial baseline observation and for deltas that render empty.
      */
     text: Schema.String.pipe(optional),
+    /**
+     * Auto JB replaced the whole instruction set: this delta becomes the new system-prompt baseline
+     * (advancing the instruction epoch) instead of a chronological update in the transcript.
+     */
+    rebaseline: Schema.Boolean.pipe(optional),
   },
 })
 export type InstructionsUpdated = typeof InstructionsUpdated.Type

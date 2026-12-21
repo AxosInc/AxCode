@@ -2888,7 +2888,14 @@ export type ConfigEntry =
       info: {
         $schema?: string
         shell?: string
-        model?: ConfigModelShort | { providerID: string; model: string; variant?: string }
+        model?:
+          | ConfigModelShort
+          | {
+              providerID: string
+              model: string
+              variant?: string
+              fallback?: Array<ConfigModelShort | { providerID: string; model: string; variant?: string }>
+            }
         default_agent?: string
         update?: "disable" | "notify" | "auto"
         share?: "manual" | "auto" | "disabled"
@@ -2914,7 +2921,14 @@ export type ConfigEntry =
         }>
         agents?: {
           [x: string]: {
-            model?: ConfigModelShort | { providerID: string; model: string; variant?: string }
+            model?:
+              | ConfigModelShort
+              | {
+                  providerID: string
+                  model: string
+                  variant?: string
+                  fallback?: Array<ConfigModelShort | { providerID: string; model: string; variant?: string }>
+                }
             request?: { headers?: { [x: string]: string }; body?: { [x: string]: JsonValue } }
             system?: string
             description?: string
@@ -3004,7 +3018,14 @@ export type ConfigEntry =
             template: string
             description?: string
             agent?: string
-            model?: ConfigModelShort | { providerID: string; model: string; variant?: string }
+            model?:
+              | ConfigModelShort
+              | {
+                  providerID: string
+                  model: string
+                  variant?: string
+                  fallback?: Array<ConfigModelShort | { providerID: string; model: string; variant?: string }>
+                }
             subagent?: boolean
             subtask?: boolean
             "argument-hint"?: string
@@ -3034,6 +3055,10 @@ export type ConfigEntry =
           destructive?: { mode?: ConfigGuardrailMode; extra?: Array<string>; allow?: Array<string> }
         }
         goal?: { verify?: Array<string>; verifyRounds?: number }
+        budget?: {
+          session?: { cost?: MoneyUSD; tokens?: number }
+          agents?: { [x: string]: { cost?: MoneyUSD; tokens?: number } }
+        }
         marketplace?: {
           enabled?: boolean
           sources?: Array<string>
@@ -3052,12 +3077,6 @@ export type ConfigEntry =
           directory?: string
         }
         remote?: { enabled?: boolean; prefix?: string; poll?: string; bots?: Array<ConfigRemoteBot> }
-        auto_jb?: {
-          enabled?: boolean
-          scope?: "request" | "session"
-          extensions?: Array<string>
-          entries?: Array<{ model: string; file: string; directory?: string; scope?: "request" | "session" }>
-        }
         providers?: {
           [x: string]: {
             canonical?: ProviderID
@@ -3134,11 +3153,29 @@ export type ConfigEntry =
           remote?: boolean
           video_generate?:
             | boolean
-            | { model?: ConfigModelShort | { providerID: string; model: string; variant?: string } }
+            | {
+                model?:
+                  | ConfigModelShort
+                  | {
+                      providerID: string
+                      model: string
+                      variant?: string
+                      fallback?: Array<ConfigModelShort | { providerID: string; model: string; variant?: string }>
+                    }
+              }
           part_rows?: boolean
           image_generate?:
             | boolean
-            | { model?: ConfigModelShort | { providerID: string; model: string; variant?: string } }
+            | {
+                model?:
+                  | ConfigModelShort
+                  | {
+                      providerID: string
+                      model: string
+                      variant?: string
+                      fallback?: Array<ConfigModelShort | { providerID: string; model: string; variant?: string }>
+                    }
+              }
           subagent_depth?: number
           location_idle_timeout?: string | false
           policies?: Array<{
@@ -5738,17 +5775,6 @@ export type ExperimentalConfigUpdateInput = {
       }
     | undefined
   readonly heartbeat?: { readonly enabled?: boolean } | undefined
-  readonly auto_jb?:
-    | {
-        readonly enabled?: boolean
-        readonly entries?: ReadonlyArray<{
-          readonly model: string
-          readonly file: string
-          readonly directory?: string
-          readonly scope?: "request" | "session"
-        }>
-      }
-    | undefined
 }
 
 export type ExperimentalConfigUpdateOutput = void

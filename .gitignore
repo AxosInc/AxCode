@@ -26,3 +26,7 @@ PLAN.md
 PROGRESS.md
 # Build output
 /dist/
+
+# Discord bot - local only, never tracked or pushed.
+discord-bot/
+DC-PLAN.md

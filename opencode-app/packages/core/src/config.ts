@@ -644,12 +644,8 @@ function applyPatch(text: string, patch: Patch) {
     (current, [key, value]) => editConfigJson(current, ["heartbeat", key], value ?? undefined),
     withRemote,
   )
-  const withAutoJb = Object.entries(patch.auto_jb ?? {}).reduce(
-    (current, [key, value]) => editConfigJson(current, ["auto_jb", key], value ?? undefined),
-    withHeartbeat,
-  )
-  if (patch.agents?.title?.model === undefined) return withAutoJb
-  return applyTitleModelPatch(withAutoJb, patch.agents.title.model)
+  if (patch.agents?.title?.model === undefined) return withHeartbeat
+  return applyTitleModelPatch(withHeartbeat, patch.agents.title.model)
 }
 
 function applyTitleModelPatch(text: string, model: string | null) {

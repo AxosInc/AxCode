@@ -163,7 +163,7 @@ export type PresetID = keyof typeof PRESETS
 // SAFETY: `PRESETS` is a plain object literal whose keys are the preset ids, so its own keys are exactly `PresetID`.
 export const PRESET_IDS = Object.keys(PRESETS) as PresetID[]
 
-/** The ten companions, in the order the settings page lists them. */
+/** The companions, in the order the settings page lists them. */
 export const PET_IDS = [
   "snowman",
   "block-bot",
@@ -175,6 +175,12 @@ export const PET_IDS = [
   "night-owl",
   "mini-dragon",
   "slime",
+  "pocket-drone",
+  "frog",
+  "mushroom",
+  "ghost-bat",
+  "turtle",
+  "star",
 ] as const
 
 export type PetID = (typeof PET_IDS)[number]
@@ -202,6 +208,46 @@ export const PET_LIMIT = { min: 0, max: 6 } as const
 /** Animation speed multiplier for pet movement. */
 export const PET_SPEED_LIMIT = [0.25, 3] as const
 
+/** The colour slots a skin paints and a custom colourway may override. */
+export const PET_COLOR_KEYS = ["body", "belly", "accent", "eye"] as const
+
+export type PetColorKey = (typeof PET_COLOR_KEYS)[number]
+
+/** Per-pet colour overrides. A missing slot keeps the chosen skin's colour. */
+export type PetColors = Readonly<Partial<Record<PetColorKey, string>>>
+
+/** Custom colourways keyed by pet id. Pets with no entry use their chosen skin. */
+export type PetColorOverrides = Readonly<Record<string, PetColors>>
+
+const HEX_COLOR = /^#[0-9a-f]{6}$/i
+
+/** True for a six-digit hex colour, the only form a colour input and the renderer agree on. */
+export function isHexColor(value: string) {
+  return HEX_COLOR.test(value)
+}
+
+/** Drops unknown pets, malformed slots and non-hex colours so a hand-edited config falls back to the skin. */
+export function clampPetColors(colors: PetColorOverrides | undefined): PetColorOverrides {
+  if (!colors || typeof colors !== "object") return {}
+
+  const next: Record<string, PetColors> = {}
+
+  for (const [id, value] of Object.entries(colors)) {
+    if (!PET_IDS.some((candidate) => candidate === id) || !value || typeof value !== "object") continue
+    const entry: Partial<Record<PetColorKey, string>> = {}
+
+    for (const key of PET_COLOR_KEYS) {
+      const color = (value as Record<string, unknown>)[key]
+
+      if (typeof color === "string" && isHexColor(color)) entry[key] = color.toLowerCase()
+    }
+
+    if (Object.keys(entry).length > 0) next[id] = entry
+  }
+
+  return next
+}
+
 /** The tunables the Pets settings page writes. */
 export interface PetsTuning {
   readonly enabled: boolean
@@ -217,6 +263,8 @@ export interface PetsTuning {
   readonly muted: boolean
   /** Chosen colourway per pet id. A pet with no entry uses its first skin. */
   readonly skins: Readonly<Record<string, string>>
+  /** Custom colourway per pet id, layered over the chosen skin. */
+  readonly colors: PetColorOverrides
 }
 
 export const DEFAULT_PETS: PetsTuning = {
@@ -227,6 +275,7 @@ export const DEFAULT_PETS: PetsTuning = {
   reactions: true,
   muted: false,
   skins: {},
+  colors: {},
 }
 
 /** The tactile layer: keystroke ripples, generation glow, completion bursts, and the glass/blur/accent dials. */
@@ -283,6 +332,7 @@ export function clampPets(pets: PetsTuning): PetsTuning {
     ...pets,
     chosen,
     speed: Number.isFinite(pets.speed) ? Math.min(PET_SPEED_LIMIT[1], Math.max(PET_SPEED_LIMIT[0], pets.speed)) : 1,
+    colors: clampPetColors(pets.colors),
   }
 }
 

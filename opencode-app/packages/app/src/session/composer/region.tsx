@@ -755,6 +755,8 @@ export function ActiveSessionComposerRegion(props: {
                 fallback={
                   <SessionFreeLimitPanel
                     resetAt={freeLimit.resetAt()}
+                    known={freeLimit.known()}
+                    onClear={freeLimit.clear}
                     selection={() => props.model.composer.model.selection}
                   />
                 }

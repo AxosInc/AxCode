@@ -20,6 +20,7 @@ import { SettingsKeybinds } from "./keybinds/keybinds"
 import { SettingsNotifications } from "./notifications/notifications"
 import { SettingsProviders } from "./providers/providers"
 import { SettingsModels } from "./models/models"
+import { SettingsLocal } from "./local/local"
 import { SettingsServerGeneral, SettingsServerList } from "./servers/servers"
 import { SettingsServerSwitcher } from "./servers/switcher"
 import { SettingsServerUnavailable } from "./servers/unavailable"
@@ -57,6 +58,7 @@ const rootClientTabs = [
 const serverTabs = [
   { value: "providers", icon: pageIcons.providers, label: "settings.providers.title" },
   { value: "models", icon: pageIcons.models, label: "settings.models.title" },
+  { value: "local", icon: pageIcons.local, label: "settings.tab.local" },
   { value: "extensions", icon: pageIcons.extensions, label: "settings.tab.extensions" },
   { value: "automation", icon: pageIcons.automation, label: "settings.tab.automation" },
   { value: "auto-jb", icon: pageIcons["auto-jb"], label: "settings.autoJb.title" },
@@ -69,6 +71,7 @@ const serverTabs = [
 const serverPages = {
   providers: { title: "settings.providers.title", description: "settings.providers.description" },
   models: { title: "settings.models.title", description: "settings.models.description" },
+  local: { title: "settings.local.title", description: "settings.local.description" },
   extensions: { title: "settings.tab.extensions", description: "settings.extensions.description" },
   automation: { title: "settings.tab.automation", description: "settings.automation.description" },
   "auto-jb": { title: "settings.autoJb.title", description: "settings.autoJb.tabDescription" },
@@ -346,6 +349,9 @@ function RootSettings() {
                 headerAction={<SettingsServerSwitcher />}
                 onConsumeTarget={() => setState("modelProvider", undefined)}
               />
+            </SettingsPanel>
+            <SettingsPanel value="local">
+              <SettingsLocal headerAction={<SettingsServerSwitcher />} />
             </SettingsPanel>
             <SettingsPanel value="extensions">
               <SettingsExtensions

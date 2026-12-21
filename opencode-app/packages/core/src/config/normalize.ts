@@ -244,7 +244,6 @@ export function normalize(input: unknown): Result {
     marketplace: Info.fields.marketplace,
     panel: Info.fields.panel,
     remote: Info.fields.remote,
-    auto_jb: Info.fields.auto_jb,
   }
   Object.entries(nativeAtomic).forEach(([key, schema]) => {
     if (!own(input, key)) return

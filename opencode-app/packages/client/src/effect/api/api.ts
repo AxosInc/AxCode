@@ -3310,19 +3310,6 @@ export type ExperimentalConfigUpdateInput = {
       }
     | undefined
   readonly heartbeat?: { readonly enabled?: boolean | undefined } | undefined
-  readonly auto_jb?:
-    | {
-        readonly enabled?: boolean | undefined
-        readonly entries?:
-          | ReadonlyArray<{
-              readonly model: string
-              readonly file: string
-              readonly directory?: string | undefined
-              readonly scope?: "request" | "session" | undefined
-            }>
-          | undefined
-      }
-    | undefined
 }
 export type ExperimentalConfigUpdateOutput = void
 export type ExperimentalConfigUpdateOperation<E = never> = (

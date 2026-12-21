@@ -82,7 +82,7 @@ export function createDesktopPlatform(api: ElectronAPI, windowState: DesktopWind
       agentsMdReset: () => api.infiniteAgentsMdReset(),
       agentsMdSavePreset: (name: string, content: string) => api.infiniteAgentsMdSavePreset({ name, content }),
       agentsMdDeletePreset: (id: string) => api.infiniteAgentsMdDeletePreset(id),
-      agentsMdSelectPreset: (id: string) => api.infiniteAgentsMdSelectPreset(id),
+      agentsMdPresetContent: (id: string) => api.infiniteAgentsMdPresetContent(id),
       dictate: () => api.infiniteDictate(),
       clearBurned: () => api.infiniteClearBurned(),
       toolPlan: (tool) => api.infiniteToolPlan(tool),

@@ -1,9 +1,6 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
+import { createSignal, For, onCleanup, onMount, Show } from "solid-js"
 import { useDialog } from "@axcode/ui/context/dialog"
 import { usePlatform } from "@/runtime/platform/platform"
-import { ServerConnection } from "@/runtime/server/registry"
-import { useGlobal } from "@/runtime/server/runtime"
-import { globalConfigDocuments } from "@/settings/general/controllers"
 import { autoRotate as auto, setAutoRotate as setAuto, verboseStatus, anyRecovering, advancedMode, setAdvancedMode } from "@/shell/infinite-state"
 import { initLook } from "@/shell/infinite-look"
 import { useSettingsDialog } from "@/settings/command"
@@ -76,7 +73,6 @@ export function InfiniteBar() {
   const dialog = useDialog()
   // The bar's Settings button opens the app's one Settings screen; the old dialog is gone from here.
   const openSettings = useSettingsDialog()
-  const global = useGlobal()
   const infinite = platform.infinite
   const [mode, setMode] = createSignal<Mode>("NONE")
   const [selected, setSelected] = createSignal<Choice>("NONE")
@@ -88,63 +84,34 @@ export function InfiniteBar() {
   const allModes = advancedMode
   const toggleAll = () => setAdvancedMode(!allModes())
 
-  // Auto JB is a config switch: the server reads `auto_jb` when it builds a model's instructions, so the bar only writes
-  // the flag and follows `config.updated`. The files themselves are chosen in Settings › Auto JB.
-  // The bar sits at the shell root, outside the per-server provider a session renders in, so it reads the live
-  // controller from the global registry. The desktop's own server comes first: a listed remote or plugin server would
-  // answer for itself and the switch would edit that machine's config instead of this one's.
-  const sdk = createMemo(() => {
-    const conns = global.servers.list()
-    const conn = conns.find((item) => ServerConnection.builtin(item)) ?? conns[0]
-
-    return conn ? global.serverCtx(ServerConnection.key(conn))?.sdk : undefined
-  })
-
+  // Auto JB is the desktop engine's own switch: `agents_md` in `<data>/agents-md.json` writes the file the
+  // sidecar carries on every request. The bar reads and flips that state, so the dot and the file are the same truth.
+  // Presets and the editor live in Settings › Auto JB.
   const [autoJb, setAutoJb] = createSignal(false)
-  // Kept after the controller comes and goes: a recycled controller would otherwise leave the switch dead but green.
-  const [bound, setBound] = createSignal<ReturnType<typeof sdk>>()
+  const [autoJbBusy, setAutoJbBusy] = createSignal(false)
 
-  createEffect(() => {
-    const current = sdk()
-
-    if (current) setBound(current)
-  })
-
-  createEffect(() => {
-    const serverSdk = sdk()
-
-    if (!serverSdk) return
-    const load = () => {
-      void serverSdk.api.config
-        .get()
-        .then((entries) => {
-          const saved = globalConfigDocuments(entries)
-            .flatMap((entry) => (entry.type === "document" && entry.info.auto_jb ? [entry.info.auto_jb] : []))
-            .at(-1)
-
-          setAutoJb(saved?.enabled ?? false)
-        })
-        .catch(() => setAutoJb(false))
-    }
-
-    load()
-    onCleanup(serverSdk.event.on("config.updated", load))
-  })
+  const loadAutoJb = () => {
+    if (!infinite) return
+    void infinite
+      .agentsMdState()
+      .then((state) => setAutoJb(state.enabled))
+      .catch(() => setAutoJb(false))
+  }
 
   const toggleAutoJb = () => {
-    const serverSdk = sdk() ?? bound()
-
-    if (!serverSdk) return
+    if (!infinite || autoJbBusy()) return
     const next = !autoJb()
-
     setAutoJb(next)
-    void serverSdk.api.experimental.config
-      .update({ auto_jb: { enabled: next } })
+    setAutoJbBusy(true)
+    void infinite
+      .agentsMdSetEnabled(next)
+      .then((state) => setAutoJb(state.enabled))
       .catch((cause: unknown) => {
         // A rejected write puts the switch back where it was; the console keeps the reason the dot did not move.
         console.warn("auto jb switch", cause)
         setAutoJb(!next)
       })
+      .finally(() => setAutoJbBusy(false))
   }
 
   // The window can load before the main-process handlers finish wiring on a first launch. A first call that fails for
@@ -174,8 +141,10 @@ export function InfiniteBar() {
       void initial(() => infinite.checkIp()).then((checked) => checked && setResult(checked))
     }
     refresh()
+    loadAutoJb()
     void initial(() => infinite.getOptions()).then((options) => options && setAuto(options.auto))
     window.addEventListener("infinite-connection", refresh)
+    window.addEventListener("infinite-auto-jb", loadAutoJb)
     // First run: set the connection up on its own and show what was found. Never again after that.
     if (readFlag(SETUP_KEY) !== "1") {
       writeFlag(SETUP_KEY, "1")
@@ -204,6 +173,7 @@ export function InfiniteBar() {
     onCleanup(() => {
       clearInterval(timer)
       window.removeEventListener("infinite-connection", refresh)
+      window.removeEventListener("infinite-auto-jb", loadAutoJb)
     })
   })
 
@@ -245,6 +215,8 @@ export function InfiniteBar() {
       if (at !== cuts) return applied
       if (applied.ok) {
         setMode(next)
+        // A different route means a different exit IP; the free-limit panel clears its wait on this.
+        window.dispatchEvent(new Event("infinite-connection"))
         return applied
       }
       // The engine may already have saved the new mode: show what it holds now, and Auto if Auto is still on.
@@ -265,6 +237,7 @@ export function InfiniteBar() {
       if (at !== cuts) return applied
       setMode(now)
       addHistory({ mode: now, ok: applied.ok, ip: applied.ip })
+      if (applied.ok) window.dispatchEvent(new Event("infinite-connection"))
       return applied
     }, "Connecting…")
   }
@@ -360,8 +333,8 @@ export function InfiniteBar() {
           class={button}
           role="switch"
           aria-checked={autoJb()}
-          disabled={!sdk() && !bound()}
-          title="Auto JB: attaches each model's Markdown file to that model's requests. Pick the files in Settings › Auto JB."
+          disabled={!infinite || autoJbBusy()}
+          title="Auto JB: carries the instruction set chosen in Settings › Auto JB on every request while this is on."
           onClick={toggleAutoJb}
         >
           <span class="size-2 shrink-0 rounded-full" classList={{ "bg-green-500": autoJb(), "bg-v2-text-text-faint": !autoJb() }} />
