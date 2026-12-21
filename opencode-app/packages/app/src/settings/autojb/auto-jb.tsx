@@ -304,7 +304,7 @@ export const SettingsAutoJb: Component = () => {
                 <Show when={state.note}>
                   {(note) => (
                     <SettingsRow title={note().message} description="">
-                      <span class="size-2 rounded-full" classList={{ "bg-green-500": note().ok, "bg-red-500": !note().ok }} />
+                      <span class="size-2 rounded-full" classList={{ "bg-v2-state-fg-success": note().ok, "bg-v2-state-fg-danger": !note().ok }} />
                     </SettingsRow>
                   )}
                 </Show>

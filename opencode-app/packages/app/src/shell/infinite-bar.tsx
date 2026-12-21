@@ -295,7 +295,7 @@ export function InfiniteBar() {
           title="Rotates the IP when a limit error shows up or the connection drops. Keeps your session."
           onClick={() => saveOptions(!auto())}
         >
-          <span class="size-2 shrink-0 rounded-full" classList={{ "bg-green-500": auto(), "bg-v2-text-text-faint": !auto() }} />
+          <span class="size-2 shrink-0 rounded-full" classList={{ "bg-v2-state-fg-success": auto(), "bg-v2-text-text-faint": !auto() }} />
           Auto-rotate
         </button>
         <button
@@ -307,7 +307,7 @@ export function InfiniteBar() {
           title="Auto JB: carries the instruction set chosen in Settings › Auto JB on every request while this is on."
           onClick={toggleAutoJb}
         >
-          <span class="size-2 shrink-0 rounded-full" classList={{ "bg-green-500": autoJb(), "bg-v2-text-text-faint": !autoJb() }} />
+          <span class="size-2 shrink-0 rounded-full" classList={{ "bg-v2-state-fg-success": autoJb(), "bg-v2-text-text-faint": !autoJb() }} />
           Auto JB
         </button>
         <button type="button" class={button} title="Settings: connection, appearance and everything else." onClick={openSettings}>
@@ -320,7 +320,7 @@ export function InfiniteBar() {
             classList={{
               "bg-v2-state-fg-warning animate-pulse": busy(),
               "bg-v2-state-fg-danger": !busy() && result()?.ok === false,
-              "bg-green-500": !busy() && result() !== undefined && result()?.ok !== false,
+              "bg-v2-state-fg-success": !busy() && result() !== undefined && result()?.ok !== false,
               "bg-v2-text-text-faint": !busy() && result() === undefined,
             }}
           />

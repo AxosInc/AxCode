@@ -137,7 +137,7 @@ export function ProxySection() {
         <Show when={note()}>
           {(item) => (
             <span class="flex items-center gap-2 min-w-0 text-12-regular text-v2-text-text-muted" role="status">
-              <span class="size-2 shrink-0 rounded-full" classList={{ "bg-green-500": item().ok, "bg-v2-state-fg-danger": !item().ok }} />
+              <span class="size-2 shrink-0 rounded-full" classList={{ "bg-v2-state-fg-success": item().ok, "bg-v2-state-fg-danger": !item().ok }} />
               <span class="truncate">{item().text}</span>
             </span>
           )}
