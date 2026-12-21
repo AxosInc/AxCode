@@ -274,7 +274,8 @@ export const InstructionsUpdated = Event.durable({
     delta: Instruction.Delta,
     /**
      * The rendered chronological update shown to the model, frozen at emit time.
-     * Absent for the initial baseline observation and for deltas that render empty.
+     * Absent for the initial baseline observation and for deltas that render empty; a rebaseline carries
+     * an Auto JB activation/change/disable notice.
      */
     text: Schema.String.pipe(optional),
     /**

@@ -4,7 +4,6 @@ import { define } from "@axcode/plugin/effect/plugin"
 import { FSUtil } from "@axcode/util/fs-util"
 import { Global } from "@axcode/util/global"
 import { containsDirectory } from "@axcode/util/path"
-import { realpathSync } from "fs"
 import path from "path"
 import { Effect, FiberMap, PlatformError, PubSub, Result, Semaphore, Stream } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
@@ -146,7 +145,7 @@ export const Plugin = define({
             if (found instanceof InstructionDiscovery.File) {
               // Empty Auto JB stays watched for live toggles, while leaving `files` so disabling it
               // emits a removal notice in open sessions and omits a blank header in new ones.
-              if (isAutoJb(found.path) && found.content.trim() === "") continue
+              if (InstructionDiscovery.isAutoJb(found.path) && found.content.trim() === "") continue
               files.push(found)
             }
           }
@@ -157,7 +156,7 @@ export const Plugin = define({
           targets.push({ key: file, input: { path: file, type: "file" } })
           // The Auto JB file is written with temp + rename. On Windows a watch on the file path itself
           // stops firing once the rename replaces it, so watch its folder and refresh on any change.
-          if (isAutoJb(file)) {
+          if (InstructionDiscovery.isAutoJb(file)) {
             const directory = path.dirname(file)
             targets.push({ key: "dir:" + directory, input: { path: directory, type: "directory" } })
           }
@@ -226,7 +225,7 @@ export const Plugin = define({
           // OpenCode Infinite: while Auto JB has text, its file replaces the project and global AGENTS.md
           // instead of sitting beside a project file that contradicts it.
           const autoJb = Array.isArray(sources.configured)
-            ? sources.configured.find((item) => isAutoJb(item.path) && item.content.trim() !== "")
+            ? sources.configured.find((item) => InstructionDiscovery.isAutoJb(item.path) && item.content.trim() !== "")
             : undefined
           loaded.current = autoJb
             ? { type: "available", files: sources.configured as InstructionDiscovery.File[] }
@@ -300,24 +299,6 @@ function isMissingOrDenied(error: PlatformError.PlatformError) {
     "code" in cause &&
     (cause.code === "ENOTDIR" || cause.code === "EISDIR")
   )
-}
-
-function canonicalPath(file: string) {
-  const resolved = path.resolve(file)
-  try {
-    return realpathSync.native(resolved)
-  } catch {
-    return resolved
-  }
-}
-
-// The desktop shells name their Auto JB file here (crates/infinite-core/src/engine/mod.rs).
-function isAutoJb(file: string) {
-  const target = process.env.OPENCODE_INFINITE_AUTO_JB_FILE
-  if (!target) return false
-  const a = canonicalPath(file)
-  const b = canonicalPath(target)
-  return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b
 }
 
 function isUrl(source: string) {

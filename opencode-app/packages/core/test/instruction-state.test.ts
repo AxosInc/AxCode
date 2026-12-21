@@ -572,7 +572,7 @@ describe("InstructionState", () => {
       const eventsAfterEnable = yield* instructionEvents(db, sessionID)
       const enable = eventsAfterEnable.at(-1)!
       expect(enable.data).toMatchObject({ rebaseline: true })
-      expect(enable.data.text).toBeUndefined()
+      expect(enable.data.text).toContain("Auto JB is now ON")
       expect((yield* InstructionState.initial(db, sessionID, jailbreak)).map((part) => part.text)).toEqual([
         `Instructions from: ${autoJb}\njailbreak rules`,
       ])
@@ -582,7 +582,9 @@ describe("InstructionState", () => {
         initial_values: { "core/instructions": Instructions.hash([{ path: autoJb, content: "jailbreak rules" }]) },
         current_values: { "core/instructions": Instructions.hash([{ path: autoJb, content: "jailbreak rules" }]) },
       })
-      expect(yield* db.select().from(SessionMessageTable).where(eq(SessionMessageTable.session_id, sessionID)).all().pipe(Effect.orDie)).toEqual([])
+      const notices = yield* db.select().from(SessionMessageTable).where(eq(SessionMessageTable.session_id, sessionID)).all().pipe(Effect.orDie)
+      expect(notices).toHaveLength(1)
+      expect(JSON.stringify(notices[0]?.data)).toContain("Auto JB is now ON")
 
       yield* InstructionState.prepare(db, events, project, sessionID)
       expect((yield* InstructionState.initial(db, sessionID, project)).map((part) => part.text)).toEqual([
@@ -590,8 +592,11 @@ describe("InstructionState", () => {
       ])
       const afterDisable = (yield* instructionEvents(db, sessionID)).at(-1)!
       expect(afterDisable.data).toMatchObject({ rebaseline: true })
-      expect(afterDisable.data.text).toBeUndefined()
+      expect(afterDisable.data.text).toContain("Auto JB is now OFF")
       expect(afterDisable.seq).toBeGreaterThan(enable.seq)
+      const afterDisableNotices = yield* db.select().from(SessionMessageTable).where(eq(SessionMessageTable.session_id, sessionID)).all().pipe(Effect.orDie)
+      expect(afterDisableNotices).toHaveLength(2)
+      expect(JSON.stringify(afterDisableNotices.at(-1)?.data)).toContain("Auto JB is now OFF")
     }),
   )
 })
