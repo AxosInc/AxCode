@@ -125,12 +125,13 @@ const LIMIT_RETRY_MS: u64 = 180_000;
 /// Automatic retries in a row; after that only a new limit event or the person starts another.
 const LIMIT_RETRIES: u32 = 3;
 
-/// Try the rotation again later? Only while chats wait, not after a None that cut in, and a few times at most.
-fn should_retry(result: &Value, waiting: bool, retries: u32) -> bool {
+/// Try the rotation again later? Only while chats wait, not after a None that cut in, and a few
+/// times at most unless `Rotate until it works` (`forever`) is enabled.
+fn should_retry(result: &Value, waiting: bool, retries: u32, forever: bool) -> bool {
     waiting
         && result["superseded"].as_bool() != Some(true)
         && result["stopped"].as_bool() != Some(true)
-        && retries < LIMIT_RETRIES
+        && (forever || retries < LIMIT_RETRIES)
 }
 
 static WATCH_STATE: OnceLock<Mutex<WatchState>> = OnceLock::new();
@@ -343,9 +344,10 @@ fn retry_later(
     restart_sidecar: RestartSidecarFn,
     on_update: OnStatusFn,
     command_cli: Arc<dyn Fn() -> Vec<String> + Send + Sync>,
+    delay_ms: u64,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
     Box::pin(async move {
-        tokio::time::sleep(Duration::from_millis(LIMIT_RETRY_MS)).await;
+        tokio::time::sleep(Duration::from_millis(delay_ms)).await;
         trigger_rotate_async(
             "free limit still reached".into(),
             String::new(),
@@ -455,21 +457,25 @@ async fn trigger_rotate_async(
     // drain on the same spent IP and fail with the free limit. They stay pending, and since a
     // waiting chat sends no new limit event, the rotation itself is tried again a little later.
     if r["ok"].as_bool() != Some(true) {
+        let forever = get_options().ok().and_then(|v| v["rotateForever"].as_bool()).unwrap_or(false);
         let again = {
             let mut g = wst().lock().unwrap();
-            let again = should_retry(&r, !pending_is_empty(), g.retries);
+            let again = should_retry(&r, !pending_is_empty(), g.retries, forever);
             if again {
                 g.retries += 1;
             }
             again
         };
         if again {
-            let _ = auto_status(
-                "no working address yet; waiting chats stay paused, trying again in 3 minutes".into(),
-                None,
-                None,
-            );
-            runtime().spawn(retry_later(sidecar_url, restart_sidecar, on_update, _command_cli));
+            let raw_msg = r["message"].as_str().unwrap_or("");
+            let msg = if r["rateLimited"].as_bool() == Some(true) && !raw_msg.is_empty() {
+                format!("{raw_msg} (retrying in 3 minutes)")
+            } else {
+                "no working address yet; waiting chats stay paused, trying again in 3 minutes".to_string()
+            };
+            let _ = auto_status(msg.clone(), None, None);
+            on_update(msg, None);
+            runtime().spawn(retry_later(sidecar_url, restart_sidecar, on_update, _command_cli, LIMIT_RETRY_MS));
         }
         return;
     }
@@ -495,11 +501,12 @@ mod tests {
     #[test]
     fn a_failed_rotation_is_retried_only_while_chats_wait() {
         let failed = json!({ "ok": false });
-        assert!(should_retry(&failed, true, 0));
-        assert!(!should_retry(&failed, false, 0), "no chat waits");
-        assert!(!should_retry(&failed, true, LIMIT_RETRIES), "retries used up");
-        assert!(!should_retry(&json!({ "ok": false, "superseded": true }), true, 0), "None cut in");
-        assert!(!should_retry(&json!({ "ok": false, "stopped": true }), true, 0), "user stopped");
-        assert!(should_retry(&serde_json::Value::Null, true, 0), "an error result is retried too");
+        assert!(should_retry(&failed, true, 0, false));
+        assert!(!should_retry(&failed, false, 0, false), "no chat waits");
+        assert!(!should_retry(&failed, true, LIMIT_RETRIES, false), "retries used up");
+        assert!(should_retry(&failed, true, LIMIT_RETRIES, true), "rotateForever keeps retrying while chats wait");
+        assert!(!should_retry(&json!({ "ok": false, "superseded": true }), true, 0, true), "None cut in");
+        assert!(!should_retry(&json!({ "ok": false, "stopped": true }), true, 0, true), "user stopped");
+        assert!(should_retry(&serde_json::Value::Null, true, 0, false), "an error result is retried too");
     }
 }
