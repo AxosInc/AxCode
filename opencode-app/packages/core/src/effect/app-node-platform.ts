@@ -1,4 +1,4 @@
-﻿import { AI } from "@axcode/ai/effect"
+import { AI } from "@axcode/ai/effect"
 import { RequestExecutor } from "@axcode/ai/route"
 import { Context, Effect, Layer, Option } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientError, HttpClientRequest } from "effect/http"
@@ -57,7 +57,7 @@ const withClientCertificate = Layer.effect(
 
 export const requestExecutor = makeGlobalNode({
   service: RequestExecutor.Service,
-  layer: RequestExecutor.layer.pipe(Layer.provide(withoutBunTimeout), Layer.provide(withClientCertificate)),
+  layer: RequestExecutor.layer.pipe(Layer.provide(withoutFetchTimeout), Layer.provide(withClientCertificate)),
   deps: [httpClient],
 })
 

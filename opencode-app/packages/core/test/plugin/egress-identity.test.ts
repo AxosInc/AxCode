@@ -283,7 +283,7 @@ describe("EgressIdentityPlugin", () => {
         body: JSON.stringify({ model: "gpt-5-nano", prompt_cache_key: "ses_raw", input: "hi" }),
       })
       const ev = yield* httpRequest(req, Provider.ID.opencode, "ses_raw")
-      expect(ev.request.headers.get("x-opencode-project")).toBeNull()
+      expect(ev.request.headers.get("x-opencode-project")).toBe("prj_secret")
       expect(ev.request.headers.get("x-opencode-session-id")).toMatch(/^ses_[0-9a-f]{12}[0-9A-Za-z]{14}$/)
       expect(ev.request.headers.get("content-length")).toBeNull()
       const body = (yield* Effect.promise(() => ev.request.json())) as Record<string, unknown>
