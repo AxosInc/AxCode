@@ -146,6 +146,105 @@ fn wst() -> &'static Mutex<WatchState> {
     })
 }
 
+fn is_limit_reason(why: &str) -> bool {
+    why.to_ascii_lowercase().contains("limit")
+}
+
+fn parse_active_session_ids(body: &Value) -> Vec<String> {
+    body["data"]
+        .as_object()
+        .map(|m| m.keys().cloned().collect())
+        .unwrap_or_default()
+}
+
+fn blocking_active_sessions<F>(active_ids: &[String], mut is_pending: F) -> Vec<String>
+where
+    F: FnMut(&str) -> bool,
+{
+    active_ids
+        .iter()
+        .filter(|id| !id.starts_with("ses_probe") && !is_pending(id))
+        .cloned()
+        .collect()
+}
+
+fn active_client() -> Option<&'static reqwest::Client> {
+    static CLIENT: OnceLock<Option<reqwest::Client>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .no_proxy()
+                .timeout(Duration::from_secs(5))
+                .build()
+                .ok()
+        })
+        .as_ref()
+}
+
+async fn fetch_active_sessions(
+    sidecar_url: &(dyn Fn() -> Option<(String, Option<String>)> + Send + Sync),
+) -> Vec<String> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let (Some(client), Some((base, pass))) = (active_client(), sidecar_url()) else {
+        return Vec::new();
+    };
+    let url = format!("{}/api/session/active", base.trim_end_matches('/'));
+    let mut req = client.get(&url);
+    if let Some(p) = pass.filter(|s| !s.is_empty()) {
+        req = req.header(
+            "Authorization",
+            format!("Basic {}", STANDARD.encode(format!("opencode:{p}"))),
+        );
+    }
+    let Ok(resp) = req.send().await else {
+        return Vec::new();
+    };
+    if !resp.status().is_success() {
+        return Vec::new();
+    }
+    resp.json::<Value>()
+        .await
+        .ok()
+        .map(|b| parse_active_session_ids(&b))
+        .unwrap_or_default()
+}
+
+async fn current_blocking_sessions(
+    sidecar_url: &(dyn Fn() -> Option<(String, Option<String>)> + Send + Sync),
+) -> Vec<String> {
+    let active = fetch_active_sessions(sidecar_url).await;
+    blocking_active_sessions(&active, pending_contains)
+}
+
+/// Waits until all other active (non-probe, non-free-limit-waiting) sessions finish their turn
+/// before rotating the exit IP, so parallel requests are never dropped mid-flight.
+async fn wait_for_other_sessions(
+    sidecar_url: &Arc<dyn Fn() -> Option<(String, Option<String>)> + Send + Sync>,
+    on_update: &OnStatusFn,
+) -> bool {
+    let mut last_count: Option<usize> = None;
+    loop {
+        if get_options().ok().and_then(|v| v["auto"].as_bool()) != Some(true) {
+            return false;
+        }
+        let blocking = current_blocking_sessions(sidecar_url.as_ref()).await;
+        if blocking.is_empty() {
+            return true;
+        }
+        let count = blocking.len();
+        if last_count != Some(count) {
+            last_count = Some(count);
+            let word = if count == 1 { "session" } else { "sessions" };
+            let msg = format!(
+                "Free limit reached; waiting for {count} active {word} to finish before changing IP…"
+            );
+            let _ = auto_status(msg.clone(), None, None);
+            on_update(msg, None);
+        }
+        tokio::time::sleep(Duration::from_millis(1_000)).await;
+    }
+}
+
 /// Spawns background SSE + 15s IP watchdog loops inside the shared Tokio runtime.
 pub fn start_background_watch(
     sidecar_url: Arc<dyn Fn() -> Option<(String, Option<String>)> + Send + Sync>,
@@ -434,13 +533,22 @@ async fn trigger_rotate_async(
         g.last = now;
         g.streak += 1;
     }
-    let _ = auto_status(format!("{why}, changing the IP…"), None, None);
-    let Some(epoch) = lock(Some("auto-rotate".into()), Some(now_ms()))
-        .ok()
-        .and_then(|v| v.as_f64())
-    else {
-        return;
+    let epoch = loop {
+        if is_limit_reason(&why) && !wait_for_other_sessions(&sidecar_url, &on_update).await {
+            return;
+        }
+        let Some(epoch) = lock(Some("auto-rotate".into()), Some(now_ms()))
+            .ok()
+            .and_then(|v| v.as_f64())
+        else {
+            return;
+        };
+        if !is_limit_reason(&why) || current_blocking_sessions(sidecar_url.as_ref()).await.is_empty() {
+            break epoch;
+        }
+        let _ = unlock_epoch(epoch);
     };
+    let _ = auto_status(format!("{why}, changing the IP…"), None, None);
     let budget = get_options()
         .ok()
         .and_then(|v| v["attempts"].as_i64())
@@ -509,4 +617,34 @@ mod tests {
         assert!(!should_retry(&json!({ "ok": false, "stopped": true }), true, 0, true), "user stopped");
         assert!(should_retry(&serde_json::Value::Null, true, 0, false), "an error result is retried too");
     }
+
+    #[test]
+    fn active_sessions_filter_excludes_probes_and_pending() {
+        let active = vec![
+            "ses_keep_running".to_string(),
+            "ses_probe_abc123".to_string(),
+            "ses_waiting_pending".to_string(),
+            "ses_other_running".to_string(),
+        ];
+        let blocking = super::blocking_active_sessions(&active, |id| id == "ses_waiting_pending");
+        assert_eq!(
+            blocking,
+            vec!["ses_keep_running".to_string(), "ses_other_running".to_string()]
+        );
+    }
+
+    #[test]
+    fn parses_active_session_ids() {
+        let body = json!({
+            "data": {
+                "ses_a": { "type": "running" },
+                "ses_b": { "type": "running" }
+            }
+        });
+        let mut ids = super::parse_active_session_ids(&body);
+        ids.sort();
+        assert_eq!(ids, vec!["ses_a".to_string(), "ses_b".to_string()]);
+        assert!(super::parse_active_session_ids(&json!({})).is_empty());
+    }
+
 }
