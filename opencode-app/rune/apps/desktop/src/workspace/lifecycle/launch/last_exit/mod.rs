@@ -1,29 +1,3 @@
-//! Fixed 64-byte session exit record (`<data>/last-exit.bin`), fatal exit hooks, and
-//! crashing-session restore-loop escape (`<data>/skip-restore.bin`).
-//!
-//! Three honest fatal reasons are recorded when this process observes them itself:
-//! - `Reason::OutOfMemory`: `OomGuard` saw a null heap allocation, or Windows dispatched an
-//!   unhandled memory / commit-short stack-growth exception (`SetUnhandledExceptionFilter` /
-//!   `SIGABRT` while `commit_short()` is true).
-//! - `Reason::StackOverflow`: Windows dispatched an unhandled `STATUS_STACK_OVERFLOW`
-//!   (`0xC00000FD`) with commit memory to spare (`commit_short()` is false), such as deep layout
-//!   recursion on a pathological Markdown reply.
-//! - `Reason::Fatal`: an uncaught Rust panic (`std::panic::set_hook`) or any other unhandled
-//!   terminal OS exception (`STATUS_ACCESS_VIOLATION`, `SIGABRT` with spare commit, etc.).
-//!
-//! `init_hooks` arms the in-memory hooks and 16 KiB main-thread stack guarantee before Frame 1
-//! with zero disk I/O; `presented` opens `<data>/last-exit.bin` off the UI thread after Frame 1
-//! (a pre-Frame-1 crash opens it on demand on the failing thread's stack). On the second
-//! consecutive close of the same reason while restoring the same session, `record_fault` writes a
-//! 16-byte `<data>/skip-restore.bin` sentinel so the next launch opens Home instead of looping.
-//!
-//! On Windows an unhandled exception also says where it happened: the faulting instruction and
-//! the frames above it as `library+offset`, in `<logs>/last-fault.txt` and on stderr (`place`).
-//! That needs neither the profile nor a window, so a headless run and a fault before the first
-//! frame write it too.
-//!
-//! Explicit lifecycle machine matching Official's
-//! `packages/desktop/src/main/windows/recovery-machine.ts` (`RecoveryIncident` `terminated`).
 #![cfg_attr(not(target_arch = "wasm32"), allow(unsafe_code))]
 #![cfg_attr(target_arch = "wasm32", allow(dead_code))]
 
@@ -32,8 +6,8 @@ mod os;
 #[cfg(windows)]
 mod place;
 
-const MAGIC: u32 = 0x4558_5431; // "EXT1"
-pub(super) const SKIP_MAGIC: u32 = 0x534B_4950; // "SKIP"
+const MAGIC: u32 = 0x4558_5431;
+pub(super) const SKIP_MAGIC: u32 = 0x534B_4950;
 const VERSION: u16 = 1;
 pub const RECORD_BYTES: usize = 64;
 pub(super) const SKIP_BYTES: usize = 16;
@@ -48,7 +22,6 @@ pub const FLAG_HEAP_ALLOC: u8 = 1;
 pub const FLAG_OS_EXCEPTION: u8 = 2;
 pub const FLAG_PANIC: u8 = 3;
 
-/// Why the previous process ended, recorded only when that process observed the cause itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reason {
     OutOfMemory,
@@ -56,14 +29,10 @@ pub enum Reason {
     Fatal,
 }
 
-/// What `<data>/last-exit.bin` held from the previous session when this one opened it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Previous {
-    /// First launch, unreadable record, or the previous session quit cleanly (`tag = 0`).
     Clean,
-    /// Previous session left `tag = 1` (`Running`): external kill or power loss; never guessed.
     Interrupted { pid: u32, seq: u64 },
-    /// Previous session wrote a verified fatal reason before exiting.
     Ended {
         reason: Reason,
         flags: u8,
@@ -78,14 +47,10 @@ pub enum Previous {
     },
 }
 
-/// Session lifecycle of the exit record (`packages/desktop/src/main/windows/recovery-machine.ts`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
-    /// Before Frame 1 presents: no descriptor kept open, zero pre-frame I/O.
     Unopened,
-    /// Descriptor open and initialized to `Running` (`seq`) for this session.
     Active { seq: u64, previous: Previous, taken: bool },
-    /// Orderly quit wrote `Clean` ahead of `storage::close()`.
     Closed { seq: u64 },
 }
 
@@ -230,14 +195,10 @@ fn decode_record(buf: &[u8; RECORD_BYTES], opened_home: bool) -> Option<(Previou
     ))
 }
 
-/// Readiness of `<data>/last-exit.bin` when a window polls for the previous session's outcome.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PollPrevious {
-    /// Post-Frame-1 open on the task pool is still in flight.
     Opening,
-    /// First caller in this process: returns what `<data>/last-exit.bin` recorded.
     Ready(Previous),
-    /// Already taken by a window in this process, or closed/unavailable.
     Taken,
 }
 
@@ -290,7 +251,6 @@ mod imp {
     pub(super) static TERMINAL_RECORDED: AtomicBool = AtomicBool::new(false);
     pub(super) static TENTATIVE_PANIC: AtomicBool = AtomicBool::new(false);
 
-    /// Session restoration tracking for breaking consecutive restore crash loops.
     static RESTORING_HASH: AtomicU64 = AtomicU64::new(0);
     static ACTIVE_HASH: AtomicU64 = AtomicU64::new(0);
     static RESTORE_SETTLED: AtomicBool = AtomicBool::new(true);
@@ -302,17 +262,13 @@ mod imp {
 
     pub struct OomGuard<A>(pub A);
 
-    /// What `OomGuard` does with a null allocation, for a build whose allocator is not in this
-    /// crate's exe (macOS with the code as several libraries: `apps/desktop/layers/base.rs`).
     pub fn alloc_failed(requested: usize) {
         on_alloc_oom(requested);
     }
 
-    // SAFETY: delegates every operation unchanged to `A`; `on_alloc_oom` never touches the heap.
     unsafe impl<A: GlobalAlloc> GlobalAlloc for OomGuard<A> {
         #[inline(always)]
         unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-            // SAFETY: caller upholds `GlobalAlloc::alloc` preconditions for `layout`.
             let p = unsafe { self.0.alloc(layout) };
             if p.is_null() {
                 on_alloc_oom(layout.size());
@@ -322,7 +278,6 @@ mod imp {
 
         #[inline(always)]
         unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-            // SAFETY: caller upholds `GlobalAlloc::alloc_zeroed` preconditions for `layout`.
             let p = unsafe { self.0.alloc_zeroed(layout) };
             if p.is_null() {
                 on_alloc_oom(layout.size());
@@ -332,13 +287,11 @@ mod imp {
 
         #[inline(always)]
         unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-            // SAFETY: caller upholds `GlobalAlloc::dealloc` preconditions for `ptr` and `layout`.
             unsafe { self.0.dealloc(ptr, layout) };
         }
 
         #[inline(always)]
         unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-            // SAFETY: caller upholds `GlobalAlloc::realloc` preconditions for `ptr`, `layout`, and `new_size`.
             let p = unsafe { self.0.realloc(ptr, layout, new_size) };
             if p.is_null() {
                 on_alloc_oom(new_size);
@@ -358,12 +311,9 @@ mod imp {
         record_fault(TAG_OUT_OF_MEMORY, FLAG_HEAP_ALLOC, CODE, requested as u64, avail, true);
     }
 
-    /// Arms in-memory crash hooks on the main thread before Frame 1, with zero file I/O.
     pub fn init_hooks() {
         static ARMED: std::sync::Once = std::sync::Once::new();
         if crate::headless() {
-            // A headless run keeps no exit record (no path is set, so `record_fault` writes
-            // none), but a fatal exception in it still says where it happened (`place`).
             #[cfg(windows)]
             ARMED.call_once(|| {
                 super::place::arm(crate::dirs::logs());
@@ -405,9 +355,6 @@ mod imp {
         }
     }
 
-    /// Consumes `<data>/skip-restore.bin` when the previous two launches closed with the same
-    /// fatal reason while restoring session `id`, returning `true` so `restore_ui` opens Home.
-    /// Costs zero `read_ops` / `write_ops` when no sentinel exists.
     pub fn take_skip_restore(id: &str) -> bool {
         let want = hash_session(id);
         if want == 0 {
@@ -437,8 +384,6 @@ mod imp {
         matched
     }
 
-    /// Whether this process holds the profile, once the storage has decided (at most 60 s: then
-    /// as if it does, as before the lease).
     fn holds_profile_wait() -> bool {
         let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
         loop {
@@ -463,9 +408,6 @@ mod imp {
 
     fn open_once() {
         let Some(paths) = PATHS.get() else { return };
-        // Only the copy that holds the profile keeps its crash record: a second copy (macOS: `open -n`,
-        // a shell) would write over the first's, or take its previous close as its own. This runs off
-        // the UI thread after the first frame; the storage decides within its lock wait.
         if !holds_profile_wait() {
             *STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = State::Closed { seq: 0 };
             return;
@@ -512,7 +454,6 @@ mod imp {
         }
     }
 
-    /// Writes `Clean` (`tag = 0`) ahead of `storage::close()`, unless a terminal fault ran.
     pub fn mark_clean() {
         if TERMINAL_RECORDED.load(Ordering::Acquire) {
             return;
@@ -561,8 +502,6 @@ mod imp {
             return;
         }
 
-        // A second copy's fault isn't the profile's record (`open_once`); nor one before the
-        // storage has decided whose the profile is.
         if opencode_storage::holds_profile() != Some(true) {
             return;
         }
@@ -635,8 +574,6 @@ mod imp {
         }
     }
 
-    /// Proof-only crash drill on a scratch root: triple-gated by `#[cfg(debug_assertions)]`,
-    /// `build_channel() == "local"`, and `dirs::rooted()`.
     #[cfg(debug_assertions)]
     fn maybe_start_drill() {
         if crate::updater::build_channel() != "local" || !crate::dirs::rooted() {

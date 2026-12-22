@@ -1,5 +1,3 @@
-//! Pure PsychoScript (JS) conversion, record-builder, async-bridge, snapshot-cache, and
-//! resource-marshaling helpers shared across plugin services and hosts.
 
 #![forbid(unsafe_code)]
 
@@ -14,9 +12,7 @@ use serde::de::DeserializeOwned;
 
 use crate::machines::{Item, Items, Ticket};
 
-// ---- Argument access abstraction --------------------------------------------------------------
 
-/// Uniform read-only argument list shared by sync (`DirectArgs`) and async (`&[Val]`) callbacks.
 pub trait JsArgs {
     fn arg(&self, index: usize) -> Val;
     fn arg_len(&self) -> usize;
@@ -53,9 +49,7 @@ impl<T: JsArgs + ?Sized> JsArgs for &T {
     fn arg_len(&self) -> usize { (**self).arg_len() }
 }
 
-// ---- Host method & async Promise binding ------------------------------------------------------
 
-/// Attaches synchronous host method `name` to JS object `obj` using a thread-local direct fn.
 pub fn method(
     ctx: &mut HostCtx<'_>,
     obj: Val,
@@ -67,7 +61,6 @@ pub fn method(
     ctx.obj_set(obj, key, func);
 }
 
-/// Attaches an async Promise-returning method `name` directly onto `obj` during [`Host`] setup.
 pub fn host_async_method(
     host: &mut Host<'_>,
     obj: Val,
@@ -83,16 +76,12 @@ pub fn host_async_method(
 
 type AsyncHandler = Rc<dyn Fn(&mut HostCtx<'_>, &[Val], Completer) -> JsResult<()>>;
 
-/// Per-VM async Promise bridge stored in `Session` user data so [`async_method`] can create
-/// Promise-returning methods from any `&mut HostCtx` without needing `&mut Host`.
 #[derive(Clone)]
 struct AsyncBridge {
     bridge_fn: ValHandle,
     handlers: Rc<RefCell<Vec<AsyncHandler>>>,
 }
 
-/// Installs the per-VM async bridge (idempotent). Called automatically by
-/// [`crate::contribs::register_modules`]. Returns the internal bridge JS function `Val`.
 pub fn init_async_bridge(host: &mut Host<'_>) -> JsResult<Val> {
     if let Some(existing) = host.ctx().get_user_data::<AsyncBridge>() {
         return Ok(host.ctx().get_val(existing.bridge_fn));
@@ -116,8 +105,6 @@ pub fn init_async_bridge(host: &mut Host<'_>) -> JsResult<Val> {
     Ok(bridge_val)
 }
 
-/// Attaches an async Promise-returning method `name` to `obj` from any `&mut HostCtx` (requires
-/// [`init_async_bridge`] or [`crate::contribs::register_modules`] to have run on this VM).
 pub fn async_method(
     ctx: &mut HostCtx<'_>,
     obj: Val,
@@ -131,7 +118,6 @@ pub fn async_method(
     async_method_with(ctx, bridge_val, obj, name, f)
 }
 
-/// Like [`async_method`], taking an explicit `bridge_fn` returned by [`init_async_bridge`].
 pub fn async_method_with(
     ctx: &mut HostCtx<'_>,
     bridge_fn: Val,
@@ -164,8 +150,6 @@ pub fn async_method_with(
     Ok(())
 }
 
-/// Attaches a method `name` on `obj` that forwards to an existing Promise-returning `async_fn`
-/// with optional fixed leading arguments `prefix` (e.g. a handle id).
 pub fn bind_async_method(
     ctx: &mut HostCtx<'_>,
     obj: Val,
@@ -195,18 +179,15 @@ pub fn bind_async_method(
     Ok(())
 }
 
-/// Builds a plain JS object with `cap` pre-reserved property slots using [`Record`].
 #[inline]
 pub fn record(ctx: &mut HostCtx<'_>, cap: usize, fill: impl FnOnce(&mut Record<'_, '_>)) -> Val {
     Record::build(ctx, cap, fill)
 }
 
-/// Calls JS callable `func` synchronously inside `ctx`, converting a thrown JS value to [`JsError`].
 pub fn call_fn_val(ctx: &mut HostCtx<'_>, func: Val, this: Val, args: &[Val]) -> JsResult<Val> {
     ctx.call_fn_val(func, this, args).map_err(|err| JsError::runtime(ctx.format_val(err)))
 }
 
-/// Calls `signal.Fire(...args)` on a script signal object inside `ctx`.
 pub fn fire_signal(ctx: &mut HostCtx<'_>, signal: Val, args: &[Val]) -> JsResult<()> {
     let key = ctx.key("Fire");
     let fire = ctx.obj_get(signal, key).ok_or_else(|| JsError::type_error("signal is missing Fire method"))?;
@@ -214,21 +195,17 @@ pub fn fire_signal(ctx: &mut HostCtx<'_>, signal: Val, args: &[Val]) -> JsResult
     Ok(())
 }
 
-// ---- Value & typed argument extractors --------------------------------------------------------
 
-/// Converts a live JS [`Val`] to owned [`Data`].
 #[inline]
 pub fn val_to_data(ctx: &HostCtx<'_>, v: Val) -> JsResult<Data> {
     Ok(Data::from_val(ctx, v))
 }
 
-/// Materializes owned [`Data`] into the live VM as a [`Val`].
 #[inline]
 pub fn data_to_val(ctx: &mut HostCtx<'_>, d: &Data) -> Val {
     d.to_val(ctx)
 }
 
-/// Extracts raw bytes from a JS `Uint8Array` / `ArrayBuffer` OR a UTF-8 JS `string`.
 pub fn bytes_of(ctx: &HostCtx<'_>, v: Val) -> Option<Vec<u8>> {
     if let Some(bytes) = ctx.as_bytes(v) {
         return Some(bytes.to_vec());
@@ -239,7 +216,6 @@ pub fn bytes_of(ctx: &HostCtx<'_>, v: Val) -> Option<Vec<u8>> {
     ctx.to_string_lossy(v).map(String::into_bytes)
 }
 
-/// Creates a JS `Uint8Array` holding a copy of `bytes`.
 #[inline]
 pub fn make_bytes(ctx: &mut HostCtx<'_>, bytes: &[u8]) -> Val {
     ctx.new_bytes(bytes)
@@ -401,14 +377,10 @@ pub fn arg_str_vec(ctx: &HostCtx<'_>, args: impl JsArgs, index: usize) -> JsResu
     Ok(out)
 }
 
-// ---- Snapshot cache & deep copy ---------------------------------------------------------------
 
 #[derive(Default)]
 struct Snapshots(HashMap<String, (u64, JsObj)>);
 
-/// The record in `slot` built from `stamp`: `build` runs only when `stamp` moved, and the script
-/// receives its own deep copy of the pinned object (reusing pre-interned keys without re-hashing
-/// strings), so mutations by the script never corrupt the cached copy.
 pub fn snapshot(
     ctx: &mut HostCtx<'_>,
     slot: &str,
@@ -443,7 +415,6 @@ pub fn snapshot(
     Ok(deep_copy(ctx, built))
 }
 
-/// Deep-copies plain JS objects, arrays, and byte arrays up to 8 levels deep using pre-interned keys.
 pub fn deep_copy(ctx: &mut HostCtx<'_>, v: Val) -> Val {
     deep_copy_inner(ctx, v, 0)
 }
@@ -481,9 +452,7 @@ fn deep_copy_inner(ctx: &mut HostCtx<'_>, v: Val, depth: usize) -> Val {
     v
 }
 
-// ---- JSON, Data, ServerResource, Hashing, URI, UUID -------------------------------------------
 
-/// Converts a [`serde_json::Value`] directly into a live JS [`Val`].
 pub fn json_to_val(ctx: &mut HostCtx<'_>, v: &serde_json::Value) -> Val {
     use serde_json::Value as J;
     match v {
@@ -510,27 +479,21 @@ pub fn json_to_val(ctx: &mut HostCtx<'_>, v: &serde_json::Value) -> Val {
     }
 }
 
-/// A JSON value as [`Data`], for a completer.
 #[inline]
 pub fn json_to_data(v: &serde_json::Value) -> Data {
     Data::from_json(v)
 }
 
-/// A map of `Data` fields, omitting `Data::Nil` entries.
 pub fn map(fields: impl IntoIterator<Item = (&'static str, Data)>) -> Data {
     Data::Map(fields.into_iter().filter(|(_, v)| *v != Data::Nil).map(|(k, v)| (k.to_owned(), v)).collect())
 }
 
-/// A cached server read (`Server.Resource`): its ticket, and the answer's text and JSON as pinned
-/// JS values, built once per answer generation.
 #[derive(Default)]
 pub struct Resource {
     pub ticket: Ticket,
     pub value: Option<(i64, Option<JsVal>, JsVal)>,
 }
 
-/// Converts a [`Resource`]'s current state into a JS `ServerResource` object, caching the decoded
-/// text and JSON/items in the VM once per generation.
 pub fn resource_value(ctx: &mut HostCtx<'_>, r: &mut Resource) -> JsResult<Val> {
     let (status, error) = match &r.ticket {
         Ticket::Empty | Ticket::Loading { .. } => ("loading", None),
@@ -602,8 +565,6 @@ pub fn resource_value(ctx: &mut HostCtx<'_>, r: &mut Resource) -> JsResult<Val> 
     Ok(out)
 }
 
-/// An answer's listed items (`{ "data": [...] }` or `[...]`), each with its `id`, `type`,
-/// `time.created` and JSON, and the rest of the answer; `None` for an answer that lists none.
 pub fn split_items(text: &str) -> Option<Items> {
     let mut v: serde_json::Value = serde_json::from_str(text).ok()?;
     let list = match &mut v {
@@ -642,7 +603,6 @@ fn items_value(ctx: &mut HostCtx<'_>, items: &[Item]) -> Val {
     list
 }
 
-/// A memo version hash off a JS value.
 pub fn version_hash(ctx: &HostCtx<'_>, v: Val) -> u64 {
     let mut h = std::hash::DefaultHasher::new();
     if let Some(b) = v.as_bool() {
@@ -657,7 +617,6 @@ pub fn version_hash(ctx: &HostCtx<'_>, v: Val) -> u64 {
     h.finish()
 }
 
-/// `encodeURIComponent`.
 pub fn encode_uri(s: &str) -> String {
     const HEX: &[u8; 16] = b"0123456789ABCDEF";
     let mut out = String::with_capacity(s.len());
@@ -671,7 +630,6 @@ pub fn encode_uri(s: &str) -> String {
     out
 }
 
-/// A random version 4 UUID (`crypto.randomUUID()`), from the system's secure source.
 pub fn random_id() -> String {
     let mut bytes = [0u8; 16];
     if getrandom::fill(&mut bytes).is_err() {

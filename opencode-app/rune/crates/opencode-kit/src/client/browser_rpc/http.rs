@@ -1,10 +1,3 @@
-//! HTTP client for the `experimental.browser` v4 RPC routes
-//! (`POST /api/rpc/experimental.browser/:method?location[directory]=...`).
-//!
-//! Short RPC calls (`state`, `command`, `result`, `tunnel.open`, `tunnel.write`, `tunnel.close`)
-//! reuse [`Server`]'s pooled HTTP client. Long-lived held calls (`attach`, `tunnel.read`) run over
-//! an abortable TCP connector so detaching or closing a session immediately shuts down the socket
-//! on both HTTP and HTTPS without hanging worker threads.
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -44,7 +37,6 @@ struct AbortInner {
     aborted: bool,
 }
 
-/// Cancellation handle for one held `attach` or `tunnel.read` HTTP exchange.
 #[derive(Clone, Default)]
 pub struct AbortHandle {
     inner: Arc<Mutex<AbortInner>>,
@@ -59,8 +51,6 @@ impl AbortHandle {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner).aborted
     }
 
-    /// Cancels the in-flight request immediately via `ureq::Agent::shutdown`, interrupting any
-    /// blocked socket I/O on HTTP, HTTPS, or proxied connections.
     pub fn abort(&self) {
         #[cfg(not(target_arch = "wasm32"))]
         let agent = {
@@ -94,8 +84,6 @@ impl AbortHandle {
     }
 }
 
-/// Builds `/api/rpc/experimental.browser/:method?location%5Bdirectory%5D=...`
-/// (`packages/protocol/src/groups/location.ts:6-15`: `location` query carries only `directory`).
 pub fn rpc_path(method: &str, location: &LocationRef) -> String {
     format!(
         "/api/rpc/{}/{}?location%5Bdirectory%5D={}",
@@ -105,10 +93,6 @@ pub fn rpc_path(method: &str, location: &LocationRef) -> String {
     )
 }
 
-/// Classifies a non-2xx HTTP RPC response (`packages/server/src/handlers/rpc.ts`,
-/// `packages/gui-plugins/src/browser/pane-machine.ts:184-193`).
-/// Parses structured `_tag` / `type` before falling back to untagged `404 | 405 | 501`
-/// `Unsupported` so domain 404s (`SessionNotFoundError`, `LocationNotFoundError`) are preserved.
 pub fn classify_error(method: &str, path: &str, status: u16, body: &[u8]) -> RpcCallError {
     let parsed: Option<Value> = serde_json::from_slice(body).ok();
     let tag = parsed.as_ref().and_then(|v| v.get("_tag")).and_then(Value::as_str);
@@ -152,12 +136,8 @@ pub fn classify_error(method: &str, path: &str, status: u16, body: &[u8]) -> Rpc
     ))
 }
 
-/// Maps an `attach` HTTP error body into [`AttachOutcome`], distinguishing `rpc.unavailable`
-/// (browser plugin not registered yet -> `PRE-08` retry) from handler-level `"unavailable"`
-/// (missing session -> `Missing`; other -> backoff) and domain 404 `_tag` errors.
 pub fn classify_attach_error(status: u16, body: &[u8]) -> AttachOutcome {
     if matches!(status, 401 | 403) {
-        // Stop infinite 30 s retries on auth/permission failure; wake on reconnect/user action.
         return AttachOutcome::Unavailable;
     }
     let parsed: Option<Value> = serde_json::from_slice(body).ok();
@@ -184,7 +164,6 @@ pub fn classify_attach_error(status: u16, body: &[u8]) -> AttachOutcome {
 }
 
 impl Server {
-    /// Posts one short-lived `experimental.browser/:method` call and returns its decoded `output`.
     fn browser_rpc_call<I: Serialize>(
         &self,
         method: &str,
@@ -209,12 +188,6 @@ impl Server {
         Ok(val.get("output").cloned().unwrap_or(Value::Null))
     }
 
-    /// One-shot non-mutating capability probe (`POST /api/rpc/experimental.browser/state` with
-    /// `{}`) used on local connect/Home when no session is open to distinguish older servers
-    /// (`v2.2.6`/`v2.3.0` -> `404`/`405`/`501`) and plugin-disabled servers (`rpc.unavailable`)
-    /// from modern servers (`rpc.invalid_input` or `2xx`) without touching any session.
-    /// Returns `Some(true)` if `experimental.browser` is supported, `Some(false)` if proven
-    /// `Unsupported` or `Unavailable` (legacy `rune_mcp` allowed), or `None` on transient error.
     pub fn browser_rpc_probe(&self, location: &LocationRef) -> Option<bool> {
         let input = json!({});
         match self.browser_rpc_call("state", location, &input, Some(Duration::from_secs(5))) {
@@ -224,7 +197,6 @@ impl Server {
         }
     }
 
-    /// Publishes the session's current browser tab inventory (`experimental.browser/state`).
     pub fn browser_rpc_state(
         &self,
         location: &LocationRef,
@@ -241,7 +213,6 @@ impl Server {
             .map(|_| ())
     }
 
-    /// Fetches a dispatched browser command (`experimental.browser/command`).
     pub fn browser_rpc_command(
         &self,
         location: &LocationRef,
@@ -258,8 +229,6 @@ impl Server {
         )
     }
 
-    /// Abortable variant of [`Self::browser_rpc_command`] bounded to 10 MiB (5 MiB base64 files +
-    /// JSON overhead) so cancelled commands immediately stop waiting on HTTP I/O.
     pub fn browser_rpc_command_abortable(
         &self,
         location: &LocationRef,
@@ -291,7 +260,6 @@ impl Server {
         Ok(cmd)
     }
 
-    /// Reports one command's outcome (`experimental.browser/result`).
     pub fn browser_rpc_result(
         &self,
         location: &LocationRef,
@@ -310,9 +278,6 @@ impl Server {
             .map(|_| ())
     }
 
-    /// Requests a short-lived single-use upgrade ticket for the binary WebSocket tunnel
-    /// (`experimental.browser/tunnel.ticket`, `packages/gui-plugins/src/browser/network.ts:125-130`).
-    /// Strictly validates `protocol == 1` and `path == "/api/experimental/browser/tunnel"`.
     pub fn browser_rpc_tunnel_ticket(
         &self,
         location: &LocationRef,
@@ -383,8 +348,6 @@ impl Server {
         Ok(TunnelTicket { ticket, expires_in, protocol: proto, path: reply_path })
     }
 
-    /// Explicitly grants a private preview target for this attachment via trusted desktop RPC
-    /// (`experimental.browser/tunnel.grant`, `packages/gui-plugins/src/browser/network.ts:195-217`).
     pub fn browser_rpc_tunnel_grant(
         &self,
         location: &LocationRef,
@@ -411,8 +374,6 @@ impl Server {
             .map(|_| ())
     }
 
-    /// Opens an outbound TCP tunnel on the connected server (`experimental.browser/tunnel.open`).
-    /// Abortable via `abort` so proxy shutdown immediately cancels pending connects.
     pub fn browser_rpc_tunnel_open(
         &self,
         location: &LocationRef,
@@ -442,7 +403,6 @@ impl Server {
             .ok_or_else(|| RpcCallError::Internal("tunnel.open did not return a tunnel ID".into()))
     }
 
-    /// Writes up to 64 KiB to a server tunnel (`experimental.browser/tunnel.write`).
     pub fn browser_rpc_tunnel_write(
         &self,
         location: &LocationRef,
@@ -463,8 +423,6 @@ impl Server {
         )
     }
 
-    /// Abortable variant of [`Self::browser_rpc_tunnel_write`] so proxy shutdown cancels in-flight
-    /// writes immediately instead of lingering up to 30 s.
     #[allow(clippy::too_many_arguments)]
     pub fn browser_rpc_tunnel_write_abortable(
         &self,
@@ -507,7 +465,6 @@ impl Server {
         Ok(())
     }
 
-    /// Closes a server tunnel (`experimental.browser/tunnel.close`, 5 s timeout).
     pub fn browser_rpc_tunnel_close(
         &self,
         location: &LocationRef,
@@ -524,8 +481,6 @@ impl Server {
             .map(|_| ())
     }
 
-    /// Reads the next chunk from a server tunnel (`experimental.browser/tunnel.read`).
-    /// Blocks until bytes arrive, EOF, or `abort` is triggered.
     pub fn browser_rpc_tunnel_read(
         &self,
         location: &LocationRef,
@@ -558,8 +513,6 @@ impl Server {
         Ok(TunnelRead { data, eof })
     }
 
-    /// Holds one `POST /api/rpc/experimental.browser/attach` connection open until the server
-    /// answers (`"closed"` / `"replaced"`), returns an error, drops the connection, or `abort` fires.
     pub fn browser_rpc_attach(
         &self,
         location: &LocationRef,

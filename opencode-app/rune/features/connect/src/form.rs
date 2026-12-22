@@ -1,6 +1,3 @@
-//! A sign-in method's form, asked one visible field at a time like the TUI, so a field's `when`
-//! sees every earlier answer (Desktop's `providers/connect/form-machine.ts`). Browser opens take
-//! attempt numbers from `issued`, so a result for an earlier open or step is stale.
 
 use opencode_kit::integration::{Field, FieldKind};
 use serde_json::{Map, Value};
@@ -10,10 +7,8 @@ pub type Answer = Map<String, Value>;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Browser {
     Unopened,
-    /// `unlocked` keeps "I finished" enabled while the link opens again after an earlier open.
     Opening { attempt: u32, unlocked: bool },
     Opened,
-    /// The browser didn't open, so the link shows for the user to open by hand.
     Failed,
 }
 
@@ -45,7 +40,6 @@ pub enum Kind {
     Text { text: String, error: Option<FieldError> },
 }
 
-/// The one field the form asks now.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Step {
     pub index: usize,
@@ -77,23 +71,19 @@ pub enum Input {
     ExternalOpen,
     Submitted,
     Skipped,
-    /// `opened` is false when the browser failed to open or didn't answer in time.
     ExternalOpened { attempt: u32, opened: bool },
 }
 
-/// Opening the external step's link.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OpenBrowser {
     pub attempt: u32,
     pub url: String,
 }
 
-/// The form's first visible field, or its answer when every field is hidden or doesn't apply.
 pub fn create(fields: &[Field]) -> State {
     advance(fields, 0, Answer::new(), 0)
 }
 
-/// The next state (none when the input changed nothing) and the browser open it asks for.
 pub fn transition(form: &Form, input: Input) -> (Option<State>, Option<OpenBrowser>) {
     let step = &form.step;
     let set = |kind: Kind| Some(State::Active(Box::new(Form { step: Step { kind, ..step.clone() }, ..form.clone() })));
@@ -181,7 +171,6 @@ pub fn transition(form: &Form, input: Input) -> (Option<State>, Option<OpenBrows
 }
 
 impl Form {
-    /// Each step's own key, so a new step mounts fresh inputs.
     pub fn key(&self) -> String {
         format!("{}:{}", self.step.index, self.step.field.key)
     }
@@ -194,7 +183,6 @@ impl Form {
         })
     }
 
-    /// The external step can be finished: its link opened, or failed to open.
     pub fn can_finish(&self) -> bool {
         matches!(&self.step.kind, Kind::External { browser, .. } if can_finish(browser))
     }
@@ -214,7 +202,6 @@ impl Form {
         }
     }
 
-    /// The radio value: a preset, "custom" while typing an own answer, or none.
     pub fn selected(&self) -> Option<String> {
         match &self.step.kind {
             Kind::Choice { choice: Choice::Preset { value, .. }, .. } => Some(value.clone()),
@@ -230,8 +217,6 @@ impl Form {
         }
     }
 
-    /// The options a choice or multiselect step lists: a boolean's Yes and No (No first when it
-    /// defaults to no), else the field's own.
     pub fn options(&self) -> Vec<(String, String, Option<String>)> {
         let f = &self.step.field;
         if f.kind == FieldKind::Boolean {
@@ -253,7 +238,6 @@ fn can_finish(browser: &Browser) -> bool {
     }
 }
 
-/// Whether a field applies given the answers so far; the TUI's rule.
 fn active(field: &Field, answer: &Answer) -> bool {
     if matches!(field.kind, FieldKind::External { .. }) {
         return true;
@@ -272,7 +256,6 @@ fn string_of(v: &Value) -> String {
     v.as_str().map_or_else(|| v.to_string(), str::to_owned)
 }
 
-/// Records the step's answer and moves to the next visible field that applies.
 fn next(form: &Form, value: Option<Value>) -> State {
     let mut answer = form.answer.clone();
     if let Some(v) = value {
@@ -281,7 +264,6 @@ fn next(form: &Form, value: Option<Value>) -> State {
     advance(&form.fields, form.step.index + 1, answer, form.issued)
 }
 
-/// Hidden fields that apply take their default in order, so a later `when` sees them.
 fn advance(fields: &[Field], index: usize, mut answer: Answer, issued: u32) -> State {
     let Some(field) = fields.get(index) else { return State::Completed(answer) };
     if !active(field, &answer) {
@@ -296,7 +278,6 @@ fn advance(fields: &[Field], index: usize, mut answer: Answer, issued: u32) -> S
     State::Active(Box::new(Form { fields: fields.to_vec(), answer, issued, step: Step { index, field: field.clone(), kind: initial(field) } }))
 }
 
-/// Prefills a step from its field's default; the value enters the answer only once confirmed.
 fn initial(field: &Field) -> Kind {
     let none = Choice::None { draft: String::new() };
     match &field.kind {

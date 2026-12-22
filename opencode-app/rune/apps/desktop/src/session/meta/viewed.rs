@@ -1,11 +1,3 @@
-//! What this window's user has seen, reported to the server so every client clears its unread
-//! dot (`POST /api/session/:id/view`), as Desktop's `MarkSessionViewed`
-//! (`packages/app/src/session/route.tsx`) and its per-root report
-//! (`packages/app/src/shell/notifications/{notification.tsx,machine.ts}`) do.
-//!
-//! Viewed state is shared by every client, so only a focused window reports what its user has
-//! seen. The routed session's root is reported whenever it has an idle mark it isn't viewed up
-//! to, so a run finishing while it stays open is reported too.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -20,25 +12,21 @@ use rune::Tx;
 
 use crate::{App, Route, Source};
 
-/// `VIEW_RETRY_DELAY`, `VIEW_RETRY_MAX_DELAY` and `VIEW_RETRY_LIMIT` (`shell/notifications/machine.ts`).
 const RETRY_DELAY_MS: i64 = 250;
 const RETRY_MAX_DELAY_MS: i64 = 5_000;
 const RETRY_LIMIT: u32 = 6;
 
 pub static VIEWING: Slot<Viewing> = Slot::new();
 
-/// The window's routed session and whether its user has seen it (`session/viewed-machine.ts`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Viewing {
     #[default]
     Nothing,
-    /// Routed to `session`, but the window isn't focused or manual unread marks aren't loaded.
     Waiting { session: String },
     Viewed { session: String },
 }
 
 impl Viewing {
-    /// `transitionSessionViewed`: `true` when the session has just been viewed.
     fn step(&mut self, session: Option<&str>, focused: bool, ready: bool) -> bool {
         let Some(session) = session else {
             *self = Viewing::Nothing;
@@ -59,15 +47,11 @@ impl Viewing {
     }
 }
 
-/// One root session's report (`ViewReportState`). `attempt` names one request, so a result for
-/// a watermark a newer one replaced never settles it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Report {
     Unreported { attempt: u32 },
-    /// The request in flight, or the wait before a retry.
     Reporting { idle: i64, attempt: u32, failures: u32, leg: Leg },
     Reported { idle: i64, attempt: u32 },
-    /// Gave up; a later view or the connection coming back starts it again.
     Failed { idle: i64, attempt: u32 },
 }
 
@@ -89,15 +73,12 @@ enum Event {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Effect {
     Send { idle: i64, attempt: u32 },
-    /// The session is gone from the server.
     Forget,
 }
 
 impl Report {
-    /// `transitionViewReport`.
     fn step(&mut self, event: Event) -> Option<Effect> {
         match (*self, event) {
-            // Only a newer watermark starts a new report; one that gave up starts over on any view.
             (Report::Reporting { idle, .. } | Report::Reported { idle, .. }, Event::View { idle: next }) if next <= idle => None,
             (Report::Failed { idle, .. }, Event::View { idle: next }) => self.report(idle.max(next)),
             (_, Event::View { idle }) => self.report(idle),
@@ -149,8 +130,6 @@ impl Report {
 }
 
 thread_local! {
-    /// Per server and root session, shared by every window (they all run on the UI thread), so a
-    /// failed report retries whichever window is looking.
     static REPORTS: RefCell<HashMap<(ServerKey, String), Report>> = RefCell::new(HashMap::new());
 }
 
@@ -164,8 +143,6 @@ fn dispatch(s: &mut App, root: &str, event: Event) {
                 dispatch(s, root, Event::Failed { attempt, not_found: false, now });
             }
         }
-        // Desktop drops its copy (`data.session.forget`); the `session.deleted` that comes with it
-        // takes the session out here, so only the report goes.
         Some(Effect::Forget) => {
             REPORTS.with_borrow_mut(|reports| reports.remove(&key));
         }
@@ -173,15 +150,12 @@ fn dispatch(s: &mut App, root: &str, event: Event) {
     }
 }
 
-/// Sends the report quietly: a window that can't write reports a failure rather than a toast.
 fn send(s: &App, root: &str, idle: i64, attempt: u32) -> bool {
     let Source::Live { writes: Some(writes), allow_send: true, .. } = &*s.source else { return false };
     let ticket = Ticket { kind: TicketKind::View, session: root.to_owned(), attempt };
     writes.send(Write::Tracked { ticket, write: Box::new(Write::View { session: root.to_owned(), idle }) }).is_ok()
 }
 
-/// Reports `id`'s root as viewed up to its latest idle mark when it isn't viewed up to it yet
-/// (`markViewed`). The window shows it read at once.
 pub fn mark(s: &mut App, id: &str) {
     let root = s.root_of(id).to_owned();
     let Some(idle) = s.session(&root).filter(|i| i.unread()).and_then(|i| i.idle) else { return };
@@ -194,7 +168,6 @@ pub fn mark(s: &mut App, id: &str) {
     }
 }
 
-/// A report's `Incoming::Settled`.
 pub fn settled(s: &mut App, root: &str, attempt: u32, result: Result<Option<SessionInfo>, WireError>) {
     let event = match result {
         Ok(_) => Event::Succeeded { attempt },
@@ -206,7 +179,6 @@ pub fn settled(s: &mut App, root: &str, attempt: u32, result: Result<Option<Sess
     dispatch(s, root, event);
 }
 
-/// The server answers again: reports that gave up while it was away go again.
 pub fn connected(s: &mut App) {
     let server = crate::servers::runtime::active(s).clone();
     let roots: Vec<String> = REPORTS.with_borrow(|reports| reports.keys().filter(|(k, _)| *k == server).map(|(_, r)| r.clone()).collect());
@@ -215,7 +187,6 @@ pub fn connected(s: &mut App) {
     }
 }
 
-/// Explicit timer-arming state for viewed-report retries so each deadline is scheduled once.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum RetryWake {
     #[default]
@@ -227,7 +198,6 @@ thread_local! {
     static RETRY_WAKE: std::cell::Cell<RetryWake> = const { std::cell::Cell::new(RetryWake::Idle) };
 }
 
-/// Each frame on a checked-out server: sends the reports whose retry is due.
 pub fn poll_retries(s: &mut App, tx: &mut Tx) {
     let server = crate::servers::runtime::active(s).clone();
     let now = *s.now_ms;
@@ -252,15 +222,12 @@ pub fn poll_retries(s: &mut App, tx: &mut Tx) {
     });
 }
 
-/// Each frame in the window: marks the routed session viewed while the window is focused, and
-/// clears its manual unread mark once it's first seen (`MarkSessionViewed`).
 pub fn poll(s: &mut App, tx: &mut Tx) -> bool {
     poll_retries(s, tx);
     let session = match &*s.route {
         Route::Session { server, id } if *server == crate::servers::runtime::current() => Some(id.clone()),
         _ => None,
     };
-    // The browser build gets no window focus events; its page is the window.
     let focused = cfg!(target_arch = "wasm32") || s.window.focused;
     let ready = crate::session_menu::unread::ready(s);
     let opened = s.kernel.slots.get_mut(&VIEWING).step(session.as_deref(), focused, ready);

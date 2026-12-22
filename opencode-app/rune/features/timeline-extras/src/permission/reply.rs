@@ -1,11 +1,4 @@
-//! One permission request's reply from the dock: Desktop's `PermissionReplyState` and
-//! `transitionPermissionReply` (`session/requests/permission-machine.ts`). The first press
-//! claims the request; it stays on the dock, its buttons off, until the server takes the reply,
-//! then leaves at once without waiting for `permission.replied`. A failure or the 15 s timeout
-//! gives the buttons back with a toast. `permission.replied` (Desktop's `resolved`) drops the
-//! request and its reply together (`App::forget`).
 
-/// `PERMISSION_REPLY_TIMEOUT_MS`.
 pub const TIMEOUT_S: f64 = 15.0;
 
 use rune::machine::{Attempt, Effects};
@@ -14,7 +7,6 @@ use rune::machine::{Attempt, Effects};
 pub enum Reply {
     Idle { attempt: Attempt },
     Responding { attempt: Attempt, session: String, decision: String },
-    /// Answered: it never comes back before `permission.replied` drops it.
     Replied,
 }
 
@@ -28,16 +20,11 @@ pub enum Event<'a> {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Effect {
-    /// Sends the reply and starts its timeout.
     Send { attempt: Attempt, session: String, decision: String },
-    /// Calls off a reply still in flight: Rune can't stop a write the worker has taken, so its
-    /// answer is dropped when it comes. (Desktop also aborts after an answer, to clear the
-    /// timeout; the attempt fences that timeout here.)
     Abort,
     ToastFailed(Option<String>),
 }
 
-/// `transitionPermissionReply`.
 pub fn step(state: &mut Reply, event: Event<'_>) -> Effects<Effect> {
     if let Event::Decide { session, decision } = event {
         let Reply::Idle { attempt } = state else { return Effects::none() };

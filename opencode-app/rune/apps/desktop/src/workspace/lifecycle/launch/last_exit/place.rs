@@ -1,26 +1,3 @@
-//! Where a fatal exception happened, said by the process that had it (Windows).
-//!
-//! `last-exit.bin` records that a session ended with an exception, and its code. This adds the
-//! place: the faulting instruction and the frames above it as `library+offset`, written to
-//! `<logs>/last-fault.txt` (the newest fault only) and to stderr before the process ends. It needs
-//! no debugger and no report from Windows: a launch from a script inherits an error mode in which
-//! Windows writes none, and a fault in a launch's first half second comes before the profile's
-//! own record can be written. A headless run writes it too.
-//!
-//! It runs inside the unhandled-exception filter of a process that may be short of stack or heap
-//! and may hold any lock: one faulting thread only, fixed buffers, no allocation, no lock of the
-//! app's, and no call that takes the loader's lock. A library is found with `RtlPcToFileHeader`
-//! (the table exception dispatch read to get here) and named by the file its image is mapped from
-//! (`NtQueryVirtualMemory`), of which only the last path component is written: never a folder,
-//! so never a user's name. An offset is turned into a function with the build's debug file.
-//!
-//! The unhandled-exception filter is the last frame handler on a thread's stack, so Windows calls
-//! it only when it can walk that stack down to the thread's start. A fault that leaves the stack
-//! unwalkable (a jump through a bad pointer into the middle of code, a smashed stack) ends the
-//! process with its code and no call. `OPENCODE_RUNE_FAULT_FIRST_CHANCE=1` is a diagnostic arm for
-//! that: a vectored handler, which Windows calls before it walks anything, writes the same fields
-//! marked `first chance` for the codes that are fatal when unhandled, at most eight a process. It
-//! is off unless set, because a first-chance exception may be one that some frame then handles.
 #![allow(unsafe_code)]
 
 use core::cell::UnsafeCell;
@@ -50,7 +27,6 @@ unsafe extern "system" {
     ) -> i32;
 }
 
-/// `EXCEPTION_POINTERS`.
 #[repr(C)]
 struct Pointers {
     record: *const c_void,
@@ -64,10 +40,8 @@ unsafe extern "system" {
     fn AddVectoredExceptionHandler(first: u32, handler: Option<Vectored>) -> *mut c_void;
 }
 
-/// MEMORY_INFORMATION_CLASS `MemoryMappedFilenameInformation`: a `UNICODE_STRING`, then its text.
 const MAPPED_FILE_NAME: u32 = 2;
 
-/// `EXCEPTION_RECORD` on 64-bit Windows.
 #[repr(C)]
 struct Record {
     code: u32,
@@ -86,11 +60,8 @@ struct UnicodeString {
 }
 
 const TEXT: usize = 4096;
-/// `RtlCaptureStackBackTrace` takes fewer than 63 frames on the oldest Windows it runs on.
 const FRAMES: usize = 62;
-/// Frames written, from the faulting one outwards.
 const SHOWN: usize = 24;
-/// The mapped file's name with its device path: 1,120 bytes, aligned for the `UNICODE_STRING`.
 const NAME_WORDS: usize = 140;
 
 struct Scratch {
@@ -100,41 +71,29 @@ struct Scratch {
 }
 
 struct Shared(UnsafeCell<Scratch>);
-// SAFETY: only the thread that holds `BUSY` (`take`) touches the scratch.
 unsafe impl Sync for Shared {}
 
 static SCRATCH: Shared =
     Shared(UnsafeCell::new(Scratch { text: [0; TEXT], frames: [core::ptr::null_mut(); FRAMES], name: [0; NAME_WORDS] }));
-/// One writer at a time holds the scratch (`take`).
 static BUSY: AtomicBool = AtomicBool::new(false);
-/// The unhandled exception's record is written: the process ends on it and nothing follows.
 static DONE: AtomicBool = AtomicBool::new(false);
-/// First-chance records so far (`OPENCODE_RUNE_FAULT_FIRST_CHANCE=1`), of at most `FIRST_CHANCE_MOST`.
 static FIRST_CHANCE: AtomicU32 = AtomicU32::new(0);
 const FIRST_CHANCE_MOST: u32 = 8;
-/// This process has written the file once: what it writes later is added to it.
 static WROTE: AtomicBool = AtomicBool::new(false);
-/// `last-fault.txt` in the log folder, and that folder with the folders above it (outermost
-/// first), as NUL-terminated UTF-16, made when the hooks are armed.
 static PATHS: OnceLock<(Vec<u16>, Vec<Vec<u16>>)> = OnceLock::new();
 
-/// Names the file a fault is written to. No file I/O: the folder is made, if it must be, by the fault.
 pub(super) fn arm(logs: Option<PathBuf>) {
     use std::os::windows::ffi::OsStrExt as _;
     if std::env::var_os("OPENCODE_RUNE_FAULT_FIRST_CHANCE").is_some_and(|v| v == "1") {
-        // SAFETY: `first_chance` has the vectored handler's ABI and lives as long as the process.
         unsafe { AddVectoredExceptionHandler(1, Some(first_chance)) };
     }
     let Some(logs) = logs else { return };
     let wide = |path: &Path| path.as_os_str().encode_wide().chain([0]).collect::<Vec<u16>>();
-    // A launch's first moments, or a headless run: the log folder may not be there yet, nor the
-    // one above it. The drive itself is left out.
     let mut folders: Vec<Vec<u16>> = logs.ancestors().filter(|folder| folder.parent().is_some()).map(wide).collect();
     folders.reverse();
     PATHS.set((wide(&logs.join("last-fault.txt")), folders)).ok();
 }
 
-/// Text into a fixed buffer; what does not fit is dropped.
 struct Out<'a> {
     buf: &'a mut [u8],
     len: usize,
@@ -154,7 +113,6 @@ impl Out<'_> {
         self.bytes(s.as_bytes());
     }
 
-    /// `v` in upper-case hex, at least `digits` long.
     fn hex(&mut self, v: u64, digits: usize) {
         let mut started = false;
         for i in (0..16usize).rev() {
@@ -182,10 +140,8 @@ impl Out<'_> {
     }
 }
 
-/// `library.dll+0xOFFSET` for an address inside a mapped image, else the bare address.
 fn place(out: &mut Out<'_>, name: &mut [u64; NAME_WORDS], pc: *const c_void) {
     let mut base: *mut c_void = core::ptr::null_mut();
-    // SAFETY: any address may be asked for; `base` is a valid out-pointer on this stack.
     unsafe { RtlPcToFileHeader(pc, &raw mut base) };
     if base.is_null() {
         out.str("0x");
@@ -194,22 +150,17 @@ fn place(out: &mut Out<'_>, name: &mut [u64; NAME_WORDS], pc: *const c_void) {
     }
     let bytes = core::mem::size_of_val(name);
     let mut returned = 0usize;
-    // SAFETY: `base` is the start of an image mapped in this process; `name` is writable for
-    // `bytes` bytes and aligned for the `UNICODE_STRING` the call puts at its start.
     let status = unsafe {
         NtQueryVirtualMemory(GetCurrentProcess(), base, MAPPED_FILE_NAME, name.as_mut_ptr().cast(), bytes, &raw mut returned)
     };
     let mut named = false;
     if status >= 0 {
-        // SAFETY: on success `name` begins with a `UNICODE_STRING`; `name` is aligned for it.
         let header = unsafe { &*name.as_ptr().cast::<UnicodeString>() };
         let start = name.as_ptr() as usize;
         let text = header.buffer as usize;
         let len = usize::from(header.length);
         if text >= start && text.checked_add(len).is_some_and(|end| end <= start + bytes) {
-            // SAFETY: checked above: `len` bytes of UTF-16 that lie inside `name`.
             let chars = unsafe { core::slice::from_raw_parts(header.buffer, len / 2) };
-            // The file's own name: nothing of the folder it is in.
             let tail = chars.iter().rposition(|&c| c == u16::from(b'\\')).map_or(0, |i| i + 1);
             for &c in chars.iter().skip(tail) {
                 out.bytes(&[if (0x20..0x7F).contains(&c) { c as u8 } else { b'?' }]);
@@ -224,7 +175,6 @@ fn place(out: &mut Out<'_>, name: &mut [u64; NAME_WORDS], pc: *const c_void) {
     out.hex((pc as u64).wrapping_sub(base as u64), 1);
 }
 
-/// The scratch for this thread, or false when another writer has not let go of it in time.
 fn take() -> bool {
     for _ in 0..50_000 {
         if BUSY.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_ok() {
@@ -235,62 +185,42 @@ fn take() -> bool {
     false
 }
 
-/// Writes where the exception of `record` (an `EXCEPTION_RECORD`) happened: once a process, by
-/// the unhandled-exception filter, on the faulting thread.
-///
-/// # Safety
-/// `record` is null or the `EXCEPTION_RECORD` Windows passed the filter.
 pub(super) unsafe fn write(record: *const c_void) {
     if record.is_null() || DONE.swap(true, Ordering::AcqRel) || !take() {
         return;
     }
-    // The scratch is not given back: the process ends on this record.
-    // SAFETY: `take` gave this thread the scratch; `record` is valid by the caller's contract.
     unsafe { describe(record, false) };
 }
 
-/// The vectored handler of `OPENCODE_RUNE_FAULT_FIRST_CHANCE=1`: called for every exception
-/// before any frame's handler. It writes and lets the search for a handler go on.
 unsafe extern "system" fn first_chance(info: *const Pointers) -> i32 {
     const CONTINUE_SEARCH: i32 = 0;
     if info.is_null() {
         return CONTINUE_SEARCH;
     }
-    // SAFETY: non-null (checked): the `EXCEPTION_POINTERS` Windows passes a vectored handler.
     let record = unsafe { (*info).record };
     if record.is_null() {
         return CONTINUE_SEARCH;
     }
-    // SAFETY: non-null (checked): the system's `EXCEPTION_RECORD` for this exception.
     let code = unsafe { (*record.cast::<Record>()).code };
-    // The codes that end the process when nothing handles them.
     if !matches!(code, 0xC000_0005 | 0xC000_001D | 0xC000_0409 | 0xC000_00FD) {
         return CONTINUE_SEARCH;
     }
     if DONE.load(Ordering::Acquire) || FIRST_CHANCE.fetch_add(1, Ordering::AcqRel) >= FIRST_CHANCE_MOST || !take() {
         return CONTINUE_SEARCH;
     }
-    // SAFETY: `take` gave this thread the scratch; `record` is the system's valid record.
     unsafe { describe(record, true) };
     BUSY.store(false, Ordering::Release);
     CONTINUE_SEARCH
 }
 
-/// The record's text, written out (`emit`).
-///
-/// # Safety
-/// `record` is a valid `EXCEPTION_RECORD`, and the calling thread holds the scratch (`take`).
 unsafe fn describe(record: *const c_void, first_chance: bool) {
-    // SAFETY: the caller holds the scratch: nothing else reads or writes it meanwhile.
     let Scratch { text, frames, name } = unsafe { &mut *SCRATCH.0.get() };
-    // SAFETY: the caller's contract: a valid `EXCEPTION_RECORD`.
     let record = unsafe { &*record.cast::<Record>() };
     let mut out = Out { buf: &mut text[..], len: 0 };
     out.str("opencode-rune ");
     out.str(crate::updater::build_version());
     out.str(if first_chance { ": first chance: exception 0x" } else { ": fatal exception 0x" });
     out.hex(u64::from(record.code), 8);
-    // An access violation or an in-page error says what it did to which address.
     if matches!(record.code, 0xC000_0005 | 0xC000_0006) && record.parameters >= 2 {
         out.str(match record.information[0] {
             0 => " (read of 0x",
@@ -302,21 +232,16 @@ unsafe fn describe(record: *const c_void, first_chance: bool) {
         out.str(")");
     }
     out.str(" on thread ");
-    // SAFETY: no parameters, no preconditions.
     out.dec(u64::from(unsafe { GetCurrentThreadId() }));
     out.str(" at ");
     place(&mut out, name, record.address);
     out.str("\n");
-    // This thread's stack: the filter and exception dispatch on top, then the faulting frames.
-    // Not after a stack overflow: the walk needs stack this thread no longer has.
     let captured = if record.code == 0xC000_00FD {
         0
     } else {
-        // SAFETY: `frames` is writable for `FRAMES` pointers; the hash is not asked for.
         usize::from(unsafe { RtlCaptureStackBackTrace(0, FRAMES as u32, frames.as_mut_ptr(), core::ptr::null_mut()) })
     };
     let frames = &frames[..captured.min(FRAMES)];
-    // From the faulting instruction on; all of it when the walk did not pass through that frame.
     let first = frames.iter().position(|&frame| frame.cast_const() == record.address).unwrap_or(0);
     for (i, &frame) in frames.iter().skip(first).take(SHOWN).enumerate() {
         out.str(if i < 10 { "opencode-rune:   #0" } else { "opencode-rune:   #" });
@@ -329,14 +254,11 @@ unsafe fn describe(record: *const c_void, first_chance: bool) {
     emit(&text[..len]);
 }
 
-/// To `<logs>/last-fault.txt` (replacing an older process's; added to this process's own), then
-/// to stderr when the starter gave one.
 fn emit(text: &[u8]) {
     let mut written = 0u32;
     if let Some((file, folders)) = PATHS.get() {
         let fresh = !WROTE.swap(true, Ordering::AcqRel);
         let open = || {
-            // SAFETY: `file` is a NUL-terminated UTF-16 path that lives as long as the process.
             unsafe {
                 CreateFileW(
                     file.as_ptr(),
@@ -351,27 +273,20 @@ fn emit(text: &[u8]) {
         };
         let mut handle = open();
         if handle == INVALID_HANDLE_VALUE {
-            // The log folder is not there yet: it is made, with what is missing above it (a
-            // folder that exists answers with an error, which is ignored).
             for folder in folders {
-                // SAFETY: `folder` is a NUL-terminated UTF-16 path that lives as long as the process.
                 unsafe { CreateDirectoryW(folder.as_ptr(), core::ptr::null()) };
             }
             handle = open();
         }
         if handle != INVALID_HANDLE_VALUE && !handle.is_null() {
-            // SAFETY: `handle` is the file just opened for writing; `text` is readable for its
-            // length; the handle is closed once.
             unsafe {
                 WriteFile(handle, text.as_ptr(), text.len() as u32, &raw mut written, core::ptr::null_mut());
                 CloseHandle(handle);
             }
         }
     }
-    // SAFETY: asks for this process's own handle; a missing one is null or invalid and is skipped.
     let stderr = unsafe { GetStdHandle(STD_ERROR_HANDLE) };
     if !stderr.is_null() && stderr != INVALID_HANDLE_VALUE {
-        // SAFETY: `stderr` is this process's error stream; `text` is readable for its length.
         unsafe { WriteFile(stderr, text.as_ptr(), text.len() as u32, &raw mut written, core::ptr::null_mut()) };
     }
 }

@@ -1,4 +1,3 @@
-//! Virtualized diff viewer, state, navigation, and in-diff search.
 
 pub mod chrome;
 pub mod find;

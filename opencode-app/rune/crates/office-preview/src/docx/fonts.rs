@@ -1,7 +1,3 @@
-//! A Word file's faces: each font requirement the layout reports resolves to a chain of bundled
-//! faces (Word's substitutes, a face per script, then Word's last resort), registered once for
-//! measurement and once for drawing under the same id. After BetterOffice's native viewer
-//! (`fonts.rs`, Apache-2.0) and the `betteroffice-docx` facade's registry.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -25,8 +21,6 @@ pub struct FontRegistry {
 }
 
 impl FontRegistry {
-    /// Registers the faces `requirements` (the layout's `[{key, family, bold, italic, scripts}]`)
-    /// need. Measurement fonts are per thread, so a document opens on a thread of its own.
     pub fn load(requirements: &Value, packs: &FontPacks) -> Result<Self> {
         docx_layout::clear_measure_fonts();
         let mut store = FontStore::new();
@@ -76,8 +70,6 @@ impl FontRegistry {
         self.faces.get(&id)
     }
 
-    /// Shapes a text run the layout left unshaped (its CSS `font` shorthand), through the
-    /// requirement's chain, character by character to the first face that has the glyph.
     pub fn shape_fallback(&self, text: &str, font: &str, rtl: bool, small_caps: bool, letter_spacing: f32, word_spacing: f32) -> Result<(f32, ShapedRuns)> {
         let spec = parse_css_font(font)?;
         let key = format!("{}|{}|{}", spec.family.to_lowercase(), u8::from(spec.bold), u8::from(spec.italic));

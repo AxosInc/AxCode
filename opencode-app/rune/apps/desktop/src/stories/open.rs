@@ -1,4 +1,3 @@
-//! The actual session page and opening path, with deterministic page and image delivery.
 use std::sync::{Arc, mpsc::Sender};
 use opencode_kit::model::{self, Message, Transcript};
 use rune::{El, Play, col, text};
@@ -14,15 +13,11 @@ pub struct Demo {
     send: Sender<PageResult>,
     png: Vec<u8>,
     at: usize,
-    // The "Switch at once" variant: a faithful replay of the old route switch.
     before: bool,
 }
 
-/// The storybook's Session opening stories, in order.
 pub const PATHS: [&str; 4] = ["Session opening/Cold · ready at 100 ms", "Session opening/Prefetched · ready now", "Session opening/Slow · 150 ms fallback", "Session opening/Subagent · ready now"];
-/// Each story's triggers: R sets it up and clicks 0.75 s in, O clicks now.
 pub const KEYS: [&[Trigger]; 4] = [&[replay(open_at::<0>), CLICK], &[replay(open_at::<1>), CLICK], &[replay(open_at::<2>), CLICK], &[replay(open_at::<3>), CLICK]];
-/// How the click opens the session: waiting for its content, or the old route switch at once.
 pub const VARIANTS: &[(&str, usize)] = &[("Wait for the content", 0), ("Switch at once", 1)];
 const CLICK: Trigger = Trigger { key: 'o', label: "Open now", run: click };
 
@@ -57,7 +52,6 @@ pub fn setup(s: &mut App, at: usize) {
     *s.fixture_run.open_demo = Some(Demo { page, send, png, at, before:false });
 }
 
-/// A Session opening story's setup: the click lands 0.75 s in.
 fn open_at<const AT: usize>(s: &mut App, tx: &mut Play<App>) { open(s, AT, tx) }
 
 fn open(s: &mut App, at: usize, tx: &mut Play<App>) {
@@ -79,7 +73,6 @@ fn click(s: &mut App, tx: &mut Play<App>) {
     }
 }
 
-/// The page arriving, then its picture: the O trigger's later steps.
 pub(crate) fn arrive(s: &mut App, picture: bool) {
     let Some(d) = s.fixture_run.open_demo.as_ref() else { return };
     if picture {
@@ -90,7 +83,6 @@ pub(crate) fn arrive(s: &mut App, picture: bool) {
 }
 
 fn deliver(s: &mut App, _: &mut Play<App>) {
-    // A second click's page finds the first's receiver gone.
     arrive(s, false);
 }
 fn pixels(s: &mut App, _: &mut Play<App>) {
@@ -116,7 +108,6 @@ fn picture() -> Vec<u8> {
     out.into_inner()
 }
 
-/// One of the Session opening stories.
 const fn story(at: usize) -> crate::stories::Story {
     crate::stories::Story { path: PATHS[at], scene: |s| crate::stories::stage(s, crate::stories::opening_view), knobs: &[], keys: KEYS[at], variants: VARIANTS }
 }

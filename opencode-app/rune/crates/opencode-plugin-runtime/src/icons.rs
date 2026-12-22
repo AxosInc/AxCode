@@ -1,8 +1,3 @@
-//! `IconPool`: every string and icon a plugin hands the host for longer than one render,
-//! copied into host memory and interned. The palette, `rune::El::role` and `rune::Icon` take
-//! `&'static` data, while a plugin's strings live in its VM and go with it. Interning copies once
-//! per distinct value, so a reload that hands the same strings and icons again costs nothing and
-//! leaks nothing new.
 
 use std::collections::{BTreeSet, HashMap};
 use std::hash::{Hash, Hasher};
@@ -10,7 +5,6 @@ use std::sync::{Mutex, MutexGuard};
 
 use rune::Icon;
 
-/// Desktop's `terminal` icon (`additional-icons.ts`): a prompt in a box.
 pub static TERMINAL_ICON: Icon = Icon {
     name: "terminal-tab",
     view: 20.0,
@@ -22,11 +16,8 @@ type ResolvedCache = (u64, Vec<(Box<str>, Box<str>, &'static Icon)>);
 #[derive(Default)]
 struct Pool {
     strings: BTreeSet<&'static str>,
-    /// Ids are 1-based indexes; 0 is no icon.
     icons: Vec<&'static Icon>,
-    /// Plugin → name → its newest icon's id.
     named: HashMap<String, HashMap<String, u32>>,
-    /// `(name, body)` hash → id, so an icon interned again reuses its slot.
     by_content: HashMap<u64, u32>,
 }
 
@@ -36,7 +27,6 @@ fn pool() -> MutexGuard<'static, Option<Pool>> {
     POOL.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// `s` as a `&'static str`, copied once per distinct string.
 pub fn intern(s: &str) -> &'static str {
     let mut guard = pool();
     let pool = guard.get_or_insert_with(Pool::default);
@@ -48,8 +38,6 @@ pub fn intern(s: &str) -> &'static str {
     leaked
 }
 
-/// Copies plugin `plugin`'s icon `name` into the pool and returns its id. An empty `body` only
-/// looks the name up (0 when the plugin has none by that name).
 pub fn intern_icon(plugin: &str, name: &str, body: &str, view: f32) -> u32 {
     if body.is_empty() {
         return pool().as_ref().and_then(|p| p.named.get(plugin)?.get(name).copied()).unwrap_or(0);
@@ -57,7 +45,6 @@ pub fn intern_icon(plugin: &str, name: &str, body: &str, view: f32) -> u32 {
     let mut h = std::hash::DefaultHasher::new();
     (plugin, name, body, view.to_bits()).hash(&mut h);
     let content = h.finish();
-    // The icon's name is what Rune caches its raster under: unique per content.
     let icon_name = intern(&format!("plugin-{plugin}-{name}-{content:016x}"));
     let body = intern(body);
     let mut guard = pool();
@@ -76,14 +63,10 @@ pub fn intern_icon(plugin: &str, name: &str, body: &str, view: f32) -> u32 {
     id
 }
 
-/// Hard cap on distinct icon files one plugin may register.
 pub const MAX_ICONS_PER_PLUGIN: usize = 64;
 
-/// Moves whenever a plugin names or withdraws an icon, so a name [`resolve`] remembered resolves again.
 static NAMED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// Sanitizes and interns plugin `plugin`'s SVG file as its icon `name`, returning an error reason
-/// without interning anything when the SVG fails hostile-input checks.
 pub fn intern_svg(plugin: &str, name: &str, svg: &str) -> Result<(), String> {
     let clean = match crate::svg::sanitize(svg) {
         Ok(clean) => clean,
@@ -103,10 +86,6 @@ pub fn intern_svg(plugin: &str, name: &str, svg: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Replaces all icons registered for `plugin` with sanitized entries from `(name, svg)` pairs.
-/// Withdraws icons no longer present, enforces [`MAX_ICONS_PER_PLUGIN`], logs every refusal in
-/// debug builds, and returns rejected `(name, reason)` entries so the host can log them to the
-/// plugin console.
 pub fn replace_plugin(plugin: &str, entries: &[(&str, &str)]) -> Vec<(String, String)> {
     let mut rejected = Vec::new();
     let mut next_ids: Vec<(String, u32)> = Vec::new();
@@ -151,7 +130,6 @@ pub fn replace_plugin(plugin: &str, entries: &[(&str, &str)]) -> Vec<(String, St
     rejected
 }
 
-/// Withdraws all icons registered for `plugin` (on unload, disable, or trust revocation).
 pub fn clear_plugin(plugin: &str) {
     let mut guard = pool();
     if let Some(pool) = guard.as_mut()
@@ -161,7 +139,6 @@ pub fn clear_plugin(plugin: &str) {
     }
 }
 
-/// Whether `plugin` currently has a registered icon named `name`.
 pub fn has_icon(plugin: &str, name: &str) -> bool {
     !plugin.is_empty() && intern_icon(plugin, name, "", 0.0) != 0
 }
@@ -188,22 +165,15 @@ fn intern_icon_raw(plugin: &str, name: &str, body: &str, view: f32) -> u32 {
     }
 }
 
-/// The icon with id `id`.
 pub fn icon(id: u32) -> Option<&'static Icon> {
     let guard = pool();
     guard.as_ref()?.icons.get(id.checked_sub(1)? as usize).copied()
 }
 
-/// Plugin `plugin`'s icon `name`, else Desktop's icon by that name (`window-analytics`,
-/// `chevron-right` …), else the host's panel icon by that name. `file:<file name>` is the file
-/// icon Desktop's `FileIcon` draws for that file.
 pub fn resolve(plugin: &str, name: &str) -> &'static Icon {
-    // `file:<name>`: the file type icon Desktop's `FileIcon` draws for that name.
     if let Some(file) = name.strip_prefix("file:") {
         return rune_theme_opencode::file_icons::file(file);
     }
-    // A render resolves the same few names many times: each thread remembers them until a
-    // plugin names an icon of its own.
     thread_local! {
         static RESOLVED: std::cell::RefCell<ResolvedCache> = std::cell::RefCell::default();
     }
@@ -227,13 +197,10 @@ pub fn resolve(plugin: &str, name: &str) -> &'static Icon {
     found
 }
 
-/// Fallback icon lookup for standard panel icon names (matching `opencode-feature-panels`'s
-/// `icon_by_name`).
 pub fn panel_icon(name: &str) -> &'static Icon {
     use rune_theme_opencode::icons as ic;
     match name {
         "globe" => &ic::GLOBE,
-        // Desktop's `terminal` icon: the prompt in its box, as the terminal tabs draw it.
         "terminal" => &TERMINAL_ICON,
         "console" => &ic::CONSOLE,
         "review" => &ic::REVIEW,
@@ -244,8 +211,6 @@ pub fn panel_icon(name: &str) -> &'static Icon {
 }
 
 fn resolve_fresh(plugin: &str, name: &str) -> &'static Icon {
-    // `<owner>:<icon>`: explicit plugin-qualified icon name for cross-surface persistence
-    // (such as closed tabs or menus). Never falls through to another plugin's icon when unloaded.
     if let Some((owner, icon_name)) = name.split_once(':')
         && !owner.is_empty()
         && !icon_name.is_empty()
@@ -253,7 +218,6 @@ fn resolve_fresh(plugin: &str, name: &str) -> &'static Icon {
         return icon(intern_icon(owner, icon_name, "", 0.0)).unwrap_or_else(|| panel_icon(icon_name));
     }
     let own = intern_icon(plugin, name, "", 0.0);
-    // Icons the host made itself (a QR code) go by the empty plugin.
     let host = || intern_icon("", name, "", 0.0);
     icon(own)
         .or_else(|| icon(host()))
@@ -262,7 +226,6 @@ fn resolve_fresh(plugin: &str, name: &str) -> &'static Icon {
         .unwrap_or_else(|| panel_icon(name))
 }
 
-/// Desktop's icon named `name`, from a map built on first use.
 fn theme_icon(name: &str) -> Option<&'static Icon> {
     static BY_NAME: std::sync::OnceLock<HashMap<&'static str, &'static Icon>> = std::sync::OnceLock::new();
     BY_NAME

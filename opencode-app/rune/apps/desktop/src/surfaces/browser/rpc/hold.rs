@@ -1,8 +1,3 @@
-//! Explicit per-tab agent RPC unthrottle hold state machine with 30 s cooldown
-//! (matching official `packages/gui-plugins/src/browser/agent-rendering.ts`).
-//!
-//! Decouples background rendering unthrottle from security-sticky `agent_driven` so idle
-//! agent tabs return to 1 FPS + `was_hidden(1)` + released GPU textures once work finishes.
 
 use std::collections::{BTreeMap, HashSet};
 use std::time::Duration;
@@ -13,10 +8,8 @@ use rune::time::Instant;
 use super::session::SessionAttachment;
 use crate::App;
 
-/// Official agent rendering cooldown (`packages/gui-plugins/src/browser/agent-rendering.ts`).
 pub const COOLDOWN: Duration = Duration::from_secs(30);
 
-/// Explicit hold lifecycle for one browser tab driven by agent RPC.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum HoldState {
     #[default]
@@ -25,22 +18,17 @@ pub enum HoldState {
     Cooldown { until: Instant },
 }
 
-/// Input event driving [`step`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HoldEvent {
-    /// `ongoing`: active command, trace/CPU/heap recording, or active agent tab on a busy session.
-    /// `touched`: one-shot synchronous command touched the tab on this tick.
     Sync { ongoing: bool, touched: bool, now: Instant },
 }
 
-/// Pure effects emitted by [`step`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HoldEffects {
     pub set_unthrottled: Option<bool>,
     pub wake_at: Option<Instant>,
 }
 
-/// Pure transition function for [`HoldState`].
 pub fn step(state: &mut HoldState, event: HoldEvent) -> HoldEffects {
     let HoldEvent::Sync { ongoing, touched, now } = event;
     match (*state, ongoing, touched) {
@@ -53,7 +41,6 @@ pub fn step(state: &mut HoldState, event: HoldEvent) -> HoldEffects {
             *state = HoldState::Active;
             HoldEffects::default()
         }
-        // One-shot synchronous command finished on this tick: enter cooldown immediately.
         (HoldState::Idle, false, true) => {
             let until = now + COOLDOWN;
             *state = HoldState::Cooldown { until };
@@ -80,15 +67,11 @@ pub fn step(state: &mut HoldState, event: HoldEvent) -> HoldEffects {
     }
 }
 
-/// Synchronously unthrottles `host_id` before dispatching an RPC command or tab open so the
-/// engine wakes the tab ahead of CDP calls, and records a one-shot touch for cooldown tracking.
 pub(super) fn acquire_now(att: &mut SessionAttachment, app: &mut App, host_id: u64) {
     app.workspace_panes.browser.host.set_tab_unthrottled(host_id, true);
     att.hold_touched.push(host_id);
 }
 
-/// Explicit timer-arming state for browser RPC polling deadlines so each deadline is scheduled
-/// once instead of re-pushing a wake on every poll.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum RpcWake {
     #[default]
@@ -113,7 +96,6 @@ impl RpcWake {
     }
 }
 
-/// Tracks per-tab [`HoldState`] entries across all attached RPC sessions.
 #[derive(Default)]
 pub(super) struct RpcHoldManager {
     states: BTreeMap<u64, HoldState>,
@@ -124,9 +106,6 @@ impl RpcHoldManager {
         self.states.is_empty()
     }
 
-    /// Recomputes active RPC holds across all sessions, steps each tab's [`HoldState`],
-    /// forwards transitions to `BrowserHost::set_tab_unthrottled`, and returns the earliest
-    /// cooldown deadline to schedule on `tx.wake_after`.
     pub fn sync(
         &mut self,
         app: &mut App,
@@ -157,8 +136,6 @@ impl RpcHoldManager {
             for &hid in att.heap_chunks.keys() {
                 ongoing_tabs.insert(hid);
             }
-            // While a session turn is busy, hold only its active `agent_tab_id` awake (not
-            // every historical `agent_driven` tab opened earlier in the session).
             if app.session_busy(&att.session_id)
                 && let Some(wire_id) = att.agent_tab_id.as_deref()
                 && let Some(&hid) = att.wire_to_host.get(wire_id)
@@ -167,7 +144,6 @@ impl RpcHoldManager {
             }
         }
 
-        // Drop state for closed tabs; `BrowserHost::close_tab` / `TabClosed` already cleaned up.
         self.states
             .retain(|&hid, _| app.workspace_panes.browser.host.tab(hid).is_some());
         ongoing_tabs.retain(|&hid| app.workspace_panes.browser.host.tab(hid).is_some());

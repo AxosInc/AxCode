@@ -1,7 +1,3 @@
-//! Bounded thumbnail scaling, pixel-weight estimation, and explicit fetch/slot state for
-//! `MediaStore`. Keeps decoded RGBA8 mip chains within a strict CPU memory budget during
-//! scrolling and tab switches while preserving layout dimensions and encoded bytes for instant
-//! re-decode.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,47 +9,28 @@ use rune::{Image, ImageCache, Waker};
 
 use super::{Fetch, Fetched};
 
-/// Maximum logical side (points) for timeline gallery thumbnails (single tiles fit 320×240 pt;
-/// bento hero tiles up to ~480 pt). At 2× DPI this stays <= 960 px, packing into Rune's shared
-/// 1024×1024 atlas shelf pages instead of standalone exact-size CPU/GPU pages.
 pub const THUMB_MAX_PT: f32 = 480.0;
-/// Maximum logical side (points) for markdown reply images.
 pub const MD_MAX_PT: f32 = 720.0;
-/// Maximum logical side (points) for favicons.
 pub const FAVICON_MAX_PT: f32 = 32.0;
 
-/// Maximum number of newest attachments eagerly prepared/awaited on session open
-/// (`prepare_images` and `MediaStore::transcript_ready`). Bounded well below `PIXEL_BUDGET` so
-/// screenshot-heavy sessions never decode off-screen images on the UI thread or self-evict.
 pub(super) const PREPARE_MAX_IMAGES: usize = 6;
-/// Maximum decoded thumbnail pixel budget eagerly prepared/awaited on session open.
 pub(super) const PREPARE_PIXEL_BUDGET: usize = 12 << 20;
 
-/// Maximum decoded CPU pixel bytes kept in `MediaStore` (inline + `media:` refs combined).
 pub const PIXEL_BUDGET: usize = 48 << 20;
-/// Tighter decoded pixel budget kept when resting (leaves room for a full 2× viewport).
 pub const REST_PIXEL_BUDGET: usize = 24 << 20;
-/// Maximum encoded `media:` ref bytes kept in `MediaStore`.
 pub const REF_BYTES_BUDGET: usize = 24 << 20;
-/// Cap on auxiliary metadata caches (`ref_sizes`, `shas`).
 pub const MAX_META_ENTRIES: usize = 512;
-/// Maximum pixel count (width × height) for inline timeline animations kept animated via `load`.
-/// Above this (e.g. a 4K animated WebP that could allocate 256 MiB of mip frames), thumbnails
-/// decode frame 0 via `load_scaled` and full animation plays on demand in the lightbox viewer.
 const MAX_INLINE_ANIM_PIXELS: u64 = 2_000_000;
 
-/// Current display scale factor for thumbnail sizing, clamped to a safe range.
 pub(crate) fn display_scale() -> f32 {
     crate::scroller::device_scale().clamp(1.0, 4.0)
 }
 
-/// Target device pixel side matching `rune_image::ImageCache::load_scaled`.
 pub(crate) fn target_px(size_pt: f32, scale: f32) -> u32 {
     let raw = size_pt * scale;
     if !raw.is_finite() || raw <= 1.0 { 1 } else { raw.ceil().clamp(1.0, 8192.0) as u32 }
 }
 
-/// The image's upright header dimensions without decoding its pixels.
 pub(crate) fn dimensions(bytes: &[u8]) -> Option<[u32; 2]> {
     use image::ImageDecoder;
     use image::metadata::Orientation::{Rotate90, Rotate90FlipH, Rotate270, Rotate270FlipH};
@@ -63,9 +40,6 @@ pub(crate) fn dimensions(bytes: &[u8]) -> Option<[u32; 2]> {
     (w > 0 && h > 0).then_some(if turned { [h, w] } else { [w, h] })
 }
 
-/// Decoded RGBA8 + linear-light mip-chain weight in bytes for an image downscaled to fit
-/// `max_px` square. Falls back to a conservative estimate when header dimensions aren't readable
-/// (e.g. SVG/AVIF) until `image.size()` lands.
 pub(crate) fn scaled_weight(size: Option<[u32; 2]>, max_px: u32) -> usize {
     let Some([w, h]) = size else {
         let side = max_px.min(512) as usize;
@@ -84,8 +58,6 @@ pub(crate) fn scaled_weight(size: Option<[u32; 2]>, max_px: u32) -> usize {
     (nw.saturating_mul(nh).saturating_mul(16) / 3).max(4096)
 }
 
-/// Actual decoded pixel weight once `image` is ready (reconciles SVGs/AVIFs whose header
-/// `dimensions()` returned `None`).
 pub(crate) fn live_weight(image: &Image, fallback: usize) -> usize {
     match image.size() {
         Some([w, h]) if w > 0 && h > 0 => (w as usize).saturating_mul(h as usize).saturating_mul(16) / 3,
@@ -93,7 +65,6 @@ pub(crate) fn live_weight(image: &Image, fallback: usize) -> usize {
     }
 }
 
-/// Content-sniffed SVG / SVGZ check (handles extensionless URLs like shields.io badges).
 pub(crate) fn is_svg_bytes(bytes: &[u8]) -> bool {
     if bytes.len() >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b {
         return true;
@@ -109,13 +80,10 @@ pub(crate) fn is_svg_bytes(bytes: &[u8]) -> bool {
             || trimmed.get(..9).is_some_and(|s| s.eq_ignore_ascii_case(b"<!doctype")))
 }
 
-/// Sniffs whether `bytes` is an animated PNG (APNG `acTL` chunk before `IDAT`), animated WebP
-/// (`ANIM` chunk), or GIF (so APNGs served as `image/png` keep animating in the timeline).
 fn is_animated_bytes(bytes: &[u8], mime: &str) -> bool {
     if matches!(mime, "image/gif" | "image/apng") || bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
         return true;
     }
-    // PNG: scan chunk headers before IDAT for `acTL`.
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         let mut at = 8usize;
         while at + 12 <= bytes.len() {
@@ -132,7 +100,6 @@ fn is_animated_bytes(bytes: &[u8], mime: &str) -> bool {
         }
         return false;
     }
-    // WebP: check RIFF/WEBP header for `ANIM` chunk in the first 64 bytes.
     if bytes.len() >= 20 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
         let head = &bytes[12..bytes.len().min(64)];
         return head.windows(4).any(|w| w == b"ANIM");
@@ -140,8 +107,6 @@ fn is_animated_bytes(bytes: &[u8], mime: &str) -> bool {
     false
 }
 
-/// Effective `max_pt` for markdown images: tall portrait images (`h > w`) scale up their
-/// long-side target so their decoded width still fills the column up to `max_pt` (capped at 1440 pt).
 pub(crate) fn md_effective_pt(size: Option<[u32; 2]>, max_pt: f32) -> f32 {
     match size {
         Some([w, h]) if h > w && w > 0 => (max_pt * (h as f32 / w as f32)).min(1440.0),
@@ -149,9 +114,6 @@ pub(crate) fn md_effective_pt(size: Option<[u32; 2]>, max_pt: f32) -> f32 {
     }
 }
 
-/// Decodes a thumbnail into `cache`, downscaling oversized rasters before mipmap generation via
-/// `ImageCache::load_scaled`. SVGs (by MIME or content sniff) and animations <= 2 MP keep `load`
-/// so small badges stay at natural 2× size and normal GIF/WebP/APNG timelines animate smoothly.
 pub(crate) fn load_thumb(
     cache: &ImageCache,
     bytes: Arc<[u8]>,
@@ -169,11 +131,8 @@ pub(crate) fn load_thumb(
     (image, max_px)
 }
 
-/// Unified per-ref entry state inside `MediaStore`.
 pub(crate) enum RefSlot {
-    /// Encoded bytes kept without decoded CPU pixels; re-decodes without refetching.
     Held { bytes: Arc<[u8]>, size: Option<[u32; 2]>, last_used: u64 },
-    /// Decoded thumbnail pixels + encoded bytes (kept intact so lightbox/copy/drag always work).
     Decoded { image: Image, bytes: Arc<[u8]>, size: Option<[u32; 2]>, max_px: u32, weight: usize, last_used: u64, last_frame: u64 },
 }
 
@@ -227,7 +186,6 @@ impl RefSlot {
 #[cfg(not(target_arch = "wasm32"))]
 type FetchQueue = (Mutex<Vec<String>>, Condvar);
 
-/// Explicit lifecycle state of `Media`'s ref-fetch worker.
 #[derive(Default)]
 enum FetcherState {
     #[default]
@@ -253,7 +211,6 @@ fn step_fetcher(state: FetcherState, event: FetcherEvent) -> FetcherState {
     }
 }
 
-/// Ref fetches on one LIFO worker thread so the newest (bottom of transcript) image lands first.
 #[derive(Default)]
 pub struct Media {
     fetcher: std::cell::RefCell<FetcherState>,
@@ -265,8 +222,6 @@ impl Media {
     pub(super) fn set_fetch(&mut self, fetch: Fetch) {
         let mut f = self.fetcher.borrow_mut();
         *f = step_fetcher(std::mem::take(&mut *f), FetcherEvent::SetFetch(fetch));
-        // Clear any in-flight `Loading` markers whose old worker was retired on reconnect so the
-        // next ask re-queues them against the new fetch callback instead of stalling forever.
         self.state
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -330,8 +285,6 @@ impl Media {
         self.state.lock().unwrap_or_else(|e| e.into_inner()).remove(hash);
     }
 
-    /// Drops fetched-but-unconsumed `Fetched::Ready` bytes that never entered `refs` (for example
-    /// when a row scrolled away or a tab switched before the HTTP fetch completed).
     pub(super) fn prune_orphaned_ready(&self, refs: &HashMap<String, RefSlot>) {
         self.state
             .lock()
@@ -376,7 +329,6 @@ fn spawn_fetcher(
     }
 }
 
-/// Clears `map` once it exceeds `MAX_META_ENTRIES` to bound auxiliary metadata memory.
 pub(crate) fn cap_map<K, V>(map: &mut HashMap<K, V>) {
     if map.len() > MAX_META_ENTRIES {
         map.clear();
@@ -389,8 +341,6 @@ pub(crate) enum Pin<'a> {
     Ref(&'a str),
 }
 
-/// Evicts least-recently-used decoded thumbnails across `images` and `refs` until total decoded
-/// pixel weight fits `budget`, never evicting `pin` or any image touched on `cur_frame`.
 pub(crate) fn evict_pixels(
     images: &mut HashMap<(usize, usize), super::InlineEntry>,
     refs: &mut HashMap<String, RefSlot>,
@@ -439,8 +389,6 @@ pub(crate) fn evict_pixels(
     demoted
 }
 
-/// Evicts oldest encoded `media:` ref entries once total cached ref bytes exceed `budget`,
-/// preferring `Held` entries and never evicting `pin` or any entry touched on `cur_frame`.
 pub(crate) fn evict_ref_bytes(
     refs: &mut HashMap<String, RefSlot>,
     budget: usize,

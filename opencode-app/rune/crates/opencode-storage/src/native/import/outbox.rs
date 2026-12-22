@@ -1,11 +1,3 @@
-//! `outbox-<sha256>.json`, the legacy outbox journal (superseded by `features/inbox/src/send_failed/outbox.rs`): a
-//! JSON array of rows, each attachment's bytes inline as an integer array and again as a
-//! base64 `data:` URL inside the prompt. Rows become `outbox` rows; the bytes are stored once,
-//! in `blob`, by SHA-256.
-//!
-//! The file name is `sha256("server\n<base>")` (or an older build's `sha256("<window>\n<base>")`),
-//! so the server is found by hashing the addresses the profile knows; a file no known address
-//! matches keeps its rows under `sha256:<hex>` until the app opens that server's outbox.
 
 use std::path::Path;
 
@@ -42,8 +34,6 @@ fn server_of(cfg: &ImportConfig, windows: &[String], hash: &str) -> Option<Strin
     bases.iter().find(|b| hex(format!("server\n{b}")) == hash || windows.iter().any(|w| hex(format!("{w}\n{b}")) == hash)).map(|b| (*b).to_owned())
 }
 
-/// One journal row as an outbox row and the blobs it needs. A row the columns can't give back
-/// exactly also keeps its JSON verbatim (`legacy_json`).
 fn convert(server: &str, seq: i64, row: &Value) -> (OutboxRow, Vec<(String, Vec<u8>)>) {
     let mut blobs: Vec<(String, Vec<u8>)> = Vec::new();
     let attachments = row["files"]
@@ -89,8 +79,6 @@ fn convert(server: &str, seq: i64, row: &Value) -> (OutboxRow, Vec<(String, Vec<
     (OutboxRow { legacy_json: (!exact).then(|| row.to_string()), ..out }, blobs)
 }
 
-/// `data:<mime>;base64,<bytes>` becomes `blob:<sha256>` with the prefix kept beside it, when the
-/// base64 re-encodes to the same text.
 fn externalize_uri(file: &mut Value, blobs: &mut Vec<(String, Vec<u8>)>) {
     let Some(uri) = file["uri"].as_str() else { return };
     let Some((prefix, data)) = uri.split_once(";base64,").filter(|(p, _)| p.starts_with("data:")) else { return };
@@ -108,7 +96,6 @@ fn externalize_uri(file: &mut Value, blobs: &mut Vec<(String, Vec<u8>)>) {
     file["blobPrefix"] = json!(prefix);
 }
 
-/// The journal row the columns give back (`journal.rs` `Row`), bytes put back inline.
 pub fn rebuild(row: &OutboxRow, blobs: &[(String, Vec<u8>)]) -> Value {
     let bytes = |id: &Option<String>| -> Vec<u8> { id.as_ref().and_then(|id| blobs.iter().find(|(b, _)| b == id)).map(|(_, d)| d.clone()).unwrap_or_default() };
     let parse = |s: &str| serde_json::from_str::<Value>(s).unwrap_or(Value::Null);

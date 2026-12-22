@@ -13,6 +13,7 @@ import {
   For,
   type JSX,
   onCleanup,
+  onMount,
   Show,
   untrack,
 } from "solid-js"
@@ -20,6 +21,7 @@ import {
 import { Schema } from "effect"
 import { Persistence } from "@/runtime/persistence/schema"
 import { useLanguage } from "@/runtime/i18n/language"
+import { usePlatform } from "@/runtime/platform/platform"
 import { isFreeModel, useModels } from "@/providers/models/models"
 import { useServer } from "@/runtime/server/current"
 import { useServerSDK } from "@/runtime/server/client"
@@ -27,6 +29,7 @@ import { popularProviders } from "@/providers/catalog/providers"
 import { Persist, persisted } from "@/runtime/persistence/storage"
 import { SettingsList } from "@/settings/list"
 import { SettingsRow } from "@/settings/row"
+import { chip, field } from "@/settings/controls"
 import { SettingsServerDataScope } from "@/settings/server-scope"
 import { CONSOLE_GROUP_KEY, consoleModelGroup, ProviderModelSections } from "@/providers/models/provider-group"
 import { DialogSelectModel } from "@/providers/models/select-dialog"
@@ -47,6 +50,90 @@ import "@/settings/settings.css"
 
 type ModelItem = ReturnType<ReturnType<typeof useModels>["list"]>[number]
 
+const contextLimitPresets = [200_000, 1_000_000] as const
+
+function ContextLimitControl() {
+  const language = useLanguage()
+  const infinite = usePlatform().infinite
+  const [limit, setLimit] = createSignal<number | null>(null)
+  const [custom, setCustom] = createSignal(false)
+  const [draft, setDraft] = createSignal("")
+
+  const apply = (value: number | null) => {
+    setLimit(value)
+    setCustom(value !== null && !contextLimitPresets.includes(value as (typeof contextLimitPresets)[number]))
+    setDraft(value !== null ? String(value) : "")
+  }
+
+  onMount(() => {
+    void infinite?.getOptions().then((options) => {
+      apply(typeof options.contextLimit === "number" ? options.contextLimit : null)
+    })
+  })
+
+  const save = async (value: number | null) => {
+    if (!infinite) return
+    const options = await infinite.getOptions()
+    await infinite.setOptions({ ...options, contextLimit: value })
+    const next = await infinite.getOptions()
+    apply(typeof next.contextLimit === "number" ? next.contextLimit : null)
+  }
+
+  const commitCustom = () => {
+    const value = Number(draft())
+    if (!Number.isFinite(value) || value < 1024) return
+    void save(Math.round(value))
+  }
+
+  return (
+    <div class="flex flex-wrap items-center gap-2">
+      <button
+        type="button"
+        data-action="settings-context-limit-200k"
+        class={chip(limit() === 200_000 && !custom())}
+        onClick={() => void save(200_000)}
+      >
+        200k
+      </button>
+      <button
+        type="button"
+        data-action="settings-context-limit-1m"
+        class={chip(limit() === 1_000_000 && !custom())}
+        onClick={() => void save(1_000_000)}
+      >
+        1M
+      </button>
+      <button
+        type="button"
+        data-action="settings-context-limit-custom"
+        class={chip(custom())}
+        onClick={() => setCustom(true)}
+      >
+        {language.t("settings.models.contextLimit.custom")}
+      </button>
+      <Show when={custom()}>
+        <input
+          type="number"
+          min="1024"
+          step="1024"
+          data-action="settings-context-limit-input"
+          class={`${field} w-32`}
+          placeholder="262144"
+          value={draft()}
+          onInput={(event) => setDraft(event.currentTarget.value)}
+          onBlur={commitCustom}
+          onKeyDown={(event) => event.key === "Enter" && commitCustom()}
+        />
+      </Show>
+      <Show when={limit() !== null}>
+        <Button size="normal" variant="ghost-muted" onClick={() => void save(null)}>
+          {language.t("common.reset")}
+        </Button>
+      </Show>
+    </div>
+  )
+}
+
 export const ModelProvidersSchema = Schema.Struct({
   collapsed: Persistence.record(Persistence.fallback(Schema.Boolean, () => false)),
 })
@@ -54,9 +141,7 @@ export const ModelProvidersSchema = Schema.Struct({
 export const SettingsModels: Component<{
   active?: boolean
   directory?: string
-  /** A provider to reveal, picked on the Providers page. */
   provider?: string
-  /** The reveal of `provider` ended: it was shown, gave up, or the user moved on. */
   onConsumeTarget?: () => void
   headerAction?: JSX.Element
 }> = (props) => {
@@ -182,7 +267,6 @@ export const SettingsModels: Component<{
       result.effects.forEach((effect) => {
         if (effect.type === "filter.clear") return list.clear()
 
-        // Expand only the path to the target so the saved layout of other providers is kept.
         if (effect.type === "section.expand") {
           if (effect.expandConsole) setStore("collapsed", CONSOLE_GROUP_KEY, false)
           setStore("collapsed", effect.provider, false)
@@ -232,7 +316,6 @@ export const SettingsModels: Component<{
     }),
   )
 
-  // Checks the catalog only while a reveal looks for its provider.
   createEffect(() => {
     const provider = revealingModelProvider(reveal())
 
@@ -313,6 +396,12 @@ export const SettingsModels: Component<{
                 </Button>
               </div>
             </SettingsRow>
+            <SettingsRow
+              title={language.t("settings.models.contextLimit.title")}
+              description={language.t("settings.models.contextLimit.description")}
+            >
+              <ContextLimitControl />
+            </SettingsRow>
           </SettingsList>
         </section>
         <Show
@@ -346,7 +435,6 @@ export const SettingsModels: Component<{
               onSetVisibility={setProviderVisibility}
               ref={(providerID, element) => {
                 sections.set(providerID, element)
-                // A ref runs before the section joins the document.
                 queueMicrotask(() => {
                   if (element.isConnected) dispatch({ type: "section.ready", provider: providerID })
                 })

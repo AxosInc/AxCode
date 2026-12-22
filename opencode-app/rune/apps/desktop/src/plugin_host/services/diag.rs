@@ -1,7 +1,3 @@
-//! Diagnostics: the app's memory, plugins' costs, the developer settings plugins read and set
-//! (experiments, the animation clock, the tuning panel, memory diagnostics), and heap snapshot
-//! captures. Memory diagnostics write one JSONL sample per interval from a thread of their own,
-//! so they never wake the window.
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -20,13 +16,9 @@ use crate::App;
 use crate::plugin_host::cx::{self, Dep, Request};
 use crate::plugin_host::vm::Vmx;
 
-/// How long the server may take to write its heap snapshot before the manifest records it as
-/// failed (`main.ts`).
 const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const DEFAULT_INTERVAL: Duration = Duration::from_secs(30);
 
-/// Local and beta builds: memory diagnostics and the motion tools. Matches `app::channel()` so
-/// PR builds (`pr-*`, mapped to `Channel::Local`) do not disagree with `App.Channel`.
 pub fn debug_build() -> bool {
     matches!(
         super::app::channel(),
@@ -90,7 +82,6 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     async_method(ctx, obj, "HeapSnapshotAsync", |_, _, done| heap_snapshot(done))
 }
 
-/// What `Diagnostics.Get(name)` answers now.
 pub fn get(app: &App, name: &str) -> Data {
     use session_view::knobs::{SOURCES_ENABLED, SOURCES_ICONS};
     let k = &app.diag.knobs;
@@ -113,7 +104,6 @@ pub fn get(app: &App, name: &str) -> Data {
     }
 }
 
-/// [`Request::Dev`]: a developer tool asked for.
 pub fn apply(app: &mut App, name: &str, value: Data, tx: &mut rune::Tx) {
     tx.instant();
     match (name, value) {
@@ -132,10 +122,7 @@ pub fn apply(app: &mut App, name: &str, value: Data, tx: &mut rune::Tx) {
     }
 }
 
-// ---- Memory diagnostics -----------------------------------------------------------------------
 
-/// Memory diagnostics (`memory-machine.ts`): off, or writing a sample every interval to one
-/// file, until stopped. The environment's interval keeps them on for the launch.
 enum MemoryLog {
     Off,
     On { file: PathBuf, env: bool, stop: mpsc::Sender<()> },
@@ -155,8 +142,6 @@ thread_local! {
     static LOG: RefCell<MemoryLog> = const { RefCell::new(MemoryLog::Off) };
 }
 
-/// `OPENCODE_DESKTOP_MEMORY_LOG=<seconds>`, read once: invalid values disable diagnostics rather
-/// than turning a bad interval into a hot timer.
 fn env_interval() -> Option<Duration> {
     static ENV: std::sync::OnceLock<Option<Duration>> = std::sync::OnceLock::new();
     *ENV.get_or_init(|| {
@@ -170,7 +155,6 @@ fn env_interval() -> Option<Duration> {
     })
 }
 
-/// Starts memory diagnostics, or stops them unless the environment keeps them on.
 pub fn memory_log(enabled: bool, now_ms: i64) {
     let env = env_interval();
     let want = enabled || env.is_some();
@@ -216,8 +200,6 @@ pub fn memory_log(enabled: bool, now_ms: i64) {
     });
 }
 
-/// One sample: what the OS counts for the app's process and what its allocator holds (Desktop
-/// records Electron's per-process metrics and each renderer's JavaScript heap).
 fn append(file: &Path, now: i64) -> std::io::Result<()> {
     use std::io::Write as _;
     if let Some(dir) = file.parent() {
@@ -235,12 +217,7 @@ fn append(file: &Path, now: i64) -> std::io::Result<()> {
     writeln!(f, "{line}")
 }
 
-// ---- Heap snapshots ---------------------------------------------------------------------------
 
-/// `Diagnostics.HeapSnapshotAsync()` (`main.ts`, `server-heap.ts`): a new
-/// `opencode-heap-<time>` folder in Downloads holding the app's own server's heap snapshot,
-/// `memory.json` and `manifest.json`, written last so a script can wait for it. The app is
-/// native, so its own process is measured rather than snapshotted.
 fn heap_snapshot(done: Completer) -> JsResult<()> {
     let started = cx::with_app(|app| *app.now_ms)
         .ok_or_else(|| JsError::runtime("Diagnostics.HeapSnapshotAsync needs a window"))?;
@@ -252,13 +229,11 @@ fn heap_snapshot(done: Completer) -> JsResult<()> {
         done.complete(failed("There is no downloads folder".into()));
         return Ok(());
     };
-    // Snapshots hold prompts, file contents and credentials.
     if let Err(e) = private_dir(&directory) {
         done.complete(failed(e.to_string()));
         return Ok(());
     }
     crate::plugin_host::tasks::log(format!("capturing heap snapshots: {}", directory.display()));
-    // Measurements first: writing a heap snapshot raises the memory of the process it serializes.
     let before: Json =
         serde_json::from_str(&crate::plugin_host::memory::report()).unwrap_or(Json::Null);
     let clock = Instant::now();
@@ -311,7 +286,6 @@ fn private_dir(directory: &Path) -> std::io::Result<()> {
     builder.create(directory)
 }
 
-/// Writes `memory.json` and `manifest.json`; the error of the snapshot that failed, if one did.
 fn write(
     dir: &Path,
     before: &Json,
@@ -329,7 +303,6 @@ fn write(
                 .as_ref()
                 .and_then(|v| std::fs::metadata(&v.path).ok())
                 .map(|m| m.len());
-            // The server joins the directory and file name, so the same join recognizes a snapshot it wrote there.
             let place = if dir.join(&name) == path {
                 json!({ "file": name })
             } else {
@@ -378,7 +351,6 @@ fn write(
             "note": "app: the app's process as the OS counts it, and what its allocator held, before the server's snapshot. server: the server's process.memoryUsage().",
         }),
     )?;
-    // Written last, so a script can wait for it.
     write_json(
         dir,
         "manifest.json",
@@ -409,10 +381,8 @@ fn write_json(dir: &Path, name: &str, value: &Json) -> std::io::Result<()> {
     std::fs::write(dir.join(name), serde_json::to_string_pretty(value).unwrap_or_default())
 }
 
-/// `toISOString()` of `ms` since the epoch: `2026-11-08T12:34:56.789Z`.
 fn iso(ms: i64) -> String {
     let (days, rem) = (ms.div_euclid(86_400_000), ms.rem_euclid(86_400_000));
-    // Civil from days (Howard Hinnant's algorithm).
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;
@@ -431,7 +401,6 @@ fn iso(ms: i64) -> String {
     )
 }
 
-/// [`iso`] without `:` and `.`, for file names (`.replace(/[:.]/g, "")`).
 fn stamp(ms: i64) -> String {
     iso(ms).replace([':', '.'], "")
 }

@@ -1,5 +1,3 @@
-//! Desktop `Plugins` admin service (`Plugins.ListAsync`, `Plugins.CheckUpdatesAsync`,
-//! `Plugins.UpdateAsync`), wired directly to `opencode_kit::client::Server` plugin endpoints.
 
 use std::rc::Rc;
 
@@ -49,7 +47,6 @@ fn run_on_server(
         else {
             return;
         };
-        // Never fall back to `own_server()` when a window has `!app.live()` (fixtures/stories/disconnected).
         if app.live() {
             app.job(move |srv| {
                 done.complete(work(srv));

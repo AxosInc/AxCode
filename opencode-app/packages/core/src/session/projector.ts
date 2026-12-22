@@ -1098,6 +1098,10 @@ function projectSession(db: DatabaseService, event: SessionEvent.DurableEvent): 
       return Effect.gen(function* () {
         yield* run(db, event)
         yield* InstructionState.apply(db, event.data.sessionID, event.durable.seq, event.data.delta)
+        if (event.data.rebaseline === true) {
+          // The Auto JB baseline supersedes this update and every earlier instruction notice.
+          yield* InstructionState.advanceEpoch(db, event.data.sessionID, event.durable.seq)
+        }
       })
     case SessionEvent.Step.Started.type:
       return Effect.gen(function* () {

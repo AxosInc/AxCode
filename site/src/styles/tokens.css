@@ -1,0 +1,59 @@
+:root {
+  color-scheme: dark;
+
+  --bg: light-dark(#f3f3f1, #0c0c0d);
+  --glass: light-dark(color-mix(in srgb, #ffffff 66%, transparent), color-mix(in srgb, #17171a 66%, transparent));
+  --glass-strong: light-dark(color-mix(in srgb, #ffffff 84%, transparent), color-mix(in srgb, #131316 82%, transparent));
+  --panel: light-dark(#fbfbfa, #121214);
+  --panel-2: light-dark(#efefed, #17171a);
+  --inset: light-dark(rgba(10, 10, 12, 0.045), rgba(255, 255, 255, 0.055));
+
+  --line: light-dark(rgba(12, 12, 14, 0.12), rgba(255, 255, 255, 0.11));
+  --line-soft: light-dark(rgba(12, 12, 14, 0.07), rgba(255, 255, 255, 0.07));
+  --line-strong: light-dark(rgba(12, 12, 14, 0.2), rgba(255, 255, 255, 0.2));
+
+  --ink: light-dark(#111113, rgba(255, 255, 255, 0.94));
+  --ink-2: light-dark(#46464b, rgba(255, 255, 255, 0.78));
+  --ink-3: light-dark(#6c6c72, rgba(255, 255, 255, 0.5));
+
+  --accent: light-dark(#0b3ee0, #86a9ff);
+  --accent-wash: light-dark(rgba(11, 62, 224, 0.09), rgba(134, 169, 255, 0.13));
+  --accent-line: light-dark(rgba(11, 62, 224, 0.3), rgba(134, 169, 255, 0.36));
+
+  --ok: light-dark(#157347, #6fd39c);
+  --ok-wash: light-dark(rgba(21, 115, 71, 0.09), rgba(111, 211, 156, 0.12));
+  --ok-line: light-dark(rgba(21, 115, 71, 0.28), rgba(111, 211, 156, 0.32));
+  --plan: light-dark(#8a5a00, #e6ad58);
+  --plan-wash: light-dark(rgba(138, 90, 0, 0.09), rgba(230, 173, 88, 0.12));
+  --plan-line: light-dark(rgba(138, 90, 0, 0.28), rgba(230, 173, 88, 0.32));
+  --stop: light-dark(#a12a20, #f08a80);
+  --stop-wash: light-dark(rgba(161, 42, 32, 0.08), rgba(240, 138, 128, 0.12));
+  --stop-line: light-dark(rgba(161, 42, 32, 0.26), rgba(240, 138, 128, 0.3));
+
+  --shadow-float: none;
+  --shadow-panel: none;
+
+  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, "Cascadia Mono", monospace;
+
+  --fs-display: clamp(1.75rem, 5.6vw, 4.75rem);
+  --fs-h2: clamp(1.75rem, 3.6vw, 3rem);
+  --fs-h3: clamp(1.125rem, 1.3vw, 1.4rem);
+  --fs-lead: clamp(1.0625rem, 1.3vw, 1.25rem);
+  --fs-body: 1.0625rem;
+  --fs-small: 0.875rem;
+  --fs-label: 0.75rem;
+
+  --r-xs: 3px;
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 6px;
+  --r-xl: 8px;
+  --r-pill: 4px;
+
+  --page-max: 1360px;
+  --edge: clamp(1.125rem, 4vw, 3.25rem);
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --t-fast: 140ms;
+  --t-base: 260ms;
+}

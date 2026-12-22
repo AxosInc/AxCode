@@ -1,15 +1,3 @@
-//! A lost link after the app has connected: the event stream dropped, went silent past
-//! [`STREAM_IDLE`], or a read or write failed on the way (a timeout, a refusal). Everything stays
-//! on screen; once it has lasted [`QUIET`] a quiet session header label says so, and it leaves
-//! the moment the server answers again (`Incoming::Reconnected` also resyncs). The stream thread
-//! in `opencode_kit::client` retries on its own with backoff.
-//!
-//! One [`Link`] per server (`opencode_kit::servers::link`), many at once (`Links`), as OpenCode
-//! Desktop keeps one event stream and one sync state per server
-//! (`packages/app/src/runtime/server/server-sync/machine.ts`: `idle | disconnected |
-//! awaiting-handshake | live`, and `packages/client/src/solid/connection.ts`). What the stream,
-//! the other calls, the launch, the health probe and the OS say steps it; the header reads it.
-//! Desktop shows nothing while a server is away; the header label is Kit's (`motion_gate` ALLOW).
 
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
@@ -21,30 +9,16 @@ use rune::Tx;
 
 use crate::{App, Route, Source};
 
-/// A short drop says nothing; the stream thread retries after 1 s (official `reconnectDelay`).
 pub const QUIET: f64 = opencode_kit::servers::link::QUIET;
-/// The event stream is reopened after this long with nothing on it, matching official
-/// `defaultIdleTimeout = 45_000` (`packages/client/src/solid/connection.ts:35`). The server
-/// writes a keepalive every 15 s, so a healthy remote link tolerates two missed heartbeats.
 pub const STREAM_IDLE: Duration = Duration::from_secs(45);
-/// Backoff range for retrying a failed `GET /api/session/active` read (`ActiveSync`).
 const ACTIVE_RETRY_MIN: f64 = 0.25;
 const ACTIVE_RETRY_MAX: f64 = 4.0;
 
-/// Sync state of `GET /api/session/active` for one server
-/// (`packages/client/src/solid/data.ts:783-807`).
 #[derive(Default)]
 pub struct ActiveSync {
-    /// Whether an authoritative `/api/session/active` snapshot has landed for this connection.
-    /// False on cold open (until boot's `active` read or `Incoming::Active` succeeds) and reset
-    /// to false on reconnect until the fresh snapshot lands.
     synced: bool,
-    /// SSE execution lifecycle deltas (`true` = started, `false` = ended) received while a
-    /// `Request::Active` read is in flight, overlaid onto the snapshot so live events win.
     in_flight: Option<HashMap<String, bool>>,
-    /// Monotonic app-clock deadline for retrying a failed `Request::Active`.
     retry_at: Option<f64>,
-    /// Consecutive failed `Request::Active` attempts since the last success or reconnect.
     attempts: u32,
 }
 
@@ -109,8 +83,6 @@ impl ActiveSync {
     }
 }
 
-/// Requests `/api/session/active` and begins tracking concurrent SSE execution deltas so live
-/// transitions arriving mid-request supersede the returned snapshot (`data.ts:783-807`).
 pub fn request_active(s: &mut App, reset_synced: bool) {
     if let Source::Live { requests: Some(r), .. } = &*s.source {
         s.stops.active_sync.start(reset_synced);
@@ -120,46 +92,34 @@ pub fn request_active(s: &mut App, reset_synced: bool) {
     }
 }
 
-/// Records a transient `Request::Active` failure and schedules an exponential-backoff retry.
 pub fn active_failed(s: &mut App, e: &opencode_kit::wire_error::WireError, tx: &mut Tx) {
     call_failed(s, e, tx);
     let delay = s.stops.active_sync.failed(*s.clock);
     tx.wake_after(Duration::from_secs_f64(delay));
 }
 
-/// A server's key (`opencode_kit::servers::ServerKey`'s text: `"sidecar"`, an address, `wsl:…`).
 pub type ServerId = String;
 
-/// After a reconnect, the subagents read again: their step logs give way to the fresh page when
-/// it lands, and the next list of running sessions may name subagents that started meanwhile.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CatchUp {
     #[default]
     Idle,
-    /// The next list of running sessions is read for subagents that started while away.
     AwaitingActive,
 }
 
-/// Every server's link (`opencode_kit::servers::link`), many at once, and the catch-up after a
-/// reconnect.
 #[derive(Default)]
 pub struct Links {
-    /// Each server's link that isn't online; one not listed is.
     states: HashMap<ServerId, Link>,
-    /// What the launch and the health probe last said of each server, as the link last heard it.
     heard: HashMap<ServerId, Probe>,
     catch_up: HashMap<ServerId, CatchUp>,
-    /// Subagents whose pages were asked for again after a reconnect, by server.
     refreshing: HashMap<ServerId, HashSet<String>>,
 }
 
 impl Links {
-    /// Server `server`'s link as the header tells it.
     pub fn state(&self, server: &str) -> Link {
         self.states.get(server).cloned().unwrap_or(Link::Online)
     }
 
-    /// A server that leaves this window forgets its link.
     pub fn forget(&mut self, server: &str) {
         self.states.remove(server);
         self.heard.remove(server);
@@ -168,13 +128,10 @@ impl Links {
     }
 }
 
-/// The server the window is checked out on (`servers::runtime`): the key the stream's lines and
-/// replies it takes now come under.
 fn server_of(s: &App) -> Option<ServerId> {
     crate::launch::window_server(s)
 }
 
-/// Steps server `server`'s link (`opencode_kit::servers::link`) and carries out what it asks.
 pub fn step_link(s: &mut App, server: &str, event: opencode_kit::servers::link::Event, tx: &mut Tx) -> bool {
     use opencode_kit::servers::link::Effect;
     let mut state = s.services.server_links.state(server);
@@ -187,9 +144,6 @@ pub fn step_link(s: &mut App, server: &str, event: opencode_kit::servers::link::
     } else {
         s.services.server_links.states.insert(server.to_owned(), state);
     }
-    // The stream opening says the server's alive for as long as it stays up (its heartbeat), so
-    // the health poll leaves it be; its dropping is the first word that the server went, and the
-    // poll asks at once and again every 10 s.
     if opened || was != dropped {
         crate::servers::health::streaming(s, &opencode_kit::servers::ServerKey::new(server), !dropped, tx);
     }
@@ -210,16 +164,13 @@ pub fn step_link(s: &mut App, server: &str, event: opencode_kit::servers::link::
     changed
 }
 
-/// Server `server`'s link as the header tells it.
 pub fn link_of(s: &App, server: &str) -> Link {
     s.services.server_links.state(server)
 }
 
-/// The event stream dropped or failed to open (`Incoming::StreamDown`), with its typed error.
 pub fn stream_down(s: &mut App, e: opencode_kit::wire_error::WireError, tx: &mut Tx) {
     let Some(server) = server_of(s) else { return };
     let now = *s.clock;
-    // What was mid-text when it dropped grows again only from whole text (the barrier).
     if !s.transcripts.is_empty() {
         let gaps = &mut s.kernel.slots.get_mut(&crate::events::STREAM_GAPS).0;
         for (sid, t) in s.transcripts.iter() {
@@ -230,8 +181,6 @@ pub fn stream_down(s: &mut App, e: opencode_kit::wire_error::WireError, tx: &mut
     step_link(s, &server, Event::StreamDown { now, error: Some(e) }, tx);
 }
 
-/// After a network change or a wake, the server didn't answer a check (`client::streams`):
-/// offline now, said at once.
 pub fn unanswered(s: &mut App, e: opencode_kit::wire_error::WireError, tx: &mut Tx) {
     let Some(server) = server_of(s) else { return };
     let now = *s.clock;
@@ -239,8 +188,6 @@ pub fn unanswered(s: &mut App, e: opencode_kit::wire_error::WireError, tx: &mut 
     step_link(s, &server, Event::Unanswered { now, error: Some(e) }, tx);
 }
 
-/// Another call failed: one that failed on the link itself (no connection, no answer in time,
-/// dropped), not on the server's answer, makes the link suspect.
 pub fn call_failed(s: &mut App, e: &opencode_kit::wire_error::WireError, tx: &mut Tx) {
     use opencode_kit::wire_error::WireKind;
     let Some(server) = server_of(s) else { return };
@@ -250,13 +197,11 @@ pub fn call_failed(s: &mut App, e: &opencode_kit::wire_error::WireError, tx: &mu
     }
 }
 
-/// The stream is back.
 pub fn back(s: &mut App) {
     let Some(server) = server_of(s) else { return };
     step_link(s, &server, Event::StreamUp, &mut Tx::default());
 }
 
-/// The server answered something: a suspect link is fine. True when the header changed.
 pub fn heard(s: &mut App) -> bool {
     let Some(server) = server_of(s) else { return false };
     if !matches!(s.services.server_links.state(&server), Link::Suspect { .. }) {
@@ -265,14 +210,10 @@ pub fn heard(s: &mut App) -> bool {
     step_link(s, &server, Event::Heard, &mut Tx::default())
 }
 
-/// The window's server's link is anything but online: nothing should wait on it to answer.
 pub fn down(s: &App) -> bool {
     link_of(s, crate::servers::runtime::active(s).as_str()) != Link::Online
 }
 
-/// Marks the header once trouble has lasted [`QUIET`], for every server whose link waits on
-/// the clock; and steps the window's server's link with what its launch and health probe say
-/// when that changes.
 pub fn poll(s: &mut App, tx: &mut Tx) -> bool {
     let now = *s.clock;
     let mut changed = probed(s, tx);
@@ -280,8 +221,6 @@ pub fn poll(s: &mut App, tx: &mut Tx) -> bool {
     for server in ticking {
         changed |= step_link(s, &server, Event::Tick { now }, tx);
     }
-    // A `&mut` borrow of `stops` is a write that rebuilds every region reading it (the composer
-    // dock): borrow it only when the retry armed by `active_failed` is actually due.
     if rune::Tracked::untracked(&s.stops).active_sync.is_due(now) && s.stops.active_sync.take_due(now) {
         request_active(s, false);
         crate::windows::peer::touch(s);
@@ -289,7 +228,6 @@ pub fn poll(s: &mut App, tx: &mut Tx) -> bool {
     changed
 }
 
-/// What the launch and the health probe say of a server, for its link.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Probe {
     Unknown,
@@ -299,8 +237,6 @@ enum Probe {
     Unreachable,
 }
 
-/// Every checked-out or parked server's launch and health answers, into its link when they
-/// change. A probe that finds nothing doesn't outvote a stream that's up.
 fn probed(s: &mut App, tx: &mut Tx) -> bool {
     use crate::view::server_unavailable::{self as unavailable, Cover};
     let now = *s.clock;
@@ -309,8 +245,6 @@ fn probed(s: &mut App, tx: &mut Tx) -> bool {
     for key in s.checkout.keys() {
         let server = key.as_str().to_owned();
         let healthy = crate::servers::health::get(&key).is_some_and(|h| opencode_servers::health::is_healthy(Some(&h)));
-        // Only treat launch's Offline phase as authoritative over a healthy probe for the active
-        // server (or when the server is Unlisted); a parked server's healthy probe clears it.
         let launch_offline = s.launch.phase(&server).is_some_and(|p| {
             matches!(p, crate::launch::Phase::Unlisted) || (key == active_key && p.offline())
         });
@@ -328,7 +262,6 @@ fn probed(s: &mut App, tx: &mut Tx) -> bool {
             Probe::SignedOut => Event::Unauthorized,
             Probe::Incompatible => Event::Healthy { compatible: false },
             Probe::Answering => Event::Healthy { compatible: true },
-            // Heard only once the stream is down too, so asked again each poll until then.
             Probe::Unreachable if matches!(link_of(s, &server), Link::Online | Link::Suspect { .. }) => continue,
             Probe::Unreachable => Event::Unreachable { now },
             Probe::Unknown => {
@@ -342,9 +275,6 @@ fn probed(s: &mut App, tx: &mut Tx) -> bool {
     changed
 }
 
-/// `--stream-audit <file>` (the resilience harness's stream cuts): each poll where the open
-/// session's newest reply shows other text than the last, one JSON line with it, so the harness
-/// can check every text shown was a start of the final one.
 pub fn audit(s: &App) {
     use std::io::Write;
     static FILE: std::sync::OnceLock<Option<std::sync::Mutex<(std::fs::File, String)>>> = std::sync::OnceLock::new();
@@ -361,9 +291,6 @@ pub fn audit(s: &App) {
     f.1 = text;
 }
 
-/// After a reconnect, reads again what the lost link may have hidden: the pages of the open
-/// session's subagents that were running, so their rows say where they are now, not where they
-/// were (or "Starting").
 pub fn catch_up(s: &mut App) {
     let Some(server) = server_of(s) else { return };
     s.services.server_links.catch_up.insert(server.clone(), CatchUp::AwaitingActive);
@@ -396,8 +323,6 @@ fn refresh(s: &mut App, server: &str, id: String) {
     }
 }
 
-/// The server's running sessions: families we don't know are looked up, and right after a
-/// reconnect each running subagent's page is read too.
 pub fn active(s: &mut App, ids: &[String]) {
     let Some(server) = server_of(s) else { return };
     let catching_up = s.services.server_links.catch_up.remove(&server) == Some(CatchUp::AwaitingActive);
@@ -415,7 +340,6 @@ pub fn active(s: &mut App, ids: &[String]) {
     }
 }
 
-/// A page landed: a subagent read again after a reconnect shows its latest step from it.
 pub fn page_in(s: &mut App, id: &str) {
     let Some(server) = server_of(s) else { return };
     if s.services.server_links.refreshing.get_mut(&server).is_some_and(|ids| ids.remove(id)) {
@@ -429,7 +353,6 @@ mod story {
 
     use super::{Event, Link, step_link};
 
-    /// The open session, its stream down long enough to say so.
     fn reconnecting(s: &mut App) {
         crate::open_scene(s);
         s.finish_stream();
@@ -452,4 +375,3 @@ mod story {
     rune_register::register!(crate::stories::STORY_LIST: Story = [Story::session("Session/Reconnecting", KEYS)]);
     rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [("reconnecting", reconnecting)]);
 }
-

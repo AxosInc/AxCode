@@ -1,8 +1,3 @@
-//! Browser (`wasm32`) host stubs for the `Browser` JS service and `ui.browserSurface`.
-//!
-//! No CEF sidecar runs in a browser, so `Browser.Available()` is `false`, `Browser.Engine()`
-//! reports `"unsupported"`, and no browser tabs exist — matching `browser-pane` without its
-//! `engine` feature.
 
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
@@ -161,7 +156,6 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     )
 }
 
-/// Preserves `Dep::Browser` invalidation for `Layout.RegionOpen` even without `browser-pane`.
 pub fn version(app: &App) -> u64 {
     let mut h = std::hash::DefaultHasher::new();
     let side = app.kernel.slots.get(&crate::panels::SIDE);

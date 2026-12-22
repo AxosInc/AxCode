@@ -1,6 +1,3 @@
-//! `SettingsServerSwitcher` (`settings/servers/switcher.tsx`): on the pages that show one
-//! server's settings, while Settings lists more than one server, the outline button with the
-//! server's health, "Server" and its name.
 
 use opencode_i18n::t;
 use opencode_kit::servers::ServerKey;
@@ -15,7 +12,6 @@ use opencode_ui::palette::{Pal, kit};
 use super::inventory::{self, Kind};
 use crate::host::SettingsHost;
 
-/// The trigger; nothing with one server.
 #[allow(deprecated)]
 pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> Option<El> {
     if inventory::list(s).len() < 2 {
@@ -92,7 +88,6 @@ fn open_menu<H: SettingsHost + PopupHost + 'static>(s: &mut H, tx: &mut Tx) {
     popup::open(s, menu, "settings-server-switcher", tx, |s: &mut H, picked: Option<&str>, tx: &mut Tx| pick_switcher(s, picked, tx));
 }
 
-/// `surface.selectServer`: Settings' per-server pages show `key` from now on, read afresh.
 pub fn select(s: &mut dyn SettingsHost, key: &ServerKey, tx: &mut Tx) {
     tx.instant();
     s.settings_pages_mut().server.key = key.clone();

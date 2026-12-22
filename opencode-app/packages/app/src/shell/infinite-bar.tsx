@@ -1,19 +1,15 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
+import { createSignal, For, onCleanup, onMount, Show } from "solid-js"
 import { useDialog } from "@axcode/ui/context/dialog"
 import { usePlatform } from "@/runtime/platform/platform"
-import { ServerConnection } from "@/runtime/server/registry"
-import { useGlobal } from "@/runtime/server/runtime"
-import { globalConfigDocuments } from "@/settings/general/controllers"
 import { autoRotate as auto, setAutoRotate as setAuto, verboseStatus, anyRecovering, advancedMode, setAdvancedMode } from "@/shell/infinite-state"
 import { initLook } from "@/shell/infinite-look"
-import { SettingsDialog } from "@/shell/settings-dialog"
+import { useSettingsDialog } from "@/settings/command"
 import { addHistory } from "@/shell/infinite-history"
 import { ConnectionDialog } from "@/shell/connection-dialog"
 import { fixConnection } from "@/shell/infinite-doctor"
+import "./infinite-bar.css"
 
 type Mode = "WARP" | "TOR" | "PROXY" | "SOCKS" | "MULLVAD" | "WINDSCRIBE" | "PSIPHON" | "LANTERN" | "URNETWORK" | "NONE"
-// Auto is not a mode of its own: the engine tries WARP, Psiphon and Lantern in that order,
-// keeps the first that works, and the bar keeps showing Auto while that choice stands.
 type Choice = Mode | "AUTO"
 type Result = { ok: boolean; message: string; ip?: string }
 
@@ -31,8 +27,6 @@ const modes: { id: Choice; label: string; title: string }[] = [
   { id: "NONE", label: "None", title: "Direct connection, no proxy." },
 ]
 
-// The bar keeps two modes: Auto and None. Advanced (the same switch as Settings, Advanced mode) shows every mode here
-// without leaving the chat, the same list Status carries.
 const visibleModes = (all: boolean) => (all ? modes : modes.filter((item) => item.id === "AUTO" || item.id === "NONE"))
 
 const button =
@@ -53,7 +47,6 @@ const names: Record<string, string> = {
 }
 const modeLabel = (mode: string) => names[mode] ?? mode
 
-// First-run marker: kept in this app's local storage, like the other per-computer preferences.
 const SETUP_KEY = "opencode.infinite.setup"
 const readFlag = (key: string) => {
   try {
@@ -66,87 +59,51 @@ const writeFlag = (key: string, value: string) => {
   try {
     localStorage.setItem(key, value)
   } catch {
-    // Without storage the setup would repeat; readFlag answers "done" then, so it never loops.
   }
 }
 
-// Bottom bar with the OpenCode Infinite controls: connection choice, limit reset, IP check, auto-rotate and settings.
 export function InfiniteBar() {
   const platform = usePlatform()
   const dialog = useDialog()
-  const global = useGlobal()
+  const openSettings = useSettingsDialog()
   const infinite = platform.infinite
   const [mode, setMode] = createSignal<Mode>("NONE")
   const [selected, setSelected] = createSignal<Choice>("NONE")
   const [busy, setBusy] = createSignal(false)
-  // What the bar says while busy: a mode switch connects, only a rotation changes the IP.
   const [busyWord, setBusyWord] = createSignal("Changing IP…")
   const [result, setResult] = createSignal<Result | undefined>()
-  // Advanced in the bar: every mode, the same list Status carries. Off by default so the bar stays two buttons wide.
   const allModes = advancedMode
   const toggleAll = () => setAdvancedMode(!allModes())
 
-  // Auto JB is a config switch: the server reads `auto_jb` when it builds a model's instructions, so the bar only writes
-  // the flag and follows `config.updated`. The files themselves are chosen in Settings › Auto JB.
-  // The bar sits at the shell root, outside the per-server provider a session renders in, so it reads the live
-  // controller from the global registry. The desktop's own server comes first: a listed remote or plugin server would
-  // answer for itself and the switch would edit that machine's config instead of this one's.
-  const sdk = createMemo(() => {
-    const conns = global.servers.list()
-    const conn = conns.find((item) => ServerConnection.builtin(item)) ?? conns[0]
-
-    return conn ? global.serverCtx(ServerConnection.key(conn))?.sdk : undefined
-  })
-
   const [autoJb, setAutoJb] = createSignal(false)
-  // Kept after the controller comes and goes: a recycled controller would otherwise leave the switch dead but green.
-  const [bound, setBound] = createSignal<ReturnType<typeof sdk>>()
+  const [autoJbBusy, setAutoJbBusy] = createSignal(false)
 
-  createEffect(() => {
-    const current = sdk()
-
-    if (current) setBound(current)
-  })
-
-  createEffect(() => {
-    const serverSdk = sdk()
-
-    if (!serverSdk) return
-    const load = () => {
-      void serverSdk.api.config
-        .get()
-        .then((entries) => {
-          const saved = globalConfigDocuments(entries)
-            .flatMap((entry) => (entry.type === "document" && entry.info.auto_jb ? [entry.info.auto_jb] : []))
-            .at(-1)
-
-          setAutoJb(saved?.enabled ?? false)
-        })
-        .catch(() => setAutoJb(false))
-    }
-
-    load()
-    onCleanup(serverSdk.event.on("config.updated", load))
-  })
+  const loadAutoJb = () => {
+    if (!infinite) return
+    void infinite
+      .agentsMdState()
+      .then((state) => setAutoJb(state.enabled))
+      .catch(() => setAutoJb(false))
+  }
 
   const toggleAutoJb = () => {
-    const serverSdk = sdk() ?? bound()
-
-    if (!serverSdk) return
+    if (!infinite || autoJbBusy()) return
     const next = !autoJb()
-
     setAutoJb(next)
-    void serverSdk.api.experimental.config
-      .update({ auto_jb: { enabled: next } })
+    setAutoJbBusy(true)
+    void infinite
+      .agentsMdSetEnabled(next)
+      .then((state) => {
+        setAutoJb(state.enabled)
+        window.dispatchEvent(new Event("infinite-auto-jb"))
+      })
       .catch((cause: unknown) => {
-        // A rejected write puts the switch back where it was; the console keeps the reason the dot did not move.
         console.warn("auto jb switch", cause)
         setAutoJb(!next)
       })
+      .finally(() => setAutoJbBusy(false))
   }
 
-  // The window can load before the main-process handlers finish wiring on a first launch. A first call that fails for
-  // that reason is retried instead of surfacing "Desktop IPC handler failed" over the chat.
   const initial = async <T,>(work: () => Promise<T>, tries = 3): Promise<T | undefined> => {
     try {
       return await work()
@@ -172,29 +129,26 @@ export function InfiniteBar() {
       void initial(() => infinite.checkIp()).then((checked) => checked && setResult(checked))
     }
     refresh()
+    loadAutoJb()
     void initial(() => infinite.getOptions()).then((options) => options && setAuto(options.auto))
     window.addEventListener("infinite-connection", refresh)
-    // First run: set the connection up on its own and show what was found. Never again after that.
+    window.addEventListener("infinite-auto-jb", loadAutoJb)
     if (readFlag(SETUP_KEY) !== "1") {
       writeFlag(SETUP_KEY, "1")
       dialog.show(() => <ConnectionDialog autostart />)
     }
-    // Keeps the dot honest between clicks, and heals a dead connection: a mode other than Direct whose proxy stopped
-    // answering is repaired (at most every two minutes), so the chats keep working without anyone clicking.
     let lastHeal = 0
     const timer = setInterval(() => {
       if (busy()) return
       void initial(() => infinite.checkIp()).then((checked) => {
         if (busy() || !checked) return
         setResult(checked)
-        // Auto-rotate owns the chosen mode: the doctor switching to Tor in the middle of a limit recovery is what
-        // used to leave WARP "connected" but never answering. Only heal when the user runs without Auto-rotate.
         if (checked.ok || mode() === "NONE" || auto() || anyRecovering() || Date.now() - lastHeal < 120_000) return
         lastHeal = Date.now()
         void run("Connection lost — checking the route…", async () => {
           const at = cuts
           const outcome = await fixConnection(infinite!, (message) => setResult({ ok: true, message }), false, true)
-          if (at === cuts) setMode(outcome.mode) // the highlight stays: the repair keeps the named mode, or Auto
+          if (at === cuts) setMode(outcome.mode)
           return { ok: outcome.ok, message: outcome.message, ip: outcome.ip }
         }, "Connecting…")
       })
@@ -202,6 +156,7 @@ export function InfiniteBar() {
     onCleanup(() => {
       clearInterval(timer)
       window.removeEventListener("infinite-connection", refresh)
+      window.removeEventListener("infinite-auto-jb", loadAutoJb)
     })
   })
 
@@ -210,10 +165,8 @@ export function InfiniteBar() {
     void infinite?.getOptions().then((options) => infinite.setOptions({ ...options, auto: next }))
   }
 
-  // Bumped by None, which cuts in on a running action: that action's late answer must not flip the bar back.
   let cuts = 0
 
-  // Every action is single-flight, and the service restart behind it can take a while.
   const run = async (label: string, work: () => Promise<Result>, word = "Changing IP…") => {
     if (busy()) return
     const at = cuts
@@ -230,26 +183,25 @@ export function InfiniteBar() {
     }
   }
 
-  // Switches the connection and remembers it in the history. The mode only changes when the switch worked.
   const apply = (next: Mode, label: string) =>
-    run(`Connecting (${label})…`, async () => {
+    run(next === "NONE" ? `Disconnecting (${label})…` : `Connecting (${label})…`, async () => {
       const at = cuts
+      if (next === "NONE") setMode("NONE")
       const applied = await infinite!.setMode(next)
       addHistory({ mode: next, ok: applied.ok, ip: applied.ip })
       if (at !== cuts) return applied
       if (applied.ok) {
         setMode(next)
+        window.dispatchEvent(new Event("infinite-connection"))
         return applied
       }
-      // The engine may already have saved the new mode: show what it holds now, and Auto if Auto is still on.
       const [now, options] = await Promise.all([infinite!.getMode(), infinite!.getOptions()])
       if (at !== cuts) return applied
       setMode(now)
       setSelected(options.autoRoute ? "AUTO" : now)
       return applied
-    }, "Connecting…")
+    }, next === "NONE" ? "Disconnecting…" : "Connecting…")
 
-  // Auto: the engine's ordered search, the same one Rune runs.
   const autoConnect = () => {
     setSelected("AUTO")
     return run("Looking for a working route (Auto)…", async () => {
@@ -259,12 +211,12 @@ export function InfiniteBar() {
       if (at !== cuts) return applied
       setMode(now)
       addHistory({ mode: now, ok: applied.ok, ip: applied.ip })
+      if (applied.ok) window.dispatchEvent(new Event("infinite-connection"))
       return applied
     }, "Connecting…")
   }
 
   const pick = async (item: { id: Choice; label: string }) => {
-    // None always works: it cuts in on the action in flight (the engine supersedes it) instead of waiting.
     if (item.id === "NONE" && busy()) {
       cuts++
       setBusy(false)
@@ -279,7 +231,6 @@ export function InfiniteBar() {
     }
   }
 
-  // Under Auto the bar names the route Auto found: "Auto · WARP".
   const shownMode = () => (selected() === "AUTO" ? `Auto · ${modeLabel(mode())}` : modeLabel(mode()))
 
   return (
@@ -330,7 +281,6 @@ export function InfiniteBar() {
           onClick={() =>
             void run("Getting a new IP…", async () => {
               const changed = await infinite!.newIp()
-              // Under Auto the engine may have moved to the next route: the bar reads it again.
               window.dispatchEvent(new Event("infinite-connection"))
               return changed
             })
@@ -346,7 +296,7 @@ export function InfiniteBar() {
           title="Rotates the IP when a limit error shows up or the connection drops. Keeps your session."
           onClick={() => saveOptions(!auto())}
         >
-          <span class="size-2 shrink-0 rounded-full" classList={{ "bg-green-500": auto(), "bg-v2-text-text-faint": !auto() }} />
+          <span class="ax-mini-switch" aria-hidden="true"><span class="ax-mini-switch-thumb" /></span>
           Auto-rotate
         </button>
         <button
@@ -354,14 +304,14 @@ export function InfiniteBar() {
           class={button}
           role="switch"
           aria-checked={autoJb()}
-          disabled={!sdk() && !bound()}
-          title="Auto JB: attaches each model's Markdown file to that model's requests. Pick the files in Settings › Auto JB."
+          disabled={!infinite || autoJbBusy()}
+          title="Auto JB: carries the instruction set chosen in Settings › Auto JB on every request while this is on."
           onClick={toggleAutoJb}
         >
-          <span class="size-2 shrink-0 rounded-full" classList={{ "bg-green-500": autoJb(), "bg-v2-text-text-faint": !autoJb() }} />
+          <span class="ax-mini-switch" aria-hidden="true"><span class="ax-mini-switch-thumb" /></span>
           Auto JB
         </button>
-        <button type="button" class={button} title="Connection options, appearance and window size." onClick={() => void dialog.show(() => <SettingsDialog />)}>
+        <button type="button" class={button} title="Settings: connection, appearance and everything else." onClick={openSettings}>
           Settings
         </button>
 
@@ -371,7 +321,7 @@ export function InfiniteBar() {
             classList={{
               "bg-v2-state-fg-warning animate-pulse": busy(),
               "bg-v2-state-fg-danger": !busy() && result()?.ok === false,
-              "bg-green-500": !busy() && result() !== undefined && result()?.ok !== false,
+              "bg-v2-state-fg-success": !busy() && result() !== undefined && result()?.ok !== false,
               "bg-v2-text-text-faint": !busy() && result() === undefined,
             }}
           />

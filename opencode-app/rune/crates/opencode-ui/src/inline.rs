@@ -1,14 +1,3 @@
-//! Composable horizontal inline text slot (`InlineSwap`): smooth width glide + soft trailing
-//! linear edge + genuine `Live::pulse` horizontal dissolve (zero vertical tumbling, zero pop).
-//!
-//! Two transition modes:
-//! - **Prefix extension/contraction** (`" file"` <-> `" files"`, `" search"` <-> `" searches"`):
-//!   the shared prefix stays rock-solid at 100% opacity while ONLY the added/removed suffix
-//!   (`"s"` / `"es"`) fades smoothly `0 -> 1` (180 ms) or `1 -> 0` (110 ms) via `Live::pulse`
-//!   as the slot width glides on `SLIDE`.
-//! - **Full word swap** (`"Explored"` -> `"Ran"` -> `"Edited"`, `"files"` -> `"reads"`, `"·"` <-> `","`):
-//!   baseline horizontal dissolve (`110 ms EXIT` out, `55 ms` hold, `180 ms EASE_OUT` in) via
-//!   `Live::pulse` while the slot width glides smoothly on `SLIDE`.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -85,7 +74,6 @@ thread_local! {
     static SLOTS: RefCell<Store> = RefCell::new(Store::default());
 }
 
-/// Composable horizontal inline text slot with smooth width glide, suffix fade, and soft linear trailing edge.
 pub struct InlineSwap {
     key: String,
     text: String,
@@ -121,8 +109,6 @@ impl InlineSwap {
         self
     }
 
-    /// Prefix-related updates (`" file"` <-> `" files"`) keep the shared prefix rock-solid at
-    /// 100% opacity and softly dissolve only the added/removed suffix as width glides.
     pub fn extend(mut self, on: bool) -> Self {
         self.extend = on;
         self
@@ -164,7 +150,6 @@ impl InlineSwap {
                 let _ = next.out_op.snap(0.0);
             } else if next.full != self.text {
                 if self.extend && !next.full.trim().is_empty() && self.text.starts_with(&next.full) {
-                    // Growing prefix (" file" -> " files"): keep " file" at 100%, pulse "s" 0 -> 1!
                     suffix_mode = true;
                     next.base = next.full.clone();
                     next.added = self.text[next.full.len()..].to_owned();
@@ -174,7 +159,6 @@ impl InlineSwap {
                     let _ = next.out_op.snap(0.0);
                     let _ = next.in_op.pulse(0.0, 1.0, Duration::ZERO);
                 } else if self.extend && !self.text.trim().is_empty() && next.full.starts_with(&self.text) {
-                    // Shrinking prefix (" files" -> " file"): keep " file" at 100%, pulse "s" 1 -> 0!
                     suffix_mode = true;
                     next.base = self.text.clone();
                     next.added.clear();
@@ -184,7 +168,6 @@ impl InlineSwap {
                     let _ = next.in_op.snap(1.0);
                     let _ = next.out_op.pulse(1.0, 0.0, Duration::ZERO);
                 } else {
-                    // Full horizontal word swap ("Explored" -> "Ran" -> "Edited", "files" -> "reads")
                     next.outgoing = std::mem::replace(&mut next.full, self.text.clone());
                     next.outgoing_x = 0.0;
                     next.base.clear();

@@ -27,6 +27,7 @@ import { Integration } from "./integration.js"
 import { Heartbeat } from "./heartbeat.js"
 import { Marketplace } from "./marketplace.js"
 import { Location } from "./location.js"
+import { Lsp } from "./lsp.js"
 import { LocationLifecycle } from "./location-lifecycle.js"
 import { FileAccess } from "./file-access.js"
 import { ModelResolver } from "./model-resolver.js"
@@ -101,6 +102,7 @@ const nodes = [
   FileMutation.node,
   FileWrite.node,
   Formatter.node,
+  Lsp.node,
   Mcp.node,
   Permission.node,
   Tool.node,

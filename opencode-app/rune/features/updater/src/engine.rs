@@ -1,10 +1,3 @@
-//! The part of checking and downloading every platform shares: read the channel's manifest,
-//! decide (`protocol::decide`), and stream the chosen archive to disk, hashing it as it lands
-//! and reporting its progress. Runs on the updater's worker thread.
-//!
-//! Every request names itself `User-Agent: opencode/<channel>/<version>` and nothing else about
-//! the install (no query string, no install id), and the manifest is revalidated with
-//! `If-None-Match` and the last `ETag` (`release:docs/protocol.md`, "URLs").
 
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -18,20 +11,14 @@ use super::feed;
 use super::protocol::Patch;
 use super::protocol::{self, Decision, Target};
 
-/// The facts a check needs.
 #[derive(Clone, Debug)]
 pub struct Facts {
-    /// The running build's version.
     pub version: String,
-    /// The feed channel.
     pub channel: String,
-    /// The feed's base URL.
     pub service: String,
-    /// The folder downloads and the staged release live in.
     pub updates: PathBuf,
 }
 
-/// What the last check chose to install.
 #[derive(Clone, Debug)]
 pub struct Found {
     pub version: String,
@@ -46,8 +33,6 @@ pub struct Engine {
     cache: Mutex<ManifestCache>,
 }
 
-/// The last manifest the service sent and its `ETag`, sent back as `If-None-Match` so an
-/// unchanged manifest comes back as `304 Not Modified`.
 #[derive(Default)]
 struct ManifestCache {
     url: String,
@@ -75,13 +60,10 @@ impl Engine {
         Engine { facts, rollout_bucket, found: Mutex::new(None), cache: Mutex::new(ManifestCache::default()) }
     }
 
-    /// `<app>/<channel>/<version>`: the app, the channel this build was published on and its
-    /// version, e.g. `opencode/dev/0.0.0-dev-171`.
     fn user_agent(&self) -> String {
         format!("{}/{}/{}", protocol::APP_NAME, self.facts.channel, self.facts.version)
     }
 
-    /// The manifest's text: fresh, or the cached one when the service answers 304.
     fn fetch_manifest(&self, url: &str) -> Result<String, String> {
         let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         if cache.url != url {
@@ -108,11 +90,6 @@ impl Engine {
         }
     }
 
-    /// `send` through an agent with the operating system's certificate check; when that check
-    /// refuses the server (or the handshake fails), once more with the root list compiled into the
-    /// app, the one every build before `net_trust` checked with alone. An update check must never
-    /// fail where the build before it passed: a build that can't verify its feed could never fetch
-    /// the build that repairs it.
     fn call<T>(timeout: Duration, https_only: bool, send: impl Fn(ureq::Agent) -> Result<T, ureq::Error>) -> Result<T, ureq::Error> {
         match send(Self::agent(timeout, https_only, false)) {
             Err(e) if net_trust::is_certificate_refusal(&e) => {
@@ -132,20 +109,14 @@ impl Engine {
             .into()
     }
 
-    /// The release to install, or `None` when a valid manifest for this platform names no newer
-    /// build to install. Prefers the `<target>-zst` (`.tar.zst`) entry when published and falls
-    /// back to `<target>` (`.zip`). Any missing, unreachable or malformed manifest, or one without
-    /// a matching target, fails the check instead of claiming the install is up to date.
     pub fn check(&self) -> Result<Option<String>, String> {
         Ok(self.check_targets(feed::preferred_targets())?.map(|f| f.version))
     }
 
-    /// [`Engine::check`] for a single exact release target `target_name`.
     pub fn check_target(&self, target_name: &str) -> Result<Option<Found>, String> {
         self.check_targets(&[target_name])
     }
 
-    /// [`Engine::check`] selecting the first present target in `target_names`.
     pub fn check_targets(&self, target_names: &[&str]) -> Result<Option<Found>, String> {
         let url = protocol::manifest_url(&self.facts.service, &self.facts.channel);
         let fail = |why: &str| -> String {
@@ -177,8 +148,6 @@ impl Engine {
         self.found.lock().ok()?.clone()
     }
 
-    /// Downloads `target` to `archive`, checking its size and SHA-256 against the manifest's;
-    /// `progress` hears the bytes so far and the total.
     pub fn download_target(&self, target: &Target, archive: &Path, progress: &dyn Fn(u64, u64)) -> Result<(), String> {
         let result = self.fetch_blob(&target.url, target.size, &target.sha256, "archive", archive, progress);
         if result.is_err() {
@@ -187,22 +156,18 @@ impl Engine {
         result
     }
 
-    /// Downloads the last check's primary archive to `archive`, checking its size and SHA-256
-    /// against the manifest's; `progress` hears the bytes so far and the total.
     pub fn download(&self, archive: &Path, progress: &dyn Fn(u64, u64)) -> Result<Found, String> {
         let found = self.found().ok_or_else(|| "No update to download".to_owned())?;
         self.download_target(&found.target, archive, progress)?;
         Ok(found)
     }
 
-    /// Selects a matching binary delta patch for `target` against the currently running install.
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     pub fn matching_patch(&self, target: &Target) -> Option<Patch> {
         let installed = read_installed_sha(&self.facts.version);
         target.select_patch(installed.as_deref(), &self.facts.version).cloned()
     }
 
-    /// Downloads a binary delta patch to `dest`, checking its exact byte length and SHA-256.
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     pub fn download_patch(&self, patch: &Patch, dest: &Path, progress: &dyn Fn(u64, u64)) -> Result<(), String> {
         let result = self.fetch_blob(&patch.url, patch.size, &patch.sha256, "delta patch", dest, progress);
@@ -253,10 +218,6 @@ impl Engine {
     }
 }
 
-/// The updater's records, in the app's state (Desktop's updater plugin namespace): `ready` (the
-/// staged version), `rune.rolloutBucket` (this install's 0-99 rollout seed) and
-/// `rune.installedRelease` (`<version> <sha256>` of the release last staged). Read and written in
-/// memory; the storage lands them behind.
 pub const NAMESPACE: &str = "plugin.updater";
 
 #[allow(clippy::disallowed_methods)]
@@ -273,15 +234,12 @@ fn load_or_create_rollout_bucket() -> u8 {
     bucket
 }
 
-/// The SHA-256 of the archive the running build was installed from, when an update installed it:
-/// the release last staged, if that's the version running now.
 pub fn read_installed_sha(running_version: &str) -> Option<String> {
     let raw = opencode_platform::storage::read_json(NAMESPACE, "rune.installedRelease")?;
     let (ver, sha) = raw.as_str()?.split_once(' ')?;
     (ver == running_version && sha.len() == 64).then(|| sha.to_owned())
 }
 
-/// Records the verified archive only after its bundle has reached the install path.
 pub fn record_installed(version: &str, sha256: &str) {
     opencode_platform::storage::write_json(NAMESPACE, "rune.installedRelease", &serde_json::json!(format!("{version} {sha256}")));
 }

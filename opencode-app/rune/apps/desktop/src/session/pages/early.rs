@@ -1,6 +1,3 @@
-//! A page asked for before its reader existed: the launch asks for the restored session's newest
-//! page beside its first reads (`launch::boot`), a round trip before the window connects and its
-//! reader can ask.
 
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -12,21 +9,15 @@ use serde_json::Value;
 
 use super::{Fetch, FetchOpts};
 
-/// The reader's ask for `path` takes this read's answer instead of asking again, while it is
-/// fresh: the answer may still be on its way, and the reader waits for it as it would for its own.
 pub struct Early {
     path: String,
-    /// The answer when it comes: none when the read failed (the reader then asks itself).
     answer: Receiver<Option<Value>>,
     asked: Instant,
 }
 
-/// How long an early page stands in for a read: the launch's own connect comes milliseconds
-/// after it; a session opened later than this reads its page anew.
 const FRESH: Duration = Duration::from_secs(10);
 
 impl Early {
-    /// Asks `server` for `path` on a thread of its own.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn ask(server: &Server, path: String) -> Option<Early> {
         let (out, answer) = std::sync::mpsc::channel();
@@ -41,7 +32,6 @@ impl Early {
     }
 }
 
-/// The live reader's reads of `server`, the first for `early`'s path answered by it.
 pub(super) fn fetch(server: Server, early: Option<Early>) -> Fetch {
     let early = Mutex::new(early);
     Arc::new(move |path, opts: FetchOpts| {
@@ -58,7 +48,6 @@ pub(super) fn fetch(server: Server, early: Option<Early>) -> Fetch {
                 _ => None,
             }
         };
-        // Its sender is gone when its thread is: a read that never answers ends with its timeout.
         if let Some(Ok(Some(value))) = taken.map(|early| early.answer.recv()) {
             return Ok(value);
         }

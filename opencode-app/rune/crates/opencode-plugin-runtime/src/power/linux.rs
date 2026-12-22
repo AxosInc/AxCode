@@ -1,23 +1,3 @@
-//! Linux display-idle inhibition for `Power:KeepAwake`.
-//!
-//! `systemd-inhibit --what=idle` alone only blocks systemd-logind's `IdleAction`; desktop shells
-//! such as GNOME (`gnome-shell` / `gsd-power` on Wayland and X11) and KDE PowerDevil track idle
-//! independently and still blank the display unless a desktop session inhibitor is held.
-//!
-//! Runs on one lazily spawned `async-io` worker thread so D-Bus I/O never blocks the UI thread,
-//! coalesces bursty toggles, and acquires the first available backend:
-//! 1. `org.gnome.SessionManager.Inhibit(app, 0, reason, INHIBIT_IDLE)` (GNOME Wayland/X11, etc.)
-//! 2. `org.freedesktop.ScreenSaver.Inhibit(app, reason)` at `/org/freedesktop/ScreenSaver` or
-//!    legacy `/ScreenSaver` (KDE Plasma Wayland/X11, Xfce, LXQt, MATE, Cinnamon)
-//! 3. `org.freedesktop.portal.Inhibit.Inhibit("", INHIBIT_IDLE, { handle_token, reason })`
-//!    (cross-desktop XDG portal, including Flatpak/sandboxed sessions)
-//! 4. `org.freedesktop.login1.Manager.Inhibit("idle", app, reason, "block")` over system D-Bus
-//!    (holds the returned fd directly with zero child processes; closes automatically on exit)
-//! 5. Supervised `systemd-inhibit --what=idle ... sleep infinity` subprocess as final fallback.
-//!
-//! Every D-Bus inhibitor releases cleanly via `Uninhibit` / `UnInhibit` / `Request.Close` / fd
-//! drop when keep-awake turns off, and the bus / kernel releases it automatically if the app
-//! exits or crashes.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -49,9 +29,6 @@ const LOGIN1_DEST: &str = "org.freedesktop.login1";
 const LOGIN1_PATH: &str = "/org/freedesktop/login1";
 const LOGIN1_MANAGER_IFACE: &str = "org.freedesktop.login1.Manager";
 
-/// Bit 3 (`8`) in both `org.gnome.SessionManager.Inhibit` (`GSM_INHIBITOR_FLAG_IDLE`) and
-/// `org.freedesktop.portal.Inhibit.Inhibit` (`INHIBIT_IDLE`): prevents the session from being
-/// marked idle (stopping display blanking and idle-triggered suspend).
 const INHIBIT_IDLE: u32 = 8;
 
 const RPC_TIMEOUT: Duration = Duration::from_secs(5);
@@ -62,7 +39,6 @@ enum Cmd {
     Release,
 }
 
-/// Active Linux idle inhibitor owned by the background worker while keep-awake is held.
 enum ActiveHold {
     GnomeSession { conn: Connection, cookie: u32 },
     ScreenSaver { conn: Connection, path: &'static str, cookie: u32 },
@@ -71,7 +47,6 @@ enum ActiveHold {
     Systemd(crate::process::Control),
 }
 
-/// Explicit state of the background Linux idle-inhibitor worker.
 enum WorkerState {
     Idle,
     Held(ActiveHold),
@@ -200,7 +175,6 @@ async fn try_portal(conn: &Connection, reason: &str) -> Option<ActiveHold> {
     )
     .await?
     .ok()?;
-    // Subscribe before calling `Inhibit` so a fast `Response` signal is never missed.
     let mut responses = timeout(RPC_TIMEOUT, request.receive_signal("Response"))
         .await?
         .ok()?;
@@ -231,15 +205,12 @@ async fn try_portal(conn: &Connection, reason: &str) -> Option<ActiveHold> {
     match timeout(PORTAL_RESPONSE_TIMEOUT, responses.next()).await {
         Some(Some(message)) => match message.body().deserialize::<(u32, HashMap<String, OwnedValue>)>() {
             Ok((0, _)) => Some(ActiveHold::Portal { conn: conn.clone(), handle }),
-            // Non-zero response (1 = cancelled, 2 = failed, e.g. portal backend without a
-            // desktop session manager): release handle best-effort and fall through.
             Ok(_) | Err(_) => {
                 close_portal(conn, &handle).await;
                 None
             }
         },
         Some(None) => None,
-        // Older portal backends keep the inhibit open on `handle` without emitting `Response`.
         None => Some(ActiveHold::Portal { conn: conn.clone(), handle }),
     }
 }
@@ -295,7 +266,6 @@ async fn acquire(session: &mut Option<Connection>, reason: &str) -> ActiveHold {
         if let Some(hold) = try_portal(&conn, reason).await {
             return hold;
         }
-        // Drop a potentially stale session bus connection so a future Hold retries fresh.
         *session = None;
     }
     if let Some(hold) = try_logind(reason).await {
@@ -361,7 +331,6 @@ async fn run_worker(rx: Receiver<Cmd>) {
                     state = WorkerState::Idle;
                 }
             }
-            // Reconcile any commands queued while an acquire/release D-Bus RPC was in flight.
             let mut next = None;
             while let Ok(newer) = rx.try_recv() {
                 next = Some(newer);

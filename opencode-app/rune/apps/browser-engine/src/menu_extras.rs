@@ -1,22 +1,3 @@
-//! Engine half of the page menu's Copy image and Spellcheck / Languages items (official
-//! `page-menu.ts:102, 119-150`, `native-page-menu.ts` `copyImageAt`, `setSpellCheckerEnabled`,
-//! `setSpellCheckerLanguages`). The app draws the items once `Ready.menu_extras` says the engine
-//! runs them (#516).
-//!
-//! CEF has no `copyImageAt`, so Copy image takes three DevTools steps: the image's bytes from the
-//! frame's resources (`Page.getResourceContent`, which needs no CORS), a fresh isolated world in
-//! that frame, and there a PNG re-encode from a `Blob` (`createImageBitmap` + `OffscreenCanvas`),
-//! so every format Chromium decodes reaches the app as PNG for its clipboard
-//! (`EngineMsg::CopiedImage`). The isolated world keeps the page's own scripts from replacing the
-//! functions the re-encode uses.
-//!
-//! When `Page.getResourceContent` finds no resource (for example a top-level image served with a
-//! CSP `sandbox` header such as GitHub attachments), step 2 still opens an isolated world and draws
-//! the frame's already-decoded `<img>` element onto an `OffscreenCanvas` with no extra network
-//! request. If that is tainted or missing (such as a cross-origin `<img>` in a sandboxed page or
-//! OOPIF), the engine falls back to CEF's `BrowserHost::download_image` using the tab's cache and
-//! partition. Any terminal failure logs a privacy-safe diagnostic and notifies the app
-//! (`EngineMsg::CopyImageFailed`).
 
 use std::sync::atomic::{AtomicI32, Ordering};
 
@@ -33,15 +14,12 @@ use serde_json::{Value, json};
 use crate::output::Output;
 use crate::wire::EngineMsg;
 
-/// The largest image (as base64) the engine reads or sends: inside the wire's 32 MiB line bound.
 pub const MAX_COPIED_IMAGE_B64: usize = 24 * 1024 * 1024;
 const MAX_COPIED_IMAGE_RAW: usize = (MAX_COPIED_IMAGE_B64 / 4) * 3;
 const MAX_COPIED_IMAGE_DIM: usize = 8192;
 const MAX_COPIED_IMAGE_PIXELS: usize = 16_777_216;
 const PNG_MAGIC: [u8; 8] = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
-/// The largest plain-text selection copied or pasted over IPC (4 MiB, well inside the 16 MiB CDP
-/// and 32 MiB wire caps).
 pub const MAX_COPIED_TEXT_BYTES: usize = 4 * 1024 * 1024;
 
 const SPELLCHECK_PREF: &str = "browser.enable_spellchecking";
@@ -64,9 +42,6 @@ fn string_list(ctx: &RequestContext, name: &str) -> Vec<String> {
         .collect()
 }
 
-/// `(spellcheck on, enabled languages, offerable languages)` for an editable field's menu. The
-/// offer is the enabled dictionaries plus the profile's accept-languages; empty on macOS, where
-/// the system's checker picks languages itself (official offers none there either).
 pub fn spellcheck_state(ctx: &RequestContext) -> (bool, Vec<String>, Vec<String>) {
     let on = ctx
         .preference(Some(&CefString::from(SPELLCHECK_PREF)))
@@ -90,7 +65,6 @@ fn set_pref(ctx: &RequestContext, name: &str, mut val: cef::Value) -> bool {
     if ctx.can_set_preference(Some(&key)) == 0 {
         return false;
     }
-    // `CefString::default()` maps to NULL in `cef-rs`, which `SetPreference` rejects.
     let mut err = CefString::from(" ");
     ctx.set_preference(Some(&key), Some(&mut val), Some(&mut err)) != 0
 }
@@ -103,8 +77,6 @@ pub fn toggle_spellcheck(ctx: &RequestContext) {
     }
 }
 
-/// Adds or removes one language; refuses a tag the menu did not offer, and removing the last one
-/// (official `page-menu.ts:143`).
 pub fn toggle_language(ctx: &RequestContext, value: &str) {
     let (_, languages, offer) = spellcheck_state(ctx);
     if !offer.iter().any(|o| o == value) {
@@ -126,12 +98,8 @@ pub fn toggle_language(ctx: &RequestContext, value: &str) {
     set_pref(ctx, DICTIONARIES_PREF, val);
 }
 
-/// Source handed to step 2/3 of Copy image inside the isolated world.
 pub enum CopyImageSource {
-    /// Raw bytes returned by `Page.getResourceContent` (base64).
     Bytes { b64: String, url: String },
-    /// Fallback when `Page.getResourceContent` finds no resource (e.g. CSP `sandbox`):
-    /// draw the frame's own already-decoded `<img>` element onto an `OffscreenCanvas`.
     Dom { url: String },
 }
 
@@ -143,26 +111,22 @@ impl CopyImageSource {
     }
 }
 
-/// Outcome of inspecting a `Page.getResourceContent` reply.
 pub enum ResourceContent {
     Bytes(String),
     TooLarge,
     Missing,
 }
 
-/// Outcome of step 3's PNG re-encode inside the isolated world.
 pub enum EncodeOutcome {
     Png(String),
     TooLarge,
     Retryable(&'static str),
 }
 
-/// Step 1 of Copy image: the image's bytes from the frame's resources.
 pub fn resource_request(id: i32, frame_id: &str, url: &str) -> String {
     json!({ "id": id, "method": "Page.getResourceContent", "params": { "frameId": frame_id, "url": url } }).to_string()
 }
 
-/// Classifies step 1's reply: usable base64 bytes, over wire cap, or missing/empty.
 pub fn resource_content(result: &Value) -> ResourceContent {
     let Some(content) = result.get("content").and_then(Value::as_str) else {
         return ResourceContent::Missing;
@@ -185,13 +149,11 @@ pub fn resource_content(result: &Value) -> ResourceContent {
     }
 }
 
-/// Step 2: a fresh isolated world in the image's frame, so page script cannot touch step 3.
 pub fn world_request(id: i32, frame_id: &str) -> String {
     json!({ "id": id, "method": "Page.createIsolatedWorld", "params": { "frameId": frame_id, "worldName": "opencode-copy-image" } })
         .to_string()
 }
 
-/// Step 3 (primary): re-encode raw resource bytes as PNG in the isolated world.
 pub fn encode_request(id: i32, world: &Value, b64: &str) -> Option<String> {
     let context_id = world.get("executionContextId").and_then(Value::as_i64)?;
     let b64_json = serde_json::to_string(b64).ok()?;
@@ -230,10 +192,6 @@ pub fn encode_request(id: i32, world: &Value, b64: &str) -> Option<String> {
     Some(msg.to_string())
 }
 
-/// Step 3 (fallback): draw the frame's own already-decoded `<img>` element onto an
-/// `OffscreenCanvas` in the isolated world. Handles top-level CSP `sandbox` image documents
-/// (such as GitHub attachments) where `Page.getResourceContent` reports no resource, without
-/// issuing a second network request.
 pub fn encode_dom_image_request(id: i32, world: &Value, url: &str) -> Option<String> {
     let context_id = world.get("executionContextId").and_then(Value::as_i64)?;
     let url_json = serde_json::to_string(url).ok()?;
@@ -289,7 +247,6 @@ pub fn encode_dom_image_request(id: i32, world: &Value, url: &str) -> Option<Str
     Some(msg.to_string())
 }
 
-/// Classifies step 3's `Runtime.evaluate` reply.
 pub fn parse_encode_outcome(result: &Value) -> EncodeOutcome {
     if result.get("exceptionDetails").is_some() {
         return EncodeOutcome::Retryable("eval_exception");
@@ -316,8 +273,6 @@ pub fn parse_encode_outcome(result: &Value) -> EncodeOutcome {
     }
 }
 
-/// Logs a privacy-safe diagnostic (origin only, never path/query/credentials) and notifies the
-/// app that Copy image failed so the user gets visible feedback instead of silent nothing.
 pub fn report_copy_image_failure(tab_id: u64, url: &str, stage: &str, reason: &str, out_tx: &Output) {
     let _ = out_tx.send(EngineMsg::PageDiagnostic {
         tab_id,
@@ -406,9 +361,6 @@ wrap_download_image_callback! {
     }
 }
 
-/// Secondary Copy image fallback: fetches/decodes the image through CEF's `BrowserHost::download_image`
-/// using the tab's cache and partition (`bypass_cache = 0`). Returns `false` when the URL is not
-/// eligible (non-HTTP(S)).
 pub fn start_download_image_fallback(tab_id: u64, host: &BrowserHost, url: &str, out_tx: &Output) -> bool {
     if browser_policy::destination_origin(url).is_none() {
         return false;
@@ -416,15 +368,14 @@ pub fn start_download_image_fallback(tab_id: u64, host: &BrowserHost, url: &str,
     let mut cb = CopyImageDownloadCallback::new(tab_id, url.to_owned(), out_tx.clone());
     host.download_image(
         Some(&CefString::from(url)),
-        0, // is_favicon = false
-        0, // max_image_size = 0 (preserve full dimensions; bounded before PNG encoding)
-        0, // bypass_cache = false
+        0,
+        0,
+        0,
         Some(&mut cb),
     );
     true
 }
 
-/// Truncates `s` to at most `max_bytes` on a UTF-8 character boundary.
 pub fn truncate_utf8(s: &str, max_bytes: usize) -> String {
     if s.len() <= max_bytes {
         return s.to_owned();
@@ -436,7 +387,6 @@ pub fn truncate_utf8(s: &str, max_bytes: usize) -> String {
     s[..end].to_owned()
 }
 
-/// Starts the Copy image pipeline for a held context menu.
 pub(crate) fn start_copy_image(
     tab_id: u64,
     t: &crate::engine::ManagedTab,
@@ -445,8 +395,6 @@ pub(crate) fn start_copy_image(
     frame_id: Option<String>,
     out_tx: &Output,
 ) {
-    // The menu's own frame when the engine knows it on the tab's session,
-    // else the main frame (an image in an out-of-process frame falls back via `download_image`).
     let frame = {
         let ledger = t.cdp_ledger.lock().unwrap();
         frame_id.filter(|f| ledger.is_root_session_frame(f)).or_else(|| ledger.main_frame_id())
@@ -472,7 +420,6 @@ pub(crate) fn start_copy_image(
     }
 }
 
-/// Step 1 of host-bridged Copy/Cut: create an isolated world in the focused frame.
 pub fn copy_selection_world_request(id: i32, frame_id: &str, session_id: Option<&str>) -> String {
     let mut msg = json!({
         "id": id,
@@ -485,8 +432,6 @@ pub fn copy_selection_world_request(id: i32, frame_id: &str, session_id: Option<
     msg.to_string()
 }
 
-/// Step 2 of host-bridged Copy/Cut: read the selected text (and whether it is editable/cuttable)
-/// inside the isolated world without triggering CEF's OS clipboard or page `copy` listeners.
 pub fn copy_selection_eval_request(id: i32, world: &Value, session_id: Option<&str>) -> Option<String> {
     let context_id = world.get("executionContextId").and_then(Value::as_i64)?;
     let expression = r#"(() => {
@@ -548,7 +493,6 @@ pub fn copy_selection_eval_request(id: i32, world: &Value, session_id: Option<&s
     Some(msg.to_string())
 }
 
-/// Parses `{ text, canCut }` returned by `copy_selection_eval_request`.
 pub fn copy_selection_result(result: &Value) -> Option<(String, bool)> {
     let val = result.get("result")?.get("value")?;
     let text = val.get("text")?.as_str()?;
@@ -556,7 +500,6 @@ pub fn copy_selection_result(result: &Value) -> Option<(String, bool)> {
     Some((truncate_utf8(text, MAX_COPIED_TEXT_BYTES), can_cut))
 }
 
-/// Starts host-bridged selection copy/cut on the focused frame (including attached OOPIFs).
 pub(crate) fn start_copy_selection(t: &crate::engine::ManagedTab, next_cdp_id: &AtomicI32, cut: bool) {
     let focused_id = t
         .browser
@@ -589,7 +532,6 @@ pub(crate) fn start_copy_selection(t: &crate::engine::ManagedTab, next_cdp_id: &
     }
 }
 
-/// Runs a standard Blink edit command (`HostMsg::EditCmd`) on the focused (or main) frame.
 pub(crate) fn run_edit_cmd(t: &crate::engine::ManagedTab, cmd: &str) {
     let Some(frame) = t.browser.focused_frame().or_else(|| t.browser.main_frame()) else {
         return;
@@ -606,14 +548,8 @@ pub(crate) fn run_edit_cmd(t: &crate::engine::ManagedTab, cmd: &str) {
     }
 }
 
-/// Sentinel matching CEF's `CefRange::InvalidRange()` (`UINT32_MAX, UINT32_MAX`).
-///
-/// CEF's C-to-C++ wrapper for `ImeCommitText` and `ImeSetComposition` treats `replacement_range`
-/// as a required `const CefRange&` (not `optional_param`), so passing `None` (`NULL`) causes
-/// `libcef` to return immediately without forwarding the text to Blink.
 pub(crate) const INVALID_CEF_RANGE: cef::Range = cef::Range { from: u32::MAX, to: u32::MAX };
 
-/// Inserts plain text from the host clipboard into the focused widget without touching CEF's OS clipboard.
 pub(crate) fn paste_host_text(t: &crate::engine::ManagedTab, text: &str) {
     if text.is_empty() {
         return;

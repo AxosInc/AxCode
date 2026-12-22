@@ -1,5 +1,3 @@
-//! A slide's frames, paths, paints and pictures as Vello takes them. After BetterOffice's native
-//! viewer (`pptx_scene.rs`, Apache-2.0).
 
 use betteroffice_pptx::{GradientType, ImageCrop, Paint, PositionedGlyph, Primitive, Stroke as DisplayStroke, Transform};
 use ooxml_drawingml::GeometryPathCommand;
@@ -30,7 +28,6 @@ impl PreparedPaint {
     }
 }
 
-/// A primitive's box before its rotation and flips.
 #[derive(Clone, Copy)]
 pub struct Frame {
     pub rect: Rect,
@@ -43,7 +40,6 @@ impl Frame {
         Ok(Self { rect: Rect::new(f64::from(x), f64::from(y), f64::from(x + w), f64::from(y + h)) })
     }
 
-    /// `parent`, then the primitive's rotation and flips about its centre.
     pub fn transform(self, transform: Transform, parent: Affine) -> Result<Affine, String> {
         let rotation = finite(transform.rotation_deg, "primitive rotation")?;
         let center = self.rect.center();
@@ -54,8 +50,6 @@ impl Frame {
     }
 }
 
-/// A paint over `bounds`. PowerPoint's rectangular and path gradients spread from the shape's
-/// centre, which a radial gradient approximates.
 pub fn prepare_paint(paint: &Paint, bounds: Rect) -> Result<PreparedPaint, String> {
     let (gradient_type, angle_deg, stops) = match paint {
         Paint::Solid { color: value } => return Ok(PreparedPaint::Solid(color(value, 1.0)?)),
@@ -99,7 +93,6 @@ pub fn prepare_stroke(stroke: &DisplayStroke, bounds: Rect) -> Result<(Stroke, P
     Ok((style, paint))
 }
 
-/// A normalized geometry path in `frame`.
 pub fn build_path(commands: &[GeometryPathCommand], frame: Frame) -> Result<BezPath, String> {
     let (x, y, w, h) = (frame.rect.x0, frame.rect.y0, frame.rect.width(), frame.rect.height());
     let point = |px: f64, py: f64| -> Result<(f64, f64), String> {
@@ -121,7 +114,6 @@ pub fn build_path(commands: &[GeometryPathCommand], frame: Frame) -> Result<BezP
     Ok(path)
 }
 
-/// The picture's own outline when it has one, else its frame.
 pub fn image_outline(frame: Frame, path: Option<&[GeometryPathCommand]>) -> Result<BezPath, String> {
     let Some(commands) = path else { return Ok(frame.rect.to_path(0.1)) };
     let outline = build_path(commands, frame)?;
@@ -131,7 +123,6 @@ pub fn image_outline(frame: Frame, path: Option<&[GeometryPathCommand]>) -> Resu
     Ok(outline)
 }
 
-/// Maps the kept part of the source bitmap onto the frame.
 pub fn image_mapping(frame: Frame, width: u32, height: u32, crop: ImageCrop) -> Result<Affine, String> {
     let (kept_x, kept_y) = crop.kept();
     if [crop.left, crop.top, crop.right, crop.bottom].iter().any(|edge| !edge.is_finite() || *edge < 0.0 || *edge > 1.0) || kept_x <= 0.0 || kept_y <= 0.0 {

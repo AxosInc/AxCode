@@ -1,4 +1,3 @@
-//! Side region per-session state, resolved strip projection, and query helpers.
 
 mod actions;
 pub mod flight;
@@ -27,28 +26,19 @@ pub use actions::{
 };
 pub use resolve::resolve_side_region;
 
-/// `PANE_HEIGHT_MIN` (`side-region.tsx`): each pane of a split side region keeps this much.
 pub const SPLIT_MIN_H: f32 = 120.0;
-/// The side pane's share of a split side region until the divider is dragged.
 pub const SPLIT_DEFAULT_RATIO: f32 = 0.5;
-/// `DEFAULT_DOCK_HEIGHT` (`shell/state/layout.tsx`): the bottom pane's height until dragged.
 pub const BOTTOM_DEFAULT_H: f32 = 280.0;
-/// `BOTTOM_PANE_HEIGHT_MIN` (`session/screen.tsx`).
 pub const BOTTOM_MIN_H: f32 = 120.0;
 
-/// One session's side region, as Desktop keeps it per shell tab (`TabRegions`): whether its
-/// panes show, its strip, and the sizes the user dragged (none until they do).
 #[derive(Clone, Debug, PartialEq)]
 pub struct SessionSideState {
     pub visibility: Visibility,
     pub bottom_open: bool,
     pub tab_state: SessionTabState,
     pub closed: Vec<ClosedSideTab>,
-    /// The chat panel's width beside the side region (`sessionWidth`).
     pub session_width: Option<f32>,
-    /// The side pane's share of the side region's height while a pane splits below it.
     pub split_ratio: Option<f32>,
-    /// The bottom pane's height.
     pub bottom_height: Option<f32>,
 }
 
@@ -66,8 +56,6 @@ impl Default for SessionSideState {
     }
 }
 
-/// A shell tab's `contentMounted` latch (`side-region.tsx`). Another session opening a pane
-/// cannot make this one lay out a hidden plugin tree. Only the open preference is persisted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Visibility {
     Unseen,
@@ -93,7 +81,6 @@ impl Visibility {
     }
 }
 
-/// Explicit autofocus request for a side-panel New tab view (`new-tab-machine.ts`, opencode#66818).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum NewTabFocus {
     #[default]
@@ -109,9 +96,6 @@ pub struct NewTabEntry {
     pub over: Option<String>,
 }
 
-/// Whether the routed session's side region is open with an empty strip (`new-tab-machine.ts`
-/// `openedEmpty`). Entering such a span opens one New tab; leaving it lets the next one open
-/// another.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum EmptySpan {
     #[default]
@@ -124,12 +108,10 @@ impl EmptySpan {
         matches!(self, Self::Within { session: s } if s == session)
     }
 
-    /// Whether step would change the span: polls write it only then.
     pub fn moves(&self, session: &str, open_empty: bool) -> bool {
         if open_empty { !self.within(session) } else { !matches!(self, Self::Outside) }
     }
 
-    /// Steps on the routed `session`'s region as it is now; true when it enters a span.
     pub fn step(&mut self, session: &str, open_empty: bool) -> bool {
         if !open_empty {
             *self = Self::Outside;
@@ -143,14 +125,11 @@ impl EmptySpan {
     }
 }
 
-/// Context menu open over the side/bottom tab strip (`tab_menu` and `add_menu` are mutually exclusive).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum SideMenu {
     #[default]
     Closed,
-    /// Right-click context menu on a side tab.
     Tab { key: String, x: f32, y: f32 },
-    /// `+` launcher dropdown menu anchor.
     Add { pane: SessionPane, x: f32, y: f32 },
 }
 
@@ -163,8 +142,6 @@ impl SideMenu {
         *self = Self::Closed;
     }
 
-    /// Closes only the tab right-click menu, leaving an open `+` launcher dropdown intact
-    /// (`side-region.tsx:502-571`, `deferred-menu-machine.ts:90-97`).
     pub fn close_tab_menu(&mut self) {
         if matches!(self, Self::Tab { .. }) {
             *self = Self::Closed;
@@ -172,17 +149,6 @@ impl SideMenu {
     }
 }
 
-/// Keyboard focus mode of the side/bottom panel region.
-///
-/// `Quiet` cannot exist while unfocused: Desktop tracks side focus in one `last` signal updated on
-/// every `focusin`/`pointerdown`/`keydown` (`packages/app/src/runtime/plugin/closed-tabs.ts:146-153,186-193`),
-/// with no muted bit surviving blur. Re-focusing through `toggle()` calls `root.focus()`
-/// (`packages/app/src/runtime/plugin/panels.tsx:461-468`), setting `data-focused`
-/// (`packages/app/src/runtime/plugin/side-region.tsx:108`) and lighting the selected tab
-/// (`packages/ui/src/navigation/tabs/tabs.css:561-582`); `#bottom-panel` is never muted there either.
-/// A shortcut pressed in the composer moves the keyboard here in `Quiet` (Open file, New tab,
-/// Reopen closed tab), so the selected tab's label rests muted until the next key or press inside;
-/// a terminal is the exception because its focus lands later.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum FocusMode {
     #[default]
@@ -207,9 +173,6 @@ impl FocusMode {
     }
 }
 
-/// Whether the composer held keyboard focus at the last poll without a pointer press landing in
-/// the side region since: the keyboard leaving the composer for here with no press is a
-/// shortcut's doing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 enum ComposerHandoff {
     #[default]
@@ -217,24 +180,16 @@ enum ComposerHandoff {
     Armed,
 }
 
-/// Events driving [`SideFocus`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SideFocusEvent {
-    /// Focus moved into the side region programmatically (tab open, select, or toggle).
     Focus,
-    /// A pointer press landed inside the side region (focuses, wakes from quiet, disarms shortcut handoff).
     Press,
-    /// Focus left the side region.
     Blur,
-    /// A key or edit inside the side region wakes a quiet tab label to active.
     Wake,
-    /// Restores a previously saved [`FocusMode`].
     Restore(FocusMode),
-    /// Per-frame composer focus sync (`tick.rs`).
     SyncComposer { composing: bool, in_terminal: bool },
 }
 
-/// Explicit state machine for side/bottom region keyboard focus.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct SideFocus {
     mode: FocusMode,
@@ -254,12 +209,10 @@ impl SideFocus {
         self.mode.is_quiet()
     }
 
-    /// Whether the composer was focused at the last poll without an intervening press inside the region.
     pub fn is_armed(self) -> bool {
         matches!(self.handoff, ComposerHandoff::Armed)
     }
 
-    /// Pure transition: computes the next state for `event` without mutating `self`.
     pub fn next(self, event: SideFocusEvent) -> Self {
         match event {
             SideFocusEvent::Focus => Self {
@@ -297,12 +250,10 @@ impl SideFocus {
         }
     }
 
-    /// Whether `event` would change the state (lets polls avoid dirtying `Tracked<SideState>`).
     pub fn would_change(self, event: SideFocusEvent) -> bool {
         self.next(event) != self
     }
 
-    /// Steps the state machine; returns `true` when the state changed.
     pub fn step(&mut self, event: SideFocusEvent) -> bool {
         let next = self.next(event);
         if next == *self {
@@ -341,31 +292,22 @@ impl SideFocus {
     }
 }
 
-/// Whether the left sidebar's flight is moving the side region's edge, so its contents glide
-/// with the edge rather than land at once (`App::toggle_sidebar`, `panels::view::region_body`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum EdgeFlight {
     #[default]
     Idle,
-    /// Gliding with the sidebar's edge until `until` (`PanelsHost::clock`).
     Flying { until: f64 },
 }
 
-/// Events driving [`EdgeFlight`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum EdgeFlightEvent {
-    /// The left sidebar toggled while the side region was open at `now`.
     Started { now: f64 },
-    /// Per-frame poll at `now`: lands the flight once `now >= until`.
     Tick { now: f64 },
 }
 
-/// Effects returned by [`EdgeFlight::step`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum EdgeFlightEffect {
-    /// Wake after the flight finishes so `Flying` transitions back to `Idle`.
     WakeAfter(Duration),
-    /// The flight finished (`Flying -> Idle`): redraw the side region without gliding.
     Redraw,
 }
 
@@ -374,8 +316,6 @@ impl EdgeFlight {
         matches!(self, Self::Flying { .. })
     }
 
-    /// Whether `Tick { now }` would transition `Flying -> Idle` (lets polls avoid dirtying
-    /// `Tracked<SideState>` while idle or mid-flight).
     pub fn due(self, now: f64) -> bool {
         matches!(self, Self::Flying { until } if now >= until)
     }
@@ -397,39 +337,23 @@ impl EdgeFlight {
     }
 }
 
-/// Guards against a held or repeated `⌘W` closing the session tab right after emptying the side
-/// region (`packages/app/src/session/commands/machine.ts` `CloseTabGuardState`,
-/// `packages/app/src/session/commands/use-session-commands.tsx:161-213,464-482`).
-///
-/// Opening a side/bottom tab or reopening the side region disarms it, matching Desktop's
-/// `layout.synced` (`machine.ts:220-225`) and `file.close` `when` guard (`use-session-commands.tsx:470`),
-/// so a tab opened by pointer or menu is closed normally by the next `⌘W`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CloseTabGuard {
     #[default]
     Disarmed,
-    /// Armed after `⌘W` closed the side region's last tab; swallows repeated `⌘W` until another
-    /// key is pressed or a foreground user action opens/focuses a panel tab or region.
     Armed,
 }
 
-/// Events driving [`CloseTabGuard`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CloseTabGuardEvent {
-    /// Closing a tab via `⌘W` emptied or shut the side region.
     Emptied,
-    /// A key event reached the panels key handler (`is_close`: matches `Bind::TabClose`).
     KeyDown { is_close: bool },
-    /// A foreground action opened/selected a panel tab or reopened/focused the side region.
     RegionOpened,
 }
 
-/// Effects returned by [`CloseTabGuard::step`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CloseTabGuardEffect {
-    /// Swallow this `⌘W` so it does not fall through and close the session tab.
     Swallow,
-    /// Let the key continue normally.
     Pass,
 }
 
@@ -438,7 +362,6 @@ impl CloseTabGuard {
         matches!(self, Self::Armed)
     }
 
-    /// Pure transition: computes `(next_state, effect)` without mutating `self`.
     pub fn next(self, event: CloseTabGuardEvent) -> (Self, CloseTabGuardEffect) {
         match (self, event) {
             (_, CloseTabGuardEvent::Emptied) => (Self::Armed, CloseTabGuardEffect::Pass),
@@ -459,7 +382,6 @@ impl CloseTabGuard {
     }
 }
 
-/// Saved keyboard focus snapshot held while a background tab open runs ([`keeping_keyboard`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SavedKeyboardFocus {
     pub composer_focused: bool,
@@ -467,12 +389,6 @@ pub struct SavedKeyboardFocus {
     pub active_pane_focus: SessionPane,
 }
 
-/// Whether a tab is opening on someone else's behalf ([`keeping_keyboard`]), carrying the
-/// saved keyboard focus snapshot only while active.
-///
-/// Not re-entrant: every caller (`surfaces/browser/mod.rs`, `terminal-surface/src/ops.rs`)
-/// runs a synchronous non-re-entrant tab open inside [`keeping_keyboard`], and plugin `onFocus`
-/// hooks only queue deferred work for the next poll.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BackgroundOpen {
     #[default]
@@ -480,7 +396,6 @@ pub enum BackgroundOpen {
     Active(SavedKeyboardFocus),
 }
 
-/// Events driving [`BackgroundOpen`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BackgroundOpenEvent {
     Begin(SavedKeyboardFocus),
@@ -492,7 +407,6 @@ impl BackgroundOpen {
         matches!(self, Self::Active(_))
     }
 
-    /// Steps the background-open state machine; `End` returns the saved focus snapshot to restore.
     pub fn step(&mut self, event: BackgroundOpenEvent) -> Option<SavedKeyboardFocus> {
         match event {
             BackgroundOpenEvent::Begin(saved) => {
@@ -511,56 +425,31 @@ impl BackgroundOpen {
 pub(crate) type ResolvedCache = (u64, rune::Reads, Option<Rc<ResolvedRegion>>);
 
 pub struct SideState {
-    /// The chat/side divider's gesture, over the chat panel's width.
     pub chat_resize: Resize,
-    /// The split divider's gesture, over the lower pane's height.
     pub split_resize: Resize,
-    /// The bottom dock's top edge's gesture, over its height.
     pub bottom_resize: Resize,
-    /// The open, empty side region that already opened its New tab.
     pub empty_span: EmptySpan,
-    /// The window's width at the last layout, for sizes estimated outside the view.
     pub laid_w: Cell<f32>,
-    /// Whether the left sidebar's flight is moving the side region's edge, so its contents glide
-    /// with the edge rather than land at once.
     pub edge_flight: EdgeFlight,
-    /// Whether a pane opened during this frame's poll, which flies past the poll's later systems.
     pub pane_flight: Cell<flight::PaneFlight>,
-    /// A tab dragged between panes.
     pub pane_drag: PaneDrag,
-    /// Side/bottom region keyboard focus and composer-shortcut quiet state machine.
     pub focus: SideFocus,
     pub active_pane_focus: SessionPane,
-    /// A tab is opening for someone other than the user ([`keeping_keyboard`]), carrying the
-    /// saved keyboard focus snapshot until completion.
     pub background_open: BackgroundOpen,
-    /// Blocks an extra `⌘W` right after closing the side region's last tab from closing the session.
     pub close_guard: CloseTabGuard,
-    /// The side region's last tab, still drawn while closing it slides the region shut.
     pub closing: closing::State,
-    /// Active strip context menu (tab right-click menu or `+` launcher dropdown).
     pub menu: SideMenu,
-    /// Each pane's tab strip scroll (by `SessionPane as usize`): what its handlers read, which a
-    /// build never does.
     pub strips: Rc<[StripScroll; 3]>,
-    /// Chrome-style mouse-close tab width holds per pane (`tab-strip-widths.ts`, `opencode#66887`).
     pub width_holds: [StripWidthHold; 3],
-    /// One side panel open state shared across sessions while `sharedSidePanel` is on (#64950).
     pub shared_open: Option<bool>,
-    /// Sessions that mounted the side region while `shared_open` was true (transient, for smooth close).
     pub shared_mounted: HashSet<String>,
     pub sessions: HashMap<String, SessionSideState>,
     pub adding: Vec<NewTabEntry>,
     pub chosen_new_tab: HashMap<SessionPane, String>,
     pub new_tab_focus: NewTabFocus,
     pub(crate) next_new_serial: u64,
-    /// The last [`resolve_side_region`]: the plugins' surface versions and the `Tracked`
-    /// state it read, and what it resolved.
     pub(crate) resolved: RefCell<Option<ResolvedCache>>,
-    /// Incremented whenever [`resolve_side_region`] recomputes with a changed entry key list,
-    /// so polls detect view-time tab list changes without churning on no-op cache rebuilds.
     pub(crate) resolved_gen: Cell<u64>,
-    /// Stamp of stored-tab rekey/prune inputs as of the last [`crate::poll_panels`] check.
     pub(crate) tabs_stamp: Cell<Option<u64>>,
 }
 
@@ -608,9 +497,7 @@ pub struct ResolvedEntry {
 }
 
 pub struct ResolvedRegion {
-    /// The session the strip is kept under (`PanelsHost::panel_session_id`).
     pub session_id: String,
-    /// The routed session, which the panels list and draw for: a subagent on its root's strip.
     pub view_session: String,
     pub directory: String,
     pub project_id: String,
@@ -657,25 +544,20 @@ impl ResolvedRegion {
     }
 }
 
-/// The panel providers: each running plugin that adds panels, sorted by `(order, plugin)`.
 pub fn all_panels(host: &dyn PanelsHost) -> Vec<PanelRegistration> {
     let mut out = host.panel_providers();
     out.sort_by_key(|p| (p.order, p.plugin));
     out
 }
 
-/// The provider of namespace `plugin`.
 pub fn find_panel(host: &dyn PanelsHost, plugin: &str) -> Option<PanelRegistration> {
     all_panels(host).into_iter().find(|p| p.plugin == plugin)
 }
 
-/// The side region shows: open for the routed session, in a wide window (a narrow one folds
-/// it into its views and keeps it open for when the window widens, as Desktop's `sideVisible`).
 pub fn side_open(host: &dyn PanelsHost) -> bool {
     side_stored_open(host) && !host.narrow()
 }
 
-/// Whether `session`'s side region is open, respecting `sharedSidePanel` (#64950).
 pub fn session_side_open(host: &dyn PanelsHost, session: &str) -> bool {
     if host.shared_side_panel() {
         return host.side().shared_open.unwrap_or(false);
@@ -683,7 +565,6 @@ pub fn session_side_open(host: &dyn PanelsHost, session: &str) -> bool {
     host.side().sessions.get(host.panel_root(session)).is_some_and(|st| st.visibility.open())
 }
 
-/// The routed session's side region is open, shown or folded away by a narrow window.
 pub fn side_stored_open(host: &dyn PanelsHost) -> bool {
     host.panel_session_id().is_some_and(|id| session_side_open(host, id))
 }
@@ -699,7 +580,6 @@ pub fn side_mounted(host: &dyn PanelsHost) -> bool {
     })
 }
 
-/// The bottom pane shows: open for the routed session, in a wide window (`screen.tsx:545`).
 pub fn bottom_open(host: &dyn PanelsHost) -> bool {
     bottom_stored_open(host) && !host.narrow()
 }
@@ -710,15 +590,12 @@ pub fn bottom_stored_open(host: &dyn PanelsHost) -> bool {
         .is_some_and(|st| st.bottom_open)
 }
 
-/// Whether the side region and the bottom pane are on screen. The bottom pane can be stored
-/// open with no tab in it, which draws nothing: its first tab opens it.
 pub fn panes_shown(host: &dyn PanelsHost) -> (bool, bool) {
     let bottom = bottom_open(host)
         && resolve_side_region(host).is_some_and(|r| !r.pane_entries(SessionPane::Bottom).is_empty());
     (side_open(host), bottom)
 }
 
-/// A session's side state: a child session's is its root's (`PanelsHost::panel_root`).
 pub fn session_side<'a>(host: &'a dyn PanelsHost, session_id: &str) -> Option<&'a SessionSideState> {
     host.side().sessions.get(host.panel_root(session_id))
 }
@@ -761,8 +638,6 @@ pub fn live_new_tabs<'a>(
         .collect()
 }
 
-/// Where tab `key` is in `session`: 0 not in the strip, 1 listed, 2 its pane's shown tab
-/// with the pane hidden, 3 on screen (Desktop's `layout.state`).
 pub fn tab_state(host: &dyn PanelsHost, session: &str, key: &str) -> u64 {
     let Some(st) = host.side().sessions.get(host.panel_root(session)) else { return 0 };
     let tabs = &st.tab_state.tabs;
@@ -780,7 +655,6 @@ pub fn tab_state(host: &dyn PanelsHost, session: &str, key: &str) -> u64 {
     if shown { 3 } else { 2 }
 }
 
-/// The tab pane `pane` of the routed session shows, if any.
 pub fn pane_shown_tab(host: &dyn PanelsHost, pane: SessionPane) -> Option<String> {
     let reg = resolve_side_region(host)?;
     let empty = SessionTabs::default();
@@ -788,7 +662,6 @@ pub fn pane_shown_tab(host: &dyn PanelsHost, pane: SessionPane) -> Option<String
     reg.pane_active(pane, stored)
 }
 
-/// Whether `key` is its pane's shown tab and that pane is on screen (Desktop's `"visible"`).
 pub fn side_tab_visible(host: &dyn PanelsHost, key: &str) -> bool {
     let Some(sid) = host.panel_session_id() else { return false };
     let Some(st) = host.side().sessions.get(sid) else { return false };

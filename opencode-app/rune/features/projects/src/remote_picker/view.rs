@@ -1,7 +1,3 @@
-//! The remote directory picker dialog view (`workspaces/selection/dialog.tsx:574-736`,
-//! `dialog.css`): `<Dialog size="large" fit>` (`DialogSize::Large`, `Fit::Content`), its title and
-//! the server's name, a hairline, then the path row, the recent projects, breadcrumbs and the
-//! folder tree, and the selection beside Cancel and Select folder.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,11 +12,9 @@ use opencode_ui::style::{UI, UI_MED};
 use super::{Dir, Node, Open, Suggest, Tree};
 use crate::host::ProjectsHost;
 
-/// One tree row (`--trees-item-height`) and the indent each level adds.
 const ROW_H: f32 = 24.0;
 const INDENT: f32 = 16.0;
 
-/// Renders the remote directory picker modal dialog while open; returns an empty `Vec` when closed.
 pub fn view<H: ProjectsHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> Vec<El> {
     let host: &dyn ProjectsHost = s;
     let Some(o) = host.remote_picker().open() else { return Vec::new() };
@@ -34,7 +28,6 @@ pub fn view<H: ProjectsHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> Vec<El> {
         .label(t!("dialog.directory.search.placeholder"))
         .width(None)
         .spellcheck(false);
-    // `showClearButton`: only while something is typed.
     let input = if o.input.text.is_empty() { input } else { input.clear_button() };
     let input = input
         .on_edit(|s: &mut H| super::input_edit(s))
@@ -169,20 +162,16 @@ pub fn view<H: ProjectsHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> Vec<El> {
         .child(cancel)
         .child(select);
 
-    // `<Dialog size="large" fit>` (`workspaces/selection/dialog.tsx`): large, on bg-base with
-    // 12 pt corners, as tall as its content up to the large height.
     let card = col()
         .w_full()
         .radius(12.0)
         .fill(p.bg_base)
         .elevate(p.overlay)
-        // The clip on a child: on the card it would clip the card's own shadow too.
         .child(
             col()
                 .w_full()
                 .clip_rounded(12.0)
                 .child(header)
-                // `divider-v2`: a 1 point rule drawn at half its height (`scaleY(0.5)`).
                 .child(rune::hairline(p.q.border_strong).w_full())
                 .child(body)
                 .child(footer),
@@ -305,9 +294,6 @@ fn selection_label(o: &Open, p: &Pal) -> El {
     chosen
 }
 
-/// `directory-picker-browser`: 280 tall, 6 in, a 0.5 pt border (a whole device pixel that
-/// takes its room, as a CSS border does), 6 pt corners on bg-base; the root's folders as a
-/// tree, or Loading, or why it can't be read.
 fn browser<H: ProjectsHost + 'static>(o: &Open, p: &Pal) -> El {
     let frame = col()
         .key("directory-picker-browser")
@@ -343,8 +329,6 @@ fn browser<H: ProjectsHost + 'static>(o: &Open, p: &Pal) -> El {
                 .on_press_tx(move |s: &mut H, tx: &mut Tx| super::toggle(s, &to, tx))
         })
         .collect();
-    // Desktop's Pierre tree scrolls itself with its own bar (`workspaces/selection/dialog.tsx:533`),
-    // its `--trees-fg` left at the tree's default, text-base on bg-base.
     let bar = opencode_ui::scroller::Bar::Tree { fg: p.text, bg: p.bg_base };
     frame.child(opencode_ui::scroller::scroller("directory-picker-tree").bar(bar).build::<H>(
         p,
@@ -400,7 +384,6 @@ fn tree_row_shell(p: &Pal, d: &Dir, depth: usize, open: bool, lit: bool, failed:
     r
 }
 
-/// The open folders' rows, each folder's children right under it.
 fn flatten(
     dir: &str,
     depth: usize,

@@ -1,33 +1,3 @@
-//! Keeps OpenCode Infinite (Rune) current from Anomaly's release feed.
-//!
-//! The update engine is a host service ([`service::UpdaterService`]: a state machine, download
-//! progress, and check and install actions) over a platform updater:
-//!
-//! - **macOS** (`mac.rs`): team builds (`anomaly.opencode-rune`) download and verify a signed
-//!   bundle (code signature, signing team, Gatekeeper) into a private folder under
-//!   `~/Library/Caches/anomaly.opencode-rune/Updates`, and swap it in atomically on Restart to
-//!   update, or on quit when the opt-in "Install updates on quit" setting is on (`opencode#66501`).
-//!   Local dev bundles and bare `cargo` binaries never update.
-//! - **Windows** (`windows.rs`): a per-user install verifies the download (size, SHA-256,
-//!   Authenticode), stages it beside the install folder, and swaps the folders once the app exits
-//!   (`apply.rs`, the app's own executable as the helper) on Restart to update, or without
-//!   relaunching on quit when the opt-in "Install updates on quit" setting is on (`opencode#66501`).
-//! - **Linux** (`linux.rs`): AppImage, `.deb` and `.rpm` builds update in-app from the release
-//!   feed (downloading and verifying size and SHA-256 into a private `0700` staging directory,
-//!   then atomically replacing the AppImage or elevating `dpkg`/`apt`/`zypper`/`dnf`/`yum`/`rpm`
-//!   via `pkexec` and relaunching). Snap, Flatpak and distro packages disable the updater.
-//!
-//! All follow the one channel this app ships on, `dev` (`https://anoma.ly/release/opencode/desktop-rune/dev.json`),
-//! and check ten seconds after launch and every ten minutes, also while an update is staged so a
-//! newer release replaces it. Only an install that is ours to replace updates itself (macOS: a
-//! writable, non-translocated team bundle; Windows: the setup's `install.json` receipt); any
-//! other copy keeps checking and links to the download. An administrator's `DisableUpdates`
-//! (macOS defaults key; Windows `SOFTWARE\Policies\Anomaly\OpenCode`) and source builds never
-//! check. The Updater plugin
-//! (`plugins/updater`) draws it, as Desktop's updater plugin does: the titlebar's Update pill while
-//! an update is ready, Settings > Updates, the toasts of a check the user asked for, and What's
-//! new. It reaches the service through the `Updater` plugin service, whose state, checks and
-//! installs this crate answers ([`state_data`], [`check_async`], [`install_async`]).
 
 #[cfg(target_arch = "wasm32")]
 extern crate ureq_web as ureq;
@@ -59,7 +29,6 @@ use rune::Tx;
 use self::machine::View;
 use self::service::{Answer, Snapshot, Ticket, UpdaterService};
 
-/// Build identity supplied by the host binary so binary provenance stays in the executable crate.
 #[derive(Clone, Copy, Debug)]
 pub struct BuildInfo {
     pub channel: &'static str,
@@ -68,20 +37,15 @@ pub struct BuildInfo {
     pub product_name: &'static str,
 }
 
-/// Process-wide configuration registered once at startup by the host app.
 #[derive(Clone, Copy)]
 pub struct UpdaterConfig {
     pub build: BuildInfo,
     pub updates_dir: fn() -> Option<PathBuf>,
-    /// Formats a raw OS/helper error string for user-facing failure toasts.
     pub plain_error: fn(&str) -> String,
-    /// Whether `RUNE_DIRS_ROOT` redirects all app folders into an isolated scratch root.
     pub rooted: fn() -> bool,
-    /// Whether `--harness-writes` (under a scratch root) is active for this process.
     pub harness_writes: fn() -> bool,
 }
 
-/// Host window hooks the updater drives on the UI thread.
 pub trait UpdaterHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback {
     fn updater(&self) -> &Updater;
     fn updater_mut(&mut self) -> &mut Updater;
@@ -96,8 +60,6 @@ const DEFAULT_BUILD: BuildInfo = BuildInfo {
     product_name: "OpenCode Infinite (Rune)",
 };
 
-/// Registers the host build identity, updates directory and error formatter.
-/// Call once during startup before starting the updater service.
 pub fn configure(config: UpdaterConfig) {
     CONFIG.get_or_init(|| config);
 }
@@ -118,7 +80,6 @@ pub fn build_commit() -> Option<&'static str> {
     build_info().commit
 }
 
-/// Strips a trailing ` (os error N)` suffix from a Rust `io::Error` display string.
 pub fn default_plain_error(e: &str) -> String {
     let e = e.trim();
     let e = match e.rfind(" (os error ") {
@@ -140,7 +101,6 @@ pub(crate) fn plain_error(e: &str) -> String {
     }
 }
 
-/// Host-agnostic snapshot of the updater's state (`UpdaterState` in the plugin contract).
 #[derive(Clone, Debug)]
 pub struct StateView {
     pub phase: &'static str,
@@ -149,15 +109,11 @@ pub struct StateView {
     pub error: Option<String>,
 }
 
-/// Per-window updater lifecycle: idle before startup or when another copy holds the profile,
-/// waiting for storage to decide profile ownership, or attached to the shared service.
 #[derive(Default)]
 enum Lifecycle {
     #[default]
     Idle,
-    /// Its start waits for storage to say whether this copy holds the profile.
     WaitingProfile,
-    /// Attached to the shared updater service; `seen` is the revision this window last showed.
     Running {
         service: Rc<RefCell<UpdaterService>>,
         seen: u64,
@@ -222,18 +178,14 @@ pub struct Updater {
     state: Lifecycle,
 }
 
-/// A check or install a caller waits on, answered by the service's ticket.
 enum Waiting {
     Check(Ticket, Box<dyn FnOnce(Option<StateView>)>),
     Install(Ticket, Box<dyn FnOnce(Option<String>)>),
 }
 
 thread_local! {
-    /// The one update service of the app (its windows share the app's thread), started by the
-    /// first window, and how many windows use it.
     static SHARED: RefCell<Option<Rc<RefCell<UpdaterService>>>> = const { RefCell::new(None) };
     static WINDOWS: Cell<usize> = const { Cell::new(0) };
-    /// Plugins' checks and installs still running.
     static WAITING: RefCell<Vec<Waiting>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -245,19 +197,14 @@ impl Updater {
         }
     }
 
-    /// The update service, while one runs: the interface a UI drives (state, progress, check,
-    /// install).
     pub fn service(&self) -> Option<Rc<RefCell<UpdaterService>>> {
         self.service_ref().cloned()
     }
 
-    /// The service's revision: grows whenever what a UI draws of it changes.
     pub fn revision(&self) -> u64 {
         self.service_ref().map_or(0, |s| s.borrow().revision())
     }
 
-    /// This window closes. When it's the last, the app quits, and a ready update installs on the
-    /// way out on macOS (`platform.ts:30`).
     pub fn closing(&mut self) {
         let LifecycleEffect::Detach(service) = step(&mut self.state, LifecycleEvent::Closing) else { return };
         let left = WINDOWS.get().saturating_sub(1);
@@ -269,22 +216,16 @@ impl Updater {
     }
 }
 
-/// Opt-in preference: install a downloaded update automatically when the app quits
-/// (`packages/gui-plugins/src/updater/{contract,main,platform,section}.ts`, `opencode#66501`).
-/// Defaults to `false`.
 static INSTALL_ON_QUIT_PREF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Updates whether a downloaded update installs automatically when the app quits.
 pub fn set_install_on_quit(enabled: bool) {
     INSTALL_ON_QUIT_PREF.store(enabled, std::sync::atomic::Ordering::Release);
 }
 
-/// Whether the opt-in "Install updates on quit" preference is currently enabled.
 pub fn install_on_quit_enabled() -> bool {
     INSTALL_ON_QUIT_PREF.load(std::sync::atomic::Ordering::Acquire)
 }
 
-/// The install-on-quit hand-off, started by the last window's quit (`UpdaterService::quitting`).
 static QUIT_INSTALL: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(None);
 
 fn install_on_quit(platform: std::sync::Arc<dyn platform::Platform>) {
@@ -294,22 +235,16 @@ fn install_on_quit(platform: std::sync::Arc<dyn platform::Platform>) {
     }
 }
 
-/// Set when an explicit update handoff initiates a quit or relaunch (so the background service
-/// stays alive for the replacement app, matching `endsApp` in `lifecycle/machine.ts:107`).
 static HANDOFF_QUIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Whether this quit installs an update (its helper replaces the app once this process exits).
 pub fn installs_on_quit() -> bool {
     QUIT_INSTALL.lock().unwrap_or_else(|e| e.into_inner()).is_some()
 }
 
-/// Whether an updater handoff triggered this quit or relaunch.
 pub fn handoff_quit() -> bool {
     HANDOFF_QUIT.load(std::sync::atomic::Ordering::Acquire)
 }
 
-/// Waits for an install-on-quit hand-off to finish starting its helper, which must exist before
-/// this process exits (it waits for the exit, then swaps the folders). Call it last in `main`.
 pub fn finish_quit() {
     let handle = QUIT_INSTALL.lock().unwrap_or_else(|e| e.into_inner()).take();
     if let Some(handle) = handle {
@@ -317,10 +252,6 @@ pub fn finish_quit() {
     }
 }
 
-/// Whether the shared updater service is attached and active (not disabled).
-///
-/// Used by menu builders (`commands::menubar_items`) so dormant plugin caches never serve a stale
-/// enabled/disabled flag for Check for Updates… after switching builds on a shared profile.
 pub fn shared_enabled() -> bool {
     SHARED.with(|shared| {
         shared
@@ -330,9 +261,6 @@ pub fn shared_enabled() -> bool {
     })
 }
 
-/// The startup policy (`policy::decide`) for this process. Its inputs (argv, environment, the
-/// scratch root) are fixed for the life of the process, so it is decided once after
-/// [`configure`] and kept.
 pub fn start_decision() -> policy::Decision {
     static DECISION: OnceLock<policy::Decision> = OnceLock::new();
     let Some(cfg) = CONFIG.get() else { return decide_now(feed::env("RUNE_DIRS_ROOT").is_some(), false) };
@@ -343,14 +271,10 @@ fn decide_now(rooted: bool, harness_writes: bool) -> policy::Decision {
     policy::decide(policy::StartInputs { headless: rune::is_headless(), rooted, harness_writes, opt_in: feed::harness_opt_in() })
 }
 
-/// True when the updater is suppressed for this process (headless, or an isolated scratch-root /
-/// harness window without an explicit opt-in).
 pub fn is_suppressed() -> bool {
     !start_decision().allowed()
 }
 
-/// The `error` an `UpdaterState` in phase `disabled` carries when the updater is off because this
-/// run is isolated (`RUNE_DIRS_ROOT`), so Settings can say so rather than blame a package manager.
 pub const ISOLATED: &str = "isolated";
 
 fn disabled_view() -> StateView {
@@ -371,7 +295,6 @@ fn log_suppressed_once(decision: policy::Decision) {
     }
 }
 
-/// A start that waited for the storage's decision (`start_if_packaged`).
 pub fn poll_owed(s: &mut dyn UpdaterHost) {
     if !matches!(s.updater().state, Lifecycle::WaitingProfile) {
         return;
@@ -386,9 +309,6 @@ pub fn poll_owed(s: &mut dyn UpdaterHost) {
     }
 }
 
-/// Starts the update service, or joins this window to the one the first window started. Called
-/// after the first frame; the service's worker finds out whether this build updates
-/// (`platform::make`) off the UI thread, so this only creates channels and starts the thread.
 pub fn start_if_packaged(s: &mut dyn UpdaterHost) {
     let decision = start_decision();
     let allowed = decision.allowed();
@@ -399,9 +319,6 @@ pub fn start_if_packaged(s: &mut dyn UpdaterHost) {
     if matches!(s.updater().state, Lifecycle::Running { .. }) {
         return;
     }
-    // Only the copy that holds the profile checks, downloads and stages: a second copy of the app
-    // (macOS: `open -n`, a shell) would stage into the same folders. Undecided yet (a relaunch
-    // waiting for its old copy): once it is (`poll_owed`).
     let holds_profile = opencode_storage::holds_profile();
     if holds_profile == Some(false) && matches!(s.updater().state, Lifecycle::Idle) {
         return;
@@ -444,16 +361,11 @@ fn attach_service(s: &mut dyn UpdaterHost) {
     step(&mut updater.state, LifecycleEvent::Attached { service, seen });
 }
 
-/// This build's platform updater, on the updater's worker thread.
 fn make_platform() -> Option<std::sync::Arc<dyn platform::Platform>> {
     let (exe, updates) = (std::env::current_exe().ok()?, updates_dir()?);
     platform::make(&exe, build_version(), build_channel(), updates)
 }
 
-/// Feeds the service's results to this window on the app's thread, and answers the plugins'
-/// checks and installs that settled; zero allocations when idle. An install that handed off
-/// quits the app, which saves every window first (`App::on_quit`), so the update opens each of
-/// them again.
 pub fn poll(s: &mut dyn UpdaterHost, tx: &mut Tx) -> bool {
     let Lifecycle::Running { service, seen } = &s.updater().state else { return false };
     let (service, seen) = (service.clone(), *seen);
@@ -463,7 +375,6 @@ pub fn poll(s: &mut dyn UpdaterHost, tx: &mut Tx) -> bool {
         if service.revision() == seen && !service.quit_pending() {
             return false;
         }
-        // The worker names the running version once it's up (the bundle's, on macOS).
         (service.take_quit(), service.relaunches(), service.revision(), service.snapshot().version.clone())
     };
     {
@@ -514,10 +425,6 @@ fn answer_waiting(service: &Rc<RefCell<UpdaterService>>) {
 
 const NO_UPDATER: &str = "No updater runs in this build";
 
-/// Where the updater stands, as [`StateView`]; `None` while the service is still finding out
-/// (`View::Starting`) or when this copy never attached one (for example a secondary profile copy).
-/// Suppressed runs (headless, or isolated scratch-root / harness windows without opt-in) report
-/// `disabled` without starting the worker thread.
 pub fn state_view(s: &dyn UpdaterHost) -> Option<StateView> {
     let Some(service) = s.updater().service_ref() else {
         return is_suppressed().then(disabled_view);
@@ -552,7 +459,6 @@ fn view_state(view: &View, snapshot: &Snapshot) -> StateView {
     }
 }
 
-/// Checks for updates now and passes the resulting [`StateView`] to `done`.
 pub fn check_with(s: &dyn UpdaterHost, done: impl FnOnce(Option<StateView>) + 'static) {
     let Some(service) = s.updater().service_ref() else {
         let view = if is_suppressed() {
@@ -568,8 +474,6 @@ pub fn check_with(s: &dyn UpdaterHost, done: impl FnOnce(Option<StateView>) + 's
     answer_waiting(service);
 }
 
-/// Restarts into the ready version, or opens a required download; passes `None` on hand-off or an
-/// error message on failure to `done`.
 pub fn install_with(s: &dyn UpdaterHost, done: impl FnOnce(Option<String>) + 'static) {
     let Some(service) = s.updater().service_ref().filter(|s| s.borrow().snapshot().state != View::Disabled) else {
         done(Some(NO_UPDATER.into()));

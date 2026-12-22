@@ -2,12 +2,15 @@
  * Companion behaviour: one pure machine per pet, plus the group pass that lets them react to each other.
  *
  * Movement is expressed on a 0..1 rail across the composer band rather than in pixels, so the same state replays at
- * any window width and a resize never moves a pet's mood.
+ * any window width and a resize never moves a pet's mood. Each pet brings its own pace and move weights from the
+ * roster, and when two companions share a stretch of rail they may chat, wave, play, cuddle or startle each other.
  */
 
 import { PET_IDS, type PetID, type PetState } from "../contract"
+import { PET_MOVES, natureOf, type PetMove } from "./roster"
 
-/** How long a pet spends in a mode before it may choose another, in seconds. */
+/** How long a pet spends in a mode before it may choose another, in seconds. The stored dwell may stretch or
+ * shrink this per visit so no two companions move to the same clock. */
 export const DWELL: Record<PetState, number> = {
   idle: 3.2,
   walk: 2.4,
@@ -20,10 +23,65 @@ export const DWELL: Record<PetState, number> = {
   celebrate: 1.6,
   sleep: 30,
   clicked: 1.1,
+  dash: 1.4,
+  look: 2.2,
+  snack: 3.4,
+  groom: 3.8,
+  stretch: 2.8,
+  dance: 3.6,
+  sing: 3.2,
+  dig: 3.2,
+  peek: 1.8,
+  twirl: 1.6,
+  follow: 4.5,
+  wave: 1.2,
+  chat: 2.8,
+  play: 3.4,
+  cuddle: 5,
+  startle: 0.9,
 }
 
-/** Modes the machine may choose on its own once their dwell elapses. `working`, `error` and `celebrate` come from outside. */
-const IDLE_CHOICES: readonly PetState[] = ["idle", "walk", "rest", "perch", "idle", "sleep"]
+/** Baseline odds for every autonomous move before the pet's own nature weights are applied. */
+const BASE_WEIGHT: Readonly<Record<PetMove, number>> = {
+  idle: 1.1,
+  walk: 1.6,
+  dash: 0.5,
+  look: 1,
+  snack: 0.8,
+  groom: 0.7,
+  stretch: 0.8,
+  rest: 0.8,
+  perch: 0.5,
+  sleep: 0.55,
+  dance: 0.6,
+  sing: 0.5,
+  dig: 0.5,
+  peek: 0.6,
+  twirl: 0.5,
+  follow: 0.4,
+  wave: 0.3,
+}
+
+/** Moves that need another companion to make sense. */
+const WITH_PARTNER: ReadonlySet<PetMove> = new Set(["follow", "wave"])
+
+/** Moves that change where a pet stands; roaming off keeps a companion in place. */
+const MOVING: ReadonlySet<PetMove> = new Set(["walk", "dash", "follow"])
+
+/** Modes a companion can drop into when it meets a neighbour. */
+const OPEN_TO_OTHERS: ReadonlySet<PetState> = new Set([
+  "idle",
+  "walk",
+  "dash",
+  "look",
+  "rest",
+  "perch",
+  "follow",
+  "wave",
+])
+
+/** Shared modes that must not be re-triggered while a pair is already in them. */
+const PAIRED: ReadonlySet<PetState> = new Set(["chat", "play", "cuddle"])
 
 /** How high above the rim a companion can be carried, in CSS pixels. */
 export const MAX_LIFT = 130
@@ -58,22 +116,30 @@ export interface Pet {
   readonly facing: 1 | -1
   /** Seconds spent in the current mode. */
   readonly since: number
-  /** Increments on every external interaction, so a driver can drop a stale reaction timer. */
+  /** Increments on every external interaction and autonomous change, so a driver can spot a fresh moment. */
   readonly attempt: number
   readonly phase: PetPhase
   /** Pixels above the rim while held or flying. */
   readonly lift: number
   /** Horizontal speed in rail lengths per second while flying. */
   readonly drift: number
+  /** Seconds this visit lasts before the next choice; absent uses DWELL for the mode. */
+  readonly dwell?: number
+  /** Pace multiplier for the current mode (dashes run, strolls stroll). */
+  readonly tempo?: number
+  /** The companion this pet is trailing, facing, chatting with or cuddling up to. */
+  readonly partner?: PetID
 }
 
 export interface Options {
   /** Walk speed as a fraction of the rail per second, already multiplied by the user's animation speed. */
   readonly speed: number
-  /** When false, a pet never picks `walk` on its own. */
+  /** When false, a pet never picks a moving move on its own. */
   readonly roaming: boolean
-  /** When false, clicks and double clicks produce no reaction at all. */
+  /** When false, clicks, double clicks and neighbour reactions produce no reaction at all. */
   readonly reactions: boolean
+  /** The whole line-up, present during a tick so a pet can see where its neighbours are. */
+  readonly others?: readonly Pet[]
 }
 
 export type Event =
@@ -95,6 +161,13 @@ const RAIL_MARGIN = 0.04
 
 /** Events a companion answers while held or flying. Everything else waits until it is back on the rail. */
 const OFF_RAIL: ReadonlySet<Event["type"]> = new Set(["tick", "grab", "carry", "throw"])
+
+interface Selection {
+  readonly mode: PetState
+  readonly dwell: number
+  readonly tempo: number
+  readonly partner?: PetID
+}
 
 /** A fresh line-up spread evenly across the rail, so startup never stacks them in one place. */
 export function createPets(chosen: readonly PetID[]): Pet[] {
@@ -135,24 +208,7 @@ export function transition(pet: Pet, event: Event, options: Options): Pet {
 
       if (pet.phase.type === "air") return fly(pet, pet.phase.vy, event.dt)
 
-      const since = pet.since + event.dt
-
-      const walked =
-        pet.mode === "walk" ? { ...pet, x: rail(pet.x + pet.facing * options.speed * event.dt) } : pet
-
-      // A pet that reached the end of the rail turns around instead of sitting against it.
-      const facing: -1 | 1 = walked.facing === 1 ? -1 : 1
-
-      const turned =
-        pet.mode === "walk" && (walked.x <= RAIL_MARGIN || walked.x >= 1 - RAIL_MARGIN)
-          ? { ...walked, facing }
-          : walked
-
-      if (since < DWELL[pet.mode]) return { ...turned, since }
-
-      const next = choose(pet.mode, event.roll ?? 0, options)
-
-      return { ...turned, mode: next, since: 0 }
+      return tick(pet, event.dt, event.roll ?? 0, options)
     }
 
     case "pet":
@@ -193,7 +249,7 @@ export function transition(pet: Pet, event: Event, options: Options): Pet {
     case "succeed":
       return react(pet, "celebrate")
     case "drag":
-      return { ...pet, x: rail(event.x), mode: "walk", since: 0 }
+      return { ...pet, x: rail(event.x), mode: "walk", since: 0, dwell: undefined, tempo: undefined, partner: undefined }
     case "peer":
       // A peer's state only matters while this pet is free to answer it.
       if (!options.reactions || pet.mode === "working" || pet.mode === "error") return pet
@@ -202,21 +258,75 @@ export function transition(pet: Pet, event: Event, options: Options): Pet {
   }
 }
 
+/** One frame on the rail: move according to the mode, then pick the next move when the dwell is spent. */
+function tick(pet: Pet, dt: number, roll: number, options: Options): Pet {
+  const nature = natureOf(pet.id)
+  const pace = options.speed * nature.pace * (pet.tempo ?? 1)
+  const since = pet.since + dt
+  let x = pet.x
+  let facing = pet.facing
+
+  if (pet.mode === "walk" || pet.mode === "dash") {
+    x = rail(pet.x + facing * pace * dt)
+
+    // A pet that reached the end of the rail turns around instead of sitting against it.
+    if (x <= RAIL_MARGIN || x >= 1 - RAIL_MARGIN) facing = facing === 1 ? -1 : 1
+    // A stroll occasionally changes its mind mid-rail, so walks never look like a metronome.
+    else if (pet.mode === "walk" && since > 0.35 && roll > 0.996) facing = facing === 1 ? -1 : 1
+  } else if (pet.mode === "follow" || pet.mode === "play") {
+    const partner = options.others?.find((other) => other.id === pet.partner && other.phase.type === "ground")
+
+    if (partner) {
+      const dx = partner.x - pet.x
+      facing = dx >= 0 ? 1 : -1
+      const keep = pet.mode === "play" ? 0.035 : 0.06
+
+      if (Math.abs(dx) > keep) {
+        const step = Math.min(Math.abs(dx) - keep, pace * dt)
+        x = rail(pet.x + facing * step)
+      }
+    }
+  } else if (pet.mode === "chat" || pet.mode === "cuddle" || pet.mode === "wave") {
+    const partner = options.others?.find((other) => other.id === pet.partner)
+
+    if (partner && Math.abs(partner.x - pet.x) > 0.004) facing = partner.x >= pet.x ? 1 : -1
+  }
+
+  const moved: Pet = x !== pet.x || facing !== pet.facing ? { ...pet, x, facing, since } : { ...pet, since }
+  const limit = pet.dwell ?? DWELL[pet.mode]
+
+  if (since < limit) return moved
+
+  const picked = choose(moved, roll, options)
+
+  return {
+    ...moved,
+    mode: picked.mode,
+    since: 0,
+    dwell: picked.dwell,
+    tempo: picked.tempo,
+    partner: picked.partner,
+    attempt: moved.attempt + 1,
+  }
+}
+
 /** One tick over the whole line-up, including their reactions to each other. */
 export function step(pets: readonly Pet[], event: Extract<Event, { type: "tick" }>, options: Options): readonly Pet[] {
-  const moved = pets.map((pet) => transition(pet, event, options))
+  const withOthers = { ...options, others: pets }
+  const moved = pets.map((pet) => transition(pet, event, withOthers))
 
   if (!options.reactions) return moved
 
-  return meet(moved)
+  return meet(moved, event.roll ?? 0)
 }
 
 /**
  * Pets that ended up in the same place notice each other: one waves, the other hops, and two that have both been
- * still for a while nap beside each other instead. Returns the same array when nothing met, so the store does not
- * notify for a quiet frame.
+ * still for a while nap beside each other instead. A rare roll also turns a meeting into a chat, a wave, a game of
+ * tag, a cuddle or a startled jump, so the group never settles into one repeated greeting. Returns the same array
+ * when nothing met, so the store does not notify for a quiet frame.
  */
-export function meet(pets: readonly Pet[]): readonly Pet[] {
+export function meet(pets: readonly Pet[], roll = 0): readonly Pet[] {
   const threshold = 0.06
   let changed = false
 
@@ -224,7 +334,9 @@ export function meet(pets: readonly Pet[]): readonly Pet[] {
     // A companion being carried or still in the air has other things on its mind.
     if (pet.phase.type !== "ground") return pet
 
-    const neighbour = pets.find((other) => other.id !== pet.id && Math.abs(other.x - pet.x) < threshold)
+    const neighbour = pets.find(
+      (other) => other.id !== pet.id && other.phase.type === "ground" && Math.abs(other.x - pet.x) < threshold,
+    )
 
     if (!neighbour) return pet
 
@@ -244,20 +356,155 @@ export function meet(pets: readonly Pet[]): readonly Pet[] {
       return { ...pet, mode: "sleep" as const, since: 0, attempt: pet.attempt + 1 }
     }
 
+    // Rarer social moments only land on companions that have been settled in their current mode for a beat, so a
+    // fresh reaction or greeting is never stomped on the very next frame.
+    if (!OPEN_TO_OTHERS.has(pet.mode) || !OPEN_TO_OTHERS.has(neighbour.mode) || pet.since < 0.5) return pet
+
+    if (pet.mode === neighbour.mode && PAIRED.has(pet.mode)) return pet
+
+    const social = Math.max(natureOf(pet.id).social, natureOf(neighbour.id).social)
+
+    const shared =
+      roll >= 0.8 && roll < 0.86
+        ? "chat"
+        : roll >= 0.86 && roll < 0.9
+          ? "wave"
+          : roll >= 0.9 && roll < 0.945 && social >= 0.7
+            ? "play"
+            : roll >= 0.945 && roll < 0.975
+              ? "cuddle"
+              : undefined
+
+    if (shared) {
+      changed = true
+
+      return share(pet, shared, neighbour.id)
+    }
+
+    if (roll >= 0.975 && roll < 0.99 && pet.x <= neighbour.x) {
+      changed = true
+
+      // The left companion jumps away from its neighbour's sudden move.
+      return {
+        ...pet,
+        mode: "startle" as const,
+        facing: (neighbour.x >= pet.x ? -1 : 1) as -1 | 1,
+        since: 0,
+        attempt: pet.attempt + 1,
+        dwell: undefined,
+        tempo: undefined,
+        partner: undefined,
+      }
+    }
+
     return pet
   })
 
   return changed ? next : pets
 }
 
+/** Puts a pet into one of the shared modes and points it at the neighbour that triggered it. */
+function share(pet: Pet, mode: PetState, partner: PetID): Pet {
+  return { ...pet, mode, partner, since: 0, attempt: pet.attempt + 1, dwell: undefined, tempo: undefined }
+}
+
 /** The mode a pet picks when its dwell elapses. `roll` is a uniform sample the caller drew. */
-function choose(current: PetState, roll: number, options: Options): PetState {
-  const choices = options.roaming ? IDLE_CHOICES : IDLE_CHOICES.filter((state) => state !== "walk")
-  const index = Math.floor(Math.max(0, Math.min(0.999_999, roll)) * choices.length)
-  const picked = choices[index] ?? "idle"
+function choose(pet: Pet, roll: number, options: Options): Selection {
+  const nature = natureOf(pet.id)
+  const partner = nearestOther(pet, options.others)
+  const entries: { mode: PetState; weight: number }[] = []
+
+  for (const move of PET_MOVES) {
+    if (!options.roaming && MOVING.has(move)) continue
+    if (WITH_PARTNER.has(move)) continue
+
+    const weight = BASE_WEIGHT[move] * (nature.moves[move] ?? 1)
+
+    if (weight > 0) entries.push({ mode: move, weight })
+  }
+
+  // Companion-facing moves only exist when there is someone to face: trailing, waving, chatting, playing, cuddling.
+  if (partner && options.reactions) {
+    const social = Math.max(0.2, nature.social)
+    const paired = (mode: PetState, weight: number) => {
+      if (weight > 0) entries.push({ mode, weight })
+    }
+
+    if (options.roaming) paired("follow", BASE_WEIGHT.follow * social)
+    paired("wave", BASE_WEIGHT.wave * social)
+    paired("chat", 0.35 * social)
+    if (options.roaming) paired("play", 0.25 * social)
+    paired("cuddle", 0.22 * social)
+  }
+
+  const clamped = Math.max(0, Math.min(0.999_999, roll))
+  const total = entries.reduce((sum, entry) => sum + entry.weight, 0)
+
+  if (total <= 0 || entries.length === 0) {
+    return { mode: "idle", dwell: DWELL.idle, tempo: 1 }
+  }
+
+  let target = clamped * total
+  let index = entries.length - 1
+
+  for (let i = 0; i < entries.length; i += 1) {
+    target -= entries[i].weight
+
+    if (target < 0) {
+      index = i
+      break
+    }
+  }
+
+  let picked = entries[index]
 
   // Two rests in a row are dull; the same choice twice in a row re-rolls once.
-  return picked === current ? choices[(index + 1) % choices.length] ?? "idle" : picked
+  if (picked.mode === pet.mode) {
+    for (let offset = 1; offset <= entries.length; offset += 1) {
+      const candidate = entries[(index + offset) % entries.length]
+
+      if (candidate.mode !== pet.mode) {
+        picked = candidate
+        break
+      }
+    }
+  }
+
+  const mode: PetState = picked.mode
+  const jitter = 0.75 + fract(clamped * 3.17 + 0.37) * 0.85
+  const needsPartner = mode === "follow" || mode === "wave" || mode === "chat" || mode === "play" || mode === "cuddle"
+
+  return {
+    mode,
+    dwell: DWELL[mode] * jitter,
+    tempo: mode === "dash" ? 2.4 : mode === "play" ? 1.4 : mode === "follow" ? 1.15 : 1,
+    partner: needsPartner ? partner?.id : undefined,
+  }
+}
+
+/** Nearest companion that is standing on the rail and not busy with work or an error. */
+function nearestOther(pet: Pet, others: readonly Pet[] | undefined): Pet | undefined {
+  if (!others) return undefined
+
+  let best: Pet | undefined
+  let bestDistance = Infinity
+
+  for (const other of others) {
+    if (other.id === pet.id || other.phase.type !== "ground") continue
+    if (other.mode === "working" || other.mode === "error") continue
+    const distance = Math.abs(other.x - pet.x)
+
+    if (distance < bestDistance) {
+      bestDistance = distance
+      best = other
+    }
+  }
+
+  return best
+}
+
+function fract(value: number) {
+  return value - Math.floor(value)
 }
 
 /** One frame of a thrown companion: gravity on the lift, drift along the rail, and a landing that reads as a hop. */
@@ -265,7 +512,18 @@ function fly(pet: Pet, vy: number, dt: number): Pet {
   const nextLift = pet.lift + vy * dt
 
   if (nextLift <= 0)
-    return { ...pet, phase: GROUND, lift: 0, drift: 0, mode: "hop", since: 0, attempt: pet.attempt + 1 }
+    return {
+      ...pet,
+      phase: GROUND,
+      lift: 0,
+      drift: 0,
+      mode: "hop",
+      since: 0,
+      attempt: pet.attempt + 1,
+      dwell: undefined,
+      tempo: undefined,
+      partner: undefined,
+    }
 
   return {
     ...pet,
@@ -278,5 +536,13 @@ function fly(pet: Pet, vy: number, dt: number): Pet {
 
 function react(pet: Pet, mode: PetState): Pet {
   // Clicking a pet that is already mid-reaction restarts it instead of queueing a second one.
-  return { ...pet, mode, since: 0, attempt: pet.attempt + 1 }
+  return {
+    ...pet,
+    mode,
+    since: 0,
+    attempt: pet.attempt + 1,
+    dwell: undefined,
+    tempo: undefined,
+    partner: undefined,
+  }
 }

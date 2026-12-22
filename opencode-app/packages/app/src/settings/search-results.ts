@@ -35,9 +35,12 @@ export function rankSettings(query: string, items: SettingsSearchResult[]) {
 
       if (!query) return []
       const tokens = query.split(" ")
-      const title = normalize(item.title)
+      // A row whose label has no copy has nothing to match; skip it rather than crash the page below.
+      const title = item.title ? normalize(item.title) : ""
+
+      if (!title) return []
       const primary = normalize(`${title} ${item.keywords}`)
-      const description = normalize(item.description)
+      const description = normalize(item.description ?? "")
       const context = normalize(`${item.owner} ${item.entity ? "" : item.page}`)
       const fuzzy = fuzzysort.single(query, title)?.score ?? 0
 

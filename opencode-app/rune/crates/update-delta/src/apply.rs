@@ -1,10 +1,3 @@
-//! Streaming `ocpatch-v1` bundle patch applier.
-//!
-//! Reads unchanged and base files directly from the running install directory (`base_dir`),
-//! streams compressed delta/literal payloads through Zstd and `bipatch::Reader` in O(1) memory,
-//! writes the reconstructed bundle into `out_dir` in two passes (directories and regular files
-//! first via `create_new`, then symlinks), and verifies every output file's exact byte length and
-//! SHA-256 digest.
 
 use std::collections::HashSet;
 use std::fs::{self, DirBuilder, File, OpenOptions};
@@ -19,8 +12,6 @@ const IO_BUF_BYTES: usize = 64 * 1024;
 const CACHE_PAGE_SIZE: usize = 8 * 1024;
 const CACHE_SLOTS: usize = 256;
 
-/// Reusable 2 MiB direct-mapped page cache shared across all `Entry::Patch` operations in a
-/// single `apply_patch` run so client memory stays O(1) even when patching dozens of files.
 struct PageCache {
     tags: [u64; CACHE_SLOTS],
     lens: [usize; CACHE_SLOTS],
@@ -42,8 +33,6 @@ impl PageCache {
     }
 }
 
-/// Seeking reader backed by [`PageCache`] for `bipatch::Reader`'s reads over the installed base
-/// binary. Avoids `BufReader` discarding large buffers on every non-local seek.
 struct PagedBaseReader<'a> {
     file: File,
     len: u64,
@@ -135,11 +124,6 @@ pub fn inspect_patch(patch_path: &Path) -> Result<PatchManifest, String> {
     format::read_header(&mut reader)
 }
 
-/// Applies `patch_path` using `base_dir` as the installed base bundle and writes the
-/// reconstructed target bundle into `out_dir`.
-///
-/// Both `expected_from_sha256` and `expected_to_sha256` fail closed: when `Some(want)` is passed,
-/// the patch manifest must carry a matching digest (a missing field is rejected).
 pub fn apply_patch(
     base_dir: &Path,
     patch_path: &Path,
@@ -185,7 +169,6 @@ pub fn apply_patch(
     let mut deferred_symlinks: Vec<(&str, &str)> = Vec::new();
     let mut stats = ApplyStats::default();
 
-    // Pass 1: write all regular files (never through symlinks) in exact payload stream order.
     for entry in &manifest.entries {
         match entry {
             Entry::Copy { path, source, size, sha256, mode } => {
@@ -236,7 +219,6 @@ pub fn apply_patch(
         return Err("unexpected trailing bytes after zstd payload frame".into());
     }
 
-    // Pass 2: create symlinks only after every directory and regular file has been written.
     for (path, target) in deferred_symlinks {
         symlink_entry(out_dir, &mut made_dirs, path, target)?;
         stats.symlinks += 1;
@@ -260,8 +242,6 @@ fn prepare_out_root(out_dir: &Path) -> Result<(), String> {
     }
 }
 
-/// Creates `path` and any missing parents under `root` one component at a time without recursion,
-/// failing if any component collides with an existing file or symlink.
 fn make_dir(path: &Path, root: &Path, made: &mut HashSet<PathBuf>) -> Result<(), String> {
     if made.contains(path) {
         return Ok(());

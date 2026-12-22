@@ -1,7 +1,3 @@
-//! An MCP server's sign-in that also takes the redirect URL pasted from the browser
-//! (`DialogMcpSignIn`, `mcp-sign-in/machine.ts`), for when the browser can't reach the machine
-//! running the server. It polls the attempt until the server says how it went, sends a pasted
-//! URL, reloads the server list once signed in, and ends an attempt still open when it closes.
 
 use std::time::Duration;
 
@@ -17,9 +13,7 @@ use opencode_ui::palette::{Pal, kit};
 use crate::ui::{self, BODY, DIALOG_CLOSE, LABEL, TITLE, button, status_row};
 use crate::{McpHost, McpJob, McpReply, McpRequest, SIGN_IN_OVERLAY_ID};
 
-/// Between status polls while the attempt is pending or the server unreachable.
 const POLL: Duration = Duration::from_secs(1);
-/// How long the list reload after a sign-in may run before it offers a retry.
 const SYNC_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub struct SignIn {
@@ -30,7 +24,6 @@ pub struct SignIn {
     url: String,
     state: State,
     pub(crate) field: TextEdit,
-    /// Requests take numbers from here, so an answer whose number the state no longer holds is stale.
     issued: Seq,
 }
 
@@ -43,7 +36,6 @@ impl SignIn {
         &self.attempt
     }
 
-    /// Constructs a sign-in dialog already in the failed-auth state (for scene previews).
     pub fn failed_auth_preview(dir: String, name: String, integration: String, attempt: String, url: String, error: String) -> Self {
         Self {
             dir,
@@ -58,12 +50,9 @@ impl SignIn {
     }
 }
 
-/// `McpSignInState`, less `disposed`: closing the dialog drops it.
 enum State {
-    /// `accepted`: the server took a pasted URL and finishes the sign-in; the poll reports it.
     Waiting { poll: Attempt, accepted: bool, entry: Option<Entry>, unreachable: Option<String> },
     Submitting { poll: Attempt, submit: Attempt, unreachable: Option<String> },
-    /// Signed in; the server list reloads before the dialog closes.
     Completing { sync: Attempt },
     Failed(Failure),
     Done,
@@ -77,58 +66,43 @@ enum Entry {
 enum Failure {
     Expired,
     Auth(String),
-    /// Signed in, but the list didn't reload; a retry reloads it again.
     Sync(String),
     SyncTimedOut,
 }
 
-/// `McpSignInPollOutcome`.
 #[derive(Clone, Debug)]
 pub enum PollOutcome {
     Pending,
     Complete,
     Failed(String),
     Expired,
-    /// The status request threw; the attempt may still be open on the server until it expires.
     Unreachable(String),
 }
 
-/// `McpSignInEvent`, less `browser.open`, which the Open browser button does itself.
 enum Event {
     Polled { poll: Attempt, outcome: PollOutcome },
     PasteChanged,
     PasteSubmitted,
     SubmitSucceeded { submit: Attempt },
     SubmitFailed { submit: Attempt, message: String },
-    /// The attempt's lifetime ended before the server reported an outcome.
     WaitingTimedOut,
     SyncSucceeded { sync: Attempt },
     SyncFailed { sync: Attempt, message: String },
     SyncTimedOut { sync: Attempt },
     Retry,
-    /// Esc, the close cross or a press outside.
     Disposed,
 }
 
-/// `McpSignInEffect`. The deadline is the attempt's lifetime, and a poll, submit or reload
-/// answers with its number, so a stale one is dropped and `*.abort`, `*.clear` have nothing to do.
 enum Effect {
     Poll { poll: Attempt, delay: Duration },
     Submit { submit: Attempt, code: String },
-    /// Reloads the server list, reporting back within [`SYNC_TIMEOUT`].
     Sync { sync: Attempt },
-    /// Reloads the list without reporting back, for a sign-in the server finishes after the
-    /// dialog closed.
     Refresh,
-    /// Ends the attempt on the server, so a late browser callback can't connect the server.
     Cancel,
     Close,
 }
 
-/// `transitionMcpSignIn`.
 fn step(x: &mut SignIn, event: Event) -> Vec<Effect> {
-    // Like the TUI, dismissing the dialog ends an attempt still waiting; an accepted paste or a
-    // finished sign-in already saved its credential, which still has to reach the list.
     if let Event::Disposed = event {
         return match x.state {
             State::Waiting { accepted: true, .. } => vec![Effect::Refresh],
@@ -152,8 +126,6 @@ fn step(x: &mut SignIn, event: Event) -> Vec<Effect> {
         (State::Failed(Failure::Sync(_) | Failure::SyncTimedOut), Event::Retry) => sync_effect(x),
         (State::Waiting { poll, .. } | State::Submitting { poll, .. }, Event::Polled { poll: due, outcome }) if *poll == due => polled(x, outcome),
         (State::Waiting { unreachable, accepted, .. }, Event::WaitingTimedOut) => {
-            // An accepted paste is the server's to finish; cancelling it could drop a sign-in
-            // that is about to succeed.
             let cancel = !*accepted;
             x.state = State::Failed(unreachable.take().map_or(Failure::Expired, Failure::Auth));
             if cancel { vec![Effect::Cancel] } else { vec![] }
@@ -163,7 +135,6 @@ fn step(x: &mut SignIn, event: Event) -> Vec<Effect> {
             vec![Effect::Cancel]
         }
         (State::Submitting { submit, unreachable, .. }, Event::SubmitSucceeded { submit: due }) if *submit == due => {
-            // Polls at once, so the dialog moves on as soon as the server finishes.
             let (unreachable, poll) = (unreachable.take(), x.issued.next());
             x.state = State::Waiting { poll, accepted: true, entry: None, unreachable };
             vec![Effect::Poll { poll, delay: Duration::ZERO }]
@@ -190,8 +161,6 @@ fn step(x: &mut SignIn, event: Event) -> Vec<Effect> {
     }
 }
 
-/// A status poll's answer. A failed request says nothing of the attempt, which may still be
-/// pending, so polling goes on until it expires.
 fn polled(x: &mut SignIn, outcome: PollOutcome) -> Vec<Effect> {
     let failure = match outcome {
         PollOutcome::Complete => return sync_effect(x),
@@ -213,15 +182,12 @@ fn polled(x: &mut SignIn, outcome: PollOutcome) -> Vec<Effect> {
     vec![]
 }
 
-/// The sign-in succeeded: the server list reloads before the dialog closes.
 fn sync_effect(x: &mut SignIn) -> Vec<Effect> {
     let sync = x.issued.next();
     x.state = State::Completing { sync };
     vec![Effect::Sync { sync }]
 }
 
-/// Opens the sign-in dialog for server `name` of `dir` that the browser just started
-/// (`startMcpSignIn`).
 pub fn open(host: &mut dyn McpHost, dir: String, name: String, integration: String, auth: Authorization, tx: &mut Tx) {
     let lifetime = Duration::from_millis((auth.expires - auth.created).max(0) as u64);
     let mut field = TextEdit::new("");
@@ -248,7 +214,6 @@ pub fn open(host: &mut dyn McpHost, dir: String, name: String, integration: Stri
     run(host, vec![Effect::Poll { poll, delay: Duration::ZERO }], tx);
 }
 
-/// Feeds `event` to the open sign-in if it matches `attempt`, and runs what it asks for.
 fn sign_in_step(host: &mut dyn McpHost, attempt: &str, event: Event, tx: &mut Tx) {
     let effects = {
         let Some(x) = host.mcp_mut().sign_in.as_mut().filter(|x| x.attempt == attempt) else { return };
@@ -315,8 +280,6 @@ fn run(host: &mut dyn McpHost, effects: Vec<Effect>, tx: &mut Tx) {
     }
 }
 
-/// Esc, the close cross or a press outside: an attempt still waiting ends, and an accepted
-/// paste or a finished sign-in still reaches the list.
 pub fn close(host: &mut dyn McpHost, tx: &mut Tx) {
     let effects = {
         let Some(x) = host.mcp_mut().sign_in.as_mut() else { return };
@@ -329,31 +292,26 @@ pub fn close(host: &mut dyn McpHost, tx: &mut Tx) {
     host.auto_focus_composer(tx);
 }
 
-/// Continue: sends the pasted URL, or asks for one.
 pub fn submit(host: &mut dyn McpHost, tx: &mut Tx) {
     let Some(attempt) = host.mcp().sign_in.as_ref().map(|x| x.attempt.clone()) else { return };
     sign_in_step(host, &attempt, Event::PasteSubmitted, tx);
 }
 
-/// Retries syncing the server list after a sync error or timeout.
 pub fn retry(host: &mut dyn McpHost, tx: &mut Tx) {
     let Some(attempt) = host.mcp().sign_in.as_ref().map(|x| x.attempt.clone()) else { return };
     sign_in_step(host, &attempt, Event::Retry, tx);
 }
 
-/// Clears field validation errors when the pasted redirect URL changes.
 pub fn paste_changed(host: &mut dyn McpHost) {
     if let Some(x) = host.mcp_mut().sign_in.as_mut() {
         let _ = step(x, Event::PasteChanged);
     }
 }
 
-/// Opens the authorization URL again in the system browser.
 pub fn open_browser(host: &mut dyn McpHost, url: &str, tx: &mut Tx) {
     host.open_external(url, tx);
 }
 
-/// Esc closes the sign-in dialog.
 pub fn key(host: &mut dyn McpHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if host.mcp().sign_in.is_none() {
         return false;
@@ -405,8 +363,6 @@ fn failure_text(name: &str, f: &Failure) -> String {
     }
 }
 
-/// The dialog (`Dialog size="normal"`): what to do, how it stands, Open browser or Try again, and
-/// the redirect URL's field with Continue while the server waits.
 pub fn layer<H: McpHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> Vec<El> {
     if s.mcp().sign_in.is_none() {
         return Vec::new();
@@ -415,7 +371,6 @@ pub fn layer<H: McpHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> Vec<El> {
     dialog(s, p, win)
 }
 
-/// Builds the sign-in dialog modal sized for `win` (`DialogSize::Normal`).
 pub fn dialog<H: McpHost + 'static>(s: &H, p: &Pal, win: [f32; 2]) -> Vec<El> {
     let Some(x) = &s.mcp().sign_in else { return Vec::new() };
     let failure = match &x.state {
@@ -475,7 +430,6 @@ pub fn dialog<H: McpHost + 'static>(s: &H, p: &Pal, win: [f32; 2]) -> Vec<El> {
 
     let card = build_card(x, p, Controls { close_btn, open_btn, retry_btn, paste_controls })
         .modal(true, |s: &mut H| close(s, &mut Tx::default()));
-    // `<Dialog size="normal">` (`providers/connect/mcp-sign-in.tsx`).
     ui::fixed_modal("mcp-sign-in", p, DialogSize::Normal, win, card)
 }
 
@@ -573,6 +527,5 @@ fn build_card(x: &SignIn, p: &Pal, controls: Controls) -> El {
         .clip_soft(0.0)
         .transition(Transition::none())
         .motion(Spring::NONE)
-        // `dialog-content`: past the dialog's height its content scrolls, the bar hidden.
         .child(opencode_ui::scroller::scroller("mcp-sign-in-content").hidden(col().w_full().shrink().min_h(0.0), col().w_full().child(header).child(body)))
 }

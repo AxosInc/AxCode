@@ -1,9 +1,4 @@
-//! Parsing and local-path validation for `opencode-rune://` deep links
-//! (`packages/app/src/shell/deep-links/machine.ts`, `opencode#65803`, `opencode#64180`).
 
-/// An absolute folder on this computer: `/…` or `C:\…`. Rejects relative paths, `.`/`..`
-/// segments, UNC/network shares (`\\host\share`, `//host/share`, `/net/<host>`), and control or
-/// bidirectional characters (`packages/app/src/shell/deep-links/machine.ts:117-131`).
 pub(crate) fn is_local_directory(directory: &str) -> bool {
     if directory.is_empty() {
         return false;
@@ -41,9 +36,6 @@ pub(crate) fn is_local_directory(directory: &str) -> bool {
 
 const MAX_SESSION_ID_LENGTH: usize = 256;
 
-/// A session link `<own>://session/<id>` (`parseSessionLink`, `machine.ts:155-168`,
-/// `opencode#64180`, `opencode#67608`): requires `^ses[A-Za-z0-9._-]+$`, length `<= 256`, and no
-/// `..` traversal segments.
 pub(super) fn session_link(url: &str, own: &str) -> Option<String> {
     let (scheme, rest) = url.trim().split_once("://")?;
     if !scheme.eq_ignore_ascii_case(own) {
@@ -63,8 +55,6 @@ pub(super) fn session_link(url: &str, own: &str) -> Option<String> {
     valid.then(|| id.to_owned())
 }
 
-/// The folder (and `new-session`'s prompt) a project link on the app's scheme `own` names:
-/// `open-project?directory=`, `new-session?directory=&prompt=`, or the older `open?project=`.
 pub(super) fn project(url: &str, own: &str) -> Option<(String, Option<String>)> {
     let (scheme, rest) = url.trim().split_once("://")?;
     if !scheme.eq_ignore_ascii_case(own) {
@@ -81,12 +71,10 @@ pub(super) fn project(url: &str, own: &str) -> Option<(String, Option<String>)> 
     is_local_directory(&dir).then_some((dir, prompt))
 }
 
-/// The jump list's entries (`jump_list`), besides `open?project=`.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Jump {
     NewWindow,
     NewSession,
-    /// `session?id=<id>`: a session on the app's own server.
     Session(String),
 }
 
@@ -107,7 +95,6 @@ pub(super) fn jump(url: &str, own: &str) -> Option<Jump> {
     }
 }
 
-/// The window a `<own>://console/authorized?window=<id>` link names.
 pub(super) fn console_return(url: &str, own: &str) -> Option<String> {
     let (scheme, rest) = url.trim().split_once("://")?;
     if !scheme.eq_ignore_ascii_case(own) {
@@ -121,7 +108,6 @@ pub(super) fn console_return(url: &str, own: &str) -> Option<String> {
     (!id.is_empty() && id.len() <= 256 && !id.chars().any(char::is_control)).then_some(id)
 }
 
-/// A query value: `%XX` escapes and `+` for a space, as `URLSearchParams` reads it.
 fn unpercent(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
@@ -147,4 +133,3 @@ fn unpercent(s: &str) -> String {
     }
     String::from_utf8_lossy(&out).into_owned()
 }
-

@@ -1,15 +1,9 @@
-//! ⌘W and ⇧⌘W, as Safari and Chrome have them. ⌘W closes the tab in front; a window with no
-//! tab to close (an empty one showing Home) closes instead, unless it's the app's only window,
-//! where ⌘W does nothing. ⇧⌘W always closes the window. On macOS the last window hides rather
-//! than closing, so the app keeps running and its Dock icon brings the window back (Rune's
-//! reopen shows the window it hid last).
 
 use rune::Tx;
 
 use super::OPEN;
 use crate::App;
 
-/// What ⌘W does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CloseKey {
     Tab(String),
@@ -17,15 +11,12 @@ pub enum CloseKey {
     Nothing,
 }
 
-/// What Close Window does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CloseWindow {
     Close,
-    /// The last window on macOS: it goes from the screen, and the app keeps running.
     Hide,
 }
 
-/// ⌘W: the tab in front; else, in a window with no tabs while another window is open, the window.
 pub fn close_key(current_tab: Option<String>, has_tabs: bool, other_windows: bool) -> CloseKey {
     match current_tab {
         Some(id) => CloseKey::Tab(id),
@@ -34,27 +25,21 @@ pub fn close_key(current_tab: Option<String>, has_tabs: bool, other_windows: boo
     }
 }
 
-/// ⇧⌘W: the window closes, except the last one on macOS, which hides.
 pub fn close_window(other_windows: bool, mac: bool) -> CloseWindow {
     if mac && !other_windows && !rune::quitting() { CloseWindow::Hide } else { CloseWindow::Close }
 }
 
 impl App {
-    /// Whether another window of the app is open (a torn-out tab's window still following the
-    /// pointer doesn't count).
     pub(crate) fn other_windows(&self) -> bool {
         let id = &rune::Tracked::untracked(&self.window).id;
         OPEN.with(|o| o.borrow().iter().any(|w| w.id != *id && w.life.saved()))
     }
 
-    /// ⌘W and File › Close Tab.
     pub(crate) fn close_tab_key(&mut self, tx: &mut Tx) {
-        // Popped-out Settings window: ⌘W closes the window (`shell.tsx` `settings.window.close`, `opencode#67759`).
         if self.window.is_settings() {
             tx.close_window();
             return;
         }
-        // The Inbox layout lists sessions in place of tabs, so ⌘W / ⌥⌘W do nothing there (`titlebar.tsx:597-600`, `opencode#66496`).
         if self.tab_layout() == crate::layout_state::TabLayout::Inbox {
             return;
         }
@@ -65,7 +50,6 @@ impl App {
         }
     }
 
-    /// ⇧⌘W and Close Window.
     pub(crate) fn close_window(&mut self, tx: &mut Tx) {
         if self.window.is_settings() {
             tx.close_window();
@@ -80,7 +64,6 @@ impl App {
                 }
                 tx.close_window();
             }
-            // A run without the window list (headless) has nothing to hide with.
             CloseWindow::Hide => match self.app_handle() {
                 Some(app) => {
                     self.window.hidden = true;
@@ -101,8 +84,6 @@ impl App {
         }
     }
 
-    /// ⌥⇧⌘W and File › Close All (AppKit's alternate of Close Window): every other window closes,
-    /// and this one goes as Close Window takes the last (on macOS it hides; the app keeps running).
     pub(crate) fn close_all_windows(&mut self, tx: &mut Tx) {
         let id = self.window.id.clone();
         let others: Vec<_> = OPEN.with(|o| o.borrow().iter().filter(|w| w.id != id && (w.life.saved() || w.life.is_settings())).map(|w| w.app.clone()).collect());
@@ -127,7 +108,6 @@ impl App {
             _ => tx.close_window(),
         }
     }
-    /// A menu item acts in this window: one the last ⇧⌘W hid comes back first. True when it did.
     pub(crate) fn reveal(&mut self) -> bool {
         if !std::mem::take(&mut self.window.hidden) {
             return false;

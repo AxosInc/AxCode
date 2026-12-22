@@ -1,44 +1,18 @@
-//! Links in Markdown (replies, and files rendered in the viewer): web and app links open as
-//! before; a file link opens the file in the side file viewer, as Desktop's file `LinkHandler`
-//! does (`gui-plugins/src/file/renderer.tsx`, `resolve-link.ts`).
-//!
-//! | Link | Opens |
-//! | --- | --- |
-//! | `https:`, `mailto:`, `opencode-rune:`, any scheme but `file:` | The browser or the app that owns it (live runs only) |
-//! | `docs/plan.md`, `./x.md`, `../x.md`, `/abs/in/folder`, `~/…`, `file://…` | The file's tab, at `#L12`, `#L12-L20`, `:12` or `:12-20`; a `#heading` scrolls a rendered file to it |
-//! | An HTML file in the session's folder, on the app's own server with the browser on and the window wide | A page in the browser pane (`fileOrPage`, [`FilesHost::opens_as_page`]) |
-//! | A file outside the session's folder | Revealed in the file manager on a local fixed drive (never executed; UNC/device paths refused before touching disk) |
-//! | `skill://<id>/<file>`, a skill's virtual file | The file's tab, read through the server, at `:12` or `:12-20` |
-//! | A file that isn't there | A toast naming it |
-//! | A bare word (`link`, `Makefile`) that isn't a file there | A toast saying it points nowhere (a bare word that is a file opens it) |
-//!
-//! Relative links resolve against the session's folder in a reply, and against the file's own
-//! folder in a rendered file.
 
 use opencode_kit::path::is_absolute;
 use rune::Tx;
 
 use crate::{FilesHost, LinkOpen, code_paths, data, markdown, ops};
 
-/// Where a link goes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Link {
-    /// A web or app address, opened as it is.
     Web(String),
-    /// A heading in the document the link is in (`#usage`).
     Heading(String),
-    /// A file in the session's folder, relative to it.
     Inside { path: String, lines: Option<(u32, u32)>, heading: Option<String> },
-    /// A file outside the session's folder, absolute (or as written, when there's no folder).
     Outside { path: String },
-    /// A skill's virtual file, `skill://<id>/<file>` (`data::is_virtual_skill`): read through
-    /// the server and shown in the viewer as any file (official
-    /// `gui-plugins/src/file/resolve-link.ts:27-29`, `:109-120`).
     Skill { path: String, lines: Option<(u32, u32)> },
 }
 
-/// Classifies `href` from a document in folder `base` (relative to `directory`, the session's
-/// folder; `""` for a reply). `home` expands `~`.
 pub fn classify(href: &str, base: &str, directory: &str, home: &str) -> Link {
     let href = href.trim();
     if let Some(frag) = href.strip_prefix('#') {
@@ -50,9 +24,6 @@ pub fn classify(href: &str, base: &str, directory: &str, home: &str) -> Link {
         return Link::Skill { path: format!("skill://{}", collapse(&decode(raw.get(8..).unwrap_or_default()))), lines };
     }
     let file_url = href.get(..7).is_some_and(|s| s.eq_ignore_ascii_case("file://"));
-    // A relative link in a skill's own file names another file of that skill. Official joins the
-    // two into `skill:/<id>/...`, one slash (`gui-plugins/src/file/artifact.ts:123-143` from
-    // `renderer.tsx:708`), which reads as no skill's file: not copied.
     if let Some(skill) = base.get(..8).filter(|s| s.eq_ignore_ascii_case("skill://")).map(|_| &base[8..])
         && !file_url
         && !scheme(href)
@@ -86,7 +57,6 @@ pub fn classify(href: &str, base: &str, directory: &str, home: &str) -> Link {
         }
     }
     let path = decode(raw).replace('\\', "/");
-    // `file:///C:/notes.md` names `C:/notes.md`.
     let path = match path.strip_prefix('/') {
         Some(p) if p.as_bytes().get(1) == Some(&b':') && is_absolute(p) => p.to_owned(),
         _ => path,
@@ -117,15 +87,12 @@ pub fn classify(href: &str, base: &str, directory: &str, home: &str) -> Link {
     Link::Inside { path: norm, lines, heading }
 }
 
-/// Whether `path` is one bare word (`link`, `Makefile`): no folder, no extension.
 pub(crate) fn is_bare_word(path: &str) -> bool {
     !path.is_empty()
         && !path.contains(['/', '.', ':', '\\', '%', '#', '~'])
         && !path.contains(char::is_whitespace)
 }
 
-/// Whether `href` starts with a URL scheme (`https:`, `mailto:`, `opencode-rune:`) rather than a path
-/// with a line (`README.md:12`).
 fn scheme(href: &str) -> bool {
     let Some((head, rest)) = href.split_once(':') else { return false };
     let mut chars = head.chars();
@@ -134,11 +101,9 @@ fn scheme(href: &str) -> bool {
     named && head.len() > 1 && !rest.starts_with(|c: char| c.is_ascii_digit())
 }
 
-/// `path:12`, `path:12-20` and `path:12:5` (a column, dropped): the path and its lines.
 fn split_line_suffix(raw: &str) -> (&str, Option<(u32, u32)>) {
     let mut parts = raw.rsplitn(3, ':');
     let (Some(last), Some(mid)) = (parts.next(), parts.next()) else { return (raw, None) };
-    // `path:12:5`: line 12, column 5.
     if let Some(first) = parts.next()
         && !first.is_empty()
         && let (Ok(line), true) = (mid.parse::<u32>(), last.chars().all(|c| c.is_ascii_digit()) && !last.is_empty())
@@ -152,7 +117,6 @@ fn split_line_suffix(raw: &str) -> (&str, Option<(u32, u32)>) {
     }
 }
 
-/// `L12`, `L12-L20`, `L12-20`.
 fn parse_l_fragment(f: &str) -> Option<(u32, u32)> {
     let rest = f.strip_prefix('L')?;
     let (a, b) = match rest.split_once('-') {
@@ -167,14 +131,12 @@ fn parse_l_fragment(f: &str) -> Option<(u32, u32)> {
     Some((a, b))
 }
 
-/// `12` or `12-20`.
 fn parse_range(s: &str) -> Option<(u32, u32)> {
     let (a, b) = s.split_once('-').unwrap_or((s, s));
     let a = a.parse::<u32>().ok()?.max(1);
     Some((a, b.parse::<u32>().ok()?.max(a)))
 }
 
-/// `a/./b/../c` → `a/c`; leading `..` stay on a relative path and drop at `/`.
 fn collapse(path: &str) -> String {
     let abs = is_absolute(path);
     let mut out: Vec<&str> = Vec::new();
@@ -182,7 +144,6 @@ fn collapse(path: &str) -> String {
         match seg {
             "" | "." => {}
             ".." => {
-                // A drive (`C:`) is a root, like `/`.
                 if out
                     .last()
                     .is_some_and(|l| *l != ".." && !(abs && out.len() == 1 && l.ends_with(':')))
@@ -199,7 +160,6 @@ fn collapse(path: &str) -> String {
     if path.starts_with('/') { format!("/{joined}") } else { joined }
 }
 
-/// Percent-decodes `s`; a malformed escape stays as written.
 fn decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
@@ -219,7 +179,6 @@ fn decode(s: &str) -> String {
     String::from_utf8(out).unwrap_or_else(|_| s.to_owned())
 }
 
-/// A heading's GitHub-style anchor: lowercase, spaces to `-`, punctuation dropped.
 pub fn slug(text: &str) -> String {
     text.trim()
         .chars()
@@ -232,7 +191,6 @@ pub fn slug(text: &str) -> String {
         .collect()
 }
 
-/// The folder links in session `sid` resolve against.
 pub fn link_directory(host: &dyn FilesHost, sid: &str) -> String {
     host.session_directory(sid)
         .filter(|d| !d.is_empty())
@@ -240,28 +198,18 @@ pub fn link_directory(host: &dyn FilesHost, sid: &str) -> String {
         .to_owned()
 }
 
-/// What a left click on a file link in the timeline does (Settings › Timeline › Open file links
-/// in, Rune's own: official always opens the viewer, `gui-plugins/src/file/renderer.tsx`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ReplyFileClick {
-    /// Opens the file in the side panel's viewer.
     #[default]
     SidePanel,
-    /// Reveals the file in the system file manager (never opens it with its default app).
     FileManager,
 }
 
-/// Follows `href` clicked in the open session's timeline (a reply, a note, a card), opening a
-/// file link in the side panel (the link menu's Open file, a built-in plugin's link).
 pub fn open_reply_link(host: &mut dyn FilesHost, href: &str, tx: &mut Tx) {
     click_reply_link(host, href, ReplyFileClick::SidePanel, tx);
 }
 
-/// Follows `href` clicked in the open session's timeline, a file link going where `click` says.
-/// Web, mail and heading links, inline code naming a file, a middle click and a plugin's link
-/// handler behave as [`open_reply_link`].
 pub fn click_reply_link(host: &mut dyn FilesHost, href: &str, click: ReplyFileClick, tx: &mut Tx) {
-    // Refuse raw UNC/SMB/device paths BEFORE anything touches the filesystem or invokes plugins.
     if browser_policy::is_raw_unc_href(href) {
         host.toast_say(opencode_i18n::t!("rune.files.link.outside").to_owned(), href.trim().to_owned());
         return;
@@ -269,11 +217,9 @@ pub fn click_reply_link(host: &mut dyn FilesHost, href: &str, click: ReplyFileCl
     if tx.button() == rune::PointerButton::Middle {
         return open_middle_link(host, href, tx);
     }
-    // Inline code naming a file (`code_paths`).
     if let Some(code) = href.strip_prefix(opencode_ui::style::CODE_LINK) {
         return code_paths::open_code_path(host, code, tx);
     }
-    // A plugin's link handler (`LinkHandler`) takes the links it matches first.
     if host.plugin_open_link(href, tx) {
         return;
     }
@@ -283,9 +229,6 @@ pub fn click_reply_link(host: &mut dyn FilesHost, href: &str, click: ReplyFileCl
         }
         return open_link(host, &sid, None, href, tx);
     }
-    // A new session's page: no side panel to open a file in. Never execute via OS default app;
-    // at most reveal a local fixed-drive path in the file manager, routing the draft directory
-    // through the same process-wide physical root pin table.
     let draft_dir = host.draft_directory().to_owned();
     let draft_phys = host.draft_physical_directory();
     let home = host.home_directory().into_owned();
@@ -318,13 +261,7 @@ pub fn click_reply_link(host: &mut dyn FilesHost, href: &str, click: ReplyFileCl
     }
 }
 
-/// [`ReplyFileClick::FileManager`]: a reply's file link, in the session's folder or outside it, is
-/// revealed in the file manager instead of opening in the side panel; `false` for a link that
-/// isn't a file (web, heading, a skill's virtual file), which opens as before. A remote server, a
-/// refused path or a missing file says so in a toast, never falling back to the side panel.
 fn reveal_reply_file(host: &mut dyn FilesHost, sid: &str, href: &str) -> bool {
-    // A `file:` URL names a local file only with no host, as the link menu checks
-    // (`reply::target`): a foreign or UNC host is refused before anything touches disk.
     if browser_policy::is_file_scheme(href) && browser_policy::local_file_path(href).is_none() {
         host.toast_say(opencode_i18n::t!("rune.files.link.outside").to_owned(), href.trim().to_owned());
         return true;
@@ -348,11 +285,6 @@ fn reveal_reply_file(host: &mut dyn FilesHost, sid: &str, href: &str) -> bool {
                 host.toast_fail(opencode_i18n::t!("rune.openIn.failed").to_owned(), path);
                 return true;
             }
-            // `session_physical_directory` is `None` where the pin refused a broad folder such as
-            // `$HOME` (the browser preview scope, `is_safe_workspace_root`): fall back to `dir`
-            // as `ops::ensure_file_loaded` does. The reveal still verifies the file's whole path
-            // (`verify_local_path`: `O_NOFOLLOW`, local fixed drive), so a symlinked, UNC or
-            // network root stays refused.
             let root = phys.unwrap_or(dir);
             reveal_outside_file(host, &opencode_kit::path::absolute(&root, &path));
             true
@@ -365,9 +297,6 @@ fn reveal_reply_file(host: &mut dyn FilesHost, sid: &str, href: &str) -> bool {
     }
 }
 
-/// A middle click on `href`: routes web and mail addresses through browser URL policy (always
-/// external for valid `http:`/`https:`, mail client for safe `mailto:`, copy-only for `mailto:`
-/// with attachment params, never `file:` or credentialed URLs).
 fn open_middle_link(host: &mut dyn FilesHost, href: &str, tx: &mut Tx) {
     let web = ["http:", "https:", "mailto:"]
         .iter()
@@ -382,10 +311,7 @@ fn open_web(host: &mut dyn FilesHost, sid: Option<&str>, url: &str, from_file: b
     host.route_web_link(sid, url, from_file, tx);
 }
 
-/// Follows `href` clicked in session `sid`'s timeline, or in its file `from` (`Some`) rendered
-/// in the viewer, whose folder relative links resolve against.
 pub fn open_link(host: &mut dyn FilesHost, sid: &str, from: Option<&str>, href: &str, tx: &mut Tx) {
-    // Refuse raw UNC/SMB/device paths BEFORE anything touches the filesystem or invokes plugins.
     if browser_policy::is_raw_unc_href(href) {
         host.toast_say(opencode_i18n::t!("rune.files.link.outside").to_owned(), href.trim().to_owned());
         return;
@@ -429,19 +355,11 @@ pub fn open_link(host: &mut dyn FilesHost, sid: &str, from: Option<&str>, href: 
             host.open_workspace_preview(sid, &path, tx);
         }
         Link::Inside { path, lines, heading } => open_file_link(host, sid, &path, lines, heading, tx),
-        // Never hand a file outside the workspace to the OS shell (`ours.md` §4): it opens in
-        // the viewer, a raw `file://` URL too.
         Link::Outside { path } => open_outside_file(host, sid, &path, tx),
         Link::Skill { path, lines } => open_file_link(host, sid, &path, lines, None, tx),
     }
 }
 
-/// A file outside the session's folder opens in the viewer as Desktop's does (`file/renderer.tsx`
-/// `open` -> `openSource`): read through the server with its own folder as the Location, so it
-/// works on a remote server too and nothing is handed to the OS. Refused before the server is
-/// asked anything: a UNC or device path, and one `~` could not expand; an HTML file gets
-/// Desktop's words (`preview.outside`). A video stays with the file manager, where a file
-/// outside the folder plays.
 fn open_outside_file(host: &mut dyn FilesHost, sid: &str, path: &str, tx: &mut Tx) {
     let drive = path.as_bytes().get(1) == Some(&b':');
     if !is_absolute(path) || browser_policy::is_unc_or_device_path_for(path, drive) {
@@ -459,8 +377,6 @@ fn open_outside_file(host: &mut dyn FilesHost, sid: &str, path: &str, tx: &mut T
     open_file_link(host, sid, path, None, None, tx);
 }
 
-/// Opens `path` (in session `sid`'s folder) in the viewer once it's known to exist, at
-/// `lines` or `heading`; says so when it doesn't.
 fn open_file_link(
     host: &mut dyn FilesHost,
     sid: &str,
@@ -469,12 +385,9 @@ fn open_file_link(
     heading: Option<String>,
     tx: &mut Tx,
 ) {
-    // No `tx.instant()` here: the side region this opens flies on `SIDE_SPRING`, and a tab
-    // switch in an open one lands at once (`show_pane_tab`).
     host.ensure_session_review(sid);
     {
         let ws = host.files_mut().sessions.entry(sid.to_owned()).or_default();
-        // Ask again for a file that wasn't there, or whose answer was lost.
         if ws.docs.get(path).is_some_and(|d| !d.content().has_content()) {
             ws.invalidate_document(path);
         }
@@ -496,7 +409,6 @@ fn open_file_link(
     }
 }
 
-/// The file a link asked for has loaded: opens its tab, or says it isn't there.
 pub(crate) fn finish_file_link(host: &mut dyn FilesHost, sid: &str, path: &str, link: LinkOpen, tx: &mut Tx) {
     let missing = {
         let pane = host.files_mut();
@@ -510,7 +422,6 @@ pub(crate) fn finish_file_link(host: &mut dyn FilesHost, sid: &str, path: &str, 
             ws.rebuild_tree();
             true
         } else {
-            // A line is in the source: a rendered file shows it there.
             if link.lines.is_some()
                 && (markdown::is_markdown(path) || ws.html.contains_key(path) || ws.tables.contains_key(path))
             {
@@ -530,18 +441,12 @@ pub(crate) fn finish_file_link(host: &mut dyn FilesHost, sid: &str, path: &str, 
         host.toast_say(title.to_owned(), path.to_owned());
         return;
     }
-    // Before the tab opens: a scroll to a source line asks for `tx.instant()`, which would land
-    // the side region's flight. The scroll applies to the view this commit mounts either way.
     if let Some(h) = link.heading {
         markdown::scroll_to_heading(host, sid, path, &h, tx);
     }
     ops::open_workspace_file_for_session(host, sid, path, false, link.lines, false, tx);
 }
 
-/// A file outside the session's folder: NEVER executes or opens with the default OS app, and
-/// NEVER calls `exists()` / `metadata()` / `canonicalize()` on UNC or device paths. At most
-/// reveals a verified local fixed-drive path in the file manager (`SHOpenFolderAndSelectItems` /
-/// `open -R`).
 pub(crate) fn reveal_outside_file(host: &mut dyn FilesHost, path: &str) {
     let Some(clean) = browser_policy::safe_local_reveal_path(path) else {
         host.toast_say(opencode_i18n::t!("rune.files.link.outside").to_owned(), path.to_owned());

@@ -1,8 +1,3 @@
-//! The connect dialog on screen (`providers/connect/dialog.tsx`, `#63829`, `#64882`, `#64927`):
-//! a large surface matching palette width (`680 × 600`) on the base fill with 12 pt corners;
-//! every step fits its content up to the large height, and the top edge stays where that height
-//! puts it. The list is the search dialog's (`search-list.css` `.search-dialog`): a bare search
-//! under a compact header, a hairline across.
 
 use rune::{Color, Cx, El, Key, KeyEvent, Spring, TextStyle, Transition, Tx, col, el, icon, row, spacer, text};
 use rune_kit::TextInput;
@@ -16,24 +11,16 @@ use crate::dialog::{self, BackTarget, Event, Frame};
 use crate::ui::{self, BODY, BODY_MED, DIALOG_CLOSE, Fit};
 use crate::{AuthHost, ConnectHost, Open};
 
-/// The search dialog's title and description (`#64882`): 13 on a 20 line.
 const TITLE: TextStyle = TextStyle::new(13.0, 440.0).lh(20.0).tracking(-0.04);
 const DESCRIPTION: TextStyle = TextStyle::new(13.0, 440.0).lh(20.0).tracking(-0.04);
-/// The list's group labels: 12 on 18 at 440, tracking 0.05, faint.
 const GROUP: TextStyle = TextStyle::new(12.0, 440.0).lh(18.0).tracking(0.05);
 
-/// The integrations the list offers, in the TUI's groups: connected first (popular order, then
-/// alphabetical), then the remaining popular ones in their order, then the rest by name. MCP
-/// sign-ins live in the MCPs dialog (`providers/connect/dialog.tsx:288,316`, `opencode#66897`).
-/// Go is listed only with a saved Go key, before OpenCode (`providers/connect/dialog.tsx`, `#65466`).
-// `packages/app/src/providers/catalog/order.ts` (`opencode#66736`).
 const POPULAR: [&str; 10] = ["opencode-go", "opencode", "google-ai-plan", "openai", "anthropic", "claude-agent", "github-copilot", "google", "openrouter", "vercel"];
 
 fn popular_rank(id: &str) -> usize {
     POPULAR.iter().position(|&p| p == id).unwrap_or(POPULAR.len())
 }
 
-/// Muted note beside OpenCode Go while unconnected (`providerNote`, `#65466`).
 fn provider_note(id: &str) -> Option<&'static str> {
     (id == "opencode-go").then(|| opencode_i18n::t!("dialog.provider.opencodeGo.tagline"))
 }
@@ -43,7 +30,6 @@ pub struct Row {
     pub name: String,
     pub account: Option<String>,
     pub needs_sign_in: bool,
-    /// Environment variables only: nothing to connect from here.
     pub disabled: bool,
 }
 
@@ -55,7 +41,6 @@ pub fn groups(host: &dyn ConnectHost) -> Vec<(&'static str, Vec<Row>)> {
     let rows: Vec<Row> = list
         .iter()
         .filter(|i| i.source.as_deref() != Some("mcp"))
-        // OpenCode Go connects through OpenCode: listed only for someone who saved a Go key (`#65466`).
         .filter(|i| i.id != "opencode-go" || i.connections.iter().any(|c| c.credential))
         .filter(|i| fold.contains(&format!("{} {}", i.id, i.name), &query))
         .map(|i| Row {
@@ -68,7 +53,6 @@ pub fn groups(host: &dyn ConnectHost) -> Vec<(&'static str, Vec<Row>)> {
         .collect();
     let connected = |r: &Row| r.account.is_some();
     let (mut connected_rows, rest): (Vec<Row>, Vec<Row>) = rows.into_iter().partition(connected);
-    // Popular providers keep their Popular order; the rest are alphabetical after them (opencode#66897).
     connected_rows.sort_by(|a, b| {
         popular_rank(&a.id)
             .cmp(&popular_rank(&b.id))
@@ -87,12 +71,10 @@ pub fn groups(host: &dyn ConnectHost) -> Vec<(&'static str, Vec<Row>)> {
     .collect()
 }
 
-/// The rows the arrows move through: every one but those connected from the environment only.
 fn rows(host: &dyn ConnectHost) -> Vec<String> {
     groups(host).into_iter().flat_map(|(_, r)| r).filter(|r| !r.disabled).map(|r| r.id).collect()
 }
 
-/// ↑ ↓ and ↵ in the list.
 pub fn picker_key(host: &mut dyn ConnectHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let ids = rows(host);
     let Some(open) = host.connect_mut().dialog_mut() else { return false };
@@ -120,7 +102,6 @@ pub fn picker_key(host: &mut dyn ConnectHost, ev: &KeyEvent, tx: &mut Tx) -> boo
     }
 }
 
-/// The dialog's name: the list's, or the step's title.
 pub fn title(host: &dyn ConnectHost) -> String {
     let Some(open) = host.connect().dialog() else { return String::new() };
     let Some(p) = &open.dialog.provider else { return opencode_i18n::t!("dialog.provider.title").into() };
@@ -190,7 +171,6 @@ fn remote_label(host: &dyn ConnectHost, p: &Pal, id: &str) -> Option<El> {
     )
 }
 
-/// The Connect provider dialog modal layer (`DialogSize::Large`, content fit).
 pub fn layer<H: ConnectHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> Vec<El> {
     if !s.connect().is_open() {
         return Vec::new();
@@ -199,7 +179,6 @@ pub fn layer<H: ConnectHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> Vec<El> {
     dialog(s, p, win)
 }
 
-/// Builds the Connect provider dialog modal sized for `win`.
 pub fn dialog<H: ConnectHost + 'static>(s: &H, p: &Pal, win: [f32; 2]) -> Vec<El> {
     let Some(open) = s.connect().dialog() else { return Vec::new() };
     let frame = dialog::frame(&open.dialog);
@@ -227,11 +206,8 @@ pub fn dialog<H: ConnectHost + 'static>(s: &H, p: &Pal, win: [f32; 2]) -> Vec<El
             _ => build_focus_host(label.clone(), crate::steps::body(s, p, frame)),
         };
         build_dialog_surface(p, label, head, content)
-            // A stray press beside it mustn't drop a sign-in the user is finishing in the browser.
             .modal(true, move |s: &mut H| close_on_backdrop(s, authorizing))
     };
-    // `<Dialog size="large" fit>` (`providers/connect/dialog.tsx`, `#64882`): every step fits its
-    // content within the large height, and the top edge stays put.
     ui::sized_modal("connect", p, DialogSize::Large, Fit::Content, win, surface)
 }
 
@@ -290,7 +266,6 @@ fn crumb<H: ConnectHost + 'static>(content: El, key: &'static str, name: String,
 fn header<H: ConnectHost + 'static>(s: &H, open: &Open, p: &Pal, frame: Frame) -> El {
     let close = close_button::<H>(p);
     match frame {
-        // `.search-dialog`: 10 pt above and at the end, 14 before, 6 below.
         Frame::Picker => build_picker_header(p, close),
         Frame::Models => el(),
         Frame::Provider | Frame::Accounts => {
@@ -322,7 +297,6 @@ fn header<H: ConnectHost + 'static>(s: &H, open: &Open, p: &Pal, frame: Frame) -
 }
 
 fn build_picker_header(p: &Pal, close: El) -> El {
-    // `.search-dialog` (`#64882`): 14 pt above, 16 at the sides, 8 below.
     row()
         .key("connect-header")
         .w_full()
@@ -363,7 +337,6 @@ fn build_provider_header(p: &Pal, root_crumb: El, provider_crumb: El, remote: Op
         .child(close.mr(-2.0))
 }
 
-/// The searchable list (`ProviderPicker`).
 fn picker<H: ConnectHost + 'static>(s: &H, open: &Open, p: &Pal) -> El {
     let field = TextInput::new(&open.search)
         .placeholder(opencode_i18n::t!("common.search.placeholder"))
@@ -402,7 +375,6 @@ fn build_group_section(p: &Pal, title: &'static str, rows: Vec<El>) -> El {
 }
 
 fn build_picker_frame(p: &Pal, field: El, sections: Vec<El>) -> El {
-    // The hairline reaches across the body's 8 pt padding (`dialog.tsx:266,328`: `px-2 pb-2`, `after:!-mx-2`).
     let search = col()
         .key("connect-search-row")
         .w_full()
@@ -425,7 +397,6 @@ fn build_picker_frame(p: &Pal, field: El, sections: Vec<El>) -> El {
         .pb(8.0)
         .gap(2.0)
         .child(search)
-        // No bar, as Desktop hides it (`[scrollbar-width:none]`, `providers/connect/dialog.tsx:338`).
         .child(opencode_ui::scroller::scroller("connect-list").hidden(col().w_full().shrink().min_h(0.0).clip_fade(0.0, 0.0, 0.0, 40.0), list))
 }
 

@@ -1,9 +1,3 @@
-//! Off-main-thread terminal session worker (`TerminalSession`) and deterministic [`StreamHandle`].
-//! An OpenCode session terminal's worker lives in `persistent_pty.rs`.
-//!
-//! Every worker sleeps until it has something to do: a stream's worker on its channel, a
-//! persistent PTY's on its socket and channel together (`inbox.rs`). Neither wakes on a timer
-//! unless a program holds its frame (`?2026`) or a resize waits out its debounce.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
@@ -26,13 +20,9 @@ use crate::types::{
 };
 
 pub const MAX_PERSIST_SCROLLBACK: usize = 2_000;
-/// The most output fed before the worker looks at its commands again.
 pub(crate) const COALESCE_BUDGET: Duration = Duration::from_millis(2);
 pub(crate) const COALESCE_MAX_BYTES: usize = 256 * 1024;
-/// A UI that hasn't read a snapshot for this long is showing the terminal again: it waits for
-/// the screen as it is instead of drawing the old one first.
 const SHOWN_AGAIN: Duration = Duration::from_millis(50);
-/// The longest a returning reader waits for that screen.
 const SHOW_WAIT: Duration = Duration::from_millis(16);
 
 #[derive(Clone, Debug)]
@@ -99,28 +89,16 @@ pub(crate) enum WorkerCmd {
     Select(SelectionOp),
     SetTheme(TerminalTheme),
     Persist(Sender<PersistedTerminal>),
-    /// The user pressed on the pane, which takes control of a shared terminal at its size.
     Interact,
-    /// Ctrl+Break, for a Windows console.
     Break,
-    /// Find this in the screen and scrollback (`None`: stop).
     Find(Option<String>),
-    /// Select the next match, toward older output when true.
     FindStep(bool),
-    /// The OSC 8 link at a viewport cell.
     LinkAt { col: u16, row: u16, reply: Sender<Option<String>> },
-    /// The selection as HTML.
     SelectionHtml(Sender<Option<String>>),
-    /// Drop the scrollback, keeping the screen.
     ClearScrollback,
-    /// A stream's program wrote this.
     Output(Vec<u8>),
-    /// A stream's program exited.
     Exit(Option<u32>),
-    /// The UI read the snapshot; publish the screen if it changed since.
     Nudge,
-    /// The UI is about to draw a terminal it hadn't drawn for a while: publish the screen now
-    /// and say when it's there.
     Show(Sender<()>),
     Shutdown,
 }
@@ -128,9 +106,7 @@ pub(crate) enum WorkerCmd {
 pub(crate) struct SharedState {
     pub(crate) snapshot: Mutex<Arc<TerminalSnapshot>>,
     pub(crate) handoff: Handoff,
-    /// Bumped by every publish and status change, so a view can tell it changed without reading.
     pub(crate) generation: AtomicU64,
-    /// When the UI last read the snapshot (ns on the monotonic clock).
     pub(crate) read_at: AtomicU64,
     pub(crate) status: Mutex<SessionStatus>,
     pub(crate) selected_text: Mutex<Option<String>>,
@@ -160,7 +136,6 @@ impl SharedState {
     }
 }
 
-/// Handle returned by [`TerminalSession::spawn_stream`] to drive a headless/story terminal.
 #[derive(Clone)]
 pub struct StreamHandle {
     inbox: Inbox,
@@ -186,8 +161,6 @@ impl StreamHandle {
     }
 }
 
-/// Lightweight `Send` handle so background save threads (`opencode-saves`) can snapshot a
-/// terminal's 2,000-row VT buffer without blocking the UI thread or holding `TerminalSession` alive.
 #[derive(Clone)]
 pub struct SessionPersistHandle {
     inbox: Inbox,
@@ -195,7 +168,6 @@ pub struct SessionPersistHandle {
 
 impl SessionPersistHandle {
     pub fn capture(&self, timeout: Duration) -> Option<PersistedTerminal> {
-        // A page's worker runs on the thread that would wait for it.
         if cfg!(target_arch = "wasm32") {
             return None;
         }
@@ -244,8 +216,6 @@ impl TerminalSession {
         ))
     }
 
-    /// Attaches to an OpenCode session terminal (`persistent_pty.rs`): restores its screen from
-    /// the server's snapshot, then streams it. An observer watches without taking control.
     pub fn spawn_persistent_pty(
         server: Server,
         pty_id: String,
@@ -256,7 +226,6 @@ impl TerminalSession {
         let (tx, rx) = mpsc::channel();
         let wait = Arc::new(SocketWait::new().map_err(|e| format!("failed to start terminal PTY worker: {e}"))?);
         let inbox = Inbox::socket(tx, wait.clone());
-        // The server's checkpoint paints the screen; until it comes, an empty one at its size.
         let blank = Arc::new(TerminalSnapshot::blank(config.cols.max(1), config.rows.max(1), &config.theme));
         let shared = Arc::new(SharedState::new(blank, SessionStatus::Connecting, 0, false));
         let worker_shared = shared.clone();
@@ -265,24 +234,19 @@ impl TerminalSession {
             .name("terminal-persistent-pty".into())
             .spawn(move || run_persistent_worker(server, pty_id, config, observer, rx, wait, worker_shared, waker))
             .map_err(|e| format!("failed to spawn terminal PTY worker: {e}"))?;
-        // A page has no threads: a task of its event loop (`persistent_pty_web.rs`).
         #[cfg(target_arch = "wasm32")]
         crate::persistent_pty::web::start(server, pty_id, config, observer, rx, wait, worker_shared, waker);
         Ok(Self { shared, inbox })
     }
 
-    /// The screen to draw. Reading it lets the worker publish the next one; a terminal drawn
-    /// again after a while gets the screen as it is now.
     pub fn snapshot(&self) -> Arc<TerminalSnapshot> {
         let now = monotonic_ns();
         let last = self.shared.read_at.swap(now, Ordering::AcqRel);
         if self.shared.handoff.read() {
-            // A page can't wait for its own task: it takes the next screen on a later read.
             if !cfg!(target_arch = "wasm32") && now.saturating_sub(last) >= SHOWN_AGAIN.as_nanos() as u64 {
                 let (tx, rx) = mpsc::channel();
                 if self.inbox.send(WorkerCmd::Show(tx)) {
                     rx.recv_timeout(SHOW_WAIT).ok();
-                    // The fresh snapshot is this read's.
                     self.shared.handoff.read();
                 }
             } else {
@@ -292,13 +256,10 @@ impl TerminalSession {
         self.shared.snapshot.lock().clone()
     }
 
-    /// The last screen published, for a view drawn out of sight: unlike [`Self::snapshot`] it
-    /// doesn't count as read, so the worker publishes no new one for it.
     pub fn peek(&self) -> Arc<TerminalSnapshot> {
         self.shared.snapshot.lock().clone()
     }
 
-    /// Changes with every new screen and status, without reading either.
     pub fn generation(&self) -> u64 {
         self.shared.generation.load(Ordering::Acquire)
     }
@@ -356,42 +317,32 @@ impl TerminalSession {
         self.inbox.send(WorkerCmd::Select(op));
     }
 
-    /// The user pressed on the pane: a shared session terminal comes under this window's
-    /// control at its size (Desktop's `interacted`).
     pub fn interact(&self) {
         self.inbox.send(WorkerCmd::Interact);
     }
 
-    /// Ctrl+Break (`CTRL_BREAK_EVENT`) for the program in a Windows console: unlike Ctrl+C a
-    /// program can't ignore it. Nothing for a terminal that isn't a Windows console.
     pub fn send_break(&self) {
         self.inbox.send(WorkerCmd::Break);
     }
 
-    /// Finds `needle` in the screen and scrollback, `None` or "" to stop; the snapshot's `find`
-    /// shows the matches.
     pub fn find(&self, needle: Option<String>) {
         self.inbox.send(WorkerCmd::Find(needle));
     }
 
-    /// The next match toward older output (`older`) or newer, scrolled into view.
     pub fn find_step(&self, older: bool) {
         self.inbox.send(WorkerCmd::FindStep(older));
     }
 
-    /// The OSC 8 link of a viewport cell, asked of the worker (a click's wait: microseconds).
     pub fn hyperlink_at(&self, col: u16, row: u16) -> Option<String> {
         let (tx, rx) = mpsc::channel();
         self.inbox.send(WorkerCmd::LinkAt { col, row, reply: tx }).then_some(())?;
         rx.recv_timeout(SHOW_WAIT).ok().flatten()
     }
 
-    /// Drops the scrollback in this window's view, keeping the screen (ED 3).
     pub fn clear_scrollback(&self) {
         self.inbox.send(WorkerCmd::ClearScrollback);
     }
 
-    /// The selection as HTML, its colours inline.
     pub fn selected_html(&self) -> Option<String> {
         let (tx, rx) = mpsc::channel();
         self.inbox.send(WorkerCmd::SelectionHtml(tx)).then_some(())?;
@@ -433,7 +384,6 @@ impl Drop for TerminalSession {
     }
 }
 
-/// Nanoseconds since the first call in this process, never 0.
 fn monotonic_ns() -> u64 {
     static EPOCH: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
     (EPOCH.get_or_init(Instant::now).elapsed().as_nanos() as u64).max(1)
@@ -485,12 +435,9 @@ pub(crate) fn build_core(
     Ok(core)
 }
 
-/// A worker's screen and what it owes the UI.
 pub(crate) struct Screen {
     pub(crate) core: VtCore,
     pub(crate) publish: Publish,
-    /// Whether the emulator's own title changes name the tab; a session terminal's come from
-    /// the server (`title_changed`).
     titles: bool,
 }
 
@@ -499,7 +446,6 @@ impl Screen {
         Screen { core, publish: Publish::Current, titles }
     }
 
-    /// The emulator's events the UI hears (`titles` decides the title's).
     fn take_events(&mut self) -> Vec<VtEvent> {
         let mut events = self.core.take_events();
         if !self.titles {
@@ -508,8 +454,6 @@ impl Screen {
         events
     }
 
-    /// Steps the publish machine and carries out its action. Events the UI needs whatever it
-    /// draws (bell, title, folder) reach it even when no snapshot goes.
     pub(crate) fn step(&mut self, event: publish::Event, shared: &SharedState, waker: &Waker) {
         let (next, action) = self.publish.step(event, Instant::now(), &shared.handoff);
         self.publish = next;
@@ -536,7 +480,6 @@ impl Screen {
         waker();
     }
 
-    /// Publishes the final screen of a worker that is ending, read or not.
     pub(crate) fn last(&mut self, shared: &SharedState, waker: &Waker) {
         let events = self.take_events();
         if !events.is_empty() {
@@ -547,10 +490,6 @@ impl Screen {
         self.extract(shared, waker);
     }
 
-    /// Feeds a program's output, stepping the publish machine at the end of each synchronized
-    /// frame (`?2026l`) inside it: a batch that ends mid-way through the next frame would
-    /// otherwise leave the screen held, and a program drawing back to back showed nothing until
-    /// the hold timed out (1 s stalls redrawing a full screen at 60 Hz).
     pub(crate) fn feed(&mut self, mut bytes: &[u8], shared: &SharedState, waker: &Waker) {
         const END: &[u8] = b"\x1b[?2026l";
         while let Some(at) = find_frame_end(bytes, END) {
@@ -564,19 +503,16 @@ impl Screen {
         self.core.feed(bytes);
     }
 
-    /// The screen changed.
     pub(crate) fn changed(&mut self, shared: &SharedState, waker: &Waker) {
         let held = self.core.render_held();
         self.step(publish::Event::Changed { held }, shared, waker);
     }
 
-    /// The worker woke without new output.
     pub(crate) fn woke(&mut self, shared: &SharedState, waker: &Waker) {
         let held = self.core.render_held();
         self.step(publish::Event::Woke { held }, shared, waker);
     }
 
-    /// Publishes now for a reader that waits (`WorkerCmd::Show`), unless the program holds its frame.
     pub(crate) fn show(&mut self, shared: &SharedState, waker: &Waker, reply: Sender<()>) {
         if self.publish == Publish::Behind {
             self.woke(shared, waker);
@@ -597,8 +533,6 @@ fn find_frame_end(bytes: &[u8], end: &[u8]) -> Option<usize> {
     None
 }
 
-/// Applies a command that changes the emulator; `false` ends the worker. Encoded input goes to
-/// `out_bytes`, a resize to `resized`; `dirty` says the screen changed.
 pub(crate) fn apply_worker_cmd(
     cmd: WorkerCmd,
     core: &mut VtCore,
@@ -697,7 +631,6 @@ fn run_stream_worker(
     let mut screen = Screen::new(core, true);
 
     loop {
-        // Asleep until a command, output, or the end of a program's frame hold.
         let first = match screen.publish.deadline() {
             Some(at) => match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
                 Ok(cmd) => Some(cmd),

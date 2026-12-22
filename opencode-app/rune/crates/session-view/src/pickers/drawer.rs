@@ -1,12 +1,3 @@
-//! The pickers in a narrow window: drawers from the window's foot ([`crate::sheet`]) in place of
-//! the model dialog and the agent and effort menus.
-//!
-//! - **Models** (`ModelSelectorDrawer`, `select-dialog.tsx:309-471`, the narrow `ModelList`):
-//!   Search models on the base surface, each provider's models as Settings › Models draws a
-//!   provider (a header with its chevron, mark and name over a card of 48 pt rows, the picked
-//!   one checked at its end), then Manage models and Connect an integration as 40 pt buttons.
-//! - **Agent and effort** (`editor.tsx:1114-1180`, `mobileDrawer`): their choices as rows of a
-//!   raised card, the picked one checked.
 
 use rune::{El, TextStyle, Tx, col, el, icon, row, text};
 use rune_theme_opencode::icons as ic;
@@ -16,18 +7,13 @@ use crate::palette::{Elevate as _, Pal};
 use crate::popover as pop;
 use crate::style::INSTANT;
 
-/// A row's name (`settings-row-title`): 13 / 16 at 440.
 const ROW: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0);
-/// A provider's name (`settings-models-group-title`): 13 / 16 at 530.
 const GROUP: TextStyle = TextStyle::new(13.0, 530.0).lh(16.0);
-/// `button-v2` normal: 13 / 20 at 530.
 const BUTTON: TextStyle = TextStyle::new(13.0, 530.0).lh(20.0);
-/// A menu drawer's rows (`text-[13px] font-[440] leading-[var(--line-height-base)]`).
 const MENU: TextStyle = TextStyle::new(13.0, 440.0).lh(24.0);
 
 pub const SHEET: &str = "picker-drawer";
 
-/// The open picker's drawer, in a window `win_h` tall.
 pub fn layer<S: PickerHost>(s: &S, p: &Pal, win_h: f32) -> Vec<El> {
     let Some(kind) = s.pickers().open() else { return Vec::new() };
     let content = if kind == Kind::Model { models(s, p) } else { menu(s, p, kind) };
@@ -43,7 +29,6 @@ fn models<S: PickerHost>(s: &S, p: &Pal) -> El {
         .on_edit(|s: &mut S| &mut s.pickers_mut().search)
         .on_input_change(|s: &mut S, _: &mut Tx| s.pickers_mut().query_changed())
         .on_input_key(|s: &mut S, ev, tx| s.picker_key(ev, tx) || s.picker_search_key(ev, tx));
-    // `text-input-v2` on the base surface: 28 tall, 6 pt corners, the query 8 in.
     let search = row()
         .key("picker-drawer-search")
         .w_full()
@@ -81,13 +66,11 @@ fn models<S: PickerHost>(s: &S, p: &Pal) -> El {
                 .shrink()
                 .min_h(0.0)
                 .child(col().w_full().pt(1.0).pb(12.0).child(search))
-                // `settings-panel`: no bar, as Desktop hides it (`select-dialog.tsx:174-178`, `settings.css:593-607`).
                 .child(crate::scroller::scroller("picker-drawer-scroll").hidden(col().w_full().shrink().min_h(0.0), groups)),
         )
         .child(actions)
 }
 
-/// A provider's section (`settings-models-provider`): its header over a `catalog` card.
 fn provider<S: PickerHost>(s: &S, p: &Pal, items: &[Item], selected: &str) -> El {
     let first = &items[0];
     let mark_id = if first.group == FREE { "opencode" } else { first.group.as_str() };
@@ -130,7 +113,6 @@ fn provider<S: PickerHost>(s: &S, p: &Pal, items: &[Item], selected: &str) -> El
                 .on_press_tx(move |s: &mut S, tx: &mut Tx| s.choose_picker_tx(&pick, tx))
                 .child(row().key("name").grow(1.0).shrink().min_w(0.0).gap(6.0).center_y()
                     .child(text(item.label.clone()).font(ROW).color(p.text).truncate().shrink().min_w(0.0))
-                    // The drawer leaves Favorites out, so every favorite shows its star here.
                     .children(starred.then(|| super::dialog::favorite_star(p))))
                 .children((item.key == selected).then(|| icon(&ic::CHECK, 14.0).color(p.icon)));
             if starred {
@@ -142,7 +124,6 @@ fn provider<S: PickerHost>(s: &S, p: &Pal, items: &[Item], selected: &str) -> El
     col().key(format!("provider-{}", first.group)).w_full().gap(12.0).pb(12.0).child(header).child(card)
 }
 
-/// Manage models or Connect an integration: `Button` ghost, 40 tall, its icon then its words.
 fn action<S: PickerHost>(p: &Pal, a: ModelAction) -> El {
     let glyph = match a {
         ModelAction::Connect => &ic::PLUS,
@@ -175,7 +156,6 @@ fn action<S: PickerHost>(p: &Pal, a: ModelAction) -> El {
         .child(text(a.label()).font(BUTTON).color(p.text))
 }
 
-/// The agent's or effort's choices as a drawer's card (`session-mobile-view-options`' look).
 fn menu<S: PickerHost>(s: &S, p: &Pal, kind: Kind) -> El {
     let selected = s.picker_current(kind);
     s.picker_items().into_iter().fold(

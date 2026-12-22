@@ -114,6 +114,7 @@ type TimelineSearchInput = {
 export function createTimelineSearchController(input: TimelineSearchInput) {
   const command = useCommand()
   const data = useData()
+  const language = useLanguage()
 
   const controller = createTranscriptSearch({ ...input, messages: (id) => data.session.message.list(id) })
 
@@ -123,6 +124,13 @@ export function createTimelineSearchController(input: TimelineSearchInput) {
       title: controller.query.placeholder(),
       keybind: "mod+f",
       hidden: true,
+      onSelect: controller.query.open,
+    },
+    {
+      id: "session.transcript.search",
+      title: controller.query.title(),
+      description: controller.query.description(),
+      category: language.t("command.category.session"),
       onSelect: controller.query.open,
     },
   ])
@@ -341,6 +349,8 @@ export function createTranscriptSearch(
     visible,
     query: {
       value: () => view().value,
+      title: () => language.t("session.search.title"),
+      description: () => language.t("session.search.description"),
       placeholder: () => language.t("session.search.placeholder"),
       noResults: () => language.t("session.search.noResults"),
       open,

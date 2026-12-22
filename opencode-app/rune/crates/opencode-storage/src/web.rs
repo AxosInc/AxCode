@@ -1,13 +1,3 @@
-//! The `wasm32` backend: the browser's own stores behind the same path-free API, as Desktop's web
-//! build keeps them (`packages/app/src/runtime/persistence/{storage,drafts}.ts`).
-//!
-//! - `localStorage` holds `state` (`<name>:<key>`, as Desktop's web `persisted()` does), window
-//!   frames, plugin overrides and trust. It's read once, synchronously, at open: the whole state
-//!   cache is in memory before the first frame. State writes go through Desktop's `WriteBehind`
-//!   machine (250 ms); frames, plugin and trust write at once (they're tiny and rare).
-//! - `IndexedDB` (`opencode-rune-storage`, v1) holds documents, blobs, the outbox, session
-//!   previews and caches. Requests before the database opens wait in order and run once it does.
-//!   Unreferenced blobs are swept by Desktop's `DraftGc` machine.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
@@ -32,13 +22,11 @@ const PLUGINS: &str = "rune.plugin";
 const TRUST: &str = "rune.plugin_trust";
 const STATE_MS: u64 = 250;
 
-/// What the open read.
 #[derive(Clone, Debug, Default)]
 pub struct BootReport {
     pub keys: usize,
     pub micros: f64,
     pub error: Option<String>,
-    /// Never set on the web (the browser's storage has no file to move aside); native's twin.
     pub damaged: Option<std::path::PathBuf>,
     pub created: bool,
     pub journal_replayed: bool,
@@ -53,12 +41,10 @@ pub(crate) struct Web {
     seq: Seq,
     state: WriteBehindState<StateKey, Value>,
     gc: DraftGcState,
-    /// When this session last touched each blob (a blob put or referenced).
     pub(crate) touched: HashMap<String, i64>,
     pub(crate) cache: Arc<std::sync::Mutex<crate::cache::Cache>>,
 }
 
-/// The IndexedDB connection, as it opens.
 pub(crate) enum Idb {
     Opening(Vec<Cmd>),
     Open(IdbDatabase),
@@ -69,10 +55,8 @@ pub(crate) struct Backend {
     web: Option<Rc<RefCell<Web>>>,
 }
 
-// SAFETY: wasm32-unknown-unknown has one thread; the Rc inside is never seen by another.
 #[allow(unsafe_code)]
 unsafe impl Send for Backend {}
-// SAFETY: as above, one thread.
 #[allow(unsafe_code)]
 unsafe impl Sync for Backend {}
 
@@ -81,7 +65,6 @@ pub(crate) fn now_ms() -> i64 {
 }
 
 impl Storage {
-    /// Opens the browser's stores: `localStorage` read into memory now, IndexedDB opening behind.
     pub fn open_web() -> (Storage, BootReport) {
         let start = js_sys::Date::now();
         let mut report = BootReport::default();
@@ -147,7 +130,6 @@ impl Backend {
             return FlushReport { clean: true, ..FlushReport::default() };
         }
         let rows = state_event(web, WriteBehindEvent::FlushRequested);
-        // IndexedDB writes were issued as they came; the browser finishes them on its own.
         FlushReport { clean: false, rows, ..FlushReport::default() }
     }
 
@@ -212,7 +194,6 @@ fn handle(web: &Rc<RefCell<Web>>, cmd: Cmd) {
                 done(r.map_err(crate::StorageError));
             }
         }
-        // Every namespace was read at open.
         Cmd::LoadState { names, done } => {
             drop(names);
             if let Some(done) = done {
@@ -223,7 +204,6 @@ fn handle(web: &Rc<RefCell<Web>>, cmd: Cmd) {
     }
 }
 
-/// Steps the state buffer; a batch is written to `localStorage` at once. Returns rows written.
 fn state_event(web: &Rc<RefCell<Web>>, event: WriteBehindEvent<StateKey, Value>) -> usize {
     let effects: Vec<_> = {
         let mut w = web.borrow_mut();
@@ -262,7 +242,6 @@ fn write_state(web: &Rc<RefCell<Web>>, batch: &IndexMap<StateKey, Value>) -> Res
     Ok(())
 }
 
-/// Runs `f` after `ms` on the page's event loop. A stale timer is fenced by its machine's attempt.
 fn later(ms: u64, f: impl FnOnce() + 'static) {
     let Some(window) = web_sys::window() else { return };
     let callback = Closure::once_into_js(f);
@@ -315,7 +294,6 @@ fn open_idb(web: &Rc<RefCell<Web>>) {
     });
 }
 
-/// The document keys, so a lookup of one that isn't stored answers at once.
 fn index_documents(web: &Rc<RefCell<Web>>) {
     let Some(store) = store(web, "documents", IdbTransactionMode::Readonly) else { return };
     let Ok(req) = store.get_all_keys() else { return };
@@ -519,8 +497,6 @@ pub(crate) fn outbox_from(text: &str) -> Option<OutboxRow> {
     })
 }
 
-/// Carries out the blob sweep's effects. A sweep deletes the blobs no document or outbox row
-/// mentions and this session hasn't touched within the grace period.
 fn gc_run(web: &Rc<RefCell<Web>>, effects: Vec<DraftGcEffect>) {
     for effect in effects {
         match effect {
@@ -562,7 +538,6 @@ fn collect(web: &Rc<RefCell<Web>>, attempt: rune::machine::Attempt, at_ms: i64, 
     on_success(&docs, move |all| js_sys::Array::from(&all).iter().filter_map(|v| v.as_string()).for_each(|s| t1.borrow_mut().push_str(&s)));
     on_success(&outbox, move |all| js_sys::Array::from(&all).iter().filter_map(|v| v.as_string()).for_each(|s| t2.borrow_mut().push_str(&s)));
     let web = web.clone();
-    // IndexedDB answers requests in the order they were made, so the keys come last.
     on_success(&blobs, move |keys| {
         let referenced = text.borrow();
         let (stale, oldest): (Vec<String>, Option<i64>) = {
@@ -595,35 +570,26 @@ fn collect(web: &Rc<RefCell<Web>>, attempt: rune::machine::Attempt, at_ms: i64, 
     });
 }
 
-/// The browser's stores need no configuration: [`StorageConfig::app`] is the one way to ask for them.
 pub struct StorageConfig(());
 
 impl StorageConfig {
-    /// The app's storage ([`crate::AppStorage`]): in the browser, its own stores; the folders
-    /// and the import mean nothing here.
     pub fn app(_app: crate::AppStorage) -> Option<StorageConfig> {
         Some(StorageConfig(()))
     }
 
-    /// The native open's packet hook: here the packet is ready at once.
     pub fn on_packet(self, _sent: fn()) -> StorageConfig {
         self
     }
 
-    /// The native open's wait for the single-instance claim: one tab, nothing to wait for.
     pub fn after_claim(self) -> StorageConfig {
         self
     }
 
-    /// The native open's early cache read; the browser keeps no cache rows yet, so nothing is
-    /// offered.
     pub fn early_cache(self, _key: &'static str, _version: i64, _offer: impl FnOnce(std::sync::Arc<[u8]>) + Send + 'static) -> StorageConfig {
         self
     }
 }
 
-/// The open, as the native backend stages it: here it's done at once (the state is read from
-/// `localStorage` synchronously), so the boot packet and the storage are both ready.
 pub struct Opening {
     boot: crate::BootPacket,
     ready: Option<(Storage, BootReport)>,
@@ -646,7 +612,6 @@ impl Opening {
 }
 
 impl Storage {
-    /// [`Storage::open_web`], as an [`Opening`] whose packet is built from what it read.
     pub fn open_async(_config: StorageConfig) -> Opening {
         let (storage, report) = Storage::open_web();
         let boot = crate::boot_packet::from_cache(&storage.cache());
@@ -654,7 +619,6 @@ impl Storage {
     }
 }
 
-/// Desktop's databases aren't reachable from a browser.
 pub fn desktop_recent_tabs(_dirs: &[std::path::PathBuf]) -> Option<(serde_json::Value, serde_json::Value)> {
     None
 }

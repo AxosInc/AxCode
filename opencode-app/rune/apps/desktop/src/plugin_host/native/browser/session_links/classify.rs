@@ -1,5 +1,3 @@
-//! URL normalization, classification, and markdown/message link extraction for browser New tab
-//! session links (`packages/gui-plugins/src/browser/session-links.ts`, `opencode#67580`).
 
 use opencode_kit::model::{Message, Part, ToolStatus};
 use url::Url;
@@ -141,7 +139,6 @@ fn page_key(url: &str) -> Option<String> {
 }
 
 pub(super) fn session_link_key(url: &str, server_url: Option<&str>) -> String {
-    // `packages/gui-plugins/src/browser/artifact-link.ts:3, 22-43`, `session-links.ts:141, 155`.
     if let Some(srv) = server_url
         && let Some(art) = browser_policy::preview::artifact_link(url, srv)
     {
@@ -251,7 +248,6 @@ pub(super) fn classify_session_link(raw: &str, opts: &Options<'_>) -> Option<Cla
     if cleaned.is_empty() || cleaned.len() > MAX_URL_LENGTH {
         return None;
     }
-    // `packages/gui-plugins/src/browser/artifact-link.ts:3, 22-43`, `session-links.ts:141, 155`.
     let address = opts
         .server_url
         .and_then(|srv| browser_policy::preview::artifact_link(&cleaned, srv))
@@ -403,7 +399,6 @@ fn extract_text_links(text: &str) -> Vec<(String, Option<String>)> {
     let bytes = stripped.as_bytes();
     let mut found: Vec<(usize, String, Option<String>)> = Vec::new();
     let mut covered: Vec<(usize, usize)> = Vec::new();
-    // 1. Markdown links: [label](scheme://...)
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'[' {
@@ -452,7 +447,6 @@ fn extract_text_links(text: &str) -> Vec<(String, Option<String>)> {
         }
         i += 1;
     }
-    // 2. Bare URLs
     let schemes = ["https://", "http://", "artifact://", "workspace://", "file://"];
     let mut pos = 0;
     while pos < bytes.len() {
@@ -519,4 +513,3 @@ pub(super) fn message_tail_len(m: Option<&Message>) -> usize {
         _ => 0,
     }
 }
-

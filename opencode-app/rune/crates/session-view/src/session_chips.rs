@@ -1,7 +1,3 @@
-//! Session ids in a reply's Markdown as chips: `ses_` and its letters, written as plain text
-//! or alone in inline code, read as the session's title in the session-mention chip's colours.
-//! A press opens it, a right-click offers Copy Session ID, and resting on it says where it sits
-//! and what it's doing. Code blocks, links and ids the host doesn't know stay as written.
 
 use std::hash::{Hash, Hasher};
 
@@ -12,7 +8,6 @@ use crate::TimelineHost;
 use crate::palette::Pal;
 use crate::user_parts::{session_link, session_of_link, session_of_raw_link, session_raw_link};
 
-/// `t` with Markdown's punctuation escaped, to sit inside a link's words.
 fn escape(t: &str) -> String {
     let mut out = String::with_capacity(t.len());
     for c in t.chars() {
@@ -24,9 +19,6 @@ fn escape(t: &str) -> String {
     out
 }
 
-/// `src` with each id [`find`] finds rewritten: known sessions become `[@Title](session:<id>)`,
-/// while unknown, archived, or active-session IDs stay inline code wrapped in `session-raw:<id>`
-/// so right-clicking still opens the session reference menu (`markdown-session-links.ts`, #63083).
 pub fn rewrite(src: &str, known: impl Fn(&str) -> Option<SessionRef>) -> Option<String> {
     let found = find(src);
     if found.is_empty() {
@@ -46,8 +38,6 @@ pub fn rewrite(src: &str, known: impl Fn(&str) -> Option<SessionRef>) -> Option<
     Some(out)
 }
 
-/// What the ids in `src` read as now, for a row's memo: it changes when one is looked up, renamed,
-/// starts or stops, and each minute while any is known, so the hover's "5m ago" stays true.
 pub fn version<S: TimelineHost>(s: &S, src: &str) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     let mut any = false;
@@ -62,13 +52,10 @@ pub fn version<S: TimelineHost>(s: &S, src: &str) -> u64 {
     h.finish()
 }
 
-/// Rewrites `src`'s ids for drawing, when the host knows them.
 pub fn chips<S: TimelineHost>(s: &S, src: &str) -> Option<String> {
     rewrite(src, |id| s.session_ref(id))
 }
 
-/// A session reference's look (`markdown.css`'s `.markdown-session-link`, anomalyco/opencode#63083):
-/// muted medium-weight text with hover underline for known sessions, plain mono for unknown IDs.
 pub fn look(p: &Pal, url: &str) -> Option<(Span, LinkPaint)> {
     if session_of_link(url).is_some() {
         let rest = Span::new(0, 0).color(p.muted).weight(530.0);
@@ -81,8 +68,6 @@ pub fn look(p: &Pal, url: &str) -> Option<(Span, LinkPaint)> {
     None
 }
 
-/// What resting on the chip for `id` says: its title, the session that started it, and whether
-/// it runs or when it last did.
 pub fn tip(info: &SessionRef, id: &str, now: i64) -> String {
     let mut lines = vec![info.label(id).to_owned()];
     match info.parent.as_deref() {
@@ -99,7 +84,6 @@ pub fn tip(info: &SessionRef, id: &str, now: i64) -> String {
     lines.join("\n")
 }
 
-/// The tooltips for the chips [`chips`] drew from `src`, by link.
 pub fn tips<S: TimelineHost>(s: &S, src: &str) -> Vec<(String, String)> {
     find(src)
         .into_iter()
@@ -107,8 +91,6 @@ pub fn tips<S: TimelineHost>(s: &S, src: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// "5m ago"-style age from milliseconds, in the interface's language, as Desktop's short
-/// relative times (`common.time.*.short`).
 fn ago(now: i64, then: i64) -> String {
     let s = ((now - then) / 1000).max(0);
     match s {

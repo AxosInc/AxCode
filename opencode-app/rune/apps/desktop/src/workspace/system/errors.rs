@@ -1,25 +1,12 @@
-//! What the UI says about a failure: what happened, why, what to do next, and the details to
-//! copy (the call, the server, its status and its own words), as one model every surface shows
-//! (`status_toast::error`, the Files panel's failed read). Built from the client's typed error
-//! (`opencode_kit::wire_error::WireError`), so OpenCode's own explanation is kept and a captive
-//! portal is named for what it is.
-//!
-//! Wording: plain English, short, no blame; where Desktop's title is right it stays (the caller
-//! passes it as `what`).
 
 use opencode_kit::wire_error::{WireError, WireKind};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct UserError {
-    /// The headline: what didn't happen ("Couldn't rename session").
     pub what: String,
-    /// Why, in the app's words, naming the server.
     pub why: String,
-    /// The server's own explanation, shown as its words and apart from ours.
     pub quote: Option<String>,
-    /// What to do now, when the button isn't it.
     pub next: Option<String>,
-    /// What "Copy details" puts on the clipboard.
     pub details: String,
 }
 
@@ -27,7 +14,6 @@ const RETRY_LOGS: &str = "Try again. If it keeps failing, check the server's log
 const SIGN_IN_PAGE: &str = "If this network has a sign-in page, sign in, then try again.";
 
 impl UserError {
-    /// `e`, from a call to `server` (its name as the app shows it), headlined `what`.
     pub fn from_wire(what: &str, server: &str, e: &WireError) -> UserError {
         let theirs = |m: &Option<String>| m.as_deref().map(str::trim).filter(|m| !m.is_empty()).map(str::to_owned);
         let (why, quote, next): (String, Option<String>, Option<&str>) = match &e.kind {
@@ -75,15 +61,12 @@ impl UserError {
         UserError { what: what.to_owned(), why, quote, next: next.map(str::to_owned), details }
     }
 
-    /// Why, the server's words in quotation marks and what to do, one paragraph each, for a
-    /// surface that shows one text (the Files panel's failed read).
     pub fn description(&self) -> String {
         let quote = self.quote.as_ref().map(|q| format!("\u{201c}{q}\u{201d}"));
         [Some(self.why.clone()), quote, self.next.clone()].into_iter().flatten().collect::<Vec<_>>().join("\n")
     }
 }
 
-/// `m` as a sentence: capitalised, ending with a stop.
 fn sentence(m: &str) -> String {
     let m = m.trim();
     let mut out: String = m.chars().take(1).flat_map(char::to_uppercase).chain(m.chars().skip(1)).collect();
@@ -93,8 +76,6 @@ fn sentence(m: &str) -> String {
     out
 }
 
-/// What a surface with one line of its own says about `e` (a row's status, a dialog's note):
-/// why, the server's words and what next, one after another, built from the typed error.
 pub fn said(s: &crate::App, what: &str, e: &WireError) -> String {
     let server = crate::servers::runtime::label(crate::servers::runtime::active(s));
     UserError::from_wire(what, &server, e).description().replace('\n', " ")

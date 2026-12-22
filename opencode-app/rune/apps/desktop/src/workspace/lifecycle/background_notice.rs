@@ -1,7 +1,3 @@
-//! First-quit notice that the OpenCode background service keeps running, plus the quit-policy
-//! check that stops the local service when "Keep running in the background" is turned off
-//! (packages/desktop/src/main/lifecycle/background-notice-machine.ts, background-notice.ts,
-//! packages/desktop/src/main/service/keep-running.ts, lifecycle/machine.ts:107, opencode#66499).
 
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
@@ -14,15 +10,10 @@ use rune_kit::ButtonVariant;
 
 use crate::App;
 
-/// Overlay stack identifier for the first-quit background-service notice.
 pub const OVERLAY_ID: &str = "dialog.background_notice";
 
-/// dialog-title: 15 on 20 at 530, -0.13 tracking.
 const TITLE: TextStyle = TextStyle::new(15.0, 530.0).lh(20.0).tracking(-0.13);
 
-/// Explicit state machine matching packages/desktop/src/main/lifecycle/background-notice-machine.ts:
-/// Pending until shown, Showing while its dialog is open, Done once answered or skipped
-/// because the user already disabled keeping the service running.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum State {
     #[default]
@@ -39,9 +30,7 @@ pub enum Choice {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
-    /// A quit the user started; keep_running is the setting as it stands.
     QuitRequested { keep_running: bool },
-    /// The notice closed with the user choice.
     DialogClosed { choice: Choice },
 }
 
@@ -55,18 +44,15 @@ pub enum Command {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Transition {
-    /// True when the quit that raised the event waits; the app quits again via Command::Quit.
     pub holds_quit: bool,
     pub commands: Vec<Command>,
 }
 
-/// Pure transition function (background-notice-machine.ts:24-46).
 pub fn step(state: &mut State, event: Event) -> Transition {
     match event {
         Event::QuitRequested { keep_running } => match *state {
             State::Showing => Transition { holds_quit: true, commands: Vec::new() },
             State::Done => Transition { holds_quit: false, commands: Vec::new() },
-            // Someone who already turned the service off has nothing to be told.
             State::Pending if !keep_running => {
                 *state = State::Done;
                 Transition { holds_quit: false, commands: vec![Command::PersistShown] }
@@ -90,8 +76,6 @@ pub fn step(state: &mut State, event: Event) -> Transition {
     }
 }
 
-/// Why the process is exiting (endsApp in packages/desktop/src/main/lifecycle/machine.ts:107):
-/// only a plain user quit may stop the background service, never a relaunch or an update handoff.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u8)]
@@ -105,18 +89,15 @@ enum ExitKind {
 static EXIT_KIND: AtomicU8 = AtomicU8::new(ExitKind::Quit as u8);
 static KEEP_SERVICE_RUNNING: AtomicBool = AtomicBool::new(true);
 
-/// Records that the upcoming exit is a relaunch (App/Restart, updater restart, trace relaunch).
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub fn mark_relaunch() {
     EXIT_KIND.store(ExitKind::Relaunch as u8, Ordering::Release);
 }
 
-/// Records the latest persisted value of "Keep running in the background" for quit_last.
 pub fn sync_keep_running(enabled: bool) {
     KEEP_SERVICE_RUNNING.store(enabled, Ordering::Release);
 }
 
-/// True only for a user quit — not a relaunch or an update handoff (endsApp, machine.ts:107).
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub fn ends_app() -> bool {
     if EXIT_KIND.load(Ordering::Acquire) != ExitKind::Quit as u8 {
@@ -129,7 +110,6 @@ pub fn ends_app() -> bool {
     true
 }
 
-/// Whether quit_last should stop the local background service (background-service.ts:51-53).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn should_stop_service_on_quit() -> bool {
     ends_app() && !KEEP_SERVICE_RUNNING.load(Ordering::Acquire)
@@ -189,8 +169,6 @@ fn dispatch(s: &mut App, event: Event, tx: &mut Tx) -> bool {
     tr.holds_quit
 }
 
-/// Called when the user initiates a quit (e.g. closing the last window on Windows/Linux).
-/// Returns true when the quit must wait while the one-time first-quit notice is shown.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn holds_quit(s: &mut App, tx: &mut Tx) -> bool {
     if crate::headless()
@@ -207,8 +185,6 @@ pub fn holds_quit(s: &mut App, tx: &mut Tx) -> bool {
     dispatch(s, Event::QuitRequested { keep_running: keep }, tx)
 }
 
-/// Syncs keep_service_running and marks the notice done on quit if the user already turned
-/// off keeping the service running (e.g. macOS Cmd+Q before ever seeing the notice).
 pub fn on_quit(s: &mut App) {
     let keep = s.settings.keep_service_running;
     sync_keep_running(keep);
@@ -217,7 +193,6 @@ pub fn on_quit(s: &mut App) {
     }
 }
 
-/// True while the first-quit notice overlay is visible in this window.
 pub fn is_open(s: &App) -> bool {
     s.kernel.slots.get(&NOTICE).state == State::Showing
 }
@@ -237,7 +212,6 @@ fn key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
             true
         }
         Key::Escape => {
-            // Matches Electron cancelId: 0 (Quit) in background-notice.ts:41-42.
             choose(s, Choice::Quit, tx);
             true
         }
@@ -296,7 +270,6 @@ fn view(s: &App, p: &Pal, cx: &Cx<App>) -> Vec<El> {
     widgets::modal("background-notice", p, card, None)
 }
 
-/// Kernel feature registration for the first-quit background-service notice overlay.
 pub struct BackgroundNoticeFeature;
 
 impl Feature<App> for BackgroundNoticeFeature {
@@ -318,7 +291,6 @@ impl Feature<App> for BackgroundNoticeFeature {
     }
 }
 
-/// Shows the notice directly for --scene background-notice visual and interactive verification.
 fn preview_notice(s: &mut App) {
     crate::open_scene(s);
     s.finish_stream();

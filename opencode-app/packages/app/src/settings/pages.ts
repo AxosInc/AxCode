@@ -5,6 +5,8 @@ import type { SettingsRootTab } from "./surface"
 export const pageIcons = {
   general: "sliders",
   appearance: "appearance",
+  interface: "window-analytics",
+  background: "photo",
   ambience: "photo",
   pets: "models",
   notifications: "notifications",
@@ -13,6 +15,7 @@ export const pageIcons = {
   workspaces: "outline-worktree",
   providers: "providers",
   models: "models",
+  local: "server",
   extensions: "extensions",
   automation: "clock",
   "auto-jb": "shield",
@@ -25,6 +28,8 @@ export const pageIcons = {
 export const pageLabels = {
   general: "settings.tab.preferences",
   appearance: "settings.general.section.appearance",
+  interface: "settings.interface.title",
+  background: "settings.background.title",
   ambience: "settings.tab.ambience",
   pets: "settings.tab.pets",
   notifications: "settings.tab.notifications",
@@ -33,6 +38,7 @@ export const pageLabels = {
   workspaces: "settings.tab.workspaces",
   providers: "settings.providers.title",
   models: "settings.models.title",
+  local: "settings.tab.local",
   extensions: "settings.tab.extensions",
   automation: "settings.tab.automation",
   "auto-jb": "settings.autoJb.title",

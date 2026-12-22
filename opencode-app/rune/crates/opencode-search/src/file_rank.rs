@@ -1,5 +1,3 @@
-//! Pure workspace file path normalization, tab ID helpers, `path:line` / `path#Lline` parsing,
-//! case-insensitive file query ranking, and review path filtering/sorting.
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -7,14 +5,6 @@ use std::collections::HashMap;
 pub const OPEN_TAB_ID: &str = "open";
 pub const OPEN_TAB_KEY: &str = "file:open";
 
-/// Normalizes a path of the session's folder: backslashes become `/`, leading/trailing slashes
-/// are stripped, and repeated `/` runs collapse to a single `/`.
-///
-/// For a path that is known to be inside the folder (a tree row, a find result, a diff's file).
-/// It keeps no root and no scheme: `/Users/kit/notes.md` gives `Users/kit/notes.md` and
-/// `skill://id/SKILL.md` gives `skill:/id/SKILL.md`. A path that may name a file outside the
-/// folder, or a skill's virtual file, goes through [`document_path`]. The one function of this
-/// name: `opencode-code-view` re-exports it.
 pub fn normalize_path(value: &str) -> String {
     let replaced = value.replace('\\', "/");
     let trimmed = replaced.trim_matches('/');
@@ -34,14 +24,6 @@ pub fn normalize_path(value: &str) -> String {
     out
 }
 
-/// The path a file's tab and its document go by. What it keeps that [`normalize_path`] drops:
-///
-/// - the `/` an absolute path starts at: a file outside the folder is `/Users/kit/notes.md`
-///   (a drive path, `C:/notes.md`, has none to lose);
-/// - a skill's virtual file's scheme, `skill://<id>/<file>` (official
-///   `packages/app/src/workspaces/files/model.tsx:245`): it is no path of the folder.
-///
-/// A file of the folder is its normalized path.
 pub fn document_path(value: &str) -> String {
     if let Some(scheme) = value.get(..8).filter(|scheme| scheme.eq_ignore_ascii_case("skill://")) {
         return format!("{scheme}{}", normalize_path(&value[8..]));
@@ -50,9 +32,6 @@ pub fn document_path(value: &str) -> String {
     if value.starts_with('/') && !path.is_empty() { format!("/{path}") } else { path }
 }
 
-/// A file tab's id: `//` and the file's path, whole, so the path read back from it
-/// (`file_tab_path`) is the one the file was opened by: `///Users/kit/notes.md` for a file
-/// outside the folder (official `packages/gui-plugins/src/file/path.ts:9-11`).
 pub fn file_tab_id(path: &str) -> String {
     format!("//{}", document_path(path))
 }
@@ -66,7 +45,6 @@ pub fn file_tab_path(tab_id: &str) -> Option<String> {
     (!path.is_empty()).then_some(path)
 }
 
-/// Splits `"src/net/stream.ts:24"` or `"src/net/stream.ts#L24"` into `("src/net/stream.ts", Some(24))`.
 pub fn parse_path_and_line(raw: &str) -> (String, Option<u32>) {
     let trimmed = raw.trim();
     if let Some((base, frag)) = trimmed.rsplit_once("#L") {
@@ -84,13 +62,10 @@ pub fn parse_path_and_line(raw: &str) -> (String, Option<u32>) {
     (trimmed.to_owned(), None)
 }
 
-/// Case-insensitive fuzzy/substring scorer for `⌘P` and sidebar file search, using
-/// [`compare_names_natural`] for score tie-breaks.
 pub fn rank_file_query(paths: &[String], query: &str) -> Vec<String> {
     rank_file_query_with(paths, query, compare_names_natural)
 }
 
-/// [`rank_file_query`] with a caller-supplied tie-breaker (for example OS locale collation).
 pub fn rank_file_query_with(
     paths: &[String],
     query: &str,
@@ -109,8 +84,6 @@ pub fn rank_file_query_with(
     scored.into_iter().map(|(_, p)| p.clone()).collect()
 }
 
-/// Scores `path` against a pre-lowercased `needle_lower`: exact basename match > basename prefix >
-/// basename substring > full-path substring > ordered subsequence across path characters.
 pub fn score_path(path: &str, needle_lower: &str) -> Option<i32> {
     let hay = path.to_lowercase();
     let base = basename(&hay);
@@ -126,7 +99,6 @@ pub fn score_path(path: &str, needle_lower: &str) -> Option<i32> {
     if hay.contains(needle_lower) {
         return Some(500 - path.len() as i32);
     }
-    // Ordered subsequence match across path characters.
     let mut chars = hay.chars();
     for nc in needle_lower.chars() {
         chars.find(|&hc| hc == nc)?;
@@ -134,7 +106,6 @@ pub fn score_path(path: &str, needle_lower: &str) -> Option<i32> {
     Some(200 - path.len() as i32)
 }
 
-/// Case-insensitive ASCII substring filter over review file paths.
 pub fn filter_review_files(paths: &[String], query: &str) -> Vec<String> {
     let q = query.trim().to_ascii_lowercase();
     if q.is_empty() {
@@ -147,13 +118,10 @@ pub fn filter_review_files(paths: &[String], query: &str) -> Vec<String> {
         .collect()
 }
 
-/// Depth-first file order with directories before sibling files (`review/kinds.ts::sortReviewPaths`),
-/// using [`compare_names_natural`] to order sibling entries.
 pub fn sort_review_paths(paths: &[String]) -> Vec<String> {
     sort_review_paths_with(paths, compare_names_natural)
 }
 
-/// [`sort_review_paths`] with a caller-supplied sibling name comparator.
 pub fn sort_review_paths_with(
     paths: &[String],
     mut compare: impl FnMut(&str, &str) -> Ordering,
@@ -221,8 +189,6 @@ pub fn sort_review_paths_with(
     out
 }
 
-/// Natural name comparison: case-folded characters with ASCII digit runs compared by numeric value,
-/// falling back to raw code-point order so ties are total and stable across platforms.
 pub fn compare_names_natural(a: &str, b: &str) -> Ordering {
     natural(a, b).then_with(|| a.cmp(b))
 }
@@ -263,7 +229,6 @@ fn natural(a: &str, b: &str) -> Ordering {
 
 const SEPARATORS: [char; 2] = ['/', '\\'];
 
-/// Last path segment across POSIX, Windows drive, and UNC paths (matches `opencode_kit::path::basename`).
 fn basename(path: &str) -> &str {
     let path = trim_path(path);
     let root = root_len(path);

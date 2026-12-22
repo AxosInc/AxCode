@@ -1,8 +1,3 @@
-//! `FileTreeModel` and `ui.fileTree`: the panels' file tree (`file-tree-v2`, Desktop's Pierre
-//! tree), drawn from the engine's tree model. A `diff` model is a session's changed files, every
-//! folder open until the user shuts it; its `filter` shows the files that match as a flat list
-//! (`FileTree.List`). Rows are 28 tall, a level 22 in; a file's row runs the plugin's `onSelect`,
-//! a folder's opens or shuts, and a secondary click offers the apps that open the path.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -27,7 +22,6 @@ const ROW_H: f32 = chrome::ROW_H;
 const LIST_ROW_H: f32 = 28.0;
 const MONO_COUNT: rune::TextStyle = rune::TextStyle::new(11.0, 450.0).mono().lh(15.0).features("'tnum' 1");
 
-/// Backing target of a `FileTreeModel` handle.
 #[derive(Clone)]
 pub(super) enum TreeKind {
     Workspace { sid: String },
@@ -35,7 +29,6 @@ pub(super) enum TreeKind {
     CustomDiff { id: u64 },
 }
 
-/// Builds a `FileTreeModel` JS handle for `kind`.
 pub(super) fn make_model(ctx: &mut HostCtx<'_>, kind: TreeKind, root: Option<&str>) -> Val {
     let obj = ctx.new_object(12);
     match &kind {
@@ -206,7 +199,6 @@ fn caller_plugin(ctx: &HostCtx<'_>) -> JsResult<Rc<str>> {
         .ok_or_else(|| JsError::runtime("the plugin host isn't set up"))
 }
 
-/// `ui.fileTree`.
 pub fn view(a: &mut NodeArgs) -> Result<El, String> {
     cx::with_app(|app| {
         let pal = p(a);
@@ -262,8 +254,6 @@ pub fn view(a: &mut NodeArgs) -> Result<El, String> {
     .ok_or_else(|| "ui.fileTree draws only in a render".to_owned())?
 }
 
-/// A workspace's tree, or with `filter` the files the server and the tree find; with `narrow`,
-/// the narrow Files view (its open files over the tree, or the open file).
 fn workspace(app: &App, p: &Pal, a: &NodeArgs, sid: &str, kinds: Rc<HashMap<String, String>>, selected: Option<String>, filter: &str) -> El {
     if a.flag("narrow") {
         cx::read(Dep::Files(sid.to_owned()));
@@ -279,15 +269,10 @@ fn workspace(app: &App, p: &Pal, a: &NodeArgs, sid: &str, kinds: Rc<HashMap<Stri
         return col().key("files-tree-loading").w_full().grow(1.0).px(10.0).pt(8.0).child(text(opencode_i18n::t!("ui.sessionReview.image.loading")).font(UI_SMALL).color(p.muted));
     }
     if filter.is_empty() {
-        // Probe installed external apps off-thread as soon as the tree mounts, matching
-        // Desktop's `PierreFileTree` (`pierre-tree.tsx:162` -> `open-in-app.tsx:86-89`), so
-        // the first right-click already lists VS Code, PowerShell, etc.
         #[cfg(not(target_arch = "wasm32"))]
         if app.can_open_in() {
             let _ = app.kernel.slots.get(&crate::open_in::OPEN_IN).options();
         }
-        // The visible ids in order, not their count alone: a rename in place, or a file added
-        // as another goes, gives the tree's virtual rows a new version too.
         let ids_ver = crate::files::view::visible_ids_version(&ws.tree, None);
         let tree_hash = {
             use std::hash::{DefaultHasher, Hash, Hasher};
@@ -327,7 +312,6 @@ fn workspace(app: &App, p: &Pal, a: &NodeArgs, sid: &str, kinds: Rc<HashMap<Stri
     crate::files::view::filtered_files_view(app, p, sid, selected.as_deref(), filter, Some(kinds))
 }
 
-/// The change letter of `kind` (`add`, `del`, `mix`) at a row's end.
 fn letter(p: &Pal, kind: &str) -> Option<El> {
     let status = match kind {
         "add" => FileStatus::Added,
@@ -364,7 +348,6 @@ fn change_tree(app: &App, p: &Pal, sid: &str, kinds: Rc<HashMap<String, String>>
         .growth(GrowthSpec::default())
         .role("tree")
         .label_static(opencode_i18n::t!("settings.timeline.row.turnDiffs.title"))
-        // One Tab stop; Up and Down move through the rows, Right and Left open, close, step in and out.
         .focus_group()
         .on_key({
             let sid = sid.to_owned();
@@ -380,8 +363,6 @@ fn change_tree(app: &App, p: &Pal, sid: &str, kinds: Rc<HashMap<String, String>>
                 let glyph = (!dir).then(|| tree_icons::file(node.name.as_str()));
                 let on = selected.as_deref() == Some(tr.id);
                 let sr = &s.kernel.slots.get(&crate::review::REVIEW).sessions[&sid_rows];
-                // Review uses the same `@pierre/trees` component (`12px`, weight `500`) as Files
-                // (`packages/gui-plugins/src/review/panel.tsx:473`, `file/pierre-tree.tsx:37, 79`).
                 let row = chrome::tree_row_in(&pal, node.name.as_str(), tr.depth, dir.then(|| sr.tree.is_expanded(tr.id)), glyph, on, chrome::PIERRE)
                     .position_in_set(i + 1, count)
                     .children((!dir).then(|| kinds.get(tr.id).and_then(|k| letter(&pal, k))).flatten())
@@ -401,12 +382,9 @@ fn change_tree(app: &App, p: &Pal, sid: &str, kinds: Rc<HashMap<String, String>>
             },
         )
         .virtual_rows_version(version);
-    // Desktop's Pierre tree scrolls itself, with its own bar (`session-review-v2.css:213-220`;
-    // `--trees-fg` muted on `bg-base`, `gui-plugins/src/file/pierre-tree.tsx:36-38`).
     crate::files::view::tree_scroll::<App>(p, "review-tree", sid, list)
 }
 
-/// The change tree's Right, Left, PageUp and PageDown, as the Files tree's (`files::view::tree_key`).
 fn change_tree_key(s: &mut App, sid: &str, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
     if ev.mods != rune::Mods::default() { return false; }
     if matches!(ev.key, rune::Key::PageUp | rune::Key::PageDown)
@@ -455,7 +433,6 @@ fn filtered(app: &App, p: &Pal, sid: &str, query: &str, _kinds: Rc<HashMap<Strin
                 .and_then(|sr| sr.highlighted_filter_path.clone())
         })
         .filter(|h| found.iter().any(|p| p == h));
-    // The keys are the paths found, so they're the version too.
     let found = Rc::new(found);
     let (keys, version) = (found.clone(), found.clone());
     let sid_rows = sid.to_owned();
@@ -495,7 +472,6 @@ fn filtered(app: &App, p: &Pal, sid: &str, query: &str, _kinds: Rc<HashMap<Strin
             crate::open_in::context(picked(r, &pick, path), path.clone())
         },
     ).virtual_rows_version(version);
-    // The filter's rows in the same Pierre tree as the folders, with its bar.
     crate::files::view::tree_scroll::<App>(p, "review-filter-scroll", sid, list)
 }
 

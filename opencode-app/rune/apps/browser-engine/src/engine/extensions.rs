@@ -1,4 +1,3 @@
-//! Extension host effect runner and hidden seed-probe browser for `EngineManager`.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -25,8 +24,6 @@ const MAX_PENDING_EXT_OPENS: usize = 16;
 const MAX_UNMANAGED_EXT_TABS: usize = 16;
 
 impl EngineManager {
-    /// A toast's click or close: a page's own (`page:<tab>`, `notification_gate.rs`) goes back to
-    /// its page, and a click brings its tab forward; an extension's goes to the extension host.
     pub(super) fn notification_event(&mut self, ext_id: &str, notif_id: &str, clicked: bool, by_user: bool) {
         let Some(tab_id) = ext_id.strip_prefix("page:").and_then(|id| id.parse::<u64>().ok()) else {
             if let Some(ext) = &mut self.extensions {
@@ -404,9 +401,6 @@ impl EngineManager {
                     let _ = self.out_tx.send(EngineMsg::ExtensionUninstalled { ext_id, ok, error });
                 }
                 ExtEffect::ExtensionReloaded { ext_id, ok, error } => {
-                    // Resync directly from `ExtensionHost` on both `ok` and `!ok` so early reload
-                    // failures that leave the existing extension loaded keep its mirror entries
-                    // while load/pipe failures that removed it clear them (`#709-B1`).
                     self.refresh_ext_mirrors();
                     let has_cw = self.extensions.as_ref().is_some_and(|e| e.has_clipboard_write(&ext_id));
                     self.push_ext_clipboard_write_for_tabs(&ext_id, has_cw);
@@ -460,12 +454,8 @@ impl EngineManager {
             }
             return;
         };
-        // Null output sink so this short-lived internal probe never emits wire messages
-        // (`tab_id = u64::MAX`) to the desktop app.
         let null_out = Output::null();
         let prompt_shared = PromptShared::default();
-        // Do NOT set `agent_driven = true` (which blocks `chrome-extension://` in `on_before_browse`);
-        // instead pin `popup_ext_id = Some(ext_id)` so this probe can ONLY load that single origin.
         let prompts = Arc::new(TabPrompts::default());
         let favicon = Arc::new(crate::favicon::TabFavicon::default());
         let diagnostics = Arc::new(crate::diagnostics::TabDiagnostics::default());
@@ -664,8 +654,6 @@ impl EngineManager {
             });
             return;
         }
-        // Reject any cross-session / OOPIF sessionId so external callers can never target
-        // extension iframes or non-page targets (`review-rd274.md` §1).
         if session_id.is_some() {
             let _ = self.out_tx.send(EngineMsg::CdpResponse {
                 tab_id,
@@ -675,9 +663,6 @@ impl EngineManager {
             });
             return;
         }
-        // Fail closed on the entire tab whenever ANY frame (main OR sub-frame) is, or is about to
-        // become, an extension frame — checked at dispatch time on both agent-driven tabs and
-        // unflagged 3P plugin `DevtoolsAsync` tabs (`review-rd274.md` Round-4 ruling).
         if tab_is_extension_surface(t) {
             let _ = self.out_tx.send(EngineMsg::CdpResponse {
                 tab_id,
@@ -687,8 +672,6 @@ impl EngineManager {
             });
             return;
         }
-        // Official has no raw DOM or accessibility access at all; with extensions active, a raw
-        // caller could reach content scripts' closed shadow roots, so only typed calls may.
         let raw_dom = self.extensions.is_some() && (method.starts_with("DOM.") || method.starts_with("Accessibility."));
         let reach = crate::cdp_ledger::grant_gated(t)
             .then(|| t.cdp_ledger.lock().unwrap().reach(&method, None, None, &params));
@@ -720,8 +703,6 @@ impl EngineManager {
             });
             return;
         }
-        // Route raw `Input.*` calls through the same serialized `InputGuard` as `TypedCdpCall` so
-        // no raw caller can bypass hit-test, frame-owner, focused-frame, or prompt-cover checks.
         if method.starts_with("Input.") {
             if session_id.is_some() {
                 let _ = self.out_tx.send(EngineMsg::CdpResponse {
@@ -766,8 +747,6 @@ impl EngineManager {
             );
             return;
         }
-        // The engine enabled `Runtime` when it armed the tab: disable it first so Chromium
-        // reports the existing contexts to this caller too.
         let disable = {
             let mut ledger = t.cdp_ledger.lock().unwrap();
             ledger.app_attached = true;
@@ -913,13 +892,9 @@ impl EngineManager {
         }
     }
 
-    /// Guard 1a (deny-by-default single dispatch choke point): exhaustively classifies every
-    /// `HostMsg` with no `_ =>` catch-all. Non-exempt tab-addressed commands are checked against
-    /// the tab's committed origin only (never destination, so navigating away always succeeds).
     pub(super) fn refuse_if_controlled_tab_blocked(&self, msg: &crate::wire::HostMsg) -> bool {
         use crate::wire::HostMsg as M;
         let (tab_id, req_id, is_find, is_menu) = match msg {
-            // Engine-global / non-tab-addressed messages.
             M::Hello { .. }
             | M::ClickExtension { .. }
             | M::ListExtensions { .. }
@@ -938,7 +913,6 @@ impl EngineManager {
             | M::PreviewResponseHead { .. }
             | M::PreviewResponseChunk { .. }
             | M::PreviewResponseEnd { .. }
-            // Profile cookie store messages from Settings > Browser (`#286`): not tab-addressed.
             | M::ProfileCookiesList { .. }
             | M::ProfileCookiesSet { .. }
             | M::ProfileCookieDelete { .. }
@@ -947,10 +921,6 @@ impl EngineManager {
             | M::SetShareSignIns { .. }
             | M::SyncRemoteCookies { .. }
             | M::Shutdown => return false,
-            // Exempt tab-addressed lifecycle, cleanup, layout/zoom, human input, prompt answers,
-            // and `OpenTab`/`Navigate`/`Back`/`Forward` (guarded by destination pre-check +
-            // `refuse_history_nav_if_inherited` + Guard 2 commit check so a controlled tab already
-            // on a granted origin can leave to any ungranted site via Navigate, Back, or Forward).
             M::OpenTab { .. }
             | M::Navigate { .. }
             | M::Back { .. }
@@ -985,10 +955,7 @@ impl EngineManager {
             | M::ContextMenuAction { action: None, .. }
             | M::ExtensionNotificationEvent { .. }
             | M::SetNotificationsEnabled { .. } => return false,
-            // `user_initiated` is set only by the bundled find bar (`#312`), whose `FindResult`
-            // never reaches agents or third-party plugins.
             M::Find { query, user_initiated, .. } if query.is_empty() || *user_initiated => return false,
-            // Guarded tab-addressed commands (default for any new command added to `HostMsg`).
             M::CdpCall { tab_id, request_id, .. }
             | M::TypedCdpCall { tab_id, request_id, .. }
             | M::UploadFiles { tab_id, request_id, .. }
@@ -1048,7 +1015,6 @@ impl EngineManager {
             return false;
         }
         let Some(target) = crate::permissions::history_entry_url(&t.host, delta) else {
-            // Fail closed if Chromium reports a history entry whose URL could not be inspected.
             let _ = self.out_tx.send(EngineMsg::ControlledPermissionRefused {
                 tab_id,
                 url: None,
@@ -1065,10 +1031,6 @@ impl EngineManager {
         true
     }
 
-    /// Evicts Chromium's BFCache when at least one controlled `Default` tab exists alongside an
-    /// inherited grant so neither `Back`/`Forward` nor JS `history.back()` can restore a cached
-    /// granted document without passing `on_before_browse`. Zero-cost when no controlled `Default`
-    /// tab or no inherited grant exists.
     pub(super) fn flush_bfcache_for_default_tabs(&self) {
         if !self.permissions.has_any_default_inherited_grant() {
             return;
@@ -1092,13 +1054,10 @@ impl EngineManager {
             sync_file_choosers(t);
             sync_clipboard_gate(t);
             if agent_driven {
-                // The person's unused media-gate Allow is theirs: the agent never inherits it.
                 t.prompts.clear_media_gate_allows();
-                // Agent-driven tabs permanently refuse WebAuthn/passkeys (`chromium.ts:834-845`).
                 for raw in t.passkeys.enforce_messages() {
                     t.host.send_dev_tools_message(Some(raw.as_bytes()));
                 }
-                // Agent-driven tabs may never navigate to `chrome-extension://` pages.
                 t.allowed_ext_ids.lock().unwrap().clear();
                 if !was && !t.isolated && t.preview.is_none() {
                     self.flush_bfcache_for_default_tabs();
@@ -1110,9 +1069,6 @@ impl EngineManager {
         }
     }
 
-    /// An agent command first makes its tab refuse passkeys in the browser process, and runs only
-    /// once Chromium answered `WebAuthn.enable` (official `afterRefusal`, `webauthn-gate.ts:121-127`,
-    /// `chromium.ts:1552-1554`): held until then, refused if it failed. `None` when held or refused.
     pub(super) fn wait_for_passkey_refusal(&mut self, msg: HostMsg) -> Option<HostMsg> {
         let (tab_id, agent_only) = match &msg {
             HostMsg::CdpCall { tab_id, .. } => (*tab_id, true),
@@ -1130,7 +1086,6 @@ impl EngineManager {
         for raw in t.passkeys.enforce_messages() {
             t.host.send_dev_tools_message(Some(raw.as_bytes()));
         }
-        // A command after held ones waits behind them, so the tab's commands keep their order.
         if self.passkey_held.iter().any(|held| held_tab(held) == Some(tab_id)) {
             self.passkey_held.push(msg);
             return None;
@@ -1148,9 +1103,6 @@ impl EngineManager {
         }
     }
 
-    /// After CEF's work: stops each Windows tab whose `WebAuthn.enable` failed (official
-    /// `end({ cause: "passkeys-unrestricted" })`, `chromium.ts:839`), then runs or refuses the
-    /// agent commands whose tab has its answer.
     pub fn release_passkey_held(&mut self) {
         for t in self.tabs.values() {
             if t.passkeys.take_end() {
@@ -1182,8 +1134,6 @@ impl EngineManager {
         }
     }
 
-    /// The refusal for an agent file upload or drop on a controlled tab where any frame's origin
-    /// holds an inherited grant: the input or drop target can be in any frame (READER-9 #411 C3).
     pub(super) fn whole_tab_granted(&self, t: &ManagedTab) -> Option<&'static str> {
         let reach = crate::frame_authority::Reach::WholeTab;
         (crate::cdp_ledger::grant_gated(t) && crate::cdp_ledger::granted_origin(t, &self.permissions, &reach).is_some())
@@ -1206,8 +1156,6 @@ impl EngineManager {
         });
     }
 
-    /// The person's own click or key took the tab back (`user_reclaimed` false -> true), or the
-    /// agent acted again (true -> false): the renderer's file-chooser intercept follows.
     pub(super) fn set_user_reclaimed(&self, tab_id: u64, reclaimed: bool) {
         let Some(t) = self.tabs.get(&tab_id) else { return };
         let was = t.prompts.user_reclaimed.swap(reclaimed, Ordering::AcqRel);
@@ -1273,8 +1221,6 @@ impl EngineManager {
     }
 }
 
-/// Fail-closed extension guard checked at dispatch AND reply time for `HostMsg::CdpCall`,
-/// `HostMsg::Find`, `SetInspect`, and `HighlightNode` (`review-rd274.md` Round-4 & Round-5).
 pub(crate) fn tab_is_extension_surface(t: &ManagedTab) -> bool {
     classify_surface(Some(&t.browser), t.is_popup, &t.snap, &t.prompts, &t.cdp_ledger) != Surface::Clean
 }
@@ -1282,9 +1228,7 @@ pub(crate) fn tab_is_extension_surface(t: &ManagedTab) -> bool {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Surface {
     Clean,
-    /// A web page with an extension frame in it: typed calls go on under the ledger's rules.
     Subframes,
-    /// An extension page, a pop-up, or a tab that can't be inspected: everything is refused.
     WholeTab,
 }
 
@@ -1324,9 +1268,6 @@ pub(crate) fn classify_surface(
     if prompts.has_pending_ext_subframes(&live_frames) { Surface::Subframes } else { Surface::Clean }
 }
 
-/// Sends `Page.setInterceptFileChooserDialog` (official `file-choosers.ts:19-27`) to the tab's root
-/// and every attached web OOPIF session: on while the agent owns the tab's dialogs or the tab is a
-/// preview, off once the person has taken it back.
 pub(super) fn sync_file_choosers(t: &ManagedTab) {
     let enabled = t.preview.is_some() || t.prompts.agent_owns_dialogs();
     let root = t.passkeys.file_chooser_intercept_msg(enabled, None);
@@ -1338,10 +1279,6 @@ pub(super) fn sync_file_choosers(t: &ManagedTab) {
     }
 }
 
-/// Keeps `TabClipboardGate` aligned with `is_preview || agent_driven` across all live
-/// execution contexts and sessions (official `site-permissions.ts:152-157`, `policy.ts:132-135`,
-/// READER-7 N5). Deliberately ignores `user_reclaimed` so human takeover never re-enables page
-/// clipboard writes on an agent-driven tab.
 pub(super) fn sync_clipboard_gate(t: &ManagedTab) {
     let blocked = t.preview.is_some() || t.prompts.agent_driven.load(Ordering::Acquire);
     if blocked {

@@ -1,5 +1,3 @@
-//! Markdown files read as prose in the file viewer: drawn with the replies' renderer and look,
-//! a toolbar toggle to the source, ⌘F over the rendered text, and which files wrap by default.
 
 use std::ops::Range;
 
@@ -14,17 +12,11 @@ use opencode_ui::style::{markdown_mark, markdown_style};
 use super::links::slug;
 use crate::{FilesHost, SessionFiles};
 
-/// The rendered column's width: a comfortable line for reading.
 pub const READ_W: f32 = 720.0;
 
-/// Bigger Markdown files open as source. Rune lays a Markdown document out whole, with no
-/// virtualized rows: in a release build a 9,700-line, 835 KB file took 137 ms to open and
-/// 1.5 ms a scrolled frame, so the cap sits just past what was measured.
 pub use opencode_code_view::data::RENDER_LIMIT;
 
-/// Storage namespace for persisted per-kind line wrap preferences.
 pub const WRAP_STORAGE_NS: &str = "plugin.file";
-/// Storage key for persisted per-kind line wrap preferences.
 pub const WRAP_STORAGE_KEY: &str = "rune.wrap";
 
 pub static READ_ICON: Icon = Icon {
@@ -33,25 +25,17 @@ pub static READ_ICON: Icon = Icon {
     body: r#"<path d="M3 3.5H13M3 6.5H10M3 9.5H13M3 12.5H9" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" fill="none"/>"#,
 };
 
-/// How a previewable file is displayed (`packages/gui-plugins/src/file/artifact-view-machine.ts`
-/// `ArtifactMode`, plus `Auto` for Rune's [`RENDER_LIMIT`] size cap before the user picks a mode).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum PreviewMode {
-    /// Default before any user toggle: preview for SVGs and files up to [`RENDER_LIMIT`], source above it.
     #[default]
     Auto,
-    /// User explicitly chose the rendered preview.
     Preview,
-    /// User explicitly chose the source view (or followed a line link into it).
     Source,
 }
 
-/// Events driving [`PreviewMode`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PreviewModeEvent {
-    /// Switch to the opposite of the currently resolved display (`currently_preview`).
     Toggle { currently_preview: bool },
-    /// Force source view (for example when following a link to specific line numbers).
     ShowSource,
 }
 
@@ -68,7 +52,6 @@ impl PreviewMode {
         matches!(self, Self::Source)
     }
 
-    /// Transitions to the next mode; returns whether the resolved mode is now preview.
     pub fn step(&mut self, event: PreviewModeEvent) -> bool {
         *self = match event {
             PreviewModeEvent::Toggle { currently_preview: true } | PreviewModeEvent::ShowSource => Self::Source,
@@ -78,23 +61,17 @@ impl PreviewMode {
     }
 }
 
-/// How much of a long frontmatter shows (`artifact-view.tsx` `ArtifactProperties`' `expanded`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum PropertiesShown {
-    /// The first six entries of a frontmatter of more than eight, with "Show all" under them.
     #[default]
     First,
-    /// Every entry, once the reader asked for them.
     All,
 }
 
-/// A Markdown file's view: rendered or source, and its matches in the rendered text.
 #[derive(Default)]
 pub struct MdView {
-    /// Kit's pick, rendered (`Preview`) or source (`Source`); `Auto` is rendered up to [`RENDER_LIMIT`].
     pub mode: PreviewMode,
     applied: String,
-    /// Matches in the rendered body (`frontmatter::split`'s `body`), not the file's text.
     pub matches: Vec<Vec<Range<usize>>>,
     pub active: usize,
     pub properties: PropertiesShown,
@@ -112,8 +89,6 @@ pub fn is_markdown(path: &str) -> bool {
     ext(path).is_some_and(|e| matches!(e.as_str(), "md" | "markdown" | "mdx"))
 }
 
-/// Prose rather than code: Markdown, text, reStructuredText, AsciiDoc, and the extensionless
-/// files a project keeps beside its code (`LICENSE`, `README`).
 pub fn is_prose(path: &str) -> bool {
     const NAMES: &[&str] = &[
         "LICENSE",
@@ -138,8 +113,6 @@ pub fn is_prose(path: &str) -> bool {
     }
 }
 
-/// Wrap per kind of file: every file wraps, as Desktop's file tab does (Pierre's `overflow:
-/// "wrap"`, session-ui `pierre/index.ts:307`), until flipped (kept across launches).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WrapPrefs {
     pub prose: Option<bool>,
@@ -151,20 +124,17 @@ impl WrapPrefs {
         if is_prose(path) { self.prose.unwrap_or(true) } else { self.code.unwrap_or(true) }
     }
 
-    /// A document for `path`, wrapped as its kind is.
     pub fn doc(&self, path: &str, text: &str) -> CodeDocState {
         let mut d = CodeDocState::new(path, text);
         d.set_wrap(self.wraps(path));
         d
     }
 
-    /// Parses wrap choices from a stored JSON object.
     pub fn from_value(value: Option<Value>) -> Self {
         let v = value.unwrap_or_default();
         Self { prose: v["prose"].as_bool(), code: v["code"].as_bool() }
     }
 
-    /// The File plugin's wrap choices, under Rune's own key of its store (`plugin.file` `rune.wrap`).
     pub fn load(host: &dyn FilesHost) -> Self {
         Self::from_value(host.read_json(WRAP_STORAGE_NS, WRAP_STORAGE_KEY))
     }
@@ -178,8 +148,6 @@ impl WrapPrefs {
     }
 }
 
-/// Whether `path` shows rendered now: Markdown as a page, an SVG as its picture (Desktop's
-/// preview, which an SVG opens in).
 pub fn shows_rendered(ws: &SessionFiles, path: &str) -> bool {
     let Some(d) = ws.docs.get(path) else { return false };
     let opencode_code_view::Content::Text { size } = *d.content() else { return false };
@@ -206,9 +174,6 @@ fn heading_key(slug: &str) -> String {
     format!("mdh-{slug}")
 }
 
-/// Each top-level ATX heading (`## Usage`): where its line starts, and its slug. A fence
-/// closes only on a run of its own character at least as long as the one that opened it, with
-/// nothing after but spaces (CommonMark 4.5), so a ```` block quoting a ``` one stays shut.
 fn headings(src: &str) -> Vec<(usize, String)> {
     let mut out = Vec::new();
     let mut fence: Option<(u8, usize)> = None;
@@ -235,12 +200,6 @@ fn headings(src: &str) -> Vec<(usize, String)> {
     out
 }
 
-/// The rendered file: the replies' Markdown in a reading column that scrolls, its links
-/// resolving against the file's folder. `page` lays it out as Desktop's artifact view does: on
-/// `layer-01`, a raised `document-surface` sheet 20 in (12 in a view 600 wide or narrower) with its 0.5 pt
-/// `border-base` ring and 8 pt corners, the text 64 from its top and 12.5% in, between 24 and
-/// 134 (32 and 24 in a narrow view), at most 768 wide. The sheet stays put and its text scrolls
-/// inside it, so the text fades under the sheet's top edge while the edge itself stays sharp.
 pub fn rendered<H: FilesHost + 'static>(
     p: &Pal,
     sid: &str,
@@ -256,7 +215,6 @@ pub fn rendered<H: FilesHost + 'static>(
     let shown = view.map_or_else(PropertiesShown::default, |v| v.properties);
     let (sid_link, path_link) = (sid.to_owned(), path.to_owned());
     let base = std::rc::Rc::new(opencode_kit::path::parent(path).to_owned());
-    // Inline code naming a file there is a link to it, in `text-code-path` (`markdown.css`).
     let found: std::rc::Rc<std::collections::HashSet<String>> = std::rc::Rc::new(
         paths
             .map(|c| c.found().map(str::to_owned).collect())
@@ -278,12 +236,10 @@ pub fn rendered<H: FilesHost + 'static>(
                 })
                 .unwrap_or_default();
             let text = Markdown::new(src)
-                // Outside the timeline, so not its selection colour (`quote-highlight.css`).
                 .style(markdown_style(p, p.text, READ_W).selection(p.selection))
                 .highlights(marks)
                 .block_keys(headings(src).into_iter().map(|(at, s)| (at, heading_key(&s))))
                 .selectable(true)
-                // Official Markdown sets `overflow-wrap: break-word` (`packages/session-ui/src/components/markdown.css:54`).
                 .wrap_anywhere(true)
                 .on_link_tx(move |s: &mut H, url: &str, tx: &mut Tx| {
                     crate::links::open_link(s, &sid_link, Some(&path_link), url, tx);
@@ -314,8 +270,6 @@ pub fn rendered<H: FilesHost + 'static>(
             (20.0, 64.0, (w - 40.0) * 0.125)
         };
         let foot = if narrow { 12.0 } else { 20.0 };
-        // `scrollbar-gutter: stable` (`document-surface.css:23-26`): the bar's 8 pt gutter is there
-        // whether or not the document overflows, inside the sheet's right edge.
         let scroll = opencode_ui::scroller::scroller(key).stable_gutter().build::<H>(
             p,
             col().w_full().grow(1.0).min_h(0.0).scroll_fade(top_fade()),
@@ -326,7 +280,6 @@ pub fn rendered<H: FilesHost + 'static>(
                 .py(pad_y)
                 .child(body.w_full().max_w(768.0)),
         );
-        // `min-height: 100%`: the sheet runs to the view's foot however short the text.
         let sheet = col()
             .key("artifact-markdown-page")
             .w_full()
@@ -336,9 +289,7 @@ pub fn rendered<H: FilesHost + 'static>(
             .fill(p.bg_base)
             .elevate(p.raised)
             .child(col().w_full().grow(1.0).min_h(0.0).clip_rounded(8.0).child(scroll))
-            // The ring paints above the text and the bar, as `document-surface.css`'s `::after` does.
             .child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(8.0).border(0.5, p.border));
-        // `[data-document-surface-inset]`: 1 pt above keeps the raised shadow's top edge.
         return col().key(pane).w_full().grow(1.0).min_h(0.0).px(gutter).pt(1.0).pb(foot).fill(p.layer1).child(sheet);
     }
     opencode_ui::scroller::scroller(key).build::<H>(
@@ -354,15 +305,10 @@ pub fn rendered<H: FilesHost + 'static>(
     )
 }
 
-/// The rendered file's top edge: text scrolled up under the toolbar (or a page's sheet edge)
-/// fades out over 20 pt rather than cutting off, at nothing while the file is at its top. The
-/// bottom keeps its hard edge (a zero-width end fade). Desktop's document scrollport clips its
-/// top hard (`document-surface.css`); Rune fades it, as its timeline does under a header.
 fn top_fade() -> rune::ScrollFade {
     rune::ScrollFade::strength(20.0).with_end(rune::ScrollFade::strength(0.0))
 }
 
-/// Switches `path` between rendered and source.
 pub fn toggle_rendered(host: &mut dyn FilesHost, sid: &str, path: &str, tx: &mut Tx) {
     tx.instant();
     let Some(ws) = host.files_mut().sessions.get_mut(sid) else { return };
@@ -390,7 +336,6 @@ pub fn toggle_rendered(host: &mut dyn FilesHost, sid: &str, path: &str, tx: &mut
     }
 }
 
-/// Turns wrap on or off for `path`, and for every file of its kind from now on.
 pub fn set_file_wrap(host: &mut dyn FilesHost, sid: &str, path: &str, wrap: bool) {
     let prose = is_prose(path);
     let prefs = {
@@ -417,7 +362,6 @@ pub fn set_file_wrap(host: &mut dyn FilesHost, sid: &str, path: &str, wrap: bool
     }
 }
 
-/// Finds the find bar's query in the rendered text of `path` when it changed; whether it did.
 pub fn sync_rendered_find(host: &mut dyn FilesHost, sid: &str, path: &str, tx: &mut Tx) -> bool {
     let eligible = host.files().sessions.get(sid).is_some_and(|ws| {
         shows_rendered(ws, path) && ws.docs.get(path).is_some_and(|d| d.find_open())
@@ -454,19 +398,15 @@ pub fn sync_rendered_find(host: &mut dyn FilesHost, sid: &str, path: &str, tx: &
         return false;
     }
     let fold = rune_kit::search::Fold::for_language(opencode_i18n::locale().tag());
-    // The rendered body's offsets, which the highlights in [`rendered`] are given in.
     v.matches = rune_kit::markdown::find(&crate::frontmatter::split(doc.text()).body, &q, Case::Folded(fold));
     v.applied = q;
     v.active = 0;
-    // A new query lands its first match at once, however far down it is
-    // (`gui-plugins/src/file/find.tsx`: `search(query, 0)`, `scrollIntoView({ block: "center" })`).
     if !v.matches.is_empty() {
         tx.scroll_center_in_instant(scroll_key(sid, path), "find-active");
     }
     true
 }
 
-/// The find bar's next (or previous) match in `path`, in whichever view shows.
 pub fn file_find_step(host: &mut dyn FilesHost, sid: &str, path: &str, forward: bool, tx: &mut Tx) {
     let Some(ws) = host.files_mut().sessions.get_mut(sid) else { return };
     if !shows_rendered(ws, path) {
@@ -502,19 +442,16 @@ pub fn file_find_step(host: &mut dyn FilesHost, sid: &str, path: &str, forward: 
     tx.scroll_center_in_instant(scroll_key(sid, path), "find-active");
 }
 
-/// Scrolls `path` to its heading `anchor`: in the rendered view, or to its line in the source.
 pub fn scroll_to_heading(host: &mut dyn FilesHost, sid: &str, path: &str, anchor: &str, tx: &mut Tx) {
     let want = slug(anchor);
     let info = host.files().sessions.get(sid).and_then(|ws| {
         let doc = ws.docs.get(path)?;
-        // Past the frontmatter, whose `#` comments aren't headings.
         let rest = crate::frontmatter::split(doc.text()).rest;
         let at = headings(&doc.text()[rest..]).into_iter().find(|(_, s)| *s == want).map(|(at, _)| at + rest)?;
         Some((shows_rendered(ws, path), at))
     });
     let Some((rendered, at)) = info else { return };
     if rendered {
-        // Below the 20 pt top fade, so the heading lands fully drawn.
         tx.scroll_key_to(heading_key(&want), 24.0);
     } else if let Some(d) = host
         .files_mut()

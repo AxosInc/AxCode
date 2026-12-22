@@ -1,6 +1,3 @@
-//! `BrowserTab`'s DevTools-backed async methods: `DevtoolsAsync` (the allow-listed CDP call),
-//! `SiteCookiesAsync` and `ClearSiteAsync`. Each is sent on the next poll and answered by
-//! `browser::poll` from the engine's reply, or fails after `DEVTOOLS_TIMEOUT`.
 
 use opencode_plugin_runtime::js::{
     Completer, Data, HostCtx, JsResult, Val, arg_opt_str, arg_str, arg_val, map, val_to_data,
@@ -10,8 +7,6 @@ use rune::time::Instant;
 
 use super::{App, DEVTOOLS_TIMEOUT, not_running, scope, with_app};
 
-/// Sends the allow-listed DevTools command on the next poll; `poll` answers it with `{ result }`,
-/// or with `{ error }` when the policy or engine refused it, isn't running, or took too long.
 pub(super) fn devtools(ctx: &mut HostCtx<'_>, args: &[Val], done: Completer) -> JsResult<()> {
     let id = arg_str(ctx, args, 0)?;
     let cdp = arg_str(ctx, args, 1)?;
@@ -42,8 +37,6 @@ pub(super) fn devtools(ctx: &mut HostCtx<'_>, args: &[Val], done: Completer) -> 
             if !s.workspace_panes.browser.host.has_live_sidecar() {
                 return done.complete(failed(not_running(&s.workspace_panes.browser.host.status())));
             }
-            // Every `BrowserTab.DevtoolsAsync` caller (agent MCP tools and third-party JS plugins)
-            // marks the tab controlled so OS file choosers, HTTP auth, and permissions stay guarded.
             let driver = scope.driver(s).unwrap_or(browser_pane::TabDriver::Agent);
             let is_agent = matches!(driver, browser_pane::TabDriver::Agent);
             s.workspace_panes.browser.host.set_tab_driver(id, driver);
@@ -76,7 +69,6 @@ pub(super) fn devtools(ctx: &mut HostCtx<'_>, args: &[Val], done: Completer) -> 
     })
 }
 
-/// The tab's site's cookie count (Site settings), answered by `poll` as a DevTools call is.
 pub(super) fn site_cookies(ctx: &mut HostCtx<'_>, args: &[Val], done: Completer) -> JsResult<()> {
     let id = arg_str(ctx, args, 0)?;
     let scope = scope::TabScope::capture(ctx);
@@ -120,7 +112,6 @@ pub(super) fn site_cookies(ctx: &mut HostCtx<'_>, args: &[Val], done: Completer)
     })
 }
 
-/// Clears the tab's site's storage and cookies (Site settings), answered by `poll` as a DevTools call is.
 pub(super) fn clear_site(ctx: &mut HostCtx<'_>, args: &[Val], done: Completer) -> JsResult<()> {
     let id = arg_str(ctx, args, 0)?;
     let scope = scope::TabScope::capture(ctx);

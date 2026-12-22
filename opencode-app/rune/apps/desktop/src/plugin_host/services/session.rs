@@ -1,5 +1,3 @@
-//! Sessions, Models, Server (its cached reads and events; requests are in `net`), Servers and
-//! Theme: what a render reads of the app's data.
 
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
@@ -121,8 +119,6 @@ fn sessions(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
             let list = ctx.new_array(app.tabs.len());
             let active = crate::servers::runtime::active(app).clone();
             for tab in app.tabs.iter().filter(|t| t.kind == crate::tabs::TabKind::Session) {
-                // A tab of another server is what the window last read of it (its title and folder,
-                // its mark): the window works with one server at a time.
                 let value = if tab.server == active {
                     session_value(ctx, app, &tab.id)?
                 } else {
@@ -138,7 +134,6 @@ fn sessions(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     lazy_signals(ctx, vmx, obj, "Sessions", &["Changed", "RoutedChanged"])
 }
 
-/// A tracked version belongs to one cell, not to all servers or windows at that version.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Stamp(pub u32, pub u64);
 
@@ -156,10 +151,8 @@ pub(crate) struct UsageInputs {
     revert: Option<String>,
 }
 
-/// Each session's last step with token usage, and the inputs it was read from.
 pub(crate) type CachedUsage = (UsageInputs, Option<usize>);
 
-/// Session `info`'s step whose tokens fill the context window (`session_view::usage`).
 fn last_usage_for<'a>(
     app: &'a App,
     info: &'a opencode_kit::model::SessionInfo,
@@ -183,7 +176,6 @@ fn last_usage_for<'a>(
     session_view::usage::at(t, at?)
 }
 
-/// Session `id`'s step whose tokens fill the context window (`session_view::usage`).
 fn last_usage<'a>(
     app: &'a App,
     id: &str,
@@ -193,21 +185,16 @@ fn last_usage<'a>(
     last_usage_for(app, info, t)
 }
 
-/// Session `info`'s project ID as Desktop's `MountedSession.project` resolves it
-/// (`mounted-session.ts:297-301`, `session/model.ts:129-137`): a listed project matching the
-/// session (`project_for_session`), else a non-`"global"` raw `projectID`.
 fn session_project_id<'a>(app: &'a App, info: &'a opencode_kit::model::SessionInfo) -> Option<&'a str> {
     app.project_for_session(info)
         .map(|p| p.id.as_str())
         .or_else(|| (!info.project.is_empty() && info.project != "global").then_some(info.project.as_str()))
 }
 
-/// HTTP status code of `t`'s last assistant reply failure, when it failed with one.
 pub(super) fn last_error_status(t: Option<&opencode_kit::model::Transcript>) -> Option<u16> {
     last_assistant(t)?.failure.as_ref()?.status
 }
 
-/// Whether `t`'s last assistant reply failed (HTTP or non-HTTP error, excluding user aborts).
 pub(super) fn has_assistant_failure(t: Option<&opencode_kit::model::Transcript>) -> bool {
     last_assistant(t).is_some_and(|a| a.failure.as_ref().is_some_and(|f| f.kind != "aborted"))
 }
@@ -221,16 +208,11 @@ fn last_assistant(
     })
 }
 
-/// A session's version, as plugins see it: it moves when its title, cost, usage, message count
-/// or busy state does, and not while a reply streams within a step.
-/// `watch::SessionInputs` tracks the shared inputs. Only this session reads its transcript.
 pub fn session_version(app: &App, id: &str) -> u64 {
     let Some(info) = app.session(id) else { return 0 };
     session_version_for(app, info, app.subtree_running(&info.id))
 }
 
-/// Fast path for bulk `Sessions.Changed` sweeps that already hold `info` and a precomputed
-/// `subtree_running` bit, avoiding repeated catalog lookups and ancestor walks per session.
 pub(super) fn session_version_for(
     app: &App,
     info: &opencode_kit::model::SessionInfo,
@@ -265,14 +247,10 @@ pub(super) fn session_version_for(
         ),
     )
         .hash(&mut h);
-    // The Context tab lists the inbox's waiting input too.
     messages_version_for(app, Some(info.updated), t, id).hash(&mut h);
     h.finish()
 }
 
-/// What moves when session `id`'s newest messages or its inbox do, and not as Rune reads older
-/// pages or the reader scrolls: its newest message and whether it finished, the inbox's waiting
-/// input, and the server's last change.
 fn messages_version(app: &App, id: &str) -> u64 {
     let updated = app.session(id).map(|i| i.updated);
     let t = rune::Tracked::untracked(&app.transcripts).get(id);
@@ -300,7 +278,6 @@ fn messages_version_for(
     h.finish()
 }
 
-/// Session `id` as a `Session` record, kept per VM while its version and the server hold.
 fn session_value(ctx: &mut HostCtx<'_>, app: &App, id: &str) -> JsResult<Val> {
     let mut h = std::hash::DefaultHasher::new();
     (session_version(app, id), &app.server_key()).hash(&mut h);
@@ -312,14 +289,10 @@ fn session_value(ctx: &mut HostCtx<'_>, app: &App, id: &str) -> JsResult<Val> {
     )
 }
 
-/// A server's key as plugins name it (`ServerInfo.key`): `local` for the app's own (its
-/// `ServerScope`), else its key.
 pub fn server_id(key: &opencode_kit::servers::ServerKey) -> String {
     key.scope().as_str().to_owned()
 }
 
-/// Tab `tab`'s session on a server the window isn't working with: its saved title and folder,
-/// busy while its mark says so.
 pub(super) fn other_server_session(
     ctx: &mut HostCtx<'_>,
     app: &App,
@@ -442,9 +415,6 @@ fn server(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
         };
         let explicit_server = opts.server.filter(|s| !s.is_empty());
         with_app("Server.Resource", |app| {
-            // Each server's reads are cached apart: a panel in a tab from another server reads that
-            // server's answer, never this one's. Strip any `local:` prefix when an explicit server
-            // is named, matching `Server.RequestAsync`.
             let (target, path) = match explicit_server.as_deref() {
                 Some(srv) => (
                     resolve_server_key(srv),
@@ -467,11 +437,8 @@ fn server(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
             for TicketEffect::Fetch(asked) in effects {
                 let (plugin, path, key) = (plugin.to_string(), path.clone(), key.clone());
                 let fetch_from = move |srv: &opencode_kit::client::Server| {
-                    // A server still loading its plugins answers `/api/skill` with 503 for a while.
                     srv.get_text_ready(&path)
                         .map(|text| {
-                            // Split off the UI thread: a long list's JSON is too much to decode in a frame.
-                            // Drop the duplicate raw body once split so neither Rust nor JS holds two copies.
                             let items = if items { split_items(&text) } else { None };
                             let text = if items.is_some() { String::new() } else { text };
                             Fetched { text, items }
@@ -539,7 +506,6 @@ fn server(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
         let encoded = encode_uri(&text);
         Ok(ctx.new_str(&encoded))
     });
-    // The window half's server is the one it works with now; the app half's, the app's own.
     let window = vmx.half.kind == crate::plugin_host::plugin::Kind::Window;
     method(ctx, obj, "Version", move |ctx, _| {
         cx::read(Dep::Server);
@@ -588,7 +554,6 @@ fn server(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     lazy_signals(ctx, vmx, obj, "Server", &["Connected"])
 }
 
-/// A cached read's key: its server's, then its path (`(ServerKey, path)`).
 fn resource_key(server: &opencode_kit::servers::ServerKey, path: &str) -> String {
     format!("{server}\n{path}")
 }

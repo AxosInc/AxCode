@@ -1,4 +1,3 @@
-//! Start-up validation and deterministic Kahn topological resolution for [`super::OverlayDispatcher`].
 
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -224,8 +223,6 @@ fn resolve_keys<S>(
     for (rank, &band) in table.key_bands.iter().enumerate() {
         let start = table.keyed.len();
         let bucket = &buckets[rank];
-        // Higher visual layers handle keys first automatically; non-rendered overlays (`None`) run
-        // after rendered overlays in the same band. Lexicographical id breaks ties deterministically.
         let mut ready: BTreeSet<(Reverse<Option<usize>>, &'static str)> = BTreeSet::new();
         for &idx in bucket {
             if in_degree[idx] == 0 {

@@ -1,10 +1,3 @@
-//! Cached incremental memo-key hashing for collapsed assistant turn groups (`c-*`).
-//!
-//! A single long turn can span ~100 assistant steps and hundreds of `execute` tool calls.
-//! Re-hashing every message's `serde_json::Value` metadata on every `RowSpec::build` costs
-//! several milliseconds per rebuild even when `rune::memo` hits. Keeping per-message hashes
-//! keyed on the host's transcript version (and narrowing invalidation via
-//! `TimelineHost::transcript_changed_from`) makes unchanged groups O(1).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -16,7 +9,6 @@ use opencode_kit::model::{Message, Part, TextPhase, Transcript};
 
 use crate::TimelineHost;
 
-/// Sessions kept in the thread-local cache (matches `projection::KEPT`).
 const KEPT: usize = 4;
 
 struct SessionCache {
@@ -28,8 +20,6 @@ struct SessionCache {
     first_id: Option<String>,
     last_id: Option<String>,
     per_msg: Vec<Option<u64>>,
-    /// Cached range hash keyed by `range.start -> (range.end, hash)` so growing turns replace
-    /// their previous prefix entry instead of accumulating stale `(start, end)` keys.
     ranges: HashMap<usize, (usize, u64)>,
 }
 
@@ -79,8 +69,6 @@ thread_local! {
     static CACHE: RefCell<HashMap<String, SessionCache>> = RefCell::new(HashMap::new());
 }
 
-/// Hash of the turn slice `range` of `t`, cached per session and incrementally updated when only
-/// the tail of `t` changed.
 pub(super) fn of<S: TimelineHost>(
     s: &S,
     t: &Transcript,
@@ -109,7 +97,6 @@ pub(super) fn of<S: TimelineHost>(
                 } else if same_flags {
                     match s.transcript_changed_from(&t.session, entry.version) {
                         Some(usize::MAX) if entry.same_shape(t) => {
-                            // Only another session (e.g. a running subagent) streamed between versions.
                             entry.version = version;
                             if let Some(v) = entry.get_range(&range) {
                                 return v;
@@ -166,7 +153,6 @@ fn hash_uncached(messages: &[Message], edits: bool) -> u64 {
     h.finish()
 }
 
-/// The `(rel_msg, part)` of the last `Part::Tool` in `messages`.
 fn last_tool_in(messages: &[Message]) -> Option<(usize, usize)> {
     for (mi, m) in messages.iter().enumerate().rev() {
         let step = match m {
@@ -183,7 +169,6 @@ fn last_tool_in(messages: &[Message]) -> Option<(usize, usize)> {
     None
 }
 
-/// First part index in `rel` that comes after `last_tool`, if any.
 fn trailing_text_from(rel: usize, last_tool: Option<(usize, usize)>) -> Option<usize> {
     match last_tool {
         None => Some(0),
@@ -193,8 +178,6 @@ fn trailing_text_from(rel: usize, last_tool: Option<(usize, usize)>) -> Option<u
     }
 }
 
-/// Whether `m` has a non-commentary `Part::Text` at or after `trailing_from`, whose hash differs
-/// from its pre-tool commentary hash.
 fn has_trailing_text(m: &Message, trailing_from: Option<usize>) -> bool {
     let Some(from) = trailing_from else { return false };
     let step = match m {
@@ -253,18 +236,14 @@ fn message_hash(m: &Message, edits: bool, trailing_from: Option<usize>) -> u64 {
                         metadata["status"].as_str(),
                         metadata["exit"].as_i64(),
                         metadata["loaded"].as_array().map(Vec::len),
-                        // The group's label names up to two edited files (`activity::label`).
                         metadata["files"].as_array().map(|f| (f.len(), f.first().and_then(|x| x["file"].as_str()), f.get(1).and_then(|x| x["file"].as_str()))),
                     )
                         .hash(&mut h);
-                    // A script's changes name the group as they arrive; progress that adds
-                    // none keeps the row.
                     if edits {
                         crate::activity::rules::script_changes(name, status, metadata)
                             .for_each(|(i, f)| (i, f["file"].as_str(), crate::tools::script::is_card(f)).hash(&mut h));
                     }
                     if name == "execute" {
-                        // Flattening runs regardless of `full_codemode`, so always hash inner calls.
                         let calls = metadata["toolCalls"].as_array();
                         calls.map(Vec::len).hash(&mut h);
                         for c in calls.into_iter().flatten() {
@@ -286,8 +265,6 @@ fn message_hash(m: &Message, edits: bool, trailing_from: Option<usize>) -> u64 {
                     }
                 }
                 Part::Reasoning { text, started, completed } => (1u8, text, started, completed).hash(&mut h),
-                // Final-answer text after the turn's last tool stays outside `c-` groups, so
-                // streaming token deltas needn't bust group memos once the text is non-empty.
                 Part::Text { text } => {
                     let trailing = trailing_from.is_some_and(|from| pi >= from)
                         && a.text_phase(pi) != Some(TextPhase::Commentary);

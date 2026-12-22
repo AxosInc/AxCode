@@ -1,22 +1,3 @@
-//! Links opened with the app (`App::on_open_url`), on the app's own scheme (`opencode-rune://`,
-//! see `launch::product`). OpenCode Desktop's `opencode://` stays OpenCode Desktop's: Rune never
-//! registers it, so such a link opens OpenCode Desktop, or nothing when only Rune is installed.
-//!
-//! - `open-project?directory=<folder>` (and the older `open?project=<folder>`) asks the user to
-//!   confirm opening `<folder>` before adding it as a project (`opencode#65803`,
-//!   `packages/app/src/shell/deep-links/{machine.ts,deep-links.tsx}`);
-//!   `new-session?directory=<folder>&prompt=<text>` does the same with the prompt typed in, not
-//!   sent. Links are asked about one at a time in arrival order and only local absolute folders
-//!   (no UNC/network shares, no `.`/`..`, no control/bidi characters) are accepted.
-//! - `notification/<id>?…` is a clicked notification (`rune_notify::click_from_url`): its
-//!   session opens, the app coming forward, also when the click started it.
-//! - `console/authorized?window=<id>` is the OpenCode Console's return link after a sign-in:
-//!   the window that started it comes forward (Desktop's `consoleReturnWindow`).
-//! - `session/<id>` (`opencode#64180`, `packages/app/src/shell/deep-links/{machine.ts,deep-links.tsx}`)
-//!   opens the session from the app's own server, or the first other listed server that has it,
-//!   without asking for folder confirmation.
-//! - `new-window`, `new-session` and `session?id=<id>` are the jump list's (`jump_list`): a new
-//!   window, a new session in the window in front, a session on the app's own server.
 
 use rune::Tx;
 use rune::machine::Effects;
@@ -35,27 +16,21 @@ use parse::{Jump, console_return, jump, project, session_link};
 use crate::reconnect::ServerId;
 use crate::{App, Source};
 
-/// Overlay stack identifier for the deep-link folder confirmation dialog.
 pub const DEEP_LINK_OVERLAY_ID: &str = "dialog.deep_link_open";
 
-/// A folder link waiting for confirmation or for its server: the folder an `open-project` /
-/// `new-session` link names, on the app's own server (`FolderDeepLink`, `machine.ts:8-10`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Queued {
     pub server: ServerId,
     pub dir: String,
-    /// `new-session`'s prompt, typed into the new session's composer, not sent.
     pub prompt: Option<String>,
 }
 
-/// Incoming deep link routed through the delivery machine (`DeepLink`, `machine.ts:8-14`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DeepLink {
     Folder(Queued),
     Session { session_id: String },
 }
 
-/// Explicit confirmation phase for incoming folder deep links (`deep-links/machine.ts:16-23`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DeepLinkConfirm {
     Idle { attempt: u64 },
@@ -68,26 +43,18 @@ impl Default for DeepLinkConfirm {
     }
 }
 
-/// Links the system handed the app: folder links confirm one at a time, while session links
-/// bypass confirmation; both wait until the window and server are ready (`machine.ts`,
-/// `opencode#65803`, `opencode#64180`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DeepLinks {
     confirm: DeepLinkConfirm,
-    /// Accepted folder links and received session links waiting for readiness, oldest first.
     waiting: Vec<DeepLink>,
-    /// A `new-session` link's prompt, until the session it opened shows its composer.
     prompt: Option<Pending>,
 }
 
-/// A `new-session` link's prompt on its way to the session the link opens.
 #[derive(Clone, Debug, PartialEq)]
 struct Pending {
     dir: String,
     prompt: String,
-    /// When the link opened its project (`App::clock`).
     at: f64,
-    /// The session on screen when it did: never the one the link opens, even in the same folder.
     before: Option<String>,
 }
 
@@ -95,17 +62,13 @@ pub enum DeepLinkEvent {
     Received(DeepLink),
     Accepted { attempt: u64 },
     Declined { attempt: u64 },
-    /// `server` is connected and the window is ready: waiting links can open.
     Ready { server: ServerId },
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum DeepLinkEffect {
-    /// The window comes forward, as Desktop's `window.focus` command.
     Focus,
-    /// Opens `dir` as a project with a new session on `server`, `prompt` typed into it.
     Open { server: ServerId, dir: String, prompt: Option<String> },
-    /// Looks up `session_id` on the app's own server first, then listed servers, and opens it.
     OpenSession { session_id: String },
 }
 
@@ -153,9 +116,6 @@ impl DeepLinks {
             }
             DeepLinkEvent::Ready { .. } => {}
         }
-        // In order, and one `new-session` prompt at a time: while one waits for its session,
-        // folder links behind it wait too, or the session the next one opens would take that
-        // prompt and the next prompt would replace it.
         let queue = std::mem::take(&mut self.waiting);
         let mut held = self.prompt.is_some();
         let mut later = Vec::new();
@@ -201,7 +161,6 @@ fn advance_confirm(attempt: u64, mut queued: Vec<Queued>) -> DeepLinkConfirm {
     }
 }
 
-/// `App::on_open_url`.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn open(s: &mut App, url: &str, tx: &mut Tx) {
     if let Some(click) = rune_notify::click_from_url(url) {
@@ -256,12 +215,9 @@ pub fn open(s: &mut App, url: &str, tx: &mut Tx) {
     }
 }
 
-/// `App::on_open_url`: browsers deliver query parameters via `apps/web`, never OS URL schemes.
 #[cfg(target_arch = "wasm32")]
 pub fn open(_: &mut App, _: &str, _: &mut Tx) {}
 
-/// Opens accepted links waiting for a server once it connects (from `poll`), and completes
-/// in-flight cross-server session deep-link probes.
 pub fn drain(s: &mut App, tx: &mut Tx) -> bool {
     let mut changed = type_prompt(s) | poll_session_lookups(s, tx);
     if !s.services.deep_links.is_waiting() {
@@ -305,15 +261,11 @@ fn run(s: &mut App, effects: Effects<DeepLinkEffect>, tx: &mut Tx) -> bool {
     changed
 }
 
-/// The server a link opens on: the app's own (a folder on this machine).
 #[cfg(not(target_arch = "wasm32"))]
 fn server_of(_: &App) -> Option<ServerId> {
     Some(opencode_kit::servers::ServerKey::SIDECAR.to_owned())
 }
 
-/// The servers the window has a half of that can take writes, gated on restore hydration in live
-/// mode so links opened at startup aren't replaced when saved tabs hydrate
-/// (`packages/app/src/shell/deep-links/deep-links.tsx:35-42`, `opencode#64180`).
 fn ready_servers(s: &mut App) -> Vec<ServerId> {
     if s.live() && !s.kernel.slots.get(&crate::restore::RESTORE).hydrated() {
         return Vec::new();
@@ -322,9 +274,6 @@ fn ready_servers(s: &mut App) -> Vec<ServerId> {
     s.checkout.keys().into_iter().filter(|k| crate::servers::runtime::with_server(s, k, can_write).unwrap_or(false)).map(|k| k.as_str().to_owned()).collect()
 }
 
-/// A `new-session` link's prompt goes into the composer of the session it opened, once that
-/// session shows (the project opens through the server first). Dropped after 30 s, or when the
-/// composer already holds something.
 fn type_prompt(s: &mut App) -> bool {
     let Some(Pending { dir, prompt, at, before }) = s.services.deep_links.prompt.clone() else { return false };
     if *s.clock - at > 30.0 {
@@ -382,8 +331,6 @@ mod scenes {
         );
     }
 
-    /// Exercises `opencode#64180` session deep link: receives `session/ses_fx0003...` without
-    /// opening the folder confirmation dialog and lets `drain` resolve and open it on first tick.
     fn open_deep_link_session(s: &mut App) {
         crate::scenes::open_scene(s);
         let _ = s.services.deep_links.step(
@@ -394,7 +341,6 @@ mod scenes {
         );
     }
 
-    /// Exercises `opencode#67608` not-found toast when a `session/<id>` deep link matches no server.
     fn open_deep_link_session_not_found(s: &mut App) {
         crate::scenes::open_scene(s);
         let _ = s.services.deep_links.step(

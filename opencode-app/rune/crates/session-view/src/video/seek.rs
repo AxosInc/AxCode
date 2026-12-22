@@ -1,5 +1,3 @@
-//! Pointer position and playback position are separate. Hover reads a time without sending
-//! a seek; a captured drag seeks the existing player and shows its frame in the loupe.
 use std::{cell::Cell, rc::Rc};
 use rune::{Align, Color, Drag, El, Key, Live, LiveText, Phase, Player, SurfaceFit, Tx, el, text};
 
@@ -13,7 +11,6 @@ const STAMP_W: f32 = 64.0;
 const FRAME_W: f32 = 124.0;
 const FRAME_H: f32 = 78.0;
 
-/// A small, aspect-fit copy of the frame. Don't put a second matte inside a wide movie.
 fn frame_box(player: &Player) -> [f32; 2] {
     let (w, h) = player.natural_size().unwrap_or((16, 9));
     let (w, h) = (w.max(1) as f32, h.max(1) as f32);
@@ -165,9 +162,6 @@ impl Track {
         self.sync(player);
     }
 
-    /// Many mouse samples can arrive before one display refresh. Paint each latest
-    /// position directly but issue at most one preview seek per frame. Release flushes
-    /// the final target immediately, even if the decoder hasn't sampled the move yet.
     pub(super) fn poll(&self, player: &Player) {
         if matches!(self.state.get(), Scrub::Dragging { preview: PreviewSeek::Pending(_), .. }) {
             self.event(player, Event::Frame);
@@ -193,8 +187,6 @@ fn peek(c: &Clip) -> El {
         .clip_rounded(7.0).live_offset(&c.track.peek_offset).live_opacity(&c.track.peek_alpha)
         .a11y_hidden().inert();
     if frame {
-        // The two views sample the SAME decoded surface. No thumbnail download, second
-        // player, audio track, or separate seek that can arrive after the user's hand.
         tip.push_child(el().key("frame").absolute(0.0, 0.0).size(w, fh)
             .fill(Color::BLACK).video(&c.player, SurfaceFit::Fit));
     }
@@ -208,8 +200,6 @@ pub(super) fn view<S: TimelineHost>(c: &Rc<Clip>, name: &str) -> El {
     let line = |key, color, rect: &Live<[f32; 4]>, radius| {
         el().key(key).absolute(0.0, 0.0).size(1.0, 1.0).radius(radius).fill(color).live_rect(rect).inert()
     };
-    // A message row may spring its children into place; the rail belongs to the
-    // pointer, so never add that row motion to its live rects.
     let mut slider = el().key("seek").w_full().h(44.0).instant_changes().role("slider").focusable(true)
         .label(format!("{}: {name}", opencode_i18n::t!("rune.video.seek")))
         .range_value(t.position(&c.player), 0.0, c.player.duration().unwrap_or_default()).range_step(1.0)

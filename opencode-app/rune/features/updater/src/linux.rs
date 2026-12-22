@@ -1,10 +1,3 @@
-//! Linux: checks the release feed and offers the direct package download link, never elevating
-//! or replacing packages in-app.
-//!
-//! - **AppImage**, **`.deb`**, **`.rpm`**: checks `https://anoma.ly/release/opencode/desktop-rune/<channel>.json`
-//!   for `linux-<arch>-<format>` and reports `Target::External` (`download-required`), opening the
-//!   channel's HTTPS download URL for the matching format.
-//! - **Snap, Flatpak, distro/bare binaries**: returns `None` (`Disabled`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -16,7 +9,6 @@ use super::machine::Target;
 use super::platform::Platform;
 use super::protocol::{APP_NAME, ARTIFACT_NAME, DEFAULT_SERVICE_URL};
 
-/// What the `.deb` and `.rpm` install as (`apps/desktop/scripts/package-linux.sh`).
 const PACKAGE: &str = "opencode-rune";
 const PACKAGED_EXE: &str = "/usr/bin/opencode-rune";
 
@@ -40,12 +32,9 @@ impl Format {
 pub struct Linux {
     engine: Engine,
     version: String,
-    /// The release target this install follows (`linux-x64-appimage`, `linux-x64-deb`, ...).
     target: String,
 }
 
-/// The updater for an AppImage, `.deb` or `.rpm` install on a release channel (or with a debug
-/// feed override). Snap, Flatpak, distro packages and bare binaries return `None` (`Disabled`).
 pub fn platform(exe: &Path, version: &str, build_channel: &str, updates: PathBuf) -> Option<Linux> {
     if feed::env("SNAP").is_some() || feed::env("FLATPAK_ID").is_some() || Path::new("/.flatpak-info").exists() {
         eprintln!("updater: linux packaged under Snap/Flatpak; updater disabled");
@@ -60,7 +49,6 @@ pub fn platform(exe: &Path, version: &str, build_channel: &str, updates: PathBuf
         eprintln!("updater: refusing insecure linux feed URL: {service}");
         return None;
     }
-    // OpenCode Infinite ships a bare binary (and its `.tar.gz`), published as plain `linux-x64`.
     let target = match detect_format(exe) {
         Some(format) => format!("{}-{}", feed::target_name(), format.suffix()),
         None => feed::target_name().to_owned(),
@@ -104,7 +92,6 @@ fn detect_format(exe: &Path) -> Option<Format> {
 }
 
 impl Linux {
-    /// The channel's direct download link for this install's target.
     fn latest(&self) -> String {
         let facts = &self.engine.facts;
         format!("{}/{APP_NAME}/{ARTIFACT_NAME}/{}/{}", facts.service.trim_end_matches('/'), facts.channel, self.target)

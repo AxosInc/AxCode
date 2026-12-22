@@ -1,5 +1,3 @@
-//! The way into a terminal's worker: commands on a channel, and a wake for a worker that sleeps
-//! on something else (the persistent PTY's socket) rather than on the channel.
 
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
@@ -29,7 +27,6 @@ impl Inbox {
         sent
     }
 
-    /// Wakes the worker with nothing to do but look again (the UI read its snapshot).
     pub(crate) fn nudge(&self) {
         match &self.waker {
             Some(w) => w.notify(),
@@ -40,10 +37,6 @@ impl Inbox {
     }
 }
 
-/// A socket and the worker's wake, waited on together: the thread sleeps in the kernel until the
-/// socket can be read (or written, while a frame waits to go out), a command arrives, or a
-/// deadline passes. Natively it is `polling` (IOCP and AFD on Windows, epoll, kqueue); in a
-/// browser, a task's wake (below).
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) struct SocketWait {
     poller: polling::Poller,
@@ -61,11 +54,8 @@ impl SocketWait {
         self.poller.notify().ok();
     }
 
-    /// Starts watching `socket` (non-blocking from here on).
     pub(crate) fn watch(&self, socket: &std::net::TcpStream) -> std::io::Result<()> {
         socket.set_nonblocking(true)?;
-        // SAFETY: the worker owns the socket for as long as it waits on it and calls `forget`
-        // before the socket closes.
         unsafe { self.poller.add(socket, polling::Event::readable(Self::KEY)) }
     }
 
@@ -73,7 +63,6 @@ impl SocketWait {
         self.poller.delete(socket).ok();
     }
 
-    /// Sleeps until the socket is readable (or writable, with `write`), a notify, or `timeout`.
     pub(crate) fn wait(&self, socket: &std::net::TcpStream, write: bool, timeout: Option<std::time::Duration>) {
         if self.poller.modify(socket, polling::Event::new(Self::KEY, true, write)).is_err() {
             return;
@@ -83,8 +72,6 @@ impl SocketWait {
     }
 }
 
-/// The web's: the page's socket and the worker's commands both wake one task on the page's event
-/// loop (`persistent_pty_web.rs`), which sleeps until one does or a deadline passes.
 #[cfg(target_arch = "wasm32")]
 #[derive(Default)]
 pub(crate) struct SocketWait {
@@ -105,7 +92,6 @@ impl SocketWait {
         }
     }
 
-    /// Until a notify (a command, or the socket's listeners), or `timeout`.
     pub(crate) async fn wait(&self, timeout: Option<std::time::Duration>) {
         use std::sync::atomic::Ordering;
         use std::task::Poll;
@@ -130,7 +116,6 @@ impl SocketWait {
     }
 }
 
-/// Runs `f` once `delay` has passed, from the page's timer (freed when it fires).
 #[cfg(target_arch = "wasm32")]
 fn set_timer(delay: std::time::Duration, f: impl FnOnce() + 'static) {
     use wasm_bindgen::JsCast;

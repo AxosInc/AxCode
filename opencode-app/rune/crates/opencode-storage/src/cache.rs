@@ -1,19 +1,12 @@
-//! The in-memory copy every read hits: hydrated once at open for what the first frame draws,
-//! filled on the storage thread for the rest. A write updates it at once and bumps its
-//! namespace's revision, so sibling windows see it on their next poll with no disk round trip.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use crate::model::{OutboxRow, WindowFrame};
 
-/// A `state` namespace in memory.
 #[derive(Debug)]
 pub(crate) enum Namespace {
-    /// Every stored row is here.
     Loaded { rows: BTreeMap<String, Arc<str>>, revision: u64 },
-    /// Not read yet (a namespace the first frame doesn't draw). `written` holds what was set
-    /// (`Some`) or deleted (`None`) since open; a load never overwrites those.
     Unloaded { written: BTreeMap<String, Option<Arc<str>>>, revision: u64 },
 }
 
@@ -41,15 +34,12 @@ impl Namespace {
     }
 }
 
-/// A document in memory, decoded (its text chunks put back).
 #[derive(Clone, Debug)]
 pub(crate) enum Doc {
     Present(Arc<str>),
-    /// Stored but not read yet: it loads on the storage thread.
     Stored,
 }
 
-/// What the outbox holds in memory.
 #[derive(Debug, Default)]
 pub(crate) enum OutboxCache {
     #[default]
@@ -65,14 +55,9 @@ pub(crate) struct Cache {
     pub plugins: BTreeMap<String, bool>,
     pub trust: BTreeMap<String, String>,
     pub outbox: OutboxCache,
-    /// What each session preview and cache entry written this run holds (`updated_at` or
-    /// version, and xxh3), so writing an unchanged one costs nothing.
     pub preview_sums: HashMap<(String, String), (i64, u64)>,
     pub cache_sums: HashMap<String, (i64, u64)>,
-    /// Every namespace is in memory: an in-memory store, or a fresh database.
     pub complete: bool,
-    /// Whether every stored document's key is known (the web backend learns them once its
-    /// database opens): until then an unknown key may still be stored.
     pub docs_index: DocsIndex,
 }
 
@@ -84,8 +69,6 @@ pub(crate) enum DocsIndex {
 }
 
 impl Cache {
-    /// A namespace the cache has no entry for: a boot namespace was read in full at open (it has
-    /// no rows); any other may have rows on disk until loaded.
     fn absent(&self, name: &str) -> Namespace {
         if self.complete || crate::is_boot_namespace(name) {
             return Namespace::Loaded { rows: BTreeMap::new(), revision: 0 };
@@ -115,7 +98,6 @@ impl Cache {
         ns.revision()
     }
 
-    /// Rows read from disk for `name`: what was written since open wins.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn hydrate(&mut self, name: &str, mut rows: BTreeMap<String, Arc<str>>) {
         let revision = match self.state.remove(name) {
@@ -137,7 +119,6 @@ impl Cache {
         self.state.insert(name.to_owned(), Namespace::Loaded { rows, revision });
     }
 
-    /// Whether every row of `name` is in memory.
     pub fn is_loaded(&self, name: &str) -> bool {
         match self.state.get(name) {
             Some(Namespace::Loaded { .. }) => true,
@@ -162,10 +143,8 @@ impl Cache {
     }
 }
 
-/// A read from memory.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Lookup {
     Ready(Option<Arc<str>>),
-    /// Stored on disk and not read yet; ask the store to load it.
     Pending,
 }

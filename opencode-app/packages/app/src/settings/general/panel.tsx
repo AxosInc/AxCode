@@ -101,7 +101,7 @@ export const PanelSettingsSection: Component = () => {
         <SettingsRow title={language.t("settings.panel.pin.title")} description={language.t("settings.panel.pin.description")}>
           <div class="flex items-center gap-2">
             <code class="text-12-regular text-text-weak">{pin() ?? language.t(status()?.pinSet ? "settings.panel.pin.set" : "settings.panel.pin.unset")}</code>
-            <Button size="small" variant="ghost-muted" onClick={rotate}>
+            <Button size="small" variant="ghost-muted" data-action="settings-panel-pin-rotate" onClick={rotate}>
               {language.t("settings.panel.pin.rotate")}
             </Button>
           </div>

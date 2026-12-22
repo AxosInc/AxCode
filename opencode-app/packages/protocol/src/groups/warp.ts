@@ -22,6 +22,7 @@ export const WarpSlot = Schema.Struct({
   attempts: Schema.Int,
   progress: Schema.String,
   error: Schema.String,
+  duplicate: Schema.Boolean,
 }).annotate({ identifier: "Warp.Slot" })
 export type WarpSlot = typeof WarpSlot.Type
 
@@ -36,8 +37,10 @@ export const WarpState = Schema.Struct({
   enabled: Schema.Boolean,
   active: Schema.Boolean,
   warm: Schema.Int,
+  distinctWarm: Schema.Int,
   busy: Schema.Boolean,
   standing: Schema.Int,
+  distinct: Schema.Int,
   slots: Schema.Array(WarpSlot),
   events: Schema.Array(WarpEvent),
 }).annotate({ identifier: "Warp.State" })
@@ -55,6 +58,13 @@ const RotatePayload = Schema.Struct({
   }),
 }).annotate({ identifier: "Warp.RotatePayload" })
 export type RotatePayload = typeof RotatePayload.Type
+
+const ConfigurePayload = Schema.Struct({
+  enabled: Schema.Boolean.annotate({
+    description: "Turn the builtin pool on or off for this running service.",
+  }),
+}).annotate({ identifier: "Warp.ConfigurePayload" })
+export type ConfigurePayload = typeof ConfigurePayload.Type
 
 export const WarpGroup = HttpApiGroup.make("server.warp")
   .add(
@@ -79,6 +89,19 @@ export const WarpGroup = HttpApiGroup.make("server.warp")
         summary: "Rotate WARP tunnels",
         description:
           "Experimental: may change without compatibility guarantees. Move one agent, rebuild one slot, or rotate the whole pool onto fresh exits, then return the pool as it stands.",
+      }),
+    ),
+  )
+  .add(
+    HttpApiEndpoint.post("experimental.warp.configure", "/api/experimental/warp/configure", {
+      payload: ConfigurePayload,
+      success: WarpState,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "experimental.warp.configure",
+        summary: "Turn the builtin WARP pool on or off",
+        description:
+          "Experimental: may change without compatibility guarantees. Apply the connection the desktop has saved to the running service, which otherwise keeps the switch it started with, then return the pool as it stands.",
       }),
     ),
   )

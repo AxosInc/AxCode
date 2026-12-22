@@ -1,23 +1,3 @@
-//! Attribute and value validators for [`super::sanitize`].
-//!
-//! Boundary policy for plain-geometry plugin icons (Figma, SVGO, Lucide, Heroicons, Illustrator):
-//! - **Allowed & re-emitted (value-validated):** shape geometry (`d`, `cx`, `cy`, `r`, `rx`, `ry`,
-//!   `x`, `y`, `x1`, `y1`, `x2`, `y2`, `width`, `height`, `points`), `transform` (finite
-//!   `matrix`/`translate`/`scale`/`rotate`/`skewX`/`skewY`, <= 8 ops), SMIL animation attributes,
-//!   and presentation attributes (`fill`, `stroke`, `stroke-width`, `stroke-linecap`,
-//!   `stroke-linejoin`, `stroke-miterlimit`, `stroke-dasharray`, `stroke-dashoffset`, `fill-rule`,
-//!   `clip-rule`, `opacity`, `fill-opacity`, `stroke-opacity`, `paint-order`, `shape-rendering`,
-//!   `vector-effect`, `visibility`, `display="none"`, `color`).
-//! - **Allowed metadata & stripped (value-validated):** root `xmlns="http://www.w3.org/2000/svg"`,
-//!   `xmlns:xlink="http://www.w3.org/1999/xlink"`, `version`, `xml:space`, `overflow`,
-//!   `preserveAspectRatio`, `image-rendering`, `text-rendering`, root `x`/`y` and percentage
-//!   `width`/`height` (when `viewBox` is present), `pathLength`, `display="block"|"inline"|"initial"`,
-//!   `style="color: var(--ident)"`, and non-rendering authoring metadata (`id`, `class`, `role`,
-//!   `aria-hidden`, `aria-label`, `focusable`, `tabindex`, `data-*`).
-//! - **Refused everywhere (with exact tag/attribute/property in the error):** `on*` handlers,
-//!   `href`, `xlink:href`, `src`, `filter`, `clip-path`, `clipPath`, `mask`, `marker-*`, any
-//!   `url(...)`/`javascript:`/`vbscript:`/`data:`/`http(s):`/`file:`/`ftp:`/`expression(`/
-//!   `@import` reference, arbitrary CSS properties in `style`, and unknown attributes.
 
 use super::{
     AnimKind, MAX_CLOCK_SECS, MAX_COORD, MAX_DASH_ENTRIES, MAX_KEYFRAMES, MAX_PATH_BYTES, MAX_PATH_COMMANDS, MAX_POINTS_NUMBERS, MAX_REPEAT_COUNT, MAX_SCALE, MAX_SKEW_DEG, MAX_SPLINE_Y,
@@ -458,8 +438,6 @@ fn validate_safe_style(tag: &str, style: &str, out: &mut Vec<(&'static str, Stri
         };
         let prop = prop.trim();
         let val = val.trim();
-        // CSS custom properties (such as `color: var(--v2-icon-icon-accent)`) are stripped safely:
-        // the host tints `currentColor` via the element's tone/color.
         if prop == "color" && is_safe_css_var(val) {
             continue;
         }

@@ -1,8 +1,4 @@
-//! Multi-select on side tabs: ⌘-click (Ctrl-click off macOS) toggles a tab, ⇧-click takes the
-//! run from the anchor to it, a plain click or Esc clears. The selection is its own machine so a
-//! pick and its anchor can't drift apart.
 
-/// The tabs picked (`Tab::uid`), in the order they were picked, and the tab a ⇧-click runs from.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Selection {
     #[default]
@@ -11,19 +7,13 @@ pub enum Selection {
 }
 
 pub enum Event<'a> {
-    /// ⌘-click on `uid`.
     Toggle(&'a str),
-    /// ⇧-click on `to`: the run of `order` (the tabs as listed) from the anchor, or from `from`
-    /// (the open tab) with none.
     Range { to: &'a str, order: &'a [String], from: Option<&'a str> },
-    /// A plain click, Esc, or the picked tabs went somewhere.
     Clear,
-    /// The tabs still pickable (open and shown): the rest leave the selection.
     Retain(&'a [String]),
 }
 
 impl Selection {
-    /// Runs `event`; whether the selection changed (the caller redraws).
     pub fn step(&mut self, event: Event<'_>) -> bool {
         let before = self.clone();
         *self = match (std::mem::take(self), event) {

@@ -1,6 +1,3 @@
-//! What every window shared per server (`ui.json`'s sidebar, inbox and organized-sidebar state,
-//! `tabs.json`'s zoom and used projects, `servers.json`'s list) to the `opencode.global.dat` keys
-//! Desktop keeps them under (`server`, `layout`, `sidebar.inbox`, `sidebar.organize`), and back.
 
 use opencode_kit::servers::key::ServerKey;
 use serde_json::{Map, Value, json};
@@ -8,7 +5,6 @@ use serde_json::{Map, Value, json};
 use super::{Context, is_server_url};
 use crate::registry::{ServerConn, http_from_json, http_to_json};
 
-/// The shared files as the old app read them.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Legacy<'a> {
     pub tabs_json: Option<&'a Value>,
@@ -16,13 +12,11 @@ pub struct Legacy<'a> {
     pub servers_json: Option<&'a Value>,
 }
 
-/// The inbox's disclosures (`restore.rs` `InboxUi`), with its defaults.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Inbox {
     pub working: bool,
     pub recent: bool,
     pub archived: bool,
-    /// Working is a group in the list (`workingPlacement` `inline`), not the shelf below it.
     pub working_inline: bool,
     pub home_automations: bool,
 }
@@ -49,8 +43,6 @@ impl Inbox {
     }
 }
 
-/// The organized sidebar (`restore.rs` `restore_organize`): Projects shut, the open projects (a
-/// set, so sorted here) and the projects' order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Organize {
     pub collapsed: bool,
@@ -72,16 +64,13 @@ impl Organize {
     }
 }
 
-/// One server's shared state as the old app read it: what [`restore`] must give back.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
     pub sidebar: Option<bool>,
     pub sidebar_width: Option<f64>,
     pub inbox: Inbox,
     pub organize: Organize,
-    /// `tabs.json`'s `projects:<url>`.
     pub projects: Option<Vec<String>>,
-    /// `ui.json`'s other keys for the server, beside the window keys the window migration reads.
     pub rest: Map<String, Value>,
 }
 
@@ -101,7 +90,6 @@ impl Entry {
     }
 }
 
-/// Each server address's shared state, in migration order.
 pub fn entries(input: &Legacy<'_>, ctx: &Context) -> Vec<(String, Entry)> {
     let mut urls: Vec<String> = input.ui_json.and_then(Value::as_object).into_iter().flatten().map(|(k, _)| k.clone()).filter(|k| is_server_url(k)).collect();
     for k in input.tabs_json.and_then(Value::as_object).into_iter().flatten().map(|(k, _)| k) {
@@ -112,8 +100,6 @@ pub fn entries(input: &Legacy<'_>, ctx: &Context) -> Vec<(String, Entry)> {
     ctx.order(urls).into_iter().map(|u| (u.clone(), Entry::read(input, &u))).collect()
 }
 
-/// Builds the global keys from the shared files. An `existing` global file that already has a
-/// server registry comes back as it is; otherwise its other keys stay beside the new ones.
 pub fn migrate(input: &Legacy<'_>, ctx: &Context, existing: Option<&Value>) -> Value {
     if let Some(done) = existing.filter(|e| e.get("server").is_some()) {
         return done.clone();
@@ -216,7 +202,6 @@ pub fn migrate(input: &Legacy<'_>, ctx: &Context, existing: Option<&Value>) -> V
     Value::Object(doc)
 }
 
-/// What the global keys say a server's shared state was, before the per-address overrides.
 fn derive(doc: &Value, key: &ServerKey, active: bool) -> Entry {
     let organize = &doc["sidebar.organize"];
     let prefix = format!("{key}:");
@@ -234,8 +219,6 @@ fn derive(doc: &Value, key: &ServerKey, active: bool) -> Entry {
     }
 }
 
-/// What a migrated global file gives back: each address's shared state exactly as the old app
-/// read it, the zoom, and the saved servers. The inverse of [`migrate`].
 pub fn restore(doc: &Value) -> (Vec<(String, Entry)>, Option<f64>, Vec<ServerConn>) {
     let entries = doc["legacy"]
         .as_object()
@@ -268,7 +251,6 @@ pub fn restore(doc: &Value) -> (Vec<(String, Entry)>, Option<f64>, Vec<ServerCon
     (entries, doc["zoom"].as_f64(), servers)
 }
 
-/// The saved servers as the old app read them (`servers.json`).
 pub fn saved_servers(input: &Legacy<'_>) -> Vec<ServerConn> {
     input.servers_json.and_then(|s| s["list"].as_array()).into_iter().flatten().filter_map(http_from_json).collect()
 }

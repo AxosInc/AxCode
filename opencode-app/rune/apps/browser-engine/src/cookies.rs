@@ -1,13 +1,3 @@
-//! Profile cookie store management (`CefCookieManager`), persistence probe, "Sign out everywhere",
-//! and loop-free two-way remote cookie mirroring (`link-machine.ts` parity).
-//!
-//! - Uses Chromium's real OS-backed encrypted cookie store (DPAPI on Windows, Keychain on macOS,
-//!   Secret Service / KWallet on Linux — `--use-mock-keychain` is removed).
-//! - Excludes the short-lived internal probe cookie (`cookie-check.opencode.invalid`) from all
-//!   user-visible listings and remote mirrors.
-//! - Keeps remote server partitions unlinked by default (`share_sign_ins = false`). When enabled,
-//!   reconciles `Default` <-> each `RemoteServer` partition using `reconcile_cookie` (`link-machine.ts`),
-//!   never mirroring `IsolatedPreview` contexts. Turning sharing off clears remote partition cookies.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicUsize, Ordering};
@@ -33,7 +23,6 @@ use crate::wire::{CookieSameSite as WireSameSite, EngineMsg, WireCookie};
 pub const PROBE_COOKIE_HOST: &str = "cookie-check.opencode.invalid";
 pub const PROBE_COOKIE_NAME: &str = "opencode_cookie_check";
 
-/// Seconds between 1601-01-01 (Chromium's `base::Time` epoch) and 1970-01-01 (Unix epoch).
 const WINDOWS_EPOCH_OFFSET_SECS: f64 = 11_644_473_600.0;
 const MIRROR_POLL_INTERVAL: Duration = Duration::from_millis(1500);
 const MAX_IMPORT_COOKIES: usize = 50_000;
@@ -119,8 +108,6 @@ fn to_cef_cookie(cookie: &WireCookie, now_secs: f64) -> Option<(String, Cookie)>
     } else {
         "/"
     };
-    // Host-only cookies omit `domain` so Chromium binds them to the URL's host; `__Host-` cookies
-    // must remain host-only per RFC 6265bis (`cookie.ts:58`).
     let domain = if cookie.host.starts_with('.') && !cookie.name.starts_with("__Host-") {
         CefString::from(cookie.host.as_str())
     } else {
@@ -155,7 +142,6 @@ fn to_cef_cookie(cookie: &WireCookie, now_secs: f64) -> Option<(String, Cookie)>
         priority: CookiePriority::MEDIUM,
     };
     let url = cookie_url(cookie);
-    // The URL Chromium binds the cookie to must name exactly this host: no user info, no port.
     let parsed = url::Url::parse(&url).ok()?;
     let same_host = match parsed.host()? {
         url::Host::Domain(d) => d.eq_ignore_ascii_case(bare),
@@ -168,9 +154,6 @@ fn to_cef_cookie(cookie: &WireCookie, now_secs: f64) -> Option<(String, Cookie)>
     Some((url, cef_cookie))
 }
 
-/// A cookie host a browser would store (`browser_pane::cookies::format::valid_cookie_host`, kept in
-/// step): a plain hostname or an IP literal, at most one leading dot; never `user@host`, `?`, `#`,
-/// `%`, a port, a stray `:`, controls or spaces.
 fn valid_cookie_host(host: &str) -> bool {
     let bare = host.strip_prefix('.').unwrap_or(host);
     if bare.is_empty() || bare.len() > 253 {
@@ -234,7 +217,6 @@ struct CookieStep {
     write: Option<(LinkSide, Option<WireCookie>)>,
 }
 
-/// Exact port of upstream `link-machine.ts::reconcileCookie`.
 fn reconcile_cookie(
     base: Option<&WireCookie>,
     profile: Option<&WireCookie>,
@@ -270,7 +252,6 @@ fn reconcile_cookie(
     }
 }
 
-// --- Zero-cookie-safe CEF visitor & completion callbacks ---
 
 struct VisitDone {
     cookies: Mutex<Vec<WireCookie>>,
@@ -322,7 +303,6 @@ where
     });
     let mut visitor = CollectCookiesVisitor::new(state);
     if mgr.visit_all_cookies(Some(&mut visitor)) == 0 {
-        // `visitor` drops immediately and triggers `VisitDone::drop` with an empty list.
     }
 }
 
@@ -422,12 +402,7 @@ fn delete_cookies_cb<F: FnOnce(i32) + Send + 'static>(cb: F) -> DeleteCookiesCal
     }))
 }
 
-// --- Controller & Mirror ---
 
-/// Why a mirror ended (`MirrorPartition::cancel`): still mirroring, sharing turned off, or signed out
-/// everywhere. A reconcile in flight reads it before every read and write, as official's
-/// `state.stopped` (`profile/link.ts:51,55`), and once its last write lands it removes what it
-/// raced in (`stop(forget)` waits for the queues first, `link.ts:104-115`).
 const LIVE: u8 = 0;
 const STOPPED: u8 = 1;
 const SIGNED_OUT: u8 = 2;
@@ -435,7 +410,6 @@ const SIGNED_OUT: u8 = 2;
 struct MirrorPartition {
     base: Arc<Mutex<HashMap<CookieKey, WireCookie>>>,
     in_flight: Arc<AtomicBool>,
-    /// Set once the partition's first profile -> remote sign-in copy ends (finished, failed, or cancelled).
     initial_settled: Arc<AtomicBool>,
     pending_side: Arc<Mutex<Option<LinkSide>>>,
     cancel: Arc<AtomicU8>,
@@ -453,9 +427,6 @@ impl MirrorPartition {
     }
 }
 
-/// Marks a partition's initial profile -> remote sign-in copy settled on drop (whether the copy
-/// finished, wrote zero cookies, failed, or was cancelled) and wakes the engine loop immediately
-/// so held HTTP/HTTPS navigations release without stalling (`UP-151`, official `profile/link.ts`).
 struct InitialCopyGuard {
     settled: Arc<AtomicBool>,
     pump: Sender<crate::Event>,
@@ -469,11 +440,7 @@ impl Drop for InitialCopyGuard {
     }
 }
 
-/// A cookie for this machine's own loopback (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`):
-/// on a remote server's partition it belongs to that other machine, so it never crosses the mirror
-/// either way (stricter than official's `link.ts`, which mirrors every key).
 fn is_loopback_host(host: &str) -> bool {
-    // `.localhost.` and `[::ffff:127.0.0.1]` are the same hosts as `localhost` and `127.0.0.1`.
     let h = host.trim_start_matches('.').trim_end_matches('.').trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
     h == "localhost"
         || h.ends_with(".localhost")
@@ -484,10 +451,6 @@ fn is_loopback_host(host: &str) -> bool {
         }
 }
 
-/// Counts what still acts on a remote partition from an ended mirror (a batch of writes in flight,
-/// a wipe queued): while it is above zero no new mirror starts there, so an old batch's wipe can
-/// never land after a new mirror seeded the partition and read as the remote signing out of
-/// everything (which would delete the person's own sign-ins from the profile).
 struct Draining {
     count: Arc<AtomicUsize>,
     pump: Sender<crate::Event>,
@@ -507,8 +470,6 @@ impl Draining {
     }
 }
 
-/// Ends one draining action when dropped (after its callback ran, or with it if it never runs),
-/// waking the engine loop when draining reaches zero so any waiting initial copy starts immediately.
 struct DrainGuard {
     count: Arc<AtomicUsize>,
     pump: Sender<crate::Event>,
@@ -525,12 +486,8 @@ impl Drop for DrainGuard {
 pub struct CookieController {
     share_sign_ins: bool,
     mirrors: HashMap<String, MirrorPartition>,
-    /// Per remote partition: actions of ended mirrors still running (`Draining`).
     draining: HashMap<String, Arc<AtomicUsize>>,
-    /// Per-partition readiness gate holding initial remote HTTP/HTTPS navigations until the
-    /// initial async sign-in copy settles (`UP-151`, official `pane.ts:889-891`).
     gates: SignInGates,
-    /// Navigations released from `gates` ready to be dispatched by `EngineManager`.
     released_loads: Vec<HeldNav>,
     dirty_all_profile: Arc<AtomicBool>,
     last_periodic: Instant,
@@ -551,8 +508,6 @@ impl CookieController {
         }
     }
 
-    /// Ensures the initial profile -> remote sign-in copy has been armed and started for
-    /// `partition` when sharing is on (called when a `RemoteServer` tab opens).
     pub fn ensure_initial_copy(&mut self, contexts: &ContextPool, partition: &str) {
         if !self.share_sign_ins {
             return;
@@ -567,27 +522,21 @@ impl CookieController {
         self.reconcile_partition(partition, ctx, LinkSide::Profile, None);
     }
 
-    /// Holds an HTTP/HTTPS navigation on `partition` while its initial sign-in copy is still in
-    /// flight; non-HTTP URLs and already-settled partitions return `false` immediately.
     pub fn gate_navigation(&mut self, partition: &str, nav: HeldNav) -> bool {
         let partition = partition.trim();
         self.sync_partition_settled(partition);
         self.gates.gate_navigation(partition, nav)
     }
 
-    /// Cancels any queued sign-in navigation for `tab_id` without stopping the partition's copy.
     pub fn cancel_tab_gate(&mut self, tab_id: u64) -> bool {
         self.released_loads.retain(|nav| nav.tab_id != tab_id);
         self.gates.cancel_tab(tab_id)
     }
 
-    /// Whether `tab_id` currently has a navigation queued in a partition's sign-in gate.
     pub fn is_tab_gated(&self, tab_id: u64) -> bool {
         self.gates.is_tab_held(tab_id)
     }
 
-    /// Drains navigations released when a partition's initial copy finished, failed, timed out,
-    /// or sharing was turned off.
     pub fn take_released_loads(&mut self) -> Vec<HeldNav> {
         std::mem::take(&mut self.released_loads)
     }
@@ -713,13 +662,11 @@ impl CookieController {
                         });
                     });
                     if mgr_done.flush_store(Some(&mut flush)) == 0 {
-                        // Drop of `flush` fires `CompletionOnce::drop`.
                     }
                 }
             });
             let url_cef = CefString::from(url.as_str());
             if mgr.set_cookie(Some(&url_cef), Some(&cef_cookie), Some(&mut cb)) == 0 {
-                // Drop of `cb` triggers `SetOnce::drop` (`ok = false`).
             }
         }
     }
@@ -762,8 +709,6 @@ impl CookieController {
         let _ = mgr.delete_cookies(Some(&url_cef), Some(&name_cef), Some(&mut del_cb));
     }
 
-    /// Writes the short-lived persistence probe cookie (`cookie-check.opencode.invalid`) and
-    /// flushes the default cookie store so the host can inspect disk persistence (`probe.ts`).
     pub fn probe_persistence(&self, cache_dir: &str, request_id: u64, out_tx: Output) {
         let Some(mgr) = cef::cookie_manager_get_global_manager(None) else {
             let _ = out_tx.send(EngineMsg::ProfileProbeReady {
@@ -815,13 +760,7 @@ impl CookieController {
         let _ = mgr.set_cookie(Some(&url_cef), Some(&cef_cookie), Some(&mut cb));
     }
 
-    /// "Sign out everywhere": deletes all cookies, HTTP auth credentials, and cert exceptions on
-    /// both the default profile and every active remote server partition (`profile/index.ts:509-524`).
-    /// Note: open tabs also receive CDP `Storage.clearDataForOrigin` + `Network.clearBrowserCache`
-    /// from `EngineManager` right beside this call.
     pub fn clear_all(&mut self, contexts: &ContextPool, done: Box<dyn FnOnce(bool) + Send>) {
-        // End every mirror so a reconcile in flight writes nothing more and removes what it raced in;
-        // the next reconcile starts a fresh one.
         for entry in self.mirrors.values() {
             entry.cancel.store(SIGNED_OUT, Ordering::Release);
         }
@@ -836,8 +775,6 @@ impl CookieController {
         let Some(mgr) = cef::cookie_manager_get_global_manager(None) else {
             return done(false);
         };
-        // `done` once every partition's sign-ins and cookies are gone and flushed: each remote's
-        // HTTP sign-ins and cookies, the shared profile's HTTP sign-ins and cookies.
         let join = Join::new(2 * remotes.len() + 2, done);
         for (partition, ctx) in remotes {
             let auth = join.part();
@@ -848,7 +785,6 @@ impl CookieController {
                 part(false);
                 continue;
             };
-            // No new mirror starts on this partition until the wipe and its flush are done.
             let guard = Draining::new(self.draining.entry(partition.clone()).or_default().clone(), self.pump.clone()).start();
             let mgr_f = mgr.clone();
             let mut del_cb = delete_cookies_cb(move |deleted| {
@@ -876,8 +812,6 @@ impl CookieController {
         });
         let _ = mgr.delete_cookies(None, None, Some(&mut del_cb));
     }
-    /// Toggles two-way cookie sharing with remote server partitions (`profile/index.ts:643-647`).
-    /// Turning sharing off stops mirroring AND removes shared cookies from every remote partition.
     pub fn set_share_sign_ins(&mut self, enabled: bool, contexts: &ContextPool) {
         if self.share_sign_ins == enabled {
             return;
@@ -892,10 +826,6 @@ impl CookieController {
             }
             return;
         }
-        // Disabling: end every mirror (a reconcile in flight writes nothing more and, once its last
-        // write lands, wipes the remote partition again), release any waiting navigations so
-        // turning sharing off never stalls tabs, then wipe every remote partition's cookies and
-        // HTTP sign-ins now.
         for entry in self.mirrors.values() {
             entry.cancel.store(STOPPED, Ordering::Release);
         }
@@ -909,7 +839,6 @@ impl CookieController {
             let mut auth_cb = completion_cb(|| {});
             ctx.clear_http_auth_credentials(Some(&mut auth_cb));
             if let Some(mgr) = ctx.cookie_manager(None) {
-                // No new mirror starts on this partition until the wipe and its flush are done.
                 let guard = Draining::new(self.draining.entry(partition.clone()).or_default().clone(), self.pump.clone()).start();
                 let mgr_f = mgr.clone();
                 let mut del_cb = delete_cookies_cb(move |_| {
@@ -947,7 +876,6 @@ impl CookieController {
         }
     }
 
-    /// Explicit sync requested by host (or tests), firing `ProfileActionDone` once done.
     pub fn sync_partition_now(
         &mut self,
         contexts: &ContextPool,
@@ -967,7 +895,6 @@ impl CookieController {
         self.reconcile_partition(partition, ctx, changed, Some((request_id, out_tx)));
     }
 
-    /// Periodic & deferred-dirty mirror reconciliation driven by `EngineManager::poll_picks`.
     pub fn poll(&mut self, contexts: &ContextPool) {
         let settled_partitions: Vec<String> = self
             .mirrors
@@ -996,8 +923,6 @@ impl CookieController {
             self.on_profile_dirty(contexts);
             return;
         }
-        // Reconcile any partitions waiting for a prior wipe to drain, queued while a previous sync
-        // was in flight, or periodically every 1.5 s to pick up JS `document.cookie` / XHR writes.
         let periodic = self.last_periodic.elapsed() >= MIRROR_POLL_INTERVAL;
         if periodic {
             self.last_periodic = Instant::now();
@@ -1041,7 +966,6 @@ impl CookieController {
             }
             return;
         };
-        // A new mirror waits until every action of an ended one on this partition is done (`Draining`).
         let drain = self.draining.entry(partition.to_owned()).or_default().clone();
         if !self.mirrors.contains_key(partition) && drain.load(Ordering::Acquire) > 0 {
             if let Some((request_id, out_tx)) = notify {
@@ -1077,7 +1001,6 @@ impl CookieController {
                 pump: self.pump.clone(),
             })
         });
-        // Held by this batch until its last callback: an ended mirror's batch keeps the partition draining.
         let batch = Arc::new(Draining::new(drain.clone(), self.pump.clone()).start());
         let pump = self.pump.clone();
         let profile_mgr_w = profile_mgr.clone();
@@ -1148,8 +1071,6 @@ impl CookieController {
 
                 let now = now_unix_secs();
                 let rem = Arc::new(AtomicUsize::new(ops.len()));
-                // What this batch wrote into the profile, removed again if the person signs out
-                // everywhere while it is in flight.
                 let profile_writes: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
                 let notify_arc = Arc::new(Mutex::new(notify));
                 for (to, key, maybe_cookie, target_secure) in ops {
@@ -1169,8 +1090,6 @@ impl CookieController {
                     let initial_c = initial_guard.clone();
                     let finish_one = move || {
                         if rem_c.fetch_sub(1, Ordering::AcqRel) == 1 {
-                            // Every write of this batch has landed: one that raced the end of the
-                            // mirror is undone now, after it, never before.
                             let ended = cancel_c.load(Ordering::Acquire);
                             if ended != LIVE {
                                 let _ = r_flush.delete_cookies(None, None, None);
@@ -1183,8 +1102,6 @@ impl CookieController {
                                 }
                             }
                             let _ = p_flush.flush_store(None);
-                            // The partition stops draining only once this last flush (after any wipe
-                            // above, which the cookie store runs first) is done.
                             let batch_done = batch_c.clone();
                             let initial_done = initial_c.clone();
                             let mut cb = completion_cb(move || {
@@ -1242,8 +1159,6 @@ impl CookieController {
     }
 }
 
-/// Runs `done` once, when the last of its parts ends, with whether every part succeeded. A part
-/// dropped without running counts as failed (`completion_cb`'s drop runs it).
 pub(crate) struct Join {
     left: AtomicUsize,
     ok: AtomicBool,

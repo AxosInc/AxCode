@@ -1,6 +1,3 @@
-//! `ComposerEditorTouchBar` (editor.tsx): the action bar belongs to the active editor, but is
-//! laid out at the shell's foot, below the panel and bottom navigation. No second editor or
-//! duplicate submit path. Its actions keep the field's focus so the keyboard doesn't collapse.
 use super::*;
 use crate::add_menu::Item;
 use session_view::composer::{ready, stopping};
@@ -9,9 +6,6 @@ const LABEL: TextStyle = TextStyle::new(15.0, 530.0).lh(20.0);
 const SYMBOL: TextStyle = TextStyle::new(17.0, 440.0).mono().lh(20.0);
 
 pub(super) fn mounted(s: &App) -> bool {
-    // Phones and tablets in the web app only (`packages/app/src/composer/editor/editor.tsx:121-124`):
-    // native desktop never mounts the touch composer dock, even over remote desktop or on
-    // touch-capable 2-in-1s and pen displays that report coarse/no-hover pointers.
     if !cfg!(target_arch = "wasm32")
         || !session_view::style::touch_controls()
         || s.settings_open()
@@ -43,7 +37,6 @@ impl Delivery {
 pub(in crate::shell::view) fn bar(s: &App, p: &Pal) -> Option<El> {
     if !mounted(s) { return None; }
     let shell = s.kernel.slots.get(&crate::add_menu::ADD_MENU).shell();
-    // `h-14` under its 1 pt rule, `px-2`; the page's `p-px` root (`view::shell`) keeps it 1 pt in.
     let mut bar = row().key("composer-touch-bar").w_full().min_h(57.0).h(57.0).pt(1.0).px(8.0).gap(4.0).center_y()
         .fill(p.bg_base).border_sides([1.0, 0.0, 0.0, 0.0], p.border);
     if shell {

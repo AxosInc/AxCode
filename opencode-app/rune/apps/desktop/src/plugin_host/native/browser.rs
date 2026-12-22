@@ -1,8 +1,3 @@
-//! `Browser`, `Composer` and `ui.browserSurface`: the window's pages as the app's embedded
-//! browser engine (`crate::browser`, `browser_pane`) runs them, which starts and downloads the
-//! engine, composites each page's frames, forwards input and carries DevTools calls. The browser
-//! plugin keeps the tabs, their titles, the address bar, history, the element picker's notes,
-//! the commands and the MCP tools.
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::hash::{Hash, Hasher};
@@ -64,11 +59,9 @@ use crate::App;
 #[cfg(not(target_arch = "wasm32"))]
 use tab::{later, read_tab, tab};
 
-/// How long a DevTools call may take before it fails.
 #[cfg(not(target_arch = "wasm32"))]
 const DEVTOOLS_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// `Browser.Prepare`: how long the engine it starts waits for a page by default, and at most.
 #[cfg(not(target_arch = "wasm32"))]
 const PREPARE_HOLD_S: f64 = 5.0;
 #[cfg(not(target_arch = "wasm32"))]
@@ -85,7 +78,6 @@ return (function(raw, svc) {
 });
 "#;
 
-/// The `Browser` service.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     method(ctx, obj, "Tabs", |ctx, args| {
@@ -218,8 +210,6 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
                 .get(app.panel_root(&sid))
                 .is_some_and(|st| st.visibility.open())
                 && !app.narrow();
-            // An agent's tool hears of its own session's tab; the pane's chrome of the tab on the page,
-            // whichever session of the family owns it (a subagent draws on its root's strip).
             let selected = if scope.tool_sid.is_some() {
                 app.active_browser_tab_for_session(&sid)
             } else {
@@ -341,8 +331,6 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     )
 }
 
-/// Opens the page on the next poll, in a new tab of its session's side region, and answers with
-/// its id (null without an engine for this platform).
 #[cfg(not(target_arch = "wasm32"))]
 fn open(ctx: &mut HostCtx<'_>, args: &[Val], done: Completer) -> JsResult<()> {
     let spec: opencode_plugin_spec::BrowserOpenSpec = arg_decode(ctx, args, 0, "BrowserOpenSpec")?;
@@ -366,12 +354,9 @@ fn open(ctx: &mut HostCtx<'_>, args: &[Val], done: Completer) -> JsResult<()> {
                 Some("bottom") => Some(crate::panels::SessionPane::Bottom),
                 _ => None,
             };
-            // Opening a page from the browser's own chrome (New tab bar, Recent pages, shortcut)
-            // takes the session's browser back from another window (`model.ts:868`, opencode#66818).
             if driver.is_none() && scope.is_builtin_browser && let Some(sid) = &sid {
                 crate::surfaces::browser::rpc::person_came(s, sid);
             }
-            // Third-party plugins may never mint preview/artifact grants (`notes/review-rd281.md` §9).
             let id = if !scope.is_builtin_browser
                 && !matches!(
                     s.resolve_preview_target(sid.as_deref(), &candidate, true),
@@ -410,7 +395,6 @@ fn open(ctx: &mut HostCtx<'_>, args: &[Val], done: Completer) -> JsResult<()> {
     })
 }
 
-/// Why the engine can't take a DevTools call now.
 #[cfg(not(target_arch = "wasm32"))]
 fn not_running(status: &EngineStatus) -> String {
     match status {
@@ -423,7 +407,6 @@ fn not_running(status: &EngineStatus) -> String {
     }
 }
 
-/// The contract's `BrowserEngine` for the engine's status.
 #[cfg(not(target_arch = "wasm32"))]
 fn engine(app: &App) -> (&'static str, Option<String>) {
     match app.workspace_panes.browser.host.status() {
@@ -442,7 +425,6 @@ fn engine(app: &App) -> (&'static str, Option<String>) {
     }
 }
 
-/// What `Dep::Browser` reads now, as a number that changes with it.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn version(app: &App) -> u64 {
     let mut h = std::hash::DefaultHasher::new();
@@ -488,7 +470,6 @@ pub fn version(app: &App) -> u64 {
         t.preview.map(|p| p as u8).hash(&mut h);
         t.prompts.hash_state(&mut h);
         t.find.hash_state(&mut h);
-        // A download's step or end: `BrowserTab.Files` reads them.
         t.files
             .iter()
             .for_each(|f| (&f.id, f.bytes, f.state as u8, &f.error).hash(&mut h));
@@ -516,8 +497,6 @@ pub fn version(app: &App) -> u64 {
     let mut sessions: Vec<_> = app.workspace_panes.browser.session_tabs.iter().collect();
     sessions.sort();
     sessions.hash(&mut h);
-    // Only the composer's focus: a region reading the composer would build again per keystroke.
-    // The side region passes it in (`panels::view::side_region`).
     let side = app.kernel.slots.get(&crate::panels::SIDE);
     (
         rune::Tracked::untracked(&app.composer).focused,
@@ -534,9 +513,6 @@ pub fn version(app: &App) -> u64 {
     h.finish()
 }
 
-/// Each open page's id and a number that moves with its address, title, loading and refusal, for
-/// `Browser.Changed`. `include_find` is `true` only for the bundled built-in `browser` plugin so
-/// third-party plugins never observe user Find-bar state ticks (`review-rd274.md` #311 §5).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn pages(app: &App, include_find: bool) -> Vec<(String, u64)> {
     app.workspace_panes
@@ -573,8 +549,6 @@ pub fn pages(app: &App, include_find: bool) -> Vec<(String, u64)> {
             }
             (t.id.to_string(), h.finish())
         })
-        // The built-in plugin also hears "" when the engine's state (`Browser.Engine().state`)
-        // moves, so its MCP tools follow the start-up index read without polling.
         .chain(include_find.then(|| {
             let mut h = std::hash::DefaultHasher::new();
             engine(app).0.hash(&mut h);
@@ -583,7 +557,6 @@ pub fn pages(app: &App, include_find: bool) -> Vec<(String, u64)> {
         .collect()
 }
 
-/// `ui.browserSurface`: page `tab` filling the rest of the pane, or the engine's state.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn view(a: &mut NodeArgs) -> Result<El, String> {
     cx::with_app(|app| {
@@ -598,13 +571,11 @@ pub fn view(a: &mut NodeArgs) -> Result<El, String> {
         let surface = crate::browser::view::surface(app, &pal, id, app.plugins.panel_scale.get())
             .unwrap_or_else(|| col().key("browser-no-page").grow(1.0).w_full());
         let surface = viewport::frame(a, app, id, surface);
-        // The node's key lands on this frame, so the page and the engine's states keep their own.
         Ok(col().grow(1.0).min_h(0.0).w_full().child(surface))
     })
     .ok_or_else(|| "ui.browserSurface draws only in a render".to_owned())?
 }
 
-/// The engine's messages, DevTools answers and picks.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn poll(app: &mut App, tx: &mut Tx) -> bool {
     let mut changed = app.poll_browser();
@@ -673,7 +644,6 @@ pub fn poll(app: &mut App, tx: &mut Tx) -> bool {
     changed
 }
 
-/// IME for the page that has the keyboard.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn ime(app: &mut App, ime: &Ime) -> bool {
     let Some(id) = app.active_browser_tab_id() else { return false };

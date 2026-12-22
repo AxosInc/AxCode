@@ -1,33 +1,14 @@
-//! App-scheme link validation matching official `origin/dev` `b9a60d9d`
-//! (`packages/app/src/runtime/plugin/app-links.ts:22-29, 35-88` and
-//! `packages/gui-plugins/src/browser/refusal-notice.ts:3-36, 44-55`), plus two stricter
-//! Rune-desktop rules (`ours.md`):
-//! 1. Strict RFC 3986 URI character confinement (`is_strict_rfc3986_uri`) refusing `"`, spaces,
-//!    `\`, `< > ` ^ { | }`, controls, bidi, non-ASCII, and malformed `%XX` before any OS handoff or
-//!    review bar (`mailto:` included — no exemption).
-//! 2. Strict RFC 6068 query-key allow-list for `mailto:` (`to`, `cc`, `bcc`, `subject`, `body`
-//!    only; anything else downgrades to `Copy` instead of official's two-key `attach`/`attachment`
-//!    blocklist).
 
-/// Where an app-scheme link originated.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AppSchemeSource {
-    /// Chat Markdown or terminal output.
     Conversation,
-    /// A user-activated link inside an embedded browser page.
     Page,
 }
 
-/// Safe route for a non-web app-scheme URL.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AppSchemeAction {
-    /// Direct handoff to the system mail client (`mailto:` passing RFC 3986 + RFC 6068 allow-list;
-    /// the OS mail client's compose window displays every recipient).
     Mail,
-    /// May offer an explicit "Open" action behind the 500 ms guarded review bar (subject to
-    /// official's `fits()` full-visibility check and 60 s token TTL).
     Open,
-    /// Copy-only (never launches an external OS handler).
     Copy,
 }
 
@@ -47,14 +28,6 @@ const DENIED: &[&str] = &[
     "ms-msdt", "search-ms", "ms-officecmd",
 ];
 
-/// Returns `true` ONLY if `value` consists strictly of RFC 3986 URI characters
-/// (`unreserved` / `gen-delims` / `sub-delims` / valid `%XX` excluding `%00`–`%1F` and `%7F`),
-/// within `1..=2048` bytes.
-///
-/// Explicitly refuses `"`, spaces/whitespace, `\`, `< > ` ^ { | }`, controls, bidi marks,
-/// non-ASCII bytes, and truncated/malformed `%` sequences so no URI handed to `ShellExecuteExW`
-/// (`"%1"` substitution), `/usr/bin/open`, or `xdg-open` can ever break out of quotes or inject
-/// command-line flags. Applies uniformly to EVERY scheme — including `mailto:`.
 pub fn is_strict_rfc3986_uri(value: &str) -> bool {
     if value.is_empty() || value.len() > 2048 {
         return false;
@@ -83,11 +56,8 @@ pub fn is_strict_rfc3986_uri(value: &str) -> bool {
         let allowed = b.is_ascii_alphanumeric()
             || matches!(
                 b,
-                // RFC 3986 unreserved
                 b'-' | b'.' | b'_' | b'~'
-                // RFC 3986 gen-delims
                 | b':' | b'/' | b'?' | b'#' | b'[' | b']' | b'@'
-                // RFC 3986 sub-delims
                 | b'!' | b'$' | b'&' | b'\'' | b'(' | b')' | b'*' | b'+' | b',' | b';' | b'='
             );
         if !allowed {
@@ -98,9 +68,6 @@ pub fn is_strict_rfc3986_uri(value: &str) -> bool {
     true
 }
 
-/// Validates the original `value` and returns its safe route, or `None` when denied/malformed.
-/// Any URI violating strict RFC 3986 character rules (`"`, space, `\`, control, non-ASCII, bad
-/// `%XX`) is refused immediately (`None`) before a review bar or OS open can occur.
 pub fn classify_app_link(value: &str, source: AppSchemeSource) -> Option<AppSchemeAction> {
     if !is_strict_rfc3986_uri(value) || has_unsafe_chars(value) {
         return None;
@@ -118,7 +85,6 @@ pub fn classify_app_link(value: &str, source: AppSchemeSource) -> Option<AppSche
         return None;
     }
     let tail = &value[colon + 1..];
-    // A handler that splices the URI into a command line would read a leading `-` as a flag.
     if tail.starts_with('-') {
         return None;
     }
@@ -129,8 +95,6 @@ pub fn classify_app_link(value: &str, source: AppSchemeSource) -> Option<AppSche
         }
     }
     if scheme == "mailto" {
-        // Percent-encoded bidi or control characters (`%E2%80%AE`) would reorder what the mail
-        // client shows in an address or subject.
         if tail.is_empty() || tail.starts_with("//") || percent_decode_strict(tail).is_none() {
             return None;
         }
@@ -159,9 +123,6 @@ pub fn classify_app_link(value: &str, source: AppSchemeSource) -> Option<AppSche
     })
 }
 
-/// Whether `value` uses one of the page-only editor schemes (`vscode:`, `vscode-insiders:`,
-/// `cursor:`, `zed:`, `jetbrains:`) that require host-recorded document input before offering
-/// Open (`refusal-notice.ts:52-54`).
 pub fn is_page_only_app_scheme(value: &str) -> bool {
     let Some((raw, _)) = value.split_once(':') else {
         return false;
@@ -170,10 +131,6 @@ pub fn is_page_only_app_scheme(value: &str) -> bool {
     PAGE_ONLY.contains(&scheme.as_str())
 }
 
-/// Explicit allow-list of URLs permitted to reach the OS shell automatically or without the
-/// guarded app-link review bar (`open_external`, toasts, sheets, Settings, Linux updater,
-/// `System:OpenExternal`): strictly RFC 3986 credential-free `http:`/`https:` or RFC 6068
-/// allow-listed `mailto:`. Nothing outside this allow-list may reach the OS unconfirmed.
 pub fn is_safe_os_external_url(value: &str) -> bool {
     if !is_strict_rfc3986_uri(value) || has_unsafe_chars(value) {
         return false;
@@ -189,9 +146,6 @@ pub fn is_safe_os_external_url(value: &str) -> bool {
     false
 }
 
-/// Explicit allow-list of app-scheme URLs permitted to launch ONLY after the user confirms the
-/// 500 ms guarded native review bar: strictly RFC 3986 URIs whose scheme is in `APPS` (+
-/// `PAGE_ONLY` when `source == AppSchemeSource::Page`), including RFC 6068 allow-listed `mailto:`.
 pub fn is_confirmed_app_scheme_url(value: &str, source: AppSchemeSource) -> bool {
     is_strict_rfc3986_uri(value)
         && matches!(
@@ -200,11 +154,6 @@ pub fn is_confirmed_app_scheme_url(value: &str, source: AppSchemeSource) -> bool
         )
 }
 
-/// Strict RFC 6068 query-key allow-list (`to`, `cc`, `bcc`, `subject`, `body` only): stricter than
-/// official's two-key `attach`/`attachment` blocklist (`app-links.ts:24`), closing proprietary
-/// client keys (`attachment-url`, `send-now`, `x-attach`, `body-file`, etc.). Preserves `+`
-/// verbatim (no `+` -> space, no key `.trim()`) and fails closed to `Copy` on any other key or
-/// invalid percent-decoded key.
 fn mailto_query_allowed(tail: &str) -> bool {
     let Some((_, query_and_frag)) = tail.split_once('?') else { return true };
     let query = query_and_frag.split('#').next().unwrap_or(query_and_frag);

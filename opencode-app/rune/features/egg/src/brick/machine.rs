@@ -1,15 +1,9 @@
-//! Brick Breaker's phases, Desktop's `new-session/brick-breaker-machine.ts` state for state. Each
-//! timed phase counts from `started_at`, on the frame loop's clock (seconds). `landed` marks the
-//! ball resting on the paddle, which it must before it can be served.
 
 pub const LIVES: u8 = 3;
 
-/// Phase lengths in seconds, shared with the animations that fill them (`BRICK_BREAKER_TIMING`).
 pub mod timing {
-    /// The ball lands on the shrinking composer, which has become the paddle by `ENTER`.
     pub const ENTER_LAND: f64 = 0.38;
     pub const ENTER: f64 = 0.85;
-    /// After a miss the ball drops back onto the paddle before it can be served.
     pub const SERVE_DROP: f64 = 0.42;
     pub const MISS: f64 = 0.55;
     pub const EXIT: f64 = 1.0;
@@ -29,7 +23,6 @@ pub enum State {
     Play { lives: u8 },
     Miss { started_at: f64, lives: u8 },
     Exit { started_at: f64, kind: Exit },
-    /// The exit morph finished or the game unmounted.
     Disposed,
 }
 
@@ -49,7 +42,6 @@ impl State {
     }
 }
 
-/// `transitionBrickBreaker`: the same state when no phase threshold is crossed.
 pub fn step(state: State, event: Event) -> State {
     use timing::*;
     if state == State::Disposed {
@@ -89,12 +81,10 @@ pub fn step(state: State, event: Event) -> State {
     }
 }
 
-/// Input steers and serves until the exit morph starts.
 pub fn accepts_input(state: State) -> bool {
     !matches!(state, State::Exit { .. } | State::Disposed)
 }
 
-/// The paddle follows input once the composer has shrunk into it, until it grows back.
 pub fn moves_paddle(state: State) -> bool {
     matches!(state, State::Serve { .. } | State::Play { .. } | State::Miss { .. })
 }
@@ -103,7 +93,6 @@ pub fn ball_moving(state: State) -> bool {
     matches!(state, State::Play { .. } | State::Miss { .. })
 }
 
-/// Spare lives shown beside the paddle, not counting the ball in play.
 pub fn spares(state: State) -> u8 {
     match state {
         State::Enter { .. } => LIVES - 1,

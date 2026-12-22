@@ -1,6 +1,3 @@
-//! A Word page's display list as a Vello scene: the page's paper, its back borders, watermark,
-//! headers and footers, body, notes and front borders, in the painter's order. An item that can't
-//! be drawn is left out and counted. After BetterOffice's native viewer (`scene.rs`, Apache-2.0).
 
 use anyhow::Result;
 use docx_layout::display_list::{DisplayBorderStyle, DisplayPage, GlyphRunPrimitive, PageBorderZOrder, Primitive, TextRunPrimitive};
@@ -17,7 +14,6 @@ use super::paint::{
 };
 use crate::shared::{PageScene, Skipped, color, with_clip_layers, with_dashes};
 
-/// Page `page`: its scene, from its paper up, in CSS px.
 pub fn translate_page(page: &DisplayPage, fonts: &FontRegistry, images: &ImageRegistry) -> Result<PageScene> {
     let width = number(&page.width).map_err(anyhow::Error::msg)?;
     let height = number(&page.height).map_err(anyhow::Error::msg)?;
@@ -258,4 +254,3 @@ fn draw_glyph_run(
         .draw(Fill::NonZero, glyphs.into_iter());
     Ok(())
 }
-

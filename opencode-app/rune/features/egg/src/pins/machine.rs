@@ -1,8 +1,4 @@
-//! What the pin board does with input, Desktop's `new-session/pin-board-machine.ts`: where each
-//! pin is, and the board's own phase.
 
-/// Where a pin is: in its socket, flying, piled on the composer or floor, flying home, or knocked
-/// off the panel by the Brick Breaker ball (its socket stays empty until the game ends).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PinPhase {
     Home,
@@ -16,7 +12,6 @@ pub enum PinPhase {
 pub struct Pin {
     pub c: u8,
     pub r: u8,
-    /// 1 = counter, 2 = "open", 3 = "code".
     pub lv: u8,
     pub hx: f64,
     pub hy: f64,
@@ -55,10 +50,8 @@ impl Pin {
     }
 }
 
-/// The board's phase (`PinBoardState`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Board {
-    /// A held press keeps knocking along its path from the last knock at `drag_x`, `drag_y`.
     Interactive { dragging: bool, drag_x: f64, drag_y: f64, knocked_at: f64 },
     Game,
     Closing { closed_at: f64 },
@@ -89,7 +82,6 @@ impl Default for Board {
     }
 }
 
-/// `transitionPinBoard`: the same state when nothing changes.
 pub fn step(state: Board, event: Event) -> Board {
     if state == Board::Disposed {
         return state;
@@ -110,7 +102,6 @@ pub fn step(state: Board, event: Event) -> Board {
         return Board::Game;
     }
     let Board::Interactive { dragging, drag_x, drag_y, knocked_at } = state else { return state };
-    // The knock a press or drag makes reports its own hits through `Knocked`.
     match event {
         Event::PointerDown { x, y } => Board::Interactive { dragging: true, drag_x: x, drag_y: y, knocked_at },
         Event::PointerDragged { x, y } if dragging => Board::Interactive { dragging, drag_x: x, drag_y: y, knocked_at },
@@ -120,7 +111,6 @@ pub fn step(state: Board, event: Event) -> Board {
     }
 }
 
-/// Pointer input moves and knocks pins only on the interactive board, not in a game or while packing up.
 pub fn accepts_pointer(state: Board) -> bool {
     matches!(state, Board::Interactive { .. })
 }
@@ -133,12 +123,10 @@ pub fn dragging(state: Board) -> bool {
     matches!(state, Board::Interactive { dragging: true, .. })
 }
 
-/// A held press knocks again once it moves far enough from its last knock to read as a trail.
 pub fn drag_knock_due(state: Board, x: f64, y: f64, pitch: f64) -> bool {
     matches!(state, Board::Interactive { dragging: true, drag_x, drag_y, .. } if (x - drag_x).hypot(y - drag_y) > pitch * 1.2)
 }
 
-/// Loose pins fly home once they settle, or after a while even if some are still bouncing.
 pub fn should_reassemble(state: Board, air: usize, loose: usize, now: f64) -> bool {
     let Board::Interactive { dragging: false, knocked_at, .. } = state else { return false };
     if loose == 0 {
@@ -152,10 +140,6 @@ pub fn close_age(state: Board, now: f64) -> f64 {
     if let Board::Closing { closed_at } = state { now - closed_at } else { -1.0 }
 }
 
-/// Moves every socket to the new grid after a resize, so a game, the closing wave or loose pins
-/// survive it. Socketed pins follow their socket; flying, returning and knocked-out pins keep
-/// their phase; piled pins drop to pile again on the new surfaces, since the piles are counted
-/// per bucket of the old grid.
 pub fn relayout(pins: &mut [Pin], x0: f64, y0: f64, pitch: f64) {
     for p in pins {
         p.hx = x0 + (f64::from(p.c) + 0.5) * pitch;

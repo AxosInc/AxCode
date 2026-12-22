@@ -1,19 +1,9 @@
-//! The taskbar's jump list (`rune::set_jump_list`): New session and New window, then the recent
-//! projects and sessions on the app's own server, each a link on the app's scheme
-//! (`deep_links`) that reaches the running app through `single_instance`, or starts it.
-//!
-//! It costs nothing at launch: the first list goes out from a poll after the window's first
-//! frame (and at least two seconds into the run), and later ones only when what they'd show changed, at most every
-//! two seconds, on polls the app runs anyway (no timer of its own). Rune commits it on a thread
-//! of its own; an unchanged list does nothing there either.
 
 #[cfg(not(target_arch = "wasm32"))]
 use rune::{JumpItem, JumpList};
 
 use crate::App;
 
-/// `poll`, in a live window: sends the list when it changed (no-op on `wasm32`, which has no
-/// OS taskbar jump list).
 #[cfg(target_arch = "wasm32")]
 pub fn poll(_: &mut App) {}
 
@@ -21,13 +11,9 @@ pub fn poll(_: &mut App) {}
 mod native {
     use super::*;
 
-    /// How many of each the list shows: Windows shows ten recent entries by default, all categories
-    /// together.
     const RECENT: usize = 5;
-    /// Seconds between two looks at what the list would show.
     const EVERY: f64 = 2.0;
 
-    /// When the jump list was last looked at (stored in `App::kernel.slots`).
     #[derive(Default)]
     struct JumpListClock(f64);
 
@@ -39,10 +25,6 @@ mod native {
             return;
         }
         s.kernel.slots.get_or_default(&JUMP_LIST_CLOCK).0 = *s.clock;
-        // A run under a scratch root (`RUNE_DIRS_ROOT`) shares the installed app's identity unless it
-        // took its own (`--app-id`), and leaves that list alone. Under its own, a pick carries the
-        // root back (`--dirs-root`, which only debug builds read) so it reaches this run, not the
-        // usual profile; a release build's scratch run has no list.
         if !crate::dirs::rooted() {
             return rune::set_jump_list(list(s));
         }
@@ -51,11 +33,8 @@ mod native {
         }
     }
 
-    /// What brings a scratch run's picks back to it, when they can come back: it has an identity of
-    /// its own and is a debug build.
     fn scratch_lead() -> Option<String> {
         let own_identity = rune::extra_args().iter().any(|a| a.starts_with("--app-id="));
-        // Debug-only harness jump-list helper reads RUNE_DIRS_ROOT (set at startup via --dirs-root) to forward it to jump-list tasks.
         #[allow(clippy::disallowed_methods)]
         let root = std::env::var("RUNE_DIRS_ROOT").ok()?;
         (own_identity && cfg!(debug_assertions)).then(|| format!("--dirs-root={root}"))
@@ -67,7 +46,6 @@ mod native {
         let list = JumpList::new()
             .task(JumpItem::new(opencode_i18n::t!("desktop.menu.newSession"), link("new-session")))
             .task(JumpItem::new(opencode_i18n::t!("desktop.menu.newWindow"), link("new-window")));
-        // Only the app's own server's: a link opens there.
         if !crate::servers::runtime::active(s).is_sidecar() {
             return list;
         }
@@ -88,7 +66,6 @@ mod native {
     }
 }
 
-/// `poll`, in a live window: sends the list when it changed.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn poll(s: &mut App) {
     native::poll(s);

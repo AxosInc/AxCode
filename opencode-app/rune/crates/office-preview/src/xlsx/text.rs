@@ -1,10 +1,3 @@
-//! A spreadsheet cell's text in its own family, weight and slant, as Desktop's canvas draws it
-//! (`canvas2d.ts` `fontString`: `[italic] [bold] <size>px "<family>", sans-serif`): the family's
-//! bundled face or its metric-compatible substitute (Carlito for Calibri, Noto Sans SC for
-//! Microsoft YaHei, Noto Serif SC for SimSun), followed by script fallbacks (CJK and international
-//! packs) and a system CJK fallback when the optional CJK pack is not yet installed. A face that
-//! lacks the weight or slant asked for is emboldened or sheared, as `xlsx-raster` does.
-//! After BetterOffice's native viewer (`xlsx_scene.rs`, Apache-2.0).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -25,8 +18,6 @@ const BOLD_OFFSET_PX: f32 = 0.35;
 const ITALIC_SHEAR: f64 = 0.21;
 pub const PX_PER_PT: f32 = 96.0 / 72.0;
 
-/// A loaded face a cell can draw with: its shared `FontData` bytes and whether the face is bold
-/// and italic itself.
 pub struct CellFace {
     pub font: FontData,
     bold: bool,
@@ -35,7 +26,6 @@ pub struct CellFace {
 
 impl CellFace {
     fn from_bytes(bytes: Vec<u8>, index: u32, bold: bool, italic: bool) -> Option<Arc<Self>> {
-        // Validate the face once at load time so shaping can re-parse the header cheaply.
         Face::from_slice(&bytes, index)?;
         Some(Arc::new(Self {
             font: FontData::new(Blob::from(bytes), index),
@@ -51,18 +41,12 @@ impl CellFace {
 
 #[derive(Default)]
 struct FontCache {
-    /// Decoded bundled faces keyed by `(family, bold, italic)`.
     faces: HashMap<(String, bool, bool), Arc<CellFace>>,
-    /// Resolved fallback chains keyed by `(requested_lower, bold, italic, scripts)`.
     chains: HashMap<(String, bool, bool, Vec<String>), Vec<Arc<CellFace>>>,
-    /// Secondary CJK faces from the CJK pack (when installed) or OS system CJK fonts (while the
-    /// CJK pack is downloading or offline), loaded incrementally only when a character misses `chain`.
     extra_cjk: Vec<Arc<CellFace>>,
-    /// Candidate index already probed into `extra_cjk`.
     extra_cjk_cursor: usize,
 }
 
-/// Per-workbook font resolver and face cache backed by the document's `FontPacks`.
 pub struct SheetFonts {
     packs: FontPacks,
     cache: Mutex<FontCache>,
@@ -73,9 +57,6 @@ impl SheetFonts {
         Self { packs, cache: Mutex::new(FontCache::default()) }
     }
 
-    /// Resolves the ordered fallback chain for a cell requesting `family` in `bold`/`italic`
-    /// containing `text`: primary family (or metric-compatible substitute), script fallbacks
-    /// (CJK / Arabic / Hebrew / Indic / etc.), glyph fallback, and last resort.
     pub fn chain(&self, family: Option<&str>, bold: bool, italic: bool, text: &str) -> Vec<Arc<CellFace>> {
         let requested = family.map(primary_family).filter(|f| !f.is_empty()).unwrap_or("Calibri");
         let scripts = if text.is_ascii() {
@@ -125,9 +106,6 @@ impl SheetFonts {
         chain
     }
 
-    /// Lazily searches remaining CJK pack faces (when installed) or OS system CJK fonts (when
-    /// the optional CJK pack has not been downloaded yet or the host is offline) for a face that
-    /// carries `ch`, loading at most as many candidate fonts as needed.
     fn fallback_face_for(&self, ch: char) -> Option<Arc<CellFace>> {
         let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(found) = cache
@@ -180,7 +158,6 @@ impl SheetFonts {
     }
 }
 
-/// The first family of a CSS-style font list such as a chart's `"Calibri", sans-serif`.
 fn primary_family(family: &str) -> &str {
     let head = family.split(',').next().unwrap_or(family).trim();
     let head = head
@@ -200,8 +177,6 @@ fn is_neutral(ch: char) -> bool {
     ch.is_control() || ch.is_whitespace() || matches!(ch as u32, 0x200b..=0x200f | 0xfe00..=0xfe0f)
 }
 
-/// Splits `text` into contiguous slices assigned to the first face in `chain` (or lazy CJK
-/// fallback) that covers each character.
 fn segment_text<'a>(chain: &[Arc<CellFace>], fonts: &SheetFonts, text: &'a str) -> Vec<(Arc<CellFace>, &'a str)> {
     let Some(primary) = chain.first() else {
         return Vec::new();
@@ -459,8 +434,6 @@ fn shape(face: &Face<'_>, text: &str) -> GlyphBuffer {
     rustybuzz::shape(face, &[], buffer)
 }
 
-/// Candidate OS CJK font files used as an immediate fallback only when BetterOffice's optional
-/// CJK font pack is not yet installed (downloading or offline).
 fn system_cjk_font_paths() -> Vec<PathBuf> {
     #[cfg(target_os = "windows")]
     {

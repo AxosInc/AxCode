@@ -1,5 +1,3 @@
-//! Drawing a Word page's lines, shapes, pictures and borders into a Vello scene, and reading the
-//! display list's numbers. After BetterOffice's native viewer (`scene.rs`, Apache-2.0).
 
 use docx_layout::display_list::{DisplayBorderStyle, DocAttrs, GlyphRunPrimitive, ImagePrimitive, LinePrimitive, PageBorderPrimitive, PageBorderSide, Primitive, ShapePathCommand, ShapePrimitive};
 use docx_raster::ImageScope;
@@ -562,5 +560,4 @@ pub fn finite_f32(value: f64, name: &str) -> Result<f32, String> {
         .then_some(value)
         .ok_or_else(|| format!("{name} is outside the Vello coordinate range"))
 }
-
 

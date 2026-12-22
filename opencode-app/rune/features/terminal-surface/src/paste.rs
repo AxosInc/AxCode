@@ -1,14 +1,3 @@
-//! A paste into a terminal, and when it asks first.
-//!
-//! | The paste | The program asked for bracketed paste | It didn't |
-//! | --- | --- | --- |
-//! | one line | sent | sent |
-//! | one line and a line break | sent (the program sees a paste, runs nothing) | sent without the break, so it waits for Enter |
-//! | several lines, or control characters | sent | asks first, showing what runs; then sent without the last break |
-//! | the paste-end sequence (`ESC [201~`) | asks first: it would end the paste early | asks first |
-//!
-//! Without bracketed paste a shell reads each line break as Enter, so a pasted script runs line
-//! by line as it arrives; Ghostty's own `clipboard-paste-protection` asks in the same cases.
 
 use opencode_i18n::t;
 use opencode_ui::widgets::{BODY, DialogSize, Fit, button, dialog_window, sized};
@@ -20,23 +9,17 @@ use crate::{FocusClaimEvent, TerminalSurfaceHost, ops};
 
 pub const PASTE_OVERLAY_ID: &str = "dialog.terminal.paste";
 
-/// `dialog-title`: 15 on 20 at 530, as the session delete confirmation's.
 const TITLE: TextStyle = TextStyle::new(15.0, 530.0).lh(20.0).tracking(-0.13);
-/// The pasted lines, in the code font.
 const CODE: TextStyle = TextStyle::new(12.0, 400.0).lh(18.0).family(Family::Mono);
-/// Lines of a paste the question shows.
 const SHOWN_LINES: usize = 8;
-/// Characters of each shown line.
 const SHOWN_CHARS: usize = 120;
 
-/// What a paste does: goes to the program as this text, or waits for the user.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Paste {
     Send(String),
     Ask,
 }
 
-/// A paste waiting for the user's answer: into which terminal, and what.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pending {
     pub ws: String,
@@ -44,7 +27,6 @@ pub struct Pending {
     pub text: String,
 }
 
-/// What pasting `text` does in a program that has (`bracketed`) or hasn't asked for bracketed paste.
 pub fn judge(text: &str, bracketed: bool) -> Paste {
     if text.contains("\x1b[201~") {
         return Paste::Ask;
@@ -57,12 +39,10 @@ pub fn judge(text: &str, bracketed: bool) -> Paste {
     if runs { Paste::Ask } else { Paste::Send(body.to_owned()) }
 }
 
-/// `text` without one line break at its end.
 pub fn without_last_break(text: &str) -> &str {
     text.strip_suffix("\r\n").or_else(|| text.strip_suffix(['\n', '\r'])).unwrap_or(text)
 }
 
-/// The paste's lines as the question shows them: control characters as their pictures (`␛`, `␃`).
 fn shown(text: &str) -> (Vec<String>, usize) {
     let lines: Vec<&str> = without_last_break(text).split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect();
     let picture = |c: char| match c {
@@ -81,7 +61,6 @@ fn shown(text: &str) -> (Vec<String>, usize) {
     (shown.collect(), lines.len())
 }
 
-/// Pastes `text` into terminal `tab`, or asks first ([`judge`]).
 pub fn paste_into_terminal(host: &mut dyn TerminalSurfaceHost, ws: &str, tab: &str, text: String, tx: &mut Tx) {
     let now = host.clock();
     let Some(bracketed) = ops::terminal_tab_mut(host, ws, tab).map(|t| t.session.snapshot().bracketed_paste) else {
@@ -105,7 +84,6 @@ pub fn paste_into_terminal(host: &mut dyn TerminalSurfaceHost, ws: &str, tab: &s
     }
 }
 
-/// The answer to the paste question: send it (without its last line break) or drop it.
 pub fn answer_paste(host: &mut dyn TerminalSurfaceHost, send: bool, tx: &mut Tx) {
     tx.instant();
     let Some(p) = host.terminal_mut().pending_paste.take() else { return };
@@ -116,8 +94,6 @@ pub fn answer_paste(host: &mut dyn TerminalSurfaceHost, send: bool, tx: &mut Tx)
     drop(host.terminal_mut().focus_claim.step(FocusClaimEvent::Request));
 }
 
-/// The question a paste that would run commands asks, over the window (the session delete
-/// confirmation's dialog: the normal size, title, description, footer with Cancel focused).
 pub fn dialog<H: TerminalSurfaceHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> Vec<El> {
     let Some(pending) = &s.terminal().pending_paste else { return Vec::new() };
     let win = dialog_window(cx, s.zoom());

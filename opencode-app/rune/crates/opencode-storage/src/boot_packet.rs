@@ -1,25 +1,13 @@
-//! The boot packet: everything the first frame is built from, as one record of entries the
-//! UI thread borrows from, nothing decoded until asked. The native backend keeps it as a row the
-//! writer rebuilds (`native::boot_record`) and reads it raw before SQLite opens; the web backend
-//! builds it from the state it read at open. Same bytes, same lookups, on both.
 
 use std::ops::Range;
 
 use crate::WindowFrame;
 
-/// The record's format. It moves on when a build changes what the record holds, so a record an
-/// older build wrote isn't trusted: it reads as malformed and that launch reads SQLite, which
-/// rebuilds it. `RNB2`: the plugin slice holds the shown sessions' values (`RNB1` never did, and
-/// answered "nothing stored" for them).
 pub(crate) const MAGIC: &[u8; 4] = b"RNB2";
 pub(crate) const HEAD: usize = 24;
-/// A visible draft or session preview larger than this stays out of the record; the app reads
-/// it from the full store after stage B.
 pub(crate) const DOC_CAP: usize = 64 * 1024;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const PREVIEW_CAP: usize = 256 * 1024;
-/// Window keys the first frame doesn't draw from (closed tabs, migration leftovers): they load
-/// with the rest.
 pub(crate) const LAZY_KEYS: [&str; 3] = ["tabs.closed", "legacy", "side.rest"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,22 +19,14 @@ pub enum Kind {
     Plugin = 4,
     Trust = 5,
     Preview = 6,
-    /// A plugin value the first frame may read (`plugins::boot_slice`).
     PluginValue = 7,
-    /// A plugin value too large for the record: only the database has it.
     Omitted = 8,
-    /// The record answers for the plugins (their files were imported).
     Covered = 9,
-    /// A session a window shows: its plugin values are in the record.
     Shown = 10,
-    /// Where the draft journal is (native: `native::journal::Location`).
     #[cfg(not(target_arch = "wasm32"))]
     Journal = 12,
-    /// A shown draft's revision in the database (`draft_rev`), whether or not it has a document.
     #[cfg(not(target_arch = "wasm32"))]
     DraftRev = 13,
-    /// The journal instance the run that wrote this record kept (its 8 bytes): a record rebuilt by
-    /// a run without the journal (an older build, a platform it was off on) has none.
     #[cfg(not(target_arch = "wasm32"))]
     JournalOwner = 14,
 }
@@ -59,18 +39,13 @@ pub(crate) struct Entry {
     pub(crate) value: Range<usize>,
 }
 
-/// What stage A hands the UI thread: the record's bytes and an index into them. Lookups borrow;
-/// nothing is decoded until asked for.
 #[derive(Clone, Debug, Default)]
 pub struct BootPacket {
     bytes: Vec<u8>,
     entries: Vec<Entry>,
-    /// Where the record came from: a raw read, SQLite, or nowhere (a new profile).
     pub source: BootSource,
-    /// Nanoseconds from the open's start to the packet, and the parts.
     pub read_ns: u64,
     pub decode_ns: u64,
-    /// Shown drafts the journal held newer than the record: the first frame shows these.
     pub(crate) overlay: Vec<(String, String)>,
 }
 
@@ -80,23 +55,17 @@ pub enum BootSource {
     Empty,
     Raw,
     Sqlite,
-    /// Another process holds the file: the last checkpoint's record, read raw. Nothing this run
-    /// changes is saved.
     Checkpoint,
-    /// Another process holds the file and won't let it be read: a first-run screen. The saved
-    /// state is untouched; nothing this run changes is saved.
     Denied,
 }
 
 impl BootSource {
-    /// The run paints what isn't the saved state as it is, and saves nothing.
     pub fn held(self) -> bool {
         matches!(self, BootSource::Checkpoint | BootSource::Denied)
     }
 }
 
 impl BootPacket {
-    /// Indexes `bytes` (a whole record, header included); none when it's malformed.
     pub fn parse(bytes: Vec<u8>) -> Option<BootPacket> {
         let head = bytes.get(..HEAD)?;
         if &head[..4] != MAGIC {
@@ -142,24 +111,20 @@ impl BootPacket {
         self.entries.iter().filter(move |e| e.kind == kind as u8)
     }
 
-    /// A `state` value (JSON text) of a boot namespace.
     pub fn state(&self, name: &str, key: &str) -> Option<&str> {
         self.of(Kind::State).find(|e| self.str_of(&e.a) == name && self.str_of(&e.b) == key).map(|e| self.str_of(&e.value))
     }
 
-    /// Every `(key, value)` of namespace `name` in the record.
     pub fn namespace<'a>(&'a self, name: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> + 'a {
         self.of(Kind::State).filter(move |e| self.str_of(&e.a) == name).map(|e| (self.str_of(&e.b), self.str_of(&e.value)))
     }
 
-    /// The `opencode.window.<id>.dat` namespaces in the record.
     pub fn window_namespaces(&self) -> Vec<&str> {
         let mut names: Vec<&str> = self.of(Kind::State).map(|e| self.str_of(&e.a)).filter(|n| n.starts_with("opencode.window.")).collect();
         names.dedup();
         names
     }
 
-    /// A visible draft's text (`draft_document(window, tab_key)`).
     pub fn document(&self, key: &str) -> Option<&str> {
         if let Some((_, text)) = self.overlay.iter().find(|(k, _)| k == key) {
             return Some(text);
@@ -175,7 +140,6 @@ impl BootPacket {
         self.of(Kind::Window).filter_map(|e| Some((self.str_of(&e.a), decode_frame(&self.bytes[e.value.clone()])?)))
     }
 
-    /// The plugin enable overrides.
     pub fn plugins(&self) -> impl Iterator<Item = (&str, bool)> {
         self.of(Kind::Plugin).map(|e| (self.str_of(&e.a), self.bytes.get(e.value.start) == Some(&1)))
     }
@@ -184,15 +148,12 @@ impl BootPacket {
         self.of(Kind::Trust).map(|e| (self.str_of(&e.a), self.str_of(&e.value)))
     }
 
-    /// The preview of the session a window shows: its `updated_at` and bytes, borrowed.
     pub fn preview(&self, server: &str, session: &str) -> Option<(i64, &[u8])> {
         let e = self.of(Kind::Preview).find(|e| self.str_of(&e.a) == server && self.str_of(&e.b) == session)?;
         let v = &self.bytes[e.value.clone()];
         Some((i64::from_le_bytes(v.get(..8)?.try_into().ok()?), &v[8..]))
     }
 
-    /// Puts what the packet holds into `cache` where it has nothing (an open that failed after
-    /// the first frame was built from the packet: memory keeps what the screen shows).
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn fill_cache(&self, cache: &mut crate::cache::Cache) {
         for e in self.of(Kind::State) {
@@ -226,15 +187,11 @@ impl BootPacket {
         self.bytes.len()
     }
 
-    /// A first-run screen for a file another process won't let this one read.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(crate) fn held_empty() -> BootPacket {
         BootPacket { source: BootSource::Denied, ..BootPacket::default() }
     }
 
-    /// The entries a first frame is built from: two records with the same ones show the same
-    /// first frame. The journal's bookkeeping (where it is, which run kept it) is left out: a
-    /// record rebuilt by a run without the journal (a held run, `owe.want_journal`) has none.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn shown_entries(&self) -> impl Iterator<Item = (u8, &[u8], &[u8], &[u8])> + '_ {
         self.entries
@@ -276,7 +233,6 @@ pub(crate) struct Writer {
 }
 
 impl Writer {
-    /// The record: header (magic, generation, count, length, xxh3) then the entries.
     pub(crate) fn finish(mut self, generation: u32) -> Vec<u8> {
         let payload_len = (self.buf.len() - HEAD) as u32;
         let sum = twox_hash::XxHash3_64::oneshot(&self.buf[HEAD..]);
@@ -303,8 +259,6 @@ impl Writer {
     }
 }
 
-/// The record built from memory (the database couldn't open), so the first frame still draws
-/// what the user had.
 pub(crate) fn from_cache(cache: &crate::cache::Cache) -> BootPacket {
     let mut w = Writer { buf: vec![0u8; HEAD], count: 0 };
     let mut shown: Vec<String> = Vec::new();
@@ -332,7 +286,6 @@ pub(crate) fn from_cache(cache: &crate::cache::Cache) -> BootPacket {
             }
         }
     }
-    // Memory holds every namespace it knows whole: the plugin values it has are all there are.
     let shown: Vec<&str> = shown.iter().map(String::as_str).collect();
     let rows = cache.state.iter().filter_map(|(name, ns)| match ns {
         crate::cache::Namespace::Loaded { rows, .. } => Some(rows.iter().map(move |(k, v)| (name.as_str(), k.as_str(), &**v))),
@@ -352,7 +305,6 @@ pub(crate) fn from_cache(cache: &crate::cache::Cache) -> BootPacket {
     BootPacket::parse(w.finish(0)).unwrap_or_default()
 }
 
-/// `(server, session)` of an encoded session tab key (`<server>\n/server/<b64>/session/<id>`).
 pub fn session_of(tab_key: &str) -> Option<(&str, &str)> {
     let (server, href) = tab_key.split_once('\n')?;
     Some((server, href.rsplit_once("/session/")?.1))

@@ -1,12 +1,7 @@
-//! Contract semantic color tokens and elevation shadows mapped onto `opencode-ui`'s palette.
 
 use opencode_ui::palette::{pal, token};
 use rune::Color;
 
-/// The contract's semantic tokens, as this app paints them (and `text`, `selected`, the names
-/// rune-psychoscript itself asks for: the default text and a selected row's fill). The text scale is
-/// Desktop's: `text-strong` .. `text-weaker` its `text-*` tokens (what plugin views such as
-/// the Context tab draw with), `text-muted` and `text-faint` its chrome's `text-text-*`.
 pub fn palette(name: &str, dark: bool) -> Option<Color> {
     let p = pal(dark);
     let desktop = |tok: &str, fallback: Color| token(dark, tok).unwrap_or(fallback);
@@ -62,7 +57,6 @@ pub fn palette(name: &str, dark: bool) -> Option<Color> {
         "avatar-blue" => p.avatars[6].0,
         "avatar-purple" => p.avatars[7].0,
         "avatar-text" => p.avatar_fg,
-        // `site-icon`'s inset ring: `alpha-dark-12` in both schemes.
         "avatar-ring" => desktop("alpha-dark-12", p.border),
         "markdown-heading" => desktop("markdown-heading", desktop("text-strong", p.text)),
         "markdown-strong" => desktop("markdown-strong", desktop("text-strong", p.text)),
@@ -73,8 +67,6 @@ pub fn palette(name: &str, dark: bool) -> Option<Color> {
     })
 }
 
-/// Resolves a plugin `ThemeVariant` (`seeds`, `palette`, `overrides`, `v2Overrides`) into
-/// OpenCode theme tokens suitable for `opencode_ui::themes::register`.
 pub fn resolve_theme_variant(
     variant: &opencode_plugin_spec::ThemeVariant,
     dark: bool,
@@ -200,7 +192,6 @@ pub fn resolve_theme_variant(
     out
 }
 
-/// The contract's elevation shadow presets (`raised`, `floating`, `overlay`).
 pub fn shadows(name: &str, dark: bool) -> Option<Vec<rune::Shadow>> {
     let p = pal(dark);
     Some(match name {

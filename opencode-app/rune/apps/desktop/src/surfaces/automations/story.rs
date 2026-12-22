@@ -1,4 +1,3 @@
-//! Deterministic scenes and Storybook story for the Automations screen (`--scene automations`).
 
 use opencode_kit::model::{
     AutomationAction, AutomationInfo, AutomationOutcome, AutomationStatus, AutomationTarget,
@@ -201,7 +200,6 @@ fn setup_empty(s: &mut App) {
     source::seed_fixture(s, Vec::new(), &["/workspace/lumen/release"]);
 }
 
-/// A prompt of many paragraphs.
 fn setup_long(s: &mut App) {
     setup_base(s);
     let rows = super::samples::long_rows(*s.now_ms);
@@ -210,7 +208,6 @@ fn setup_long(s: &mut App) {
     s.kernel.slots.get_mut(&super::AUTOMATIONS).selected = Some(key);
 }
 
-/// [`setup_long`] with the prompt read to its end.
 fn setup_long_open(s: &mut App) {
     setup_long(s);
     let st = s.kernel.slots.get_mut(&super::AUTOMATIONS);
@@ -257,7 +254,6 @@ rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
     ("automations-failed", setup_failed),
 ]);
 
-/// Selects the paused-after-failure automation to show the failure alert card and Fix in session.
 fn setup_failed(s: &mut App) {
     setup_default(s);
     if let Some(entry) = source::entries(s).into_iter().find(|e| e.row.last_outcome == Some(AutomationOutcome::Failed)) {

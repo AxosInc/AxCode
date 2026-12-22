@@ -16,13 +16,6 @@ const PLATFORMS = ["telegram", "discord"] as const
 
 type Platform = (typeof PLATFORMS)[number]
 
-/**
- * The chat bots' settings: whether they run, and one row per platform that writes its token and allow list.
- *
- * The token is typed here and written straight into this machine's config, so nothing has to be edited by hand. The
- * server keeps it: `POST /api/remote/bot` takes it, never returns it, and applies the new bot to the running poll
- * loops, so no restart is needed.
- */
 export const RemoteSettingsSection: Component = () => {
   const language = useLanguage()
   const serverSdk = useServerSDK()
@@ -33,7 +26,6 @@ export const RemoteSettingsSection: Component = () => {
   const location = () => data.location.default()
 
   createEffect(() => {
-    // `reload` is read so Refresh can run this again without a config change.
     void reload()
     void serverSdk.api["server.remote"]
       .status({ location: location() })
@@ -55,7 +47,6 @@ export const RemoteSettingsSection: Component = () => {
 
     void serverSdk.api.experimental.config.update({ remote: { enabled } }).catch((cause) => {
       setStatus(current)
-      // A rejected write is a cause from outside this module, so it is decoded where it lands.
       notifyServerSettingError(language, { kind: "failed", message: errorMessage(cause, "") })
     })
   }
@@ -128,7 +119,6 @@ const BotRow: Component<{
   const [token, setToken] = createSignal("")
   const [allow, setAllow] = createSignal("")
 
-  // The allow list lives on the server, so a load or a save refills the field; the token never comes back.
   createEffect(() => {
     const current = props.bot
     setAllow((current?.allow ?? []).join(", "))
@@ -142,7 +132,6 @@ const BotRow: Component<{
 
   const save = () => {
     const typed = token().trim()
-    // An empty field means "keep the stored token", so the request simply omits it.
     props.onSave(typed === "" ? { allow: ids() } : { token: typed, allow: ids() })
     setToken("")
   }
@@ -157,18 +146,20 @@ const BotRow: Component<{
           : language.t("settings.remote.token.description"))
       }
     >
-      <div class="flex w-full max-w-[520px] flex-col gap-2">
-        <div class="flex items-center gap-2">
-          <TextInput
-            type="password"
-            appearance="small"
-            value={token()}
-            onInput={(event) => setToken(event.currentTarget.value)}
-            placeholder={language.t("settings.remote.token.placeholder")}
-            aria-label={language.t("settings.remote.token.title")}
-            autocomplete="off"
-            spellcheck={false}
-          />
+      <div class="flex w-full min-w-0 max-w-[520px] flex-col gap-2">
+        <div class="flex w-full min-w-0 items-center gap-2">
+          <div class="min-w-0 flex-1">
+            <TextInput
+              type="password"
+              appearance="small"
+              value={token()}
+              onInput={(event) => setToken(event.currentTarget.value)}
+              placeholder={language.t("settings.remote.token.placeholder")}
+              aria-label={language.t("settings.remote.token.title")}
+              autocomplete="off"
+              spellcheck={false}
+            />
+          </div>
           <Button size="small" variant="ghost-muted" onClick={save}>
             {language.t("settings.remote.save")}
           </Button>

@@ -1,6 +1,3 @@
-//! The 16 pt project face with room for its unread dot. Cut the coverage of the tile itself,
-//! rather than masking a subtree: every row then samples a small ordinary image. The gap is
-//! transparent, including over a selected row. The dot and the letter remain native elements.
 
 use super::*;
 use rune::Pixels;
@@ -23,8 +20,6 @@ pub(super) struct Tiles(HashMap<Key, Pixels>);
 fn color(c: Color) -> [u32; 4] { [c.r, c.g, c.b, c.a].map(f32::to_bits) }
 
 impl Icons {
-    /// Desktop's session badge (`project-avatar.css`, `[data-unread]`). Letter tiles of the
-    /// same colour share their notched face, independent of the letter. Logos keep their art.
     pub fn unread_face<'a>(&self, pal: &Palette, project: impl Into<Project<'a>>) -> El {
         const PT: f32 = 16.0;
         let p = project.into();
@@ -80,8 +75,6 @@ impl Icons {
             pixels.set(size, size, rgba);
             pixels
         });
-        // Keep the face's usual outer-edge coverage (`Icons::mark` and `Icons::picture`).
-        // The unread mask changes the top-right corner, not the other three corners.
         let mut tile = el().size(PT, PT).radius(PT * styles::RADIUS).pixels_fit(face, SurfaceFit::Fill);
         if src.is_none() {
             let name = if p.name.is_empty() { opencode_kit::path::basename(p.directory) } else { p.name };
@@ -93,8 +86,6 @@ impl Icons {
     }
 }
 
-/// A small, centre-cropped copy of a vector logo for the notched tile. Decode on the existing
-/// icon worker, never on the key that first puts an unread project on screen.
 pub(super) fn svg_miniature(bytes: &[u8]) -> Option<image::RgbaImage> {
     let rgba = rune::image::svg_rgba_cover(bytes, PX).ok()?;
     image::RgbaImage::from_raw(PX, PX, rgba)

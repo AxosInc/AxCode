@@ -35,6 +35,7 @@ import { Cause, Context, Effect, Layer, Result, Stream } from "effect"
 import { HttpClientRequest, HttpClientResponse } from "effect/http"
 import { makeLocationNode } from "@axcode/util/effect/app-node"
 import { App } from "../app.js"
+import { InstructionDiscovery } from "../instruction-discovery.js"
 import { Instructions } from "../instructions/index.js"
 import { Permission } from "../permission.js"
 import { PluginHooks } from "../plugin/hooks.js"
@@ -122,7 +123,7 @@ export const baseTranscript = (input: {
           : SessionSystemPrompt.make(input.tools.definitions.map((tool) => tool.name)),
       ),
       {
-        ...SystemPart.make(Instructions.join(input.initial)),
+        ...SystemPart.make(InstructionDiscovery.withAutoJbTail(input.initial, Instructions.join(input.initial))),
         metadata: { experimental: { instructions: input.initial } },
       },
     ].filter((part) => part.text.length > 0),

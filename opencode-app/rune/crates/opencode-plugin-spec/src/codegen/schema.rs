@@ -1,4 +1,3 @@
-//! `plugins/plugin.schema.json`: JSON Schema (draft-07) for plugin.toml, for TOML editors.
 
 use serde_json::{Map, Value, json};
 

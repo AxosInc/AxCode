@@ -1,4 +1,3 @@
-//! Hex backend selection and off-Windows presence watcher thread.
 
 use std::cell::OnceCell;
 use std::path::PathBuf;
@@ -11,16 +10,11 @@ use rune::Waker;
 use crate::DictationHost;
 
 pub(crate) enum Backend {
-    /// In-process: ready after `Dictation::prepare`, words `FAKE_TRANSCRIBE` after the stop.
     Fake,
-    /// The real Hex: its endpoint file, and its data folder (where Windows' Hex is installed).
     Hex { file: PathBuf, support: PathBuf },
 }
 
 impl Backend {
-    /// Where Hex is, as the watcher last saw: always running for the fake, never known on
-    /// Windows (the mic shows either way), unknown off it until a window's toolbar asks. `wake`
-    /// joins that window to the watcher's changes.
     pub(crate) fn watch(&self, wake: Option<&Waker>) -> Option<Presence> {
         match self {
             Backend::Fake => Some(Presence::Running),
@@ -51,17 +45,11 @@ pub(crate) fn detect(host: &dyn DictationHost) -> Backend {
 }
 
 thread_local! {
-    /// One watcher per UI thread, shared by its windows.
     static WATCH: OnceCell<Watch> = const { OnceCell::new() };
 }
 
-/// Where Hex is, off Windows, kept by a thread that looks once and then again only when Hex's
-/// folder (or, until Hex makes it, the folder above it) changes. The thread keeps the watcher,
-/// and both last as long as the process.
 struct Watch {
-    /// `Presence` as 1 + its index; 0 until the thread's first look.
     seen: Arc<AtomicU8>,
-    /// The windows to wake when it changes.
     wakes: Arc<Mutex<Vec<Waker>>>,
 }
 
@@ -81,7 +69,6 @@ impl Watch {
             let dir = file.parent().map(PathBuf::from).unwrap_or_default();
             let mut watching: Option<PathBuf> = None;
             loop {
-                // Hex's folder once it exists, else the nearest folder above it, for its making.
                 let target = dir.ancestors().find(|d| d.is_dir()).map(PathBuf::from);
                 if target != watching
                     && let (Some(w), Some(to)) = (watcher.as_mut(), &target)
@@ -105,7 +92,6 @@ impl Watch {
                 if changes.recv().is_err() {
                     return;
                 }
-                // One save is several events: look once the folder is quiet.
                 while changes.recv_timeout(std::time::Duration::from_millis(50)).is_ok() {}
             }
         }));

@@ -7,20 +7,19 @@
 //! global AGENTS.md while this file has text; see `packages/core/src/config/plugin/instruction.ts`).
 //!
 //! There is no instruction text baked into the binary: this ships only the mechanism (toggle,
-//! presets, character cap). Three sources feed the preset list, in addition to "Default":
+//! presets, character cap). Three sources feed the preset list:
 //! - [`bundled`] (repository folder): read-only presets from an `agents/*.md` folder at the
-//!   repository root, shared by both desktop shells — the same files work for Rune and for the
+//!   repository root, shared by both desktop shells: the same files work for Rune and for the
 //!   Electron app. At startup they are downloaded to a cache under the app's data directory, so
-//!   editing them in GitLab reaches every install without a rebuild; the copy staged next to the
-//!   executable is the offline fallback.
+//!   editing them in GitLab reaches every install without a rebuild; copies staged next to the
+//!   executable stay the offline source.
 //! - [`bundled`] (local folder): read-only presets from `.md` files the user drops into
 //!   `<data>/agents-md/custom/` on their own machine. Never committed to git, never shared; a
 //!   manual, file-based way to add a preset without opening the dialog.
 //! - the user's own saved presets, kept in this module's state file, editable from the dialog.
 //!
-//! "Default" (nothing explicitly picked) is not always empty: [`default_content`] reads
-//! `agents/default.md` from the repository folder when one exists, so a checkout can ship a real
-//! default for everyone who builds from it, without baking anything into the binary.
+//! Presets that older builds shipped (default, example, deepseek) are ignored wherever they show
+//! up, and an install with no saved content starts empty.
 
 use crate::host;
 use serde_json::{json, Value};
@@ -28,12 +27,26 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// What "Default" falls back to when the repository has no `agents/default.md`: nothing.
-const FALLBACK_DEFAULT: &str = "";
 /// Stay below the sidecar's default request-body cap after JSON escaping.
 pub const MAX_CONTENT: usize = 750_000;
 pub const MAX_PRESETS: usize = 20;
 pub const MAX_NAME: usize = 80;
+
+/// Presets that older builds shipped and that are no longer selectable.
+const REMOVED_PRESETS: &[&str] = &["default", "example", "deepseek"];
+
+fn removed_preset(name: &str) -> bool {
+    REMOVED_PRESETS
+        .iter()
+        .any(|removed| name.eq_ignore_ascii_case(removed))
+}
+
+fn removed_file(name: &str) -> bool {
+    Path::new(name)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .is_some_and(removed_preset)
+}
 
 /// The repository's shared presets are downloaded at startup, so editing them in GitLab reaches
 /// every install without a rebuild. The build's copy stays as the offline fallback.
@@ -64,7 +77,32 @@ pub fn instruction_file() -> PathBuf {
     host::data_dir().join("agents-md").join("AGENTS.md")
 }
 
+/// Copy the newest legacy data-dir state into `axcode` when the app has none yet. The TS side does the
+/// same for its roots; this keeps early Rust reads (settings, service env) on the migrated state.
+fn migrate_legacy() {
+    if host::get_host_paths().data_dir.is_some() {
+        return;
+    }
+    let target = host::data_dir().join("agents-md.json");
+    if target.exists() {
+        return;
+    }
+    for legacy in ["jewish-code", "opencode"] {
+        let source = host::app_data_dir(legacy).join("agents-md.json");
+        if !source.is_file() {
+            continue;
+        }
+        if let Some(dir) = target.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if std::fs::copy(&source, &target).is_ok() {
+            return;
+        }
+    }
+}
+
 fn read() -> State {
+    migrate_legacy();
     let Ok(text) = std::fs::read_to_string(file_path()) else {
         return State::default();
     };
@@ -84,9 +122,13 @@ fn read() -> State {
                 items
                     .iter()
                     .filter_map(|item| {
+                        let name = item.get("name")?.as_str()?.to_owned();
+                        if removed_preset(&name) {
+                            return None;
+                        }
                         Some(Preset {
                             id: item.get("id")?.as_str()?.to_owned(),
-                            name: item.get("name")?.as_str()?.to_owned(),
+                            name,
                             content: item.get("content")?.as_str()?.to_owned(),
                         })
                     })
@@ -128,9 +170,9 @@ pub fn custom() -> bool {
     read().content.is_some()
 }
 
-/// The active instruction set: the user's content when present, else [`default_content`].
+/// The active instruction set: the user's content when present, else empty.
 pub fn content() -> String {
-    read().content.unwrap_or_else(default_content)
+    read().content.unwrap_or_default()
 }
 
 /// The user's own saved presets (editable and deletable from the dialog).
@@ -157,13 +199,15 @@ fn has_md(dir: &Path) -> bool {
     })
 }
 
-/// The cache wins over the copy staged next to the executable, which wins over the checkout.
+/// The copy shipped beside the executable wins over the checkout, and both win over the download
+/// cache: the presets bundled with the build are the ones a fresh install can rely on offline. The
+/// cache is only a fallback for an install whose staged folder is missing.
 fn pick_repo_dir(
     cache: Option<PathBuf>,
     staged: Option<PathBuf>,
     dev: Option<PathBuf>,
 ) -> Option<PathBuf> {
-    cache.or(staged).or(dev)
+    staged.or(dev).or(cache)
 }
 
 /// Where the repository-shared presets live: the download cache, the `agents` folder staged next
@@ -308,7 +352,13 @@ fn fetch_file(client: &reqwest::blocking::Client, name: &str) -> Result<String, 
 }
 
 /// Replaces the cache with `files` in one directory swap, so a failed refresh keeps the old set.
+/// Removed presets are dropped so an old upstream tree cannot repopulate them.
 fn install(dir: &Path, files: &[(String, String)]) -> Result<(), String> {
+    let files: Vec<(String, String)> = files
+        .iter()
+        .filter(|(name, _)| !removed_file(name))
+        .cloned()
+        .collect();
     if files.is_empty() {
         return Err("refusing to install an empty agents set".into());
     }
@@ -318,7 +368,7 @@ fn install(dir: &Path, files: &[(String, String)]) -> Result<(), String> {
     let parent = dir.parent().ok_or("agents cache path has no parent")?;
     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     let staging = parent.join(format!(".repo-{}", uuid::Uuid::new_v4()));
-    let result = write_staging(&staging, files).and_then(|()| swap_in(dir, &staging));
+    let result = write_staging(&staging, &files).and_then(|()| swap_in(dir, &staging));
     if result.is_err() {
         let _ = std::fs::remove_dir_all(&staging);
     }
@@ -372,10 +422,9 @@ fn local_dir() -> PathBuf {
     host::data_dir().join("agents-md").join("custom")
 }
 
-/// `.md` files directly inside `dir`, skipping `default.md` (reserved for [`default_content`]).
-/// The file name without its extension is the preset's name; `id_prefix` keeps bundled ids from
-/// different sources apart (`repo:<name>`, `local:<name>`). A missing or unreadable folder
-/// yields no presets, not an error.
+/// `.md` files directly inside `dir`, skipping removed presets. The file name without its
+/// extension is the preset's name; `id_prefix` keeps bundled ids from different sources apart
+/// (`repo:<name>`, `local:<name>`). A missing or unreadable folder yields no presets, not an error.
 fn read_md_files(dir: &Path, id_prefix: &str) -> Vec<Preset> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
@@ -386,7 +435,7 @@ fn read_md_files(dir: &Path, id_prefix: &str) -> Vec<Preset> {
         .filter(|path| path.extension().and_then(|ext| ext.to_str()) == Some("md"))
         .filter_map(|path| {
             let name = path.file_stem()?.to_str()?.to_owned();
-            if name.eq_ignore_ascii_case("default") {
+            if removed_preset(&name) {
                 return None;
             }
             let content = std::fs::read_to_string(&path).ok()?;
@@ -412,14 +461,6 @@ pub fn local_folder() -> String {
     local_dir().to_string_lossy().into_owned()
 }
 
-/// What "Default" resolves to: `agents/default.md` from the repository's shared folder when the
-/// checkout has one, else [`FALLBACK_DEFAULT`]. The user's own local folder is never consulted
-/// here — a personal default would silently change what "Default" means on just one machine.
-pub fn default_content() -> String {
-    repo_dir()
-        .and_then(|dir| std::fs::read_to_string(dir.join("default.md")).ok())
-        .unwrap_or_else(|| FALLBACK_DEFAULT.to_owned())
-}
 
 /// Put in front of the active set. The sidecar already leaves the workspace AGENTS.md out while this
 /// file has text; the note covers instructions the model meets later, such as a file it reads.
@@ -439,7 +480,7 @@ fn file_content(enabled: bool, content: String) -> String {
 /// injected even though the path stays configured.
 pub fn sync() -> Result<(), String> {
     let state = read();
-    let next = file_content(state.enabled, state.content.unwrap_or_else(default_content));
+    let next = file_content(state.enabled, state.content.unwrap_or_default());
     let file = instruction_file();
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -482,16 +523,13 @@ pub fn reset_content() -> Result<(), String> {
     sync()
 }
 
-/// Id of the preset matching the active content: `default`, a saved preset's id, a bundled
-/// preset's id, or `custom`.
+/// Id of the preset matching the active content: a saved preset's id, a bundled preset's id,
+/// or `custom`.
 pub fn active_preset() -> String {
     let state = read();
     let Some(content) = state.content else {
-        return "default".into();
+        return "custom".into();
     };
-    if content == default_content() {
-        return "default".into();
-    }
     match state
         .presets
         .iter()
@@ -579,8 +617,7 @@ pub fn state() -> Value {
     json!({
         "enabled": state.enabled,
         "custom": state.content.is_some(),
-        "content": state.content.clone().unwrap_or_else(default_content),
-        "default": default_content(),
+        "content": state.content.clone().unwrap_or_default(),
         "max": MAX_CONTENT,
         "maxPresets": MAX_PRESETS,
         "file": instruction_file().to_string_lossy(),
@@ -598,12 +635,11 @@ pub fn state() -> Value {
     })
 }
 
-/// Reads a preset's content by id, for the settings surface: `default`
-/// ([`default_content`]), a bundled preset (`repo:<name>` or `local:<name>`), or one of the
-/// user's saved presets.
+/// Reads a preset's content by id, for the settings surface: a bundled preset
+/// (`repo:<name>` or `local:<name>`), or one of the user's saved presets.
 pub fn preset_content(id: &str) -> Option<String> {
-    if id == "default" {
-        return Some(default_content());
+    if removed_preset(id) {
+        return None;
     }
     if id.starts_with("repo:") || id.starts_with("local:") {
         return bundled().into_iter().find(|preset| preset.id == id).map(|preset| preset.content);
@@ -630,8 +666,10 @@ mod tests {
     }
 
     #[test]
-    fn ships_with_no_fallback_instructions() {
-        assert_eq!(FALLBACK_DEFAULT, "");
+    fn removed_preset_ids_resolve_to_nothing() {
+        assert_eq!(preset_content("default"), None);
+        assert_eq!(preset_content("example"), None);
+        assert_eq!(preset_content("deepseek"), None);
     }
 
     #[test]
@@ -642,41 +680,27 @@ mod tests {
     }
 
     #[test]
-    fn default_preset_id_resolves_to_default_content() {
-        let _guard = REPO_DIR_LOCK.lock().unwrap();
-        assert_eq!(preset_content("default"), Some(default_content()));
-    }
-
-    #[test]
     fn unknown_preset_id_resolves_to_nothing() {
         assert_eq!(preset_content("does-not-exist"), None);
     }
 
-    /// Verifies the "automatic" path end to end: dropping `agents/default.md` into the
-    /// repository's shared folder changes what `default_content()` (and so `preset_content`,
-    /// `content()` when nothing is explicitly set, and `sync()`) resolve to, and the file never
-    /// shows up as its own selectable chip in `bundled()`.
     #[test]
-    fn default_md_in_the_repo_folder_drives_the_automatic_default() {
-        let _guard = REPO_DIR_LOCK.lock().unwrap();
-        let dir = repo_dir().expect("the repository's agents/ folder must exist for this test");
-        let marker = dir.join("default.md");
-        // The repository ships a real default.md now; keep it and put it back afterwards.
-        let previous = std::fs::read(&marker).ok();
-        std::fs::write(&marker, "Automatic default from the repository.").unwrap();
-        let result = std::panic::catch_unwind(|| {
-            assert_eq!(default_content(), "Automatic default from the repository.");
-            assert_eq!(preset_content("default"), Some("Automatic default from the repository.".to_owned()));
-            assert!(
-                !bundled().iter().any(|preset| preset.name.eq_ignore_ascii_case("default")),
-                "default.md must not also appear as its own chip"
-            );
-        });
-        match previous {
-            Some(bytes) => std::fs::write(&marker, bytes).unwrap(),
-            None => std::fs::remove_file(&marker).unwrap(),
+    fn removed_markdown_files_are_filtered_from_preset_folders() {
+        let root = std::env::temp_dir().join(format!("infinite-agents-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        for (name, body) in [
+            ("default.md", "old default"),
+            ("example.md", "old example"),
+            ("deepseek.md", "old deepseek"),
+            ("Valid Preset.md", "keep me"),
+        ] {
+            std::fs::write(root.join(name), body).unwrap();
         }
-        result.unwrap();
+        let found = read_md_files(&root, "repo");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].name, "Valid Preset");
+        assert_eq!(found[0].content, "keep me");
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
@@ -728,22 +752,23 @@ mod tests {
         let files = vec![
             ("default.md".to_owned(), "default body".to_owned()),
             ("example.md".to_owned(), "example body".to_owned()),
+            ("deepseek.md".to_owned(), "deepseek body".to_owned()),
+            ("kept.md".to_owned(), "kept body".to_owned()),
         ];
         install(&dir, &files).unwrap();
+        assert!(!dir.join("default.md").exists());
+        assert!(!dir.join("example.md").exists());
+        assert!(!dir.join("deepseek.md").exists());
         assert_eq!(
-            std::fs::read_to_string(dir.join("default.md")).unwrap(),
-            "default body"
-        );
-        assert_eq!(
-            std::fs::read_to_string(dir.join("example.md")).unwrap(),
-            "example body"
+            std::fs::read_to_string(dir.join("kept.md")).unwrap(),
+            "kept body"
         );
         assert!(!dir.join("old.md").exists());
         let meta: Value =
             serde_json::from_str(&std::fs::read_to_string(dir.join(".sync.json")).unwrap())
                 .unwrap();
         assert_eq!(meta["ref"], "main");
-        assert_eq!(meta["files"], json!(["default.md", "example.md"]));
+        assert_eq!(meta["files"], json!(["kept.md"]));
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -763,19 +788,19 @@ mod tests {
     }
 
     #[test]
-    fn the_cache_wins_over_the_staged_and_dev_folders() {
+    fn the_shipped_folders_win_over_the_cache() {
         let cache = PathBuf::from("cache");
         let staged = PathBuf::from("staged");
         let dev = PathBuf::from("dev");
         assert_eq!(
             pick_repo_dir(Some(cache.clone()), Some(staged.clone()), Some(dev.clone())),
-            Some(cache)
+            Some(staged.clone())
         );
         assert_eq!(
-            pick_repo_dir(None, Some(staged.clone()), Some(dev.clone())),
-            Some(staged)
+            pick_repo_dir(Some(cache.clone()), None, Some(dev.clone())),
+            Some(dev.clone())
         );
-        assert_eq!(pick_repo_dir(None, None, Some(dev.clone())), Some(dev));
+        assert_eq!(pick_repo_dir(Some(cache.clone()), None, None), Some(cache));
         assert_eq!(pick_repo_dir(None, None, None), None);
     }
 

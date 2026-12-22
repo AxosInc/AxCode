@@ -1,6 +1,3 @@
-//! Which sessions attach their browser besides the one on screen, and when a session another
-//! window took comes back to this one (`packages/gui-plugins/src/browser/{model,prompt-gate}.ts`,
-//! opencode#65969).
 
 use std::collections::BTreeMap;
 
@@ -14,8 +11,6 @@ use crate::App;
 
 type Key = (ServerKey, String);
 
-/// A subagent routed before stays attached while its root's tab does: official keeps a tab's
-/// refs, the routed child's too, until the tab closes (`host-apis.tsx` `sessions`).
 pub(super) fn keep_subagents(app: &App, active_server: &ServerKey, open_dirs: &mut BTreeMap<Key, String>) {
     let kept: Vec<Key> = app.kernel.slots.get(&BROWSER_RPC).routed_sessions.iter().filter(|k| k.0 == *active_server && !open_dirs.contains_key(*k)).cloned().collect();
     for key in kept {
@@ -26,13 +21,6 @@ pub(super) fn keep_subagents(app: &App, active_server: &ServerKey, open_dirs: &m
     }
 }
 
-/// The open sessions that run although nobody has opened them in this window since the app
-/// started, and so attach as the routed one does (`prompt-gate.ts` `attachesUnopened`): one the
-/// server resumed, or that an automation, a finished job or a subagent woke, would run every
-/// step without the browser tools until someone opened its tab. A session that holds the grant
-/// has a pane already, this window's or another's, and keeps it: a window that only lists a tab
-/// must not take the pane from the one that shows it. Details not read yet say nothing about a
-/// grant, so the session waits for them.
 pub(super) fn unopened(app: &App, open_dirs: &BTreeMap<Key, String>) -> Vec<Key> {
     open_dirs
         .keys()
@@ -41,8 +29,6 @@ pub(super) fn unopened(app: &App, open_dirs: &BTreeMap<Key, String>) -> Vec<Key>
         .collect()
 }
 
-/// The sessions another window took and has let go since: the server revoked the grant that
-/// window's attachment held, as when it closed (`model.ts` `session.released`).
 pub(super) fn released(app: &App) -> Vec<Key> {
     app.kernel
         .slots
@@ -55,10 +41,6 @@ pub(super) fn released(app: &App) -> Vec<Key> {
         .collect()
 }
 
-/// What an open session's attachment does at this poll: it attaches when it has not, and one
-/// another window took comes back when the person came to it here (`came`) or that window let
-/// it go (`released`): never on focus, a press, a key or an agent's action, which would fail
-/// the commands an agent has in flight in the window that holds it.
 pub(super) fn wake(attach: &mut AttachMachine, came: bool, released: bool, now: Instant) -> Vec<AttachEffect> {
     let mut effects = attach.step(AttachEvent::EnsureAttached, now);
     if came {
@@ -70,8 +52,6 @@ pub(super) fn wake(attach: &mut AttachMachine, came: bool, released: bool, now: 
     effects
 }
 
-/// The session on screen changed: the one the person came to, if any (`model.ts`
-/// `session.routed`, whose wake takes).
 pub(super) fn came_on_screen(st: &mut BrowserRpcState, routed_now: Option<&Key>) -> Option<Key> {
     if st.on_screen.as_ref() == routed_now {
         return None;
@@ -80,9 +60,6 @@ pub(super) fn came_on_screen(st: &mut BrowserRpcState, routed_now: Option<&Key>)
     st.on_screen.clone()
 }
 
-/// The person sends a prompt to `session_id` from this window, or opens its browser here: the
-/// session's browser is this window's, so one another window took comes back (`model.ts`
-/// `ready`, `open`). Never called for focus, a press, a key or an agent's action.
 pub fn person_came(app: &mut App, session_id: &str) {
     let now = Instant::now();
     let st = app.kernel.slots.get_mut(&BROWSER_RPC);

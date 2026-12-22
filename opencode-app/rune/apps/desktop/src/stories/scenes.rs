@@ -20,17 +20,13 @@ pub(crate) fn busy_scene(s: &mut App) {
     }
 }
 
-/// Shows the scene in side tabs rather than Desktop's default top tabs.
 pub(crate) fn side_tabs(s: &mut App) {
     s.settings.tab_layout = crate::layout_state::TabLayout::Vertical;
     *s.layout = crate::layout_state::Shell::at_rest(s.settings.tab_layout);
 }
 
-/// A named scene: `--snap SCENE` and `--list-scenes`.
 pub(crate) type Scene = (&'static str, fn(&mut App));
 
-/// The app's scenes in the order `--list-scenes` shows them. One not named here goes after these, by
-/// module path.
 const ORDER: &[&str] = &[
     "home",
     "no-server",
@@ -75,14 +71,11 @@ rune_register::register!(SCENE_LIST: Scene = [
     }),
     ("streaming", |s| {
         open_scene(s);
-        // Playback starts on the first poll.
         if let Some(id) = s.fixture_run.fixture["open"].as_str().map(str::to_owned) {
             s.start_stream_if_due(&id);
         }
     }),
-    // The open session's turn still running, so Enter steers and ⌘⏎ queues.
     ("busy", busy_scene),
-    // Running turn with two active subagents so Working sits above the floating subagents pill.
     ("busy-subagents", |s| {
         busy_scene(s);
         let parent = crate::stories::sid(s);
@@ -100,8 +93,6 @@ rune_register::register!(SCENE_LIST: Scene = [
             s.running.insert(id);
         }
     }),
-    // The open session's own turn over and two subagents still running under it: its status
-    // line says it waits for them, over their capsule.
     ("waiting-subagents", |s| {
         open_scene(s);
         s.finish_stream();
@@ -113,8 +104,6 @@ rune_register::register!(SCENE_LIST: Scene = [
             s.running.insert(id);
         }
     }),
-    // Busy, then the server takes the steer at 5.6 s and the queued prompts at 6.6 and
-    // 7.6 s: with `apps/desktop/scripts/steer-dock.json`, a steer and two queued prompts delivered.
     ("busy-deliver", |s| {
         busy_scene(s);
         let Route::Session { id, .. } = (*s.route).clone() else { return };
@@ -129,21 +118,17 @@ rune_register::register!(SCENE_LIST: Scene = [
         s.finish_stream();
         s.open_settings();
     }),
-    // The storybook (⌘⇧D)'s stories are scenes too, under their paths ("Timeline/Send"):
-    // `--playground PATH [--variant NAME]` opens one with its motion playing (`stories/mod.rs`).
     ("sidebar-closed", |s| {
         open_scene(s);
         s.finish_stream();
         side_tabs(s);
         *s.sidebar_open = false;
     }),
-    // Settings › Interface layout: Side tabs, with the session open.
     ("layout-side-tabs", |s| {
         open_scene(s);
         s.finish_stream();
         side_tabs(s);
     }),
-    // Consolidated List: pinned area + grouped/sorted Recent in the sidebar (forces vertical).
     ("sidebar-consolidated-list", |s| {
         open_scene(s);
         s.finish_stream();
@@ -151,7 +136,6 @@ rune_register::register!(SCENE_LIST: Scene = [
         s.settings.navigation = crate::settings::Navigation::List;
         *s.layout = crate::layout_state::Shell::at_rest(s.settings.effective_tab_layout());
     }),
-    // Consolidated List grouped by status with metadata on.
     ("sidebar-consolidated-list-grouped", |s| {
         open_scene(s);
         s.finish_stream();
@@ -163,7 +147,6 @@ rune_register::register!(SCENE_LIST: Scene = [
             v.metadata = true;
         });
     }),
-    // Consolidated Home with compact project scope picker and ProviderTip.
     ("home-consolidated", |s| {
         s.settings.sidebar_organize = crate::settings::Organize::Consolidated;
         s.settings.navigation = crate::settings::Navigation::Tabs;
@@ -171,21 +154,18 @@ rune_register::register!(SCENE_LIST: Scene = [
         *s.layout = crate::layout_state::Shell::at_rest(s.settings.effective_tab_layout());
         *s.route = crate::Route::Home;
     }),
-    // Settings > Experimental > Organize vertical sidebar: One list.
     ("sidebar-list", |s| {
         open_scene(s);
         s.finish_stream();
         side_tabs(s);
         s.settings.sidebar_organize = crate::settings::Organize::List;
     }),
-    // Settings > Experimental > Organize vertical sidebar: Customize, grouped by project.
     ("sidebar-customized", |s| {
         open_scene(s);
         s.finish_stream();
         side_tabs(s);
         s.settings.sidebar_organize = crate::settings::Organize::Customize;
     }),
-    // Customize in one list, by last update, subagents shown.
     ("sidebar-customized-list", |s| {
         open_scene(s);
         s.finish_stream();
@@ -196,7 +176,6 @@ rune_register::register!(SCENE_LIST: Scene = [
         c.ordering = crate::view::sidebar::grouping::Ordering::Updated;
         c.show.subagents = true;
     }),
-    // Settings > Experimental > Organize vertical sidebar: Recent, two sessions pinned.
     ("sidebar-recent", |s| {
         open_scene(s);
         s.finish_stream();
@@ -208,7 +187,6 @@ rune_register::register!(SCENE_LIST: Scene = [
             s.project_state.recent.pin(crate::view::sidebar::state::key(&server, &id));
         }
     }),
-    // Top tabs past what the titlebar holds: they shrink to icons, then scroll.
     ("tab-overflow", |s| {
         open_scene(s);
         s.finish_stream();

@@ -1,8 +1,3 @@
-//! The contract's host services, as `ctx.GetService(name)` returns them. Each is a JS object of
-//! methods built once per VM; its signals (`Sessions.Changed`) are made lazily on first read via
-//! accessor getters, so the host fires only what a plugin listens to. Reads in a render record
-//! what they read ([`super::cx::read`]); changes are queued ([`super::cx::ask`]) and carried
-//! out after the entry.
 
 pub(super) mod app;
 pub mod app_meta;
@@ -64,26 +59,20 @@ pub use store::store_version;
 pub use watch::{fire_watched, sync_editor_watches};
 pub(crate) use watch::SessionInputs;
 
-/// Services later packages bring, and which.
 const PENDING: &[(&str, &str)] = &[];
 
-/// Window-half-only services.
 const WINDOW_ONLY: &[&str] = &[
     "Popover", "Dialog", "Menu", "Layout", "Links", "Commands", "Diff", "Office", "Browser",
     "Embeds", "Windows", "Composer", "Images", "Tabs", "Video", "Audio", "Timeline", "Comments",
 ];
 
-/// App-half-only services.
 const APP_ONLY: &[&str] = &["Askpass"];
 
 pub use opencode_plugin_runtime::contribs::Held;
 
-/// Per-VM cache of built host service objects, stored in `Session` user data.
 #[derive(Default)]
 struct ServiceCache(HashMap<String, JsObj>);
 
-/// Lets go of what a half's VMs other than `keep_vm` started or hold: processes, display locks
-/// and prompt endpoints (the half turned off, failed or reloaded).
 pub fn reap(half: &Half, keep_vm: Option<u64>) {
     process::reap(half, keep_vm);
     websocket::reap(half, keep_vm);
@@ -105,7 +94,6 @@ pub fn reap(half: &Half, keep_vm: Option<u64>) {
     }
 }
 
-/// `ctx.GetService(name)`, built once per VM.
 pub fn get_service(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, name: &str) -> JsResult<Val> {
     if ctx.with_user_data::<ServiceCache, _>(|_| ()).is_none() {
         ctx.set_user_data(ServiceCache::default());
@@ -180,17 +168,13 @@ pub fn get_service(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, name: &str) -> JsResult
     Ok(obj)
 }
 
-/// Alias matching `bridge::ctx`'s call site `services::get`.
 pub use get_service as get;
 
-/// Registers host-level async functions that require `&mut Host` during VM setup
-/// (`Process` runtime handles and native services).
 pub fn asyncs(host: &mut Host<'_>, obj: Val, half: &Rc<Half>) -> JsResult<()> {
     process::asyncs(host, obj, half)?;
     super::native::asyncs(host, obj)
 }
 
-/// A host signal: created via `vmx.script_signal`, pinned in `vmx.half.signals` under `name`.
 pub fn make_signal(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, name: &str) -> JsResult<Val> {
     let key = (vmx.vm.get(), name.to_owned());
     if let Some(s) = vmx.half.signals.borrow().get(&key) {
@@ -204,12 +188,8 @@ pub fn make_signal(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, name: &str) -> JsResult
     Ok(s)
 }
 
-/// Alias matching existing callers of `services::signal`.
 pub use make_signal as signal;
 
-/// Installs lazy accessor getters for signal fields (`Changed`, ...) on `obj`: reading a
-/// signal for the first time allocates it, baselines its watcher, and replaces the getter with
-/// the cached signal object.
 const LAZY_SIGNALS_JS: &str = r#"
 return (function(obj, names, make) {
   for (let i = 0; i < names.length; i++) {
@@ -232,7 +212,6 @@ return (function(obj, names, make) {
 });
 "#;
 
-/// Makes signal fields of `obj` (`Changed`, ...) lazily as they are first read.
 pub fn lazy_signals(
     ctx: &mut HostCtx<'_>,
     vmx: &Rc<Vmx>,
@@ -251,7 +230,6 @@ pub fn lazy_signals(
         let key = arg_str(ctx, args, 0).map_err(|e| e.to_val(ctx))?;
         let full = format!("{svc}.{key}");
         let s = make_signal(ctx, &v, &full).map_err(|e| e.to_val(ctx))?;
-        // What it follows now is its first value: a change from here on fires it.
         cx::with_app(|app| watch::baseline(app, &v.half, &full));
         Ok(s)
     });
@@ -265,8 +243,6 @@ pub fn lazy_signals(
 }
 
 
-/// `ctx.CreateEditor(initial)`: the n-th editor this setup made is the window's n-th text field
-/// of the plugin, its text and caret kept across reloads.
 pub fn create_editor(
     ctx: &mut HostCtx<'_>,
     vmx: &Rc<Vmx>,
@@ -373,10 +349,8 @@ pub fn create_editor(
     Ok(obj)
 }
 
-/// Alias matching `bridge::ctx`'s call site `services::editor`.
 pub use create_editor as editor;
 
-/// What `dep` reads now, as a number that changes with it.
 pub fn dep_version(app: &App, dep: &Dep) -> u64 {
     let mut h = std::hash::DefaultHasher::new();
     match dep {
@@ -546,7 +520,6 @@ pub fn dep_version(app: &App, dep: &Dep) -> u64 {
     h.finish()
 }
 
-/// A number that changes with the listed servers and their health.
 pub fn servers_version(app: &App) -> u64 {
     let mut h = std::hash::DefaultHasher::new();
     super::server_sources::version().hash(&mut h);
@@ -559,7 +532,6 @@ pub fn servers_version(app: &App) -> u64 {
     h.finish()
 }
 
-/// Runs `f` with the active entry's `&App`, or raises the error a binding raises without one.
 pub fn with_app<R>(what: &str, f: impl FnOnce(&App) -> JsResult<R>) -> JsResult<R> {
     cx::with_app(f)
         .unwrap_or_else(|| Err(JsError::runtime(format!("{what} can only be read while the plugin runs"))))

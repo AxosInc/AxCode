@@ -1,15 +1,6 @@
-//! Sensitive form field detection and redaction for browser accessibility snapshots
-//! (`packages/gui-plugins/src/browser/field-value.ts`).
-//!
-//! Fail-closed: if a field's metadata cannot be read or parsed, [`readable_field`] is never called
-//! with synthetic defaults and callers print `<hidden>`.
 
 use serde_json::Value;
 
-/// CDP `Runtime.callFunctionOn` body that inspects one form element's type, autocomplete,
-/// labels, CSS text-masking (`-webkit-text-security`), `maxLength`, and adjacent toggle buttons.
-/// Buttons count as the field's own only when it is the sole field in its parent, so a login
-/// form's "Show password" button does not hide its username field (`field-value.ts:18-32`).
 pub const DESCRIBE_FIELD_JS: &str = r#"function() {
   const parent = this.parentElement;
   const own = parent && parent.querySelectorAll("input, textarea, [contenteditable]").length === 1;
@@ -31,7 +22,6 @@ pub const DESCRIBE_FIELD_JS: &str = r#"function() {
   };
 }"#;
 
-/// Decoded metadata for one form control (`field-value.ts:4-15`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FieldInfo {
     pub field_type: String,
@@ -65,10 +55,6 @@ impl FieldInfo {
     }
 }
 
-/// Whether a snapshot may print `field`'s value (`field-value.ts:44-60`).
-/// Hides passwords (even after a "show password" toggle flips `type="text"`), file inputs,
-/// `-webkit-text-security` masked inputs, 1-char OTP/PIN cells, secret `autocomplete` tokens,
-/// and fields whose accessible name, labels, or own toggle buttons contain secret keywords.
 pub fn readable_field(field: &FieldInfo, accessible_name: &str) -> bool {
     if field.masked || matches!(field.field_type.as_str(), "password" | "file") {
         return false;
@@ -94,8 +80,6 @@ pub fn readable_field(field: &FieldInfo, accessible_name: &str) -> bool {
     true
 }
 
-/// Splits camelCase/PascalCase runs, replaces non-word chars/underscores with spaces, and lowercases
-/// (`field-value.ts:53-57`).
 fn normalize_label(raw: &str) -> String {
     let chars: Vec<char> = raw.chars().collect();
     let mut split = String::with_capacity(raw.len() + 8);

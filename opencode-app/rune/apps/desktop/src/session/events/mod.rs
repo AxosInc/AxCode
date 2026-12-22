@@ -1,8 +1,3 @@
-//! Server events in two steps. `apply_shared` changes the server's copy of the session data
-//! (`windows::peer`), once per event whichever window polls first, and says what it did
-//! ([`Done`]); `react` then runs in every window of the server, the first included, for what
-//! each shows and does itself: its view, plugins, notifications and sounds (each claimed
-//! once per event, [`Claim`]), its own sends and stops.
 
 #[cfg(not(target_arch = "wasm32"))]
 use opencode_feature_infinite::InfiniteHost as _;
@@ -21,17 +16,12 @@ mod invalidate;
 pub mod stream;
 mod text_block;
 
-/// The latest uninterrupted run of stream writes to one transcript. Bulk loads, clears,
-/// other transcript writers and server swaps need no bookkeeping: the cell and both ends of
-/// the version interval must match before a reader can narrow its comparison to this id.
 #[derive(Default)]
 pub(crate) struct TranscriptEdits {
     cell: u32,
     from: u64,
     to: u64,
     session: String,
-    /// The first message the run's writes may have changed (`touched`): a streamed reply's
-    /// writes change only the message they name, so the messages above it hold.
     low: usize,
 }
 
@@ -51,7 +41,6 @@ impl TranscriptEdits {
         rows.get_mut(id)
     }
 
-    /// The write just made changed messages from `at` on, as far as anyone can tell.
     fn touched(&mut self, at: usize) {
         self.low = self.low.min(at);
     }
@@ -60,9 +49,6 @@ impl TranscriptEdits {
         (cell == self.cell && self.from <= from && from < to && to == self.to).then_some(&self.session)
     }
 
-    /// Session `session`'s first message that may have changed between versions `from` and `to`
-    /// of the transcripts (`cell`), when only this run of stream writes came between (past its
-    /// end when the run wrote another session); `None` when anything else wrote them.
     pub(crate) fn changed_from(&self, cell: u32, from: u64, to: u64, session: &str) -> Option<usize> {
         self.only(cell, from, to).map(|s| if s == session { self.low } else { usize::MAX })
     }
@@ -72,11 +58,6 @@ impl TranscriptEdits {
     }
 }
 
-/// The first message stream event `ty` (`d`) may have changed in transcript `t`, which held
-/// `len` messages before it. A step's own events (`Transcript::apply`: started, its text,
-/// reasoning, tools, retry, end) change only the step they name, found from the end as `apply`
-/// finds it; a prompt adds only itself; anything else (compaction, revert, notices) may have
-/// changed any message.
 fn touched_at(t: &Transcript, ty: &str, d: &serde_json::Value, len: usize) -> usize {
     let step = ty.starts_with("session.tool.")
         || matches!(ty, "session.text.delta" | "session.reasoning.delta" | "session.text.started" | "session.reasoning.started"
@@ -92,16 +73,11 @@ fn touched_at(t: &Transcript, ty: &str, d: &serde_json::Value, len: usize) -> us
 }
 
 impl App {
-    /// Session `session`'s first message that may have changed since version `since` of its
-    /// family's transcripts, when only stream writes to it came between (`TranscriptEdits`).
     pub(crate) fn transcript_changed_from(&self, session: &str, since: u64) -> Option<usize> {
         let (cell, now) = (rune::Tracked::id(&self.transcripts), rune::Tracked::version(&self.transcripts));
         self.transcript_edits.changed_from(cell, since, now, session)
     }
 
-    /// Version of `session`'s family in `self.transcripts`: unchanged across an uninterrupted
-    /// stream run on an unrelated session (`TranscriptEdits`), and jumping to the map's version
-    /// whenever anything else writes `self.transcripts`.
     pub(crate) fn family_transcript_version(&self, session: &str) -> (u32, u64) {
         let cell = rune::Tracked::id(&self.transcripts);
         let now = rune::Tracked::version(&self.transcripts);
@@ -114,30 +90,21 @@ impl App {
     }
 }
 
-/// A stream message after `apply_shared`, for each window's `react`.
 pub enum Heard {
     Event(StreamEvent),
-    /// Anything else the stream says: it reconnected, or a line about the stream.
     Message(Box<Incoming>),
 }
 
-/// Where this poll got the open timeline's geometry. A page wins over stream events in
-/// either order: growth opts in a whole stack, not just the row that the stream changed.
 #[derive(Default)]
 pub(crate) enum TailChange {
     #[default]
     None,
-    /// A live delivery. `from` is the delivered row when it left the tray instead of a
-    /// Pending row: it grows into the room the tray gives up.
     Live { route: Route, from: Option<String> },
     Page,
 }
 
 pub(crate) static TAIL_CHANGE: opencode_kernel::Slot<TailChange> = opencode_kernel::Slot::new();
 
-/// Each session's assistant steps that were open when its event stream dropped: their text grows
-/// again only from whole text (`Transcript::apply_caught`, the catching-up barrier). Stored in
-/// `App::kernel.slots`.
 #[derive(Default)]
 pub(crate) struct StreamGaps(pub(crate) HashMap<String, HashSet<String>>);
 
@@ -147,14 +114,11 @@ pub struct StreamEvent {
     pub ty: String,
     pub data: Value,
     pub done: Done,
-    /// The notification and the sound the event calls for, which one window posts or plays.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub notice: Cell<Claim>,
     pub sound: Cell<Claim>,
 }
 
-/// Whether a window already took what an event calls for once (a notification, a sound). Each
-/// window with the session's tab decides; the first to decide yes takes it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Claim {
     #[default]
@@ -163,7 +127,6 @@ pub enum Claim {
 }
 
 impl Claim {
-    /// `want`: this window would post it. The next state, and whether this window does.
     pub fn step(self, want: bool) -> (Claim, bool) {
         match (self, want) {
             (Claim::Open, true) => (Claim::Taken, true),
@@ -173,7 +136,6 @@ impl Claim {
 }
 
 impl StreamEvent {
-    /// Whether this window takes `claim` for the event: it would, and no window did yet.
     pub fn take(claim: &Cell<Claim>, want: bool) -> bool {
         let (next, take) = claim.get().step(want);
         claim.set(next);
@@ -181,37 +143,22 @@ impl StreamEvent {
     }
 }
 
-/// What `apply_shared` changed.
 #[derive(Default)]
 pub struct Done {
-    /// Running sessions, idle and busy marks, requests (`apply_status`).
     pub status: bool,
-    /// Whether a direct child subagent was running when `session.execution.succeeded` arrived,
-    /// snapshotted before later events in the same `peer::heard` batch mutate `self.running`.
     pub running_child: bool,
     pub inbox: bool,
-    /// The delivered item occupied the queue, not a Pending row in the transcript.
     pub queued_delivery: bool,
-    /// The delivered item was a Pending steer under the run's tail.
     pub steer_delivery: bool,
-    /// A revert's mark moved.
     pub revert: bool,
-    /// The session's agent or model, archive or metadata.
     pub info: bool,
-    /// Selection confirmed by this event, before later events in the batch change it.
     pub selected: Option<Box<pickers::Selection>>,
-    /// The session's transcript.
     pub transcript: bool,
     pub renamed: bool,
     pub project: bool,
-    /// Session and descendant IDs removed by `session.deleted`.
     pub deleted: Vec<String>,
 }
 
-/// A session-scoped live event that changes what the open timeline shows, its tail included: a
-/// step's words and tools, a run's start and end, a retry, a compaction, the inbox, a prompt, and
-/// the notices a turn records (`session.synthetic` among them). Nothing global — another
-/// project, a picker's list — opts a tail in.
 fn tail_event(ty: &str) -> bool {
     ty.starts_with("session.text.")
         || ty.starts_with("session.reasoning.")
@@ -225,7 +172,6 @@ fn tail_event(ty: &str) -> bool {
 }
 
 impl App {
-    /// A stream message into the server's copy, once (`windows::peer::heard`).
     pub(crate) fn apply_shared(&mut self, m: Incoming) -> Heard {
         match m {
             Incoming::Event { ty, data } => {
@@ -244,13 +190,11 @@ impl App {
         }
     }
 
-    /// An event this window alone hears (e.g. fixture playback): both steps here.
     pub(crate) fn apply_event(&mut self, ty: &str, data: &Value) -> bool {
         let Heard::Event(e) = self.apply_shared(Incoming::Event { ty: ty.to_owned(), data: data.clone() }) else { return false };
         self.react(&e)
     }
 
-    /// Only live deliveries opt in, never a history page, replay on open, or reconnect read.
     pub(crate) fn live_event(&mut self, ty: String, data: Value, tx: &mut Tx) -> bool {
         let Heard::Event(e) = self.apply_shared(Incoming::Event { ty, data }) else { return false };
         self.react_live(&e, tx)
@@ -258,8 +202,6 @@ impl App {
 
     pub(crate) fn react_live(&mut self, e: &StreamEvent, tx: &mut Tx) -> bool {
         let ty = e.ty.as_str();
-        // Promote a pending start as soon as the server emits any event for its session ID
-        // (or roll it back quietly if the server deleted it).
         if ty.starts_with("session.")
             && let Some(id) = e.data["sessionID"].as_str()
             && !id.is_empty()
@@ -275,9 +217,6 @@ impl App {
             && let Some(id) = e.data["sessionID"].as_str()
             && self.showing_here(id)
         {
-            // Opt Smooth timeline commits into motion when they open the queued-prompt tray, start
-            // a new streamed text block (linear reveal mask), or update tool-call counts (rolling
-            // odometers / subagent chips) — each snaps on `Commit::Unprompted` otherwise.
             let smooth = session_view::TimelineHost::smooth_timeline(self);
             let item = &e.data["item"];
             let queue_open = e.done.inbox && !e.done.transcript && ((ty == "session.inbox.enqueued" && item["type"] == "user" && item["delivery"] == "queue") || (ty == "session.inbox.delivery.changed" && e.data["delivery"] == "queue"));
@@ -286,7 +225,6 @@ impl App {
                 && (queue_open
                     || steer_open
                     || e.done.queued_delivery
-                    // A delivered steer's Pending fades as its prompt lands.
                     || e.done.steer_delivery
                     || (e.done.transcript
                         && matches!(ty, "session.text.delta" | "session.reasoning.delta" | "session.reasoning.started" | "session.reasoning.ended" | "session.tool.input.started" | "session.tool.called" | "session.tool.success" | "session.tool.error")));
@@ -299,9 +237,6 @@ impl App {
             if smooth && e.done.inbox {
                 tx.unclipped_flights();
             }
-            // A queued delivery launches out of the tray into its new bubble while the tray
-            // collapses smoothly in lockstep with the timeline (only when pinned at the tail so a
-            // scrolled-up timeline never flies a bubble downward over the composer).
             let at_end = e.data["sessionID"].as_str().is_some_and(|sid| self.timeline_fx.ends.at_end(sid));
             let from = if smooth && e.done.queued_delivery && at_end {
                 if let Some(qid) = e.data["inboxID"].as_str() {
@@ -327,9 +262,6 @@ impl App {
         matches!(&*self.route, Route::Session { server, id } if id == sid && *server == servers::runtime::current())
     }
 
-    /// The shown session's tail changes without a stream event: Stop turns a run's actions back
-    /// to Send, and a resumed run turns them around again. Opt the tail in as a stream event does,
-    /// so the resized row glides on its springs instead of snapping.
     pub(crate) fn tail_moves(&mut self, sid: &str) {
         if !self.showing_here(sid) { return; }
         if matches!(self.kernel.slots.untracked(&TAIL_CHANGE), TailChange::Live { .. } | TailChange::Page) { return; }
@@ -344,17 +276,13 @@ impl App {
     pub(crate) fn finish_tail_change(&mut self, tx: &mut Tx) {
         let TailChange::Live { route, from } = std::mem::take(self.kernel.slots.get_mut(&TAIL_CHANGE)) else { return };
         let Route::Session { id, .. } = &route else { return };
-        // Only a step the drop left open is a gap: `UNSEEN` alone marks none yet.
         let has_gap = self.kernel.slots.untracked(&STREAM_GAPS).0.get(id).is_some_and(|g| g.iter().any(|s| s != opencode_kit::model::UNSEEN));
         if *self.route != route || !self.timeline_fx.ends.at_end(id) || self.timeline_fx.ends.due(id) || has_gap { return; }
         let stack = format!("scroll-{id}/timeline");
         if !session_view::TimelineHost::smooth_timeline(self) {
-            // The shipped live-row growth and reordering stay on in either presentation.
             tx.grow_visible_tail(stack);
             return;
         }
-        // The tray's room is keyed inside the composer's region: the handoff names both, or
-        // Rune's key path finds no such panel and the row grows against a snapping viewport.
         if let Some(from) = from { tx.grow_visible_tail_from(stack.clone(), from, "composer-dock/queue-room"); }
         tx.grow_visible_tail_with_ink(stack);
     }
@@ -405,8 +333,6 @@ impl App {
             let at = self.transcripts.get(&sid).map_or(0, |t| touched_at(t, ty, data, len));
             self.transcript_edits.touched(at);
         }
-        // A user's message can reach the transcript before the separate inbox delivery.
-        // Once the echo landed, the steer is that row, not another copy below Working.
         if done.transcript && matches!(ty, "session.user.message" | "session.prompted")
             && let Some(id) = data["messageID"].as_str()
             && self.inboxes.get(&sid).is_some_and(|i| i.steering().any(|item| item.id == id))
@@ -420,8 +346,6 @@ impl App {
             session.title = title.to_owned();
             done.renamed = true;
         }
-        // The session runs in another folder now, and maybe another project (`session.moved` in
-        // `packages/client/src/solid/data.ts`): its header, its panels and its location card follow.
         if ty == "session.moved" && let Some(directory) = data["location"]["directory"].as_str()
             && let Some(session) = self.sessions.iter_mut().find(|s| s.id == sid) {
             if session.directory != directory {
@@ -433,7 +357,6 @@ impl App {
                 done.info = true;
             }
         }
-        // A desktop attached to the session's browser, or the last one let it go (`data.ts`).
         if ty == "session.permissions"
             && let Some(session) = self.sessions.iter_mut().find(|s| s.id == sid) {
             session.browser = opencode_kit::model::BrowserGrant::of(&data["permissions"]);
@@ -461,7 +384,6 @@ impl App {
         done
     }
 
-    /// Running sessions, read state and pending requests, in the server's copy.
     fn apply_status(&mut self, ty: &str, data: &Value, sid: &str) -> bool {
         let id = |v: &Value| v.as_str().unwrap_or("").to_owned();
         match ty {
@@ -472,7 +394,6 @@ impl App {
                 }
                 self.stops.forget(sid);
                 crate::rewind::take_back::forget(self, sid);
-                // The run's start, as the server stamps `time.busy`: the inbox's Working age.
                 if let Some(s) = self.sessions.iter_mut().find(|s| s.id == sid) {
                     s.busy = Some(data["eventCreated"].as_i64().unwrap_or(*self.now_ms));
                 }
@@ -489,13 +410,9 @@ impl App {
                 if let Some(s) = self.sessions.iter_mut().find(|s| s.id == sid) {
                     s.idle = Some(data["eventCreated"].as_i64().unwrap_or(*self.now_ms));
                 }
-                // The server's own idle mark, like Desktop's re-read after a run ends.
                 if let Source::Live { requests: Some(r), .. } = &*self.source {
                     r.send(Request::Info(sid.to_owned())).ok();
                 }
-                // Reconcile pending requests when a run ends: interrupting a tool waiting on
-                // permission drops it in `Effect.ensuring` without emitting `permission.replied`
-                // (`packages/core/src/permission.ts:212`).
                 if self.pending.iter().any(|p| p.session() == sid) || self.requests.iter().any(|(s, _)| s == sid) {
                     self.reread_requests(sid);
                 }
@@ -527,12 +444,7 @@ impl App {
         }
     }
 
-    /// `session.revert.staged` hides the transcript from its boundary on, `cleared` shows it again,
-    /// and `committed` ends the revert and drops the steers waiting behind it. The transcript's
-    /// own rows go in `Transcript::apply`.
     fn apply_revert(&mut self, ty: &str, data: &Value, sid: &str) -> bool {
-        // The stream's truth: the window that asked keeps its own mark over a stale echo
-        // (`revert_landed`).
         let Some(next) = crate::rewind::reported(ty, data) else {
             return false;
         };
@@ -551,14 +463,10 @@ impl App {
         changed
     }
 
-    /// Whether `sid`'s transcript is on screen: the open session's family (its page, agent
-    /// rows and subagent panels) is the only place transcripts draw.
     fn shows_transcript(&self, sid: &str) -> bool {
         matches!(&*self.route, Route::Session { id: open, .. } if self.root_of(open) == self.root_of(sid))
     }
 
-    /// An event the server's copy took, in this window: what it shows and does. True when its
-    /// view changed.
     pub(crate) fn react(&mut self, e: &StreamEvent) -> bool {
         self.react_with(e, None)
     }
@@ -595,7 +503,6 @@ impl App {
             self.selected_landed(&sid, selected);
         }
         changed |= done.info;
-        // What the tab saved of its session (its folder) follows the move.
         if ty == "session.moved" && done.info { self.note_tab_titles(); self.ensure_session_worktrees(&sid, true); }
         if matches!(ty, "session.archived" | "session.unarchived" | "session.deleted") { self.session_search.invalidate(); }
         if matches!(ty, "session.deleted" | "session.archived" | "session.unarchived" | "session.created" | "session.renamed" | "session.moved") {
@@ -604,8 +511,6 @@ impl App {
         if ty == "session.text.delta" && self.shows_transcript(&sid) {
             crate::telemetry::streamed(&self.window.id, &sid, data);
         }
-        // A transcript shows only in its own family's page, so another session's stream
-        // updates its state without rebuilding the view.
         changed |= done.transcript && self.shows_transcript(&sid);
         if ty == "session.step.failed" {
             #[cfg(not(target_arch = "wasm32"))]
@@ -621,7 +526,6 @@ impl App {
             }
         }
         if ty.starts_with("session.") && !sid.is_empty() {
-            // A step started in the open session may follow a prompt we haven't seen.
             if ty == "session.step.started" {
                 crate::surfaces::infinite::on_step_started(self, &sid);
                 if self.route == Route::here(sid.clone()) {
@@ -663,9 +567,6 @@ impl App {
         changed
     }
 
-    /// After `apply_status`, in this window: its sidebar's request times, its question dock and
-    /// replies on their way. A focused window reports the open session's new idle mark viewed
-    /// (`session_viewed::poll`).
     fn status_landed(&mut self, ty: &str, data: &Value) -> bool {
         match ty {
             "vcs.branch.updated" => {
@@ -694,8 +595,6 @@ impl App {
         }
     }
 
-    /// After `apply_revert`, in this window: a revert it asked for keeps its own mark over a
-    /// stale event's.
     fn revert_landed(&mut self, ty: &str, data: &Value, sid: &str) -> bool {
         let mut changed = false;
         if let Some(next) = crate::rewind::landed(self, ty, data, sid)
@@ -711,9 +610,6 @@ impl App {
 }
 
 impl App {
-    /// Records newly created child sessions synchronously on the SSE stream so `has_running_child`,
-    /// `root_of`, and family status know `parent` before the server read settles, then fetches the
-    /// authoritative `SessionInfo` (`packages/client/src/solid/data.ts:901-905` calls `session.sync`).
     fn apply_created(&mut self, ty: &str, data: &Value, sid: &str, now: i64) -> bool {
         if ty != "session.created" || sid.is_empty() {
             return false;
@@ -747,7 +643,6 @@ impl App {
         true
     }
 
-    /// Archives and metadata changed from other clients (`inbox-archive.ts`, `opencode#67546`).
     fn apply_archive(&mut self, ty: &str, data: &Value, sid: &str) -> bool {
         if !matches!(ty, "session.archived" | "session.unarchived" | "session.metadata.updated") {
             return false;

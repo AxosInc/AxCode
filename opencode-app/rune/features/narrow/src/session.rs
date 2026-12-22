@@ -1,7 +1,3 @@
-//! A session in a narrow window (`session/screen.tsx` below 768 px, `runtime/plugin/mobile.tsx`):
-//! the Session / Changes / More switcher across the panel's top, the session's location on its
-//! own bar under it (the timeline's header hides), then the conversation, or the view a tab or
-//! the More drawer picked.
 
 use opencode_i18n::t;
 use rune::{El, TextStyle, Tx, col, el, icon, row, text};
@@ -12,25 +8,18 @@ use opencode_ui::style::INSTANT;
 use crate::host::{NarrowChrome, NarrowHost};
 use crate::machine::{CONVERSATION, MoreEvent};
 
-/// `tabs-v2-trigger`: 13 / 16 at 440, -0.04 tracking.
 const TAB: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0).tracking(-0.04);
-/// The More menu's rows (`text-[13px] font-[440] leading-[var(--line-height-base)]`).
 const MENU: TextStyle = TextStyle::new(13.0, 440.0).lh(24.0);
 
 pub const MORE_SHEET: &str = "narrow-more-sheet";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// A tab of its own beside Session.
     Tab,
-    /// A row of the More drawer that switches the view.
     Menu,
-    /// A row of the More drawer that opens inside it.
     Drawer,
 }
 
-/// A view the narrow switcher offers: a plugin panel's (`PanelSpec.mobile`), `id` its tab's
-/// key (`review:changes`, `terminal:main`), as Desktop keys them by panel (`createMobileViews`).
 #[derive(Clone, Debug)]
 pub struct NarrowView {
     pub id: String,
@@ -40,24 +29,20 @@ pub struct NarrowView {
     pub icon: &'static rune::Icon,
 }
 
-/// Every narrow view the window offers, in ascending order.
 pub fn views(host: &dyn NarrowHost) -> Vec<NarrowView> {
     let mut out = host.narrow_views();
     out.sort_by(|a, b| a.order.total_cmp(&b.order));
     out
 }
 
-/// The narrow view tab `key` (`<plugin>:<tab>`) opens: its plugin panel's, else its app panel's.
 pub fn view_for_tab(host: &dyn NarrowHost, key: &str) -> Option<String> {
     let (plugin, _) = key.split_once(':')?;
     let views = views(host);
-    // A plugin panel's own tab shows its view; an instance tab (`<plugin>:<instance>`) its plugin's.
     let own = views.iter().find(|v| v.id == key);
     let same = || views.iter().find(|v| v.id == plugin || v.id.split_once(':').is_some_and(|(p, _)| p == plugin));
     own.or_else(same).map(|v| v.id.clone())
 }
 
-/// Shows `view` for session `id`, as its tab or More row does, readying what it reads.
 pub fn enter(host: &mut dyn NarrowHost, id: &str, view: &str, tx: &mut Tx) {
     crate::select_narrow_view(host, id, view, tx);
     host.on_enter_narrow_view(id, view, tx);
@@ -80,11 +65,8 @@ fn pick_more_row(host: &mut dyn NarrowHost, view: &str, drawer: bool, tx: &mut T
     crate::more_drawer(host, MoreEvent::Close, tx);
 }
 
-/// The page: the switcher, then the conversation (`conversation`, built by the caller) under
-/// the location bar, or the picked view.
 pub fn page<H: NarrowHost + 'static>(s: &H, p: &Pal, id: &str, conversation: impl FnOnce() -> El) -> El {
     let shown = crate::narrow_view(s);
-    // Settings › Bottom navigation puts the switcher under everything, its rule along its top.
     let chrome = s.chrome();
     let all = views(s);
     let switcher = tabs(s, p, id, shown, chrome, &all);
@@ -98,9 +80,6 @@ pub fn page<H: NarrowHost + 'static>(s: &H, p: &Pal, id: &str, conversation: imp
     page.children(below)
 }
 
-/// `session-mobile-view-navigation`: 36 tall, a 1 px `border-base` rule along its foot, each
-/// view an equal share (`flex-1`); the picked one in `text-base` over a 1 px `text-faint` rule,
-/// the others `text-muted` until hovered.
 fn tabs<H: NarrowHost + 'static>(s: &H, p: &Pal, id: &str, shown: &str, chrome: NarrowChrome, all: &[NarrowView]) -> El {
     let more_open = s.narrow_state().more.is_open();
     let picked = if shown == CONVERSATION || all.iter().any(|v| v.kind == Kind::Tab && v.id == shown) { shown } else { "more" };
@@ -151,7 +130,6 @@ fn tab<H: NarrowHost + 'static>(p: &Pal, key: &str, label: &str, selected: bool,
         .min_w(0.0)
         .h_full()
         .padding(6.0)
-        // `border-bottom: 1px` (`text-faint` when picked) takes its device pixel of the height.
         .pb(6.0 + hairline)
         .center()
         .hover_group()
@@ -160,8 +138,6 @@ fn tab<H: NarrowHost + 'static>(p: &Pal, key: &str, label: &str, selected: bool,
         .child(text(label.to_owned()).font(TAB).color(if selected { p.text } else { p.muted }).group_color(p.text).truncate())
 }
 
-/// `session-location-bar`: 36 tall, `px-2`, a 1 px `border-base` rule along its foot, the
-/// session's location (compact for a subagent's).
 fn location_bar(host: &dyn NarrowHost, p: &Pal, id: &str, hairline: f32) -> El {
     row()
         .key("narrow-location")
@@ -175,30 +151,22 @@ fn location_bar(host: &dyn NarrowHost, p: &Pal, id: &str, hairline: f32) -> El {
         .children(host.location_trigger(p, id))
 }
 
-/// The picked panel's narrow view, filling the rest of the panel.
 fn view(host: &dyn NarrowHost, p: &Pal, id: &str, shown: &str, all: &[NarrowView]) -> El {
     col().key(format!("narrow-view-{shown}-body")).w_full().grow(1.0).min_h(0.0).child(panel(host, p, id, shown, all))
 }
 
-/// A panel's own render as a narrow view: delegates to [`NarrowHost::render_narrow_panel`]
-/// with the matched narrow view's title and shell width.
 fn panel(host: &dyn NarrowHost, p: &Pal, id: &str, view: &str, all: &[NarrowView]) -> El {
     let title = all.iter().find(|v| v.id == view).map(|v| v.title.as_str());
     let width = host.narrow_state().width() - 2.0;
     host.render_narrow_panel(p, id, view, title, width)
 }
 
-/// The More drawer's contents (`session-mobile-view-options`): a raised card of rows, 44 tall,
-/// `ps-3 pe-2 gap-2`, each view's icon in icon-muted, a check by the one showing; a drawer
-/// kind's row ends in a chevron and opens inside, where its panel draws instead of the card.
 pub fn more<H: NarrowHost + 'static>(s: &H, p: &Pal) -> El {
     let all = views(s);
     if let Some(view) = s.narrow_state().more.drawn_view() {
         let Some(id) = s.active_session_id() else {
             return el();
         };
-        // A nested view the panel opened (`mobile-panel-drawer.tsx`): a ghost Back button named
-        // after the panel's view (`mb-2 !justify-start`), then what the panel draws for it.
         let back = s.narrow_state().more.nested().map(|_| {
             let title = all.iter().find(|v| v.id == view).map(|v| v.title.clone()).unwrap_or_default();
             let button = opencode_ui::widgets::button(title, rune_kit::ButtonVariant::Ghost).icon(&ic::ARROW_LEFT).build(kit(p));
@@ -210,7 +178,6 @@ pub fn more<H: NarrowHost + 'static>(s: &H, p: &Pal) -> El {
             )
         });
         let body = col().key(format!("narrow-more-{view}-body")).w_full().min_h(0.0);
-        // The drawer's hidden heading names the nested view (`MobileDrawerLabel`).
         let body = match s.narrow_state().more.nested() {
             Some(n) => body.role("group").label(n.title.clone()),
             None => body,
@@ -226,7 +193,6 @@ pub fn more<H: NarrowHost + 'static>(s: &H, p: &Pal) -> El {
         .radius(6.0)
         .fill(if p.dark { p.layer1 } else { p.bg_base })
         .elevate(p.raised);
-    // The menu kind's rows, then the drawer kind's, each in order (`MobileViewTabs`).
     let rows = all.iter().filter(|v| v.kind == Kind::Menu).chain(all.iter().filter(|v| v.kind == Kind::Drawer));
     for v in rows {
         let current = shown == v.id;

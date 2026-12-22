@@ -1,6 +1,3 @@
-//! Composer-integrated question dock (`session-question-dock-classic.tsx` with `composer=true`,
-//! `question-answer-composer.css`, `opencode#66825`): preset answers in a raised card above,
-//! and a composer-styled custom answer field with the single Next/Send icon button 8 pt below.
 
 use rune::{Anim, Color, El, Key, KeyEvent, Shadow, Spring, TextEdit, TextStyle, Tx, col, el, icon, row, text};
 use rune_theme_opencode::icons as ic;
@@ -12,17 +9,13 @@ use crate::focus::FocusExt;
 use crate::palette::{Elevate as _, Pal};
 use crate::style::readable;
 
-/// Composer custom-answer input: 13 px on `--line-height-base` (20 px, `question-answer-composer.css:164`).
 const COMPOSER_INPUT: TextStyle = TextStyle::new(13.0, 440.0).lh(20.0);
-/// Approximate composer footer card height (8 pt pad + 28 pt min row + 8 pt pad + 8 pt gap).
 const FOOTER_H: f32 = 52.0;
 
 fn answer_label() -> &'static str {
     opencode_i18n::t!("ui.question.custom.placeholder")
 }
 
-/// The active option index in composer mode: explicit `active_option` when browsing the list,
-/// else the resting option when focus is outside the composer field.
 fn active_option<S: DockHost>(s: &S, f: &Form, tab: usize, n: usize, editing_here: bool) -> Option<usize> {
     if n == 0 || editing_here {
         return None;
@@ -35,8 +28,6 @@ fn active_option<S: DockHost>(s: &S, f: &Form, tab: usize, n: usize, editing_her
     }
 }
 
-/// The answer the list highlights when it takes focus: the first picked one, or the first
-/// (`session-question-dock-classic.tsx:287-292`).
 fn resting_option<S: DockHost>(s: &S, f: &Form, tab: usize) -> usize {
     let k = f.key(tab);
     let picks = s.dock().picks.get(&k);
@@ -64,7 +55,6 @@ pub fn face<S: DockHost>(s: &S, p: &Pal) -> Option<Vec<El>> {
 
     let text_of = if field.description.is_empty() { &field.title } else { &field.description };
     let question = readable(p, text(text_of.clone()).key("q-text").font(QUESTION).color(p.text).wrap_anywhere());
-    // `question-details`: first 16 pt line centred on the 28 pt header controls (`padding-block-start: 6px`).
     let details = crate::scroller::scroller(format!("q-details-{tab}"))
         .hidden(col().w_full().shrink().min_h(0.0).pt(6.0), question);
     let details = match max {
@@ -72,7 +62,6 @@ pub fn face<S: DockHost>(s: &S, p: &Pal) -> Option<Vec<El>> {
         None => details,
     };
 
-    // `question-header-top`: shifted 3 pt toward end so `×` aligns over number badges (`question-answer-composer.css:22-27`).
     let dismiss_label = opencode_i18n::t!("ui.common.dismiss");
     let dismiss_btn = el()
         .key("q-dismiss")
@@ -173,7 +162,6 @@ pub fn face<S: DockHost>(s: &S, p: &Pal) -> Option<Vec<El>> {
             };
             answers = answers.child(row_el);
         }
-        // Highlight reaches 6 pt from card edges while answers stay on the 16 pt line (`question-answer-composer.css:46`).
         crate::scroller::scroller(format!("q-scroll-{tab}"))
             .hidden(col().w_full().shrink().min_h(0.0).ml(-10.0).mr(-6.0).transition(fade()), answers)
     });
@@ -197,10 +185,6 @@ pub fn face<S: DockHost>(s: &S, p: &Pal) -> Option<Vec<El>> {
         None => body,
     };
 
-    // Bottom composer card (`question-answer-composer.css:139-171`): raised shadow, no border,
-    // 12 pt radius, `bg-layer-01` in dark / `bg-base` in light, 8 pt below the preset card.
-    // Keep `TextEdit::focused` (and any active IME preedit) even while `!on`: Rune drops focus
-    // on commit whenever a text input renders with `edit.focused == false` (`focus.rs:565`).
     let on = s.dock().custom_on(&k);
     let shown_edit = match s.dock().typed.get(&k) {
         Some(t) if on || t.text.is_empty() => t.clone(),
@@ -224,9 +208,6 @@ pub fn face<S: DockHost>(s: &S, p: &Pal) -> Option<Vec<El>> {
         .selection_style(p.field_selection);
     if live {
         input = input
-            // Pure accessor: Rune calls `on_edit` again after applying a key, paste or IME edit
-            // and before `on_input_change` marks `custom`, so clearing `!custom_on` text here
-            // would wipe the edit before `on_input_change` can run.
             .on_edit(move |s: &mut S| s.dock_mut().typed_mut(&form_id, &field_key))
             .on_focus_change(|s: &mut S, focused: bool, _tx: &mut Tx| {
                 if focused {
@@ -236,8 +217,6 @@ pub fn face<S: DockHost>(s: &S, p: &Pal) -> Option<Vec<El>> {
                         let k = f.key(tab);
                         let d = dock(s, &f);
                         d.active_option = None;
-                        // Match official `session-question-dock-classic.tsx:677`: a hidden Classic
-                        // draft (`!custom_on`) starts blank when focused in composer mode.
                         if !d.custom_on(&k) && d.typed.get(&k).is_some_and(|t| !t.text.is_empty()) {
                             let e = d.typed_mut(&f.id, &f.fields[tab].key);
                             *e = TextEdit::new("");
@@ -289,8 +268,6 @@ pub fn face<S: DockHost>(s: &S, p: &Pal) -> Option<Vec<El>> {
         .child(input_wrap)
         .child(row().key("q-actions").child(advance_btn));
     if live {
-        // Clicking empty space on the composer card (padding, gutter) focuses `q-input` at the
-        // end, matching the main session composer (`composer/mod.rs:367-379`).
         footer = footer
             .preserve_focus_on_press(true)
             .press_on_down()
@@ -317,8 +294,6 @@ pub fn face<S: DockHost>(s: &S, p: &Pal) -> Option<Vec<El>> {
     Some(vec![body, footer])
 }
 
-/// Option row styling in composer mode (`question-answer-composer.css:50-137`): borderless,
-/// flat highlight on `layer-01` / `layer-02`, and adjacent picked rows round outer corners only.
 fn option_row(p: &Pal, picked: bool, active: bool, prev_picked: bool, next_picked: bool, single_line: bool) -> El {
     let top_r = if picked && prev_picked { 0.0 } else { 6.0 };
     let bot_r = if picked && next_picked { 0.0 } else { 6.0 };
@@ -340,9 +315,6 @@ fn option_row(p: &Pal, picked: bool, active: bool, prev_picked: bool, next_picke
     if single_line { r.center_y() } else { r.items_start() }
 }
 
-/// Unpicked option mark uses `bg-layer-01` in composer mode (`question-answer-composer.css:87-89`).
-/// Both states disable spring/fade transitions so the accent fill and inner dot always switch on
-/// the same frame without trailing behind selection changes.
 fn option_mark(p: &Pal, multi: bool, picked: bool) -> El {
     if picked {
         return classic::mark(p, multi, true, true);
@@ -358,8 +330,6 @@ fn option_mark(p: &Pal, multi: bool, picked: bool) -> El {
     el().key("mark").size(16.0, 20.0).center().child(b)
 }
 
-/// Single icon-only advance button in the composer footer (`session-question-dock-classic.tsx:762-770`):
-/// `arrow-up` submit button on the last question, `arrow-right` neutral button before it.
 fn composer_advance_button<S: DockHost>(p: &Pal, last: bool, label: &'static str, submit_hint: &str, live: bool) -> El {
     let (fill, fg, hover, pressed) = if last {
         let (h, pr) = if p.dark {
@@ -415,8 +385,6 @@ fn composer_advance_button<S: DockHost>(p: &Pal, last: bool, label: &'static str
     b
 }
 
-/// Keys while the composer-integrated question dock shows (`listKeys` + `nav`,
-/// `session-question-dock-classic.tsx:346-465`).
 pub fn key<S: DockHost>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(f) = asking(s) else { return false };
     let (tab, _) = place(s, &f);
@@ -463,7 +431,6 @@ pub fn key<S: DockHost>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
                     reveal_option(tab, 0, tx);
                 }
                 Some(i) if i + 1 >= n => {
-                    // Down from the last answer moves into the composer field (`session-question-dock-classic.tsx:422-427`).
                     let d = dock(s, &f);
                     (d.active_option, d.keyboard) = (None, true);
                     enter_field(s, &f, tab);
@@ -544,9 +511,6 @@ fn enter_answer<S: DockHost>(s: &mut S, f: &Form, tab: usize, tx: &mut Tx) {
     next(s, f, tx);
 }
 
-/// Where a question lands after switching tabs in composer mode (`land()`,
-/// `session-question-dock-classic.tsx:299-305,631`): in the composer field when there are no
-/// preset options or a typed answer is already active, else on the options listbox.
 pub(super) fn land<S: DockHost>(s: &mut S, f: &Form, tab: usize, tx: &mut Tx) {
     let n = rows(&f.fields[tab]).len();
     let k = f.key(tab);
@@ -564,9 +528,6 @@ pub(super) fn land<S: DockHost>(s: &mut S, f: &Form, tab: usize, tx: &mut Tx) {
     }
 }
 
-/// Keys in the composer custom-answer field (`session-question-dock-classic.tsx:594-644`):
-/// Esc dismisses the question, Back/Advance work as anywhere, Up on the first line returns to
-/// the last preset answer, the submit key advances, and everything else edits text.
 fn typed_key<S: DockHost>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(f) = asking(s) else { return false };
     let (tab, _) = place(s, &f);
@@ -622,8 +583,6 @@ fn typed_key<S: DockHost>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
     false
 }
 
-/// Keeps the highlighted preset row visible inside the options scroller and moves keyboard focus
-/// onto the listbox (`session-question-dock-classic.tsx:274-284`).
 fn reveal_option(tab: usize, i: usize, tx: &mut Tx) {
     tx.focus(format!("q-options-{tab}"), false);
     tx.scroll_into_view_in(format!("q-scroll-{tab}"), format!("q-opt-{i}"));

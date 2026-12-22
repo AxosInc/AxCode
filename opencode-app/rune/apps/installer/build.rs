@@ -1,7 +1,3 @@
-//! Embeds the app (`OPENCODE_RUNE_SETUP_PAYLOAD`: the release `.tar.zst` or legacy `.zip` of
-//! the install folder, the same archive the updater downloads) and, on Windows, the setup's icon,
-//! version and manifest.
-//! Without a payload the setup builds, and says it has nothing to install.
 
 fn main() {
     for name in ["OPENCODE_RUNE_SETUP_PAYLOAD", "OPENCODE_RUNE_WINDOW_TITLE", "OPENCODE_RUNE_VERSION", "OPENCODE_RUNE_BUNDLE_ID", "OPENCODE_RUNE_BUILD_CHANNEL", "OPENCODE_RUNE_URL_SCHEME"] {

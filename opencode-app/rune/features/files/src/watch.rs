@@ -1,12 +1,3 @@
-//! Asks the server to watch each open file, as Desktop's file model does
-//! (`packages/app/src/workspaces/files/model.tsx`, `watch` and `unwatch`): when a file tab opens
-//! and each time one shows (the server keeps a watch 24 hours from the latest ask), for every
-//! open file tab when the stream connects or comes back (a restarted server forgets its
-//! watches), and no more when the last tab holding it closes or its session is dropped. The
-//! server then publishes `filesystem.changed` for it. A server keeps at most 256 watches a
-//! folder and drops the one that would expire first for a new one: that file hears nothing
-//! more until its tab shows again. Errors are ignored, as Desktop's are (an older server has no
-//! such route). Live servers only; a path outside the session's folder isn't watched.
 
 use std::collections::BTreeSet;
 
@@ -15,11 +6,8 @@ use serde_json::json;
 
 use crate::{FilesHost, TreeLoadEvent, TreeRefresh, TreeRefreshEvent};
 
-/// `(folder, path)`: the sessions whose open tabs hold its watch.
 pub type Watches = std::collections::HashMap<(String, String), BTreeSet<String>>;
 
-/// `sid`'s tab for `path` opened or showed: (re)arm its watch. False when it can't be asked yet
-/// (its session's folder isn't known) or at all (a fixture, a path outside the folder).
 pub fn watch(host: &mut dyn FilesHost, sid: &str, path: &str) -> bool {
     let Some(dir) = directory(host, sid, path) else { return false };
     host.files_mut()
@@ -31,7 +19,6 @@ pub fn watch(host: &mut dyn FilesHost, sid: &str, path: &str) -> bool {
     true
 }
 
-/// `sid`'s tab for `path` closed: the watch stops once no session's tab holds it.
 pub fn unwatch(host: &mut dyn FilesHost, sid: &str, path: &str) {
     let Some(dir) = directory(host, sid, path) else { return };
     let key = (dir.clone(), path.to_owned());
@@ -46,7 +33,6 @@ pub fn unwatch(host: &mut dyn FilesHost, sid: &str, path: &str) {
     }
 }
 
-/// `sid`'s open files were dropped (its session closed): their watches stop.
 pub fn forget_session(host: &mut dyn FilesHost, sid: &str) {
     host.files_mut().forget_video_auth_session(sid);
     let held: Vec<(String, String)> = host
@@ -69,8 +55,6 @@ pub fn forget_session(host: &mut dyn FilesHost, sid: &str) {
     }
 }
 
-/// The stream connected or came back: re-arm open file watches, retry/refresh the visible
-/// workspace tree immediately, and mark off-screen sessions stale so they refresh when shown.
 pub fn connected(host: &mut dyn FilesHost) {
     for (sid, path) in open_tabs(host) {
         watch(host, &sid, &path);
@@ -106,7 +90,6 @@ pub fn connected(host: &mut dyn FilesHost) {
     }
 }
 
-/// Reacts to server stream events that can create, modify, rename, or remove workspace files.
 pub fn on_event(host: &mut dyn FilesHost, ty: &str, data: &serde_json::Value, event_sid: &str) {
     if ty == "filesystem.changed" {
         changed(host, data);
@@ -125,8 +108,6 @@ pub fn on_event(host: &mut dyn FilesHost, ty: &str, data: &serde_json::Value, ev
     }
 }
 
-/// Whether a completed `session.tool.success` event may have created, edited, moved, or
-/// removed files in the workspace.
 fn tool_may_mutate_files(data: &serde_json::Value) -> bool {
     if data["metadata"]["filediff"].is_object() || data["metadata"]["files"].is_array() {
         return true;
@@ -144,8 +125,6 @@ fn same_directory(a: &str, b: &str) -> bool {
     opencode_kit::path::contains(a, b) && opencode_kit::path::contains(b, a)
 }
 
-/// Refreshes (if visible) or marks stale (if hidden) every ready workspace tree matching
-/// `event_sid` or `event_dir`.
 fn notify_workspace_tree(host: &mut dyn FilesHost, event_sid: &str, event_dir: Option<&str>) {
     let target_dir = event_dir
         .filter(|d| !d.is_empty())
@@ -189,13 +168,6 @@ fn notify_workspace_tree(host: &mut dyn FilesHost, event_sid: &str, event_dir: O
     }
 }
 
-/// `filesystem.changed`: an open file changed on disk (Desktop's `invalidateFromWatcher`,
-/// `packages/app/src/workspaces/files/watcher.ts`), read again at once, keeping the view, for
-/// each session holding it: in the session on screen whether its tab shows or not, in one off
-/// screen when that session shows (`reload`). Matched by its absolute path inside each session's
-/// folder, whatever the separators (Desktop compares them as they come, so on Windows a file in
-/// a folder never matches). `.git` isn't a file anyone opens. Structural changes (adds, unlinks,
-/// renames, or paths not yet in the tree) refresh the workspace tree when shown or mark it stale.
 pub fn changed(host: &mut dyn FilesHost, data: &serde_json::Value) {
     let Some(file) = data["file"].as_str() else {
         notify_workspace_tree(host, "", data["eventLocation"]["directory"].as_str());
@@ -236,10 +208,6 @@ pub fn changed(host: &mut dyn FilesHost, data: &serde_json::Value) {
     }
 }
 
-/// `sid`'s `path` may have changed: read it again, keeping what shows meanwhile. A video's
-/// player opens it again (its file changed under it). A session off screen reads nothing: its
-/// file is marked stale and reads when the session shows (`shown`), so an agent rewriting many
-/// files costs no reads for files nobody is looking at.
 pub fn reload(host: &mut dyn FilesHost, sid: &str, path: &str) {
     if host.active_session_id() != Some(sid) {
         host.files_mut().reads.outdate(sid, path);
@@ -260,8 +228,6 @@ pub fn reload(host: &mut dyn FilesHost, sid: &str, path: &str) {
     crate::ops::read_file(host, sid, path, true);
 }
 
-/// Session `sid` came on screen: its files that changed while it was off read again, silently,
-/// the shown tab first, and a stale visible workspace tree refreshes.
 pub fn shown(host: &mut dyn FilesHost, sid: &str) {
     if host.files_tree_shown_session().as_deref() == Some(sid)
         && host
@@ -283,8 +249,6 @@ pub fn shown(host: &mut dyn FilesHost, sid: &str) {
     }
 }
 
-/// The stream came back: a change made while the server was away went unreported, so every
-/// open file reads again once, the shown one first (one read at a time per file, as in a burst).
 pub fn reread(host: &mut dyn FilesHost) {
     for (sid, path) in open_tabs(host) {
         if host.files().sessions.get(&sid).is_some_and(|w| w.docs.contains_key(&path)) {
@@ -293,7 +257,6 @@ pub fn reread(host: &mut dyn FilesHost) {
     }
 }
 
-/// Every session's open file tabs, the shown one first.
 pub fn open_tabs(host: &dyn FilesHost) -> Vec<(String, String)> {
     let shown = host.active_file_tab().and_then(|(sid, path)| Some((sid, path?)));
     let mut tabs: Vec<(String, String)> = shown.iter().cloned().collect();
@@ -305,7 +268,6 @@ pub fn open_tabs(host: &dyn FilesHost) -> Vec<(String, String)> {
     tabs
 }
 
-/// The folder `sid`'s file `path` is in, when the server can watch it.
 fn directory(host: &dyn FilesHost, sid: &str, path: &str) -> Option<String> {
     if !host.is_live() || path.is_empty() || crate::data::is_outside(path) {
         return None;

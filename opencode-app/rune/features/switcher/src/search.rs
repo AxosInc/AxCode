@@ -1,18 +1,9 @@
-//! One remote source of the palette, as Desktop's search machines run them
-//! (`shell/commands/search-machine.ts`): the server's sessions and the folder's files each settle
-//! on their own, so a slow or failing one never holds back or hides the other. A typed session
-//! search first waits for a pause (`SessionSourceState`'s `debouncing`, 150 ms); every request
-//! names its attempt, an answer for another attempt changes nothing, and one that takes longer
-//! than 10 s fails (`PALETTE_SEARCH_TIMEOUT_MS`), so the palette never says Loading forever.
 
 use rune::machine::{Attempt, Effects, Seq};
 
-/// `PALETTE_SESSION_DEBOUNCE_MS`.
 pub(crate) const DEBOUNCE: f64 = 0.100;
-/// `PALETTE_SEARCH_TIMEOUT_MS`.
 pub(crate) const TIMEOUT: f64 = 10.0;
 
-/// A source's last answer and the query it answered (`PaletteSearchSettled`).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Settled<T> {
     pub query: String,
@@ -25,27 +16,18 @@ impl<T> Default for Settled<T> {
     }
 }
 
-/// `PaletteSourceState`, with the session source's debounce (`SessionSourceState`) folded in.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) enum Source<T> {
-    /// Opened, no query seen yet (`uninitialized`): the first one is always new.
     #[default]
     Unasked,
-    /// Nothing to ask for this query: it's answered, or it's one the source never asks about.
     Ready { query: String, settled: Settled<T> },
-    /// A typed query waiting for the pause before it's sent.
     Debouncing { attempt: Attempt, query: String, due: f64, settled: Settled<T> },
-    /// Sent; `due` is when it counts as failed.
     Loading { attempt: Attempt, query: String, due: f64, settled: Settled<T> },
-    /// The current query's request failed or timed out.
     Failed { query: String, settled: Settled<T> },
 }
 
 pub(crate) enum Event<T> {
-    /// The query is now `query`: `ask` is whether the source asks the server about it, `wait`
-    /// whether a pause comes first.
     Query { query: String, ask: bool, wait: bool, now: f64 },
-    /// `poll` at `now`: a debounce or timeout that came due.
     Tick { now: f64 },
     Answered { attempt: Attempt, items: Vec<T> },
     Failed { attempt: Attempt },
@@ -54,14 +36,11 @@ pub(crate) enum Event<T> {
 #[derive(Debug, PartialEq)]
 pub(crate) enum Effect {
     WakeAt(f64),
-    /// Ask the server for `query`; its answer carries `attempt`.
     Fetch { attempt: Attempt, query: String },
-    /// Drop the request in flight.
     Cancel,
 }
 
 impl<T> Source<T> {
-    /// The query the source is on.
     pub fn query(&self) -> Option<&str> {
         match self {
             Source::Unasked => None,
@@ -69,7 +48,6 @@ impl<T> Source<T> {
         }
     }
 
-    /// The last answer, for whichever query it was.
     pub fn settled(&self) -> Option<&Settled<T>> {
         match self {
             Source::Unasked => None,
@@ -77,7 +55,6 @@ impl<T> Source<T> {
         }
     }
 
-    /// Which state it's in, and for which attempt: what a poll compares to see it move.
     pub fn status(&self) -> (std::mem::Discriminant<Self>, Option<Attempt>) {
         let attempt = match self {
             Source::Debouncing { attempt, .. } | Source::Loading { attempt, .. } => Some(*attempt),
@@ -86,7 +63,6 @@ impl<T> Source<T> {
         (std::mem::discriminant(self), attempt)
     }
 
-    /// The attempt in flight.
     pub fn loading_attempt(&self) -> Option<Attempt> {
         match self {
             Source::Loading { attempt, .. } => Some(*attempt),
@@ -94,12 +70,10 @@ impl<T> Source<T> {
         }
     }
 
-    /// Still answering the current query (`selectPaletteSearchLoading`).
     pub fn loading(&self) -> bool {
         matches!(self, Source::Debouncing { .. } | Source::Loading { .. })
     }
 
-    /// The current query failed (`selectPaletteSearchFailed`).
     pub fn failed(&self) -> bool {
         matches!(self, Source::Failed { .. })
     }

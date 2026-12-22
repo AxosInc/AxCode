@@ -1,6 +1,3 @@
-//! Only the dirty entity key is written on a durability commit. Derive the text from the
-//! committed entity on a later writer turn. Reading, replacing and acknowledging that exact
-//! revision share a transaction, so deleting or resending cannot resurrect stale postings.
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 
@@ -46,19 +43,12 @@ fn insert(c:&Connection, server:&str, session:&str, entity:&str, kind:&str, body
     Ok(())
 }
 
-/// One entity per admission. False means empty: block until another commit, no idle polling.
-/// What one indexing step did.
 pub(crate) enum Step {
-    /// The queue is empty.
     Empty,
-    /// A write or a flush came first: the step was rolled back, to be done again later.
     Yielded,
-    /// `key` was indexed: its read and index, and its commit, in µs.
     Done { key: String, work_us: u128, commit_us: u128 },
 }
 
-/// One entity, as a step the writer's own work comes before: a command queued meanwhile
-/// (`urgent` moves) interrupts it between SQLite's instructions (it's derivable; it's done again).
 pub(crate) fn step(c: &mut Connection, urgent: &std::sync::Arc<std::sync::atomic::AtomicU64>) -> rusqlite::Result<Step> {
     let admitted = urgent.load(std::sync::atomic::Ordering::Acquire);
     let watch = urgent.clone();
@@ -88,7 +78,6 @@ fn consume(c:&mut Connection) -> rusqlite::Result<Option<(String, std::time::Dur
     } else if let Some((server,id))=key.strip_prefix("o\n").and_then(|s|s.split_once('\n')) {
         let old=tx.prepare_cached("SELECT id FROM search_meta WHERE server=?1 AND message_id=?2 AND kind='outbox'")?.query_row(params![server,id],|r|r.get(0)).optional()?;
         if let Some(id)=old{remove(&tx,id)?}
-        // A queued prompt is the user's words.
         if let Some(row)=sql::read_outbox_row(&tx,server,id)? && let Some(text)=words(&row.draft_json){insert(&tx,server,&row.session,id,"outbox",&text,now)?}
     } else if let Some((server,session))=key.strip_prefix("rune.copy\n").and_then(|s|s.split_once('\n')) {
         use opencode_kit::model::{Message, Part, preview};
@@ -97,7 +86,6 @@ fn consume(c:&mut Connection) -> rusqlite::Result<Option<(String, std::time::Dur
         let bytes:Option<Vec<u8>>=tx.prepare_cached("SELECT data FROM cache WHERE key=?1 AND version=?2")?.query_row(params![key,preview::VERSION],|r|r.get(0)).optional()?;
         if let Some(messages)=bytes.and_then(|b|preview::decode_for_search(&b)) {
             for msg in messages {
-                // SEARCH's kinds (`opencode_search::fulltext::Kind`): what the user wrote, what came back.
                 let (kind,body)=match &msg { Message::User{text,..}|Message::Note{text,..}=>("user",text.clone()), Message::Assistant(a)=>("assistant",a.parts.iter().filter_map(|p|match p {Part::Text{text}=>Some(text.as_str()),_=>None}).collect::<Vec<_>>().join("\n")), Message::Compaction(c)=>("assistant",c.summary.clone()), Message::Notice(_)=>continue };
                 insert(&tx,server,session,msg.id(),kind,&body,now)?;
             }

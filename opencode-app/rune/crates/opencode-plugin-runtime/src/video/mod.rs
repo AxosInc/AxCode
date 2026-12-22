@@ -1,9 +1,3 @@
-//! Managed video playback handles for plugins (`Video` service and `ui.video`).
-//!
-//! Each handle runs an explicit lifecycle state machine (`state::VideoPhase`), owns its
-//! `rune::Player` (and any temporary authenticated download), and wakes the window when discrete
-//! playback state or metadata moves. Decorative/inline videos never trigger 4 Hz redraw storms;
-//! only handles rendered with `controls = true` tick a separate controls time stamp.
 
 mod state;
 
@@ -16,7 +10,6 @@ use rune::{Player, PlayerState, Waker};
 pub use state::{ScrubEvent, VideoInfo, VideoIntent, VideoSnapshot, VideoSource, VideoStatus};
 use state::{LastProps, PreviewSeek, ScrubState, VideoEffect, VideoEvent, VideoPhase, step_phase, step_scrub};
 
-/// Maximum concurrent video handles one plugin may hold.
 const MAX_PLUGIN_VIDEOS: usize = 32;
 
 struct Entry {
@@ -172,7 +165,6 @@ impl Entry {
 #[cfg(not(target_arch = "wasm32"))]
 type DownloadDone = (u32, u64, Result<opencode_kit::client::TempMediaFile, String>);
 
-/// Window-scoped store for all plugin video handles.
 #[derive(Default)]
 pub struct Videos {
     waker: Option<Waker>,
@@ -205,9 +197,6 @@ impl Videos {
         self.open_inner(plugin, vm, None, source, intent)
     }
 
-    /// Reuses or opens an inline `ui.video({ src = ... })` handle keyed by `(plugin, src_key)`.
-    /// Transient source-resolution errors are not cached permanently so a workspace file or server
-    /// becoming available recovers cleanly on the next render.
     pub fn open_inline(
         &mut self,
         plugin: &str,
@@ -376,7 +365,6 @@ impl Videos {
         self.wake();
     }
 
-    /// Drives scrub bar drag transitions with pause-on-down, cancel-restore, and resume-on-up.
     pub fn scrub(&mut self, plugin: &str, id: u32, event: ScrubEvent) {
         let Some(entry) = self.map.get_mut(&id).filter(|e| e.plugin == plugin) else { return };
         let (origin, playing) = match entry.player() {
@@ -450,9 +438,6 @@ impl Videos {
         self.wake();
     }
 
-    /// Edge-triggered sync of declarative `ui.video` props: only applies a prop when the prop
-    /// itself changed from the previous render, so imperative `Video:Pause` / `controls` toggles
-    /// are never overwritten by unchanged props.
     pub fn sync_props(
         &mut self,
         plugin: &str,

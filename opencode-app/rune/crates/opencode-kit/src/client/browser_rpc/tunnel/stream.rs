@@ -1,5 +1,3 @@
-//! Unified upstream stream abstraction (binary WebSocket [`MuxStream`] or legacy chunked RPC)
-//! plus negotiated transport mode and per-target `tunnel.grant` barrier for [`super::proxy::TunnelProxy`].
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,15 +19,10 @@ use crate::client::Server;
 const GRANT_WAIT_TIMEOUT: Duration = Duration::from_secs(5);
 const MODE_WAIT_SLICE: Duration = Duration::from_millis(100);
 
-/// Explicit negotiated transport mode for one remote attachment (`network.ts:47-51`).
 pub(super) enum TransportMode {
-    /// Waiting for `attached` capabilities or the prewarmed binary WebSocket handshake.
     Pending,
-    /// Prewarmed multiplexed binary WebSocket is live.
     Stream(Arc<ClientMux>),
-    /// Explicit non-downgrading failure (never falls back to legacy RPC or direct networking).
     Failed(TunnelUpgradeError),
-    /// Server did not advertise `tunnel.ws.v1` or `OPENCODE_BROWSER_TUNNEL_TRANSPORT=legacy`.
     Legacy,
 }
 
@@ -40,7 +33,6 @@ struct ModeInner {
     prewarm_started: bool,
 }
 
-/// Thread-safe controller for negotiated transport mode and per-target `tunnel.grant` gates.
 pub(super) struct TransportController {
     server: Server,
     location: LocationRef,
@@ -78,7 +70,6 @@ impl TransportController {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner).advertised_stream
     }
 
-    /// Activates the negotiated transport once `attached` arrives (`network.ts:179-194`).
     pub fn activate(
         self: &Arc<Self>,
         capabilities: &[String],
@@ -214,8 +205,6 @@ impl TransportController {
         self.cv.notify_all();
     }
 
-    /// Fires `tunnel.grant` on a worker thread and installs a short per-origin gate so any
-    /// immediate proxy connect to `(host, port)` waits for the grant before sending `OPEN`.
     pub fn grant_private_target(self: &Arc<Self>, target: TunnelTarget, extra_ports: Vec<u16>) {
         if !self.advertises_stream() {
             return;
@@ -271,7 +260,6 @@ impl TransportController {
         }
     }
 
-    /// Opens one upstream stream via the negotiated transport (waiting up to 15 s while `Pending`).
     pub fn open_stream(
         &self,
         target: &TunnelTarget,
@@ -332,7 +320,6 @@ impl TransportController {
         }
     }
 
-    /// Cleanly detaches and closes any live [`ClientMux`] (`1000`, `"desktop detached"`).
     pub fn dispose(&self) {
         let mux = {
             let mut g = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
@@ -349,7 +336,6 @@ impl TransportController {
     }
 }
 
-/// Legacy RPC tunnel handle matching the [`UpstreamStream`] interface.
 #[derive(Clone)]
 pub(super) struct LegacyStream {
     inner: Arc<LegacyInner>,
@@ -499,7 +485,6 @@ impl Drop for LegacyInner {
     }
 }
 
-/// Unified remote stream over either binary WebSocket [`MuxStream`] or legacy chunked RPC.
 #[derive(Clone)]
 pub(super) enum UpstreamStream {
     Mux(MuxStream),

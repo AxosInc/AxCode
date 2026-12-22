@@ -1,11 +1,3 @@
-//! Shell › Whisper sections: the sidebar's tabs in Experimental › Sidebar sections, made up
-//! (the fixture's Lumen, Harbor and Tidepool projects): one list, a tab in no section at its top,
-//! the Lumen section, a hairline, then more tabs in none. Variants: that list; two tabs selected
-//! with the bar showing; a new section being named (one plain field, on the name its tabs share);
-//! a folded section whose tab works; and a walkthrough that plays it all through: two tabs apart
-//! picked, grouped where the first was (they glide together under a new header), named, carried
-//! up above the Lumen section, folded, opened and removed (its tabs stay where they are). R
-//! replays; S selects two tabs, G groups them, F folds the first section.
 
 use super::*;
 use crate::stories::{Story, Trigger, replay, stage};

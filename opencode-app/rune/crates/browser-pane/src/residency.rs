@@ -1,20 +1,13 @@
-//! Explicit per-tab residency state machine (`Active`, `Hidden`, `Frozen`, `Hibernated`, `Waking`).
 
 use rune::time::Instant;
 
-/// Explicit residency phase for a [`crate::BrowserTab`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TabResidency {
-    /// Tab is visible in a pane or held awake by an active RPC hold.
     #[default]
     Active,
-    /// Tab is hidden (1 FPS, GPU surfaces released) since `since`.
     Hidden { since: Instant },
-    /// Tab is frozen via Chromium Page Lifecycle (`Page.setWebLifecycleState(frozen)`) since `since`.
     Frozen { since: Instant },
-    /// Tab's CEF browser was torn down via `HibernateTab` since `since` (metadata/downloads preserved).
     Hibernated { since: Instant },
-    /// A hibernated tab has sent `OpenTab` and is awaiting engine confirmation.
     Waking,
 }
 
@@ -46,39 +39,25 @@ impl TabResidency {
     }
 }
 
-/// Inputs driving [`step`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResidencyEvent {
-    /// Tab became visible in a pane or acquired an active RPC unthrottle hold.
     BecameAwake,
-    /// Tab is neither visible nor unthrottled.
     BecameHidden { now: Instant },
-    /// Caller requested Tier 2 CDP Freeze (`frozen: true`) or unfreeze (`frozen: false`).
     SetFrozen { frozen: bool, now: Instant },
-    /// Caller requested Tier 3 hibernation (`HostMsg::HibernateTab`).
     Hibernate { now: Instant },
-    /// Caller started waking a hibernated tab (`HostMsg::OpenTab`).
     BeginWake,
-    /// Waking open failed or was refused before engine confirmation.
     WakeFailed { now: Instant },
-    /// Engine confirmed the tab via a `TabUpdate`/`TabList` snapshot.
     EngineConfirmed { awake: bool, now: Instant },
-    /// Engine reconnected or restarted (`EngineMsg::Ready`).
     EngineReset { has_engine_tab: bool, awake: bool, now: Instant },
-    /// Tab was reopened in a new isolation context (`reopen_tab_as_web` / `reopen_tab_as_preview`).
     ContextReopened { has_engine_tab: bool, awake: bool, now: Instant },
 }
 
-/// Side effects the caller executes after [`step`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ResidencyEffects {
-    /// Send `HostMsg::FreezeTab { tab_id, frozen }` when `Some(frozen)`.
     pub send_freeze: Option<bool>,
-    /// True when transitioning into `Hibernated` and the caller should send `HostMsg::HibernateTab`.
     pub send_hibernate: bool,
 }
 
-/// Pure transition function for [`TabResidency`].
 pub fn step(state: &mut TabResidency, event: ResidencyEvent) -> ResidencyEffects {
     match (*state, event) {
         (TabResidency::Hidden { .. } | TabResidency::Frozen { .. }, ResidencyEvent::BecameAwake) => {
@@ -97,7 +76,6 @@ pub fn step(state: &mut TabResidency, event: ResidencyEvent) -> ResidencyEffects
             *state = TabResidency::Hidden { since: now };
             ResidencyEffects { send_freeze: Some(false), send_hibernate: false }
         }
-        // Never allow `Active -> Hibernated`; callers must hide/unhold before hibernating.
         (
             TabResidency::Hidden { .. } | TabResidency::Frozen { .. } | TabResidency::Waking,
             ResidencyEvent::Hibernate { now },
@@ -121,8 +99,6 @@ pub fn step(state: &mut TabResidency, event: ResidencyEvent) -> ResidencyEffects
             };
             ResidencyEffects::default()
         }
-        // Keep `Waking` intact across `EngineReset` so `flush_pending_opens` +
-        // `EngineConfirmed` / `WakeFailed` owns the wake completion transition.
         (
             TabResidency::Frozen { .. },
             ResidencyEvent::EngineReset { has_engine_tab: true, awake, now },
@@ -146,7 +122,6 @@ pub fn step(state: &mut TabResidency, event: ResidencyEvent) -> ResidencyEffects
     }
 }
 
-/// Engine request emitted when an extension targets a discarded (hibernated) tab.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExtensionWakeRequest {
     pub tab_id: u64,

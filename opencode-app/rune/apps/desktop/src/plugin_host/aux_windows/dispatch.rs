@@ -1,8 +1,3 @@
-//! Auxiliary-window JS callback trampoline: routes UI event handlers (`onPress`, `onChange`,
-//! `onHover`, `onMiddlePress`, `onSubmit`, `onScroll`, `onKey`, `onSelect`, `onContextMenu`,
-//! `onVisibleRows`, pointer/key surface handlers, and virtualized `renderRow`) from a floating
-//! auxiliary window back onto the owning parent window's `App` via `parent.update(...)` +
-//! `cx::enter(parent_app)`, with zero overhead on main-window renders.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -33,8 +28,6 @@ struct AuxTarget {
     parent: AppHandle<App>,
 }
 
-/// Per-VM cached `@rune/ui` trampoline stored in `Session` user data so repeated auxiliary-window
-/// renders allocate zero new JS wrappers, closures, or pins.
 #[derive(Clone)]
 struct AuxUiWrapCache {
     ui: JsObj,
@@ -47,10 +40,7 @@ struct AuxUiWrapCache {
 }
 
 thread_local! {
-    /// UI-thread queue of auxiliary-window JS callbacks waiting to execute on the parent `App`,
-    /// keyed by `(plugin_id, window_id)` so cached `view.Memo`/`ui.each` callbacks survive reopen.
     static DISPATCH_QUEUE: RefCell<HashMap<WindowKey, Vec<DispatchedCall>>> = RefCell::new(HashMap::new());
-    /// Active `@rune/ui` wrap nesting depth per VM id.
     static WRAP_DEPTH: RefCell<HashMap<u64, usize>> = RefCell::new(HashMap::new());
 }
 
@@ -78,7 +68,6 @@ fn dec_depth(vm_id: u64) -> usize {
     })
 }
 
-/// Drops any queued callbacks for a closed, reopened, or reaped auxiliary window.
 pub(super) fn clear_dispatched(plugin_id: &str, window_id: &str) {
     let key = (Rc::<str>::from(plugin_id), window_id.to_owned());
     DISPATCH_QUEUE.with(|q| {
@@ -86,10 +75,6 @@ pub(super) fn clear_dispatched(plugin_id: &str, window_id: &str) {
     });
 }
 
-/// Psychoscript JS helper that constructs wrapped `@rune/ui` constructors once per VM, routing
-/// every callback prop through `dispatch(winId, fn, ...args)` (capturing `state.windowId` at
-/// wrap time) and every `renderRow` through the Rust depth-guarded `wrapRow`. Skips non-node
-/// helpers (`each`, `hex`) and forwards any number of arguments via JS rest parameters.
 const WRAP_UI_JS: &str = r#"
 return (function(ui, dispatch, wrapRow, state) {
   const SKIP_KEYS = {
@@ -373,8 +358,6 @@ fn get_or_build_cache(ctx: &mut HostCtx<'_>, vm_id: u64) -> JsResult<Option<AuxU
     Ok(Some(cache))
 }
 
-/// Executes `f` while temporarily wrapping `@rune/ui` in `script` so all callback props built
-/// during an auxiliary window render dispatch onto `parent_app` instead of the aux display shell.
 pub(super) fn with_ui_trampoline<R>(
     script: &Script,
     plugin_id: Rc<str>,
@@ -442,7 +425,6 @@ pub(super) fn with_ui_trampoline<R>(
     f()
 }
 
-/// Executes queued auxiliary-window JS callbacks against the owning parent `App`.
 pub(super) fn drain_dispatched(app: &mut App, plugin_id: &str, window_id: &str, tx: &mut Tx) {
     let key = (Rc::<str>::from(plugin_id), window_id.to_owned());
     let calls = DISPATCH_QUEUE.with(|q| q.borrow_mut().remove(&key).unwrap_or_default());
@@ -451,7 +433,6 @@ pub(super) fn drain_dispatched(app: &mut App, plugin_id: &str, window_id: &str, 
     }
     let mut ran = false;
     for call in calls {
-        // Verify the auxiliary window is still open and owned by this plugin + VM.
         let live_window = app
             .kernel
             .slots

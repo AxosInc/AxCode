@@ -1,4 +1,3 @@
-//! Pixel buffers in linear light with premultiplied alpha.
 
 use image::{ImageBuffer, Rgba, RgbaImage, imageops::FilterType};
 
@@ -47,7 +46,6 @@ impl Buf {
         self.px.iter().map(|p| p[3]).sum::<f32>() / self.px.len().max(1) as f32
     }
 
-    /// Crops to the visible pixels, as a centred square.
     pub(crate) fn trim(self) -> Buf {
         let (mut x0, mut y0, mut x1, mut y1) = (self.w, self.h, 0, 0);
         for y in 0..self.h {
@@ -74,7 +72,6 @@ impl Buf {
         out
     }
 
-    /// The centred square a square box shows of it under `object-fit: cover`.
     pub(crate) fn cover(self) -> Buf {
         let side = self.w.min(self.h);
         if self.w == self.h {
@@ -85,7 +82,6 @@ impl Buf {
         out
     }
 
-    /// Draws `src` over this at (`ox`, `oy`).
     pub(crate) fn over(&mut self, src: &Buf, ox: i64, oy: i64) {
         for y in 0..src.h as i64 {
             let ty = y + oy;
@@ -106,7 +102,6 @@ impl Buf {
         }
     }
 
-    /// Halves with a box filter while that stays at least twice the target, then Lanczos.
     pub(crate) fn resize(self, w: u32, h: u32) -> Buf {
         let mut b = self;
         while b.w >= w * 4 && b.h >= h * 4 {

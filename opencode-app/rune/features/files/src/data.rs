@@ -1,4 +1,3 @@
-//! Workspace file paths, tab IDs (`file://<path>`), fuzzy ranking, and server/fixture loaders.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -13,7 +12,6 @@ pub use opencode_search::file_rank::{
     parse_path_and_line,
 };
 
-/// `path` inside `directory`, relative to it; `None` for a path outside it.
 pub fn relative_path(path: &str, directory: &str) -> Option<String> {
     let rel = if opencode_kit::path::is_absolute(path) {
         opencode_kit::path::strip_dir(path, directory)?
@@ -30,38 +28,23 @@ pub enum FilePayload {
     Html { source: String, document: std::sync::Arc<super::html::Page> },
     Table { source: String, document: std::sync::Arc<super::delimited::Table> },
     Binary(usize),
-    /// A picture file's bytes (`image::is_image`).
     Image(Vec<u8>),
     Missing,
-    /// The read failed for another reason (the server away, a sign-in page answering): the raw
-    /// error, which the panel says in words and which a reopen reads again. Desktop's
-    /// `FileEntryState` tells these apart too (`content-machine.ts`).
     Failed(opencode_kit::wire_error::WireError),
 }
 
-/// A skill's file that is no file on a disk (`isVirtualSkill`, official
-/// `packages/app/src/workspaces/files/model.tsx:245`): `skill://<id>/<file>`, or a built-in
-/// skill's older `/builtin/<file>`.
 pub fn is_virtual_skill(path: &str) -> bool {
     skill_file(path).is_some() || path.starts_with("/builtin/")
 }
 
-/// The `<id>/<file>` of a `skill://<id>/<file>` path.
 fn skill_file(path: &str) -> Option<&str> {
     path.get(..8).filter(|scheme| scheme.eq_ignore_ascii_case("skill://")).map(|_| &path[8..])
 }
 
-/// Whether `path` is no file of the session's folder: one outside it by its absolute path, or a
-/// skill's virtual file. Such a file is in no tree, is not watched and opens in no app.
 pub fn is_outside(path: &str) -> bool {
     is_virtual_skill(path) || opencode_kit::path::is_absolute(path)
 }
 
-/// A skill's virtual file (`readBuiltin`, `model.tsx:257-269`, anomalyco/opencode#66201):
-/// `skill://<id>/<file>` is read through the server, which loads what a skill serves on demand
-/// (an MCP server's); a `/builtin/` path, and a `skill://` one on a server from before that
-/// endpoint (it answers 404), has its body inline in the skills list, where official read both
-/// until that change.
 fn fetch_skill_file(server: &Server, directory: &str, path: &str) -> FilePayload {
     let location = format!("location%5Bdirectory%5D={}", percent_encode(directory));
     if let Some(rest) = skill_file(path) {
@@ -92,8 +75,6 @@ pub fn fetch_live_file_payload(server: &Server, directory: &str, path: &str) -> 
     if is_virtual_skill(path) {
         return fetch_skill_file(server, directory, path);
     }
-    // A file outside the session's folder is read with its own folder as the Location and its
-    // name as the path, as Desktop reads it (`/api/fs/read/todo.md?location[directory]=<folder>`).
     let (directory, path) = if opencode_kit::path::is_absolute(path) {
         let folder = opencode_kit::path::parent(path);
         (if folder.is_empty() { "/" } else { folder }, opencode_kit::path::basename(path))
@@ -112,8 +93,6 @@ pub fn fetch_live_file_payload(server: &Server, directory: &str, path: &str) -> 
     }
 }
 
-/// What the viewer shows of file `path`'s `bytes`: a picture, a table, a page, text, or a
-/// binary file's size.
 fn payload(path: &str, bytes: Vec<u8>) -> FilePayload {
     if super::image::is_image(path) {
         return FilePayload::Image(bytes);
@@ -133,9 +112,6 @@ fn payload(path: &str, bytes: Vec<u8>) -> FilePayload {
     }
 }
 
-/// Lists direct children of `rel_dir` (`""` for workspace root) via `/api/fs/list`.
-/// Returns `None` when the server/network request fails or returns an invalid payload,
-/// distinguishing a failed ask from a legitimately empty directory (`Some(vec![])`).
 pub fn fetch_live_dir(server: &Server, directory: &str, rel_dir: &str) -> Option<Vec<(String, bool)>> {
     let mut url = format!(
         "/api/fs/list?location%5Bdirectory%5D={}",
@@ -160,12 +136,10 @@ pub fn fetch_live_dir(server: &Server, directory: &str, rel_dir: &str) -> Option
     )
 }
 
-/// Alias for [`fetch_live_dir`]: `None` when the server didn't list it.
 pub fn try_fetch_live_dir(server: &Server, directory: &str, rel_dir: &str) -> Option<Vec<(String, bool)>> {
     fetch_live_dir(server, directory, rel_dir)
 }
 
-/// Searches workspace files via `/api/fs/find`, at most `limit` of them.
 pub fn fetch_live_find(server: &Server, directory: &str, query: &str, limit: usize) -> Vec<String> {
     let url = format!(
         "/api/fs/find?location%5Bdirectory%5D={}&query={}&type=file&limit={limit}",
@@ -195,8 +169,6 @@ pub fn fetch_live_find(server: &Server, directory: &str, query: &str, limit: usi
     out
 }
 
-/// Builds a `TreeModel` over known files and directories; empty directories keep a placeholder
-/// sentinel child so they render with an expandable folder chevron until opened.
 pub fn build_workspace_tree(
     files: &BTreeSet<String>,
     dirs: &BTreeSet<String>,
@@ -220,7 +192,6 @@ pub fn build_workspace_tree(
     tree
 }
 
-/// Case-insensitive fuzzy/substring scorer for `⌘P` and sidebar file search.
 pub fn rank_file_query(paths: &[String], query: &str) -> Vec<String> {
     opencode_search::file_rank::rank_file_query_with(paths, query, rune::text::compare_names)
 }
@@ -232,8 +203,6 @@ pub fn load_fixture_workspace(fixture: &Value) -> (BTreeSet<String>, HashMap<Str
         for (k, v) in obj {
             let norm = document_path(k);
             if !norm.is_empty() {
-                // A file outside the folder (an absolute path) and a skill's virtual file have a
-                // body and are no row of the tree.
                 if !is_outside(&norm) {
                     files.insert(norm.clone());
                 }

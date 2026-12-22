@@ -1,6 +1,3 @@
-//! Recent ranks the shared session records by the last list response. Projects and Customize
-//! use the records' live server times (`shell/titlebar/recent-sessions-model.ts:397-417`,
-//! `sidebar-organized.tsx:238-251`, `sidebar-customized.tsx:190-275`).
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::Duration;
@@ -19,8 +16,6 @@ pub struct Page {
     receipts: VecDeque<(String, String)>,
 }
 
-/// `createSessionRecency` (packages/app/src/runtime/server/data.ts:95-98,139-188).
-/// After catch-up, keep the server's time as a floor for a stale page.
 #[derive(Clone, Copy)]
 enum SendTime {
     Accepted { sent_at: i64, server_updated_at: i64 },
@@ -39,7 +34,6 @@ impl Page {
         self.range = self.times.values().min().zip(self.times.values().max()).map(|(&min, &max)| (min, max));
     }
 
-    /// Whether `record_info(info)` would advance an indexed session's `idle` recency.
     pub fn would_record_info(&self, info: &SessionInfo) -> bool {
         if !self.times.contains_key(&info.id) {
             return false;
@@ -48,10 +42,6 @@ impl Page {
         info.idle.unwrap_or(0) > indexed_idle
     }
 
-    /// Ports `mergeRootSessionIndex` (`packages/app/src/runtime/server/session-index.ts:4-20`)
-    /// without mutating `SessionInfo` in `app.sessions`: records a newer completed-run `idle`
-    /// timestamp when `info.idle > indexed_idle`, keeping raw `info.updated` intact for transcript
-    /// cache invalidation (`pages/mod.rs:519,589`) and plugin `Sessions:Get`.
     pub fn record_info(&mut self, info: &SessionInfo) {
         if !self.would_record_info(info) {
             return;
@@ -86,7 +76,6 @@ impl Page {
     }
 
     fn accepted(&mut self, session: &str, prompt: &str, sent_at: i64, raw: i64) -> bool {
-        // The enqueue and HTTP receipt can land in either order, even across a list reload.
         if self.receipts.iter().any(|(_, id)| id == prompt) { return false; }
         self.receipts.push_back((session.to_owned(), prompt.to_owned()));
         if self.receipts.len() > 512 && let Some((old, _)) = self.receipts.pop_front()
@@ -116,7 +105,6 @@ impl Page {
     }
 
     pub fn time(&self, session: &SessionInfo) -> i64 {
-        // A known session past the page stays behind its oldest row. A new one may join it.
         let snapshot = match (self.times.get(&session.id), self.range) {
             (Some(_), _) => self.clamped_ms(session),
             (None, Some((oldest, newest))) if session.created <= newest => session.active_ms().min(oldest),
@@ -126,13 +114,10 @@ impl Page {
     }
 }
 
-/// `recentReloadsOn`, recent-sessions-model.ts (#64503): reload page one only when a new root
-/// session is created. Other changes (run ends, renames, archive) reach rows through live events.
 pub fn reloads_on(ty: &str, data: &Value) -> bool {
     ty == "session.created" && data["parentID"].is_null()
 }
 
-/// One trailing-edge reload per server (`recent-sessions.tsx:133-146,319-322,334-344`).
 #[derive(Default)]
 pub enum Reload { #[default] BeforeFirstPage, Idle, Scheduled(Instant) }
 enum Event { Invalidate, Poll, Refresh, Listed }
@@ -157,8 +142,6 @@ impl Reload {
 }
 
 impl App {
-    /// Replace the page, dropping active roots that vanished from it (archived or deleted while
-    /// disconnected) unless open in a tab or active route, which are re-verified via `Lookup`.
     pub(crate) fn sessions_listed(&mut self, mut list: Vec<SessionInfo>) {
         let prev_listed: HashSet<String> = self.recent_page.times.keys().cloned().collect();
         let complete = list.len() < opencode_kit::client::SESSION_INDEX_LIMIT;

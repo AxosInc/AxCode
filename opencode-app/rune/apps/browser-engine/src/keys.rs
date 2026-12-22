@@ -1,4 +1,3 @@
-//! Keys from the app as CEF key events.
 
 use cef::{BrowserHost, ImplBrowserHost, KeyEvent, KeyEventType, sys};
 
@@ -31,9 +30,6 @@ pub fn send_key(
                 };
                 host.send_key_event(Some(&raw_down));
                 for &unit in units {
-                    // Windows CEF reads the UTF-16 character from `windows_key_code` (as in
-                    // `WM_CHAR`), whereas Linux CEF maps `windows_key_code` through
-                    // `XKeysymForWindowsKeyCode` and reads the character from `character`.
                     let char_vk = if cfg!(windows) { i32::from(unit) } else { vk };
                     let chr = KeyEvent {
                         type_: KeyEventType::from(sys::cef_key_event_type_t::KEYEVENT_CHAR),

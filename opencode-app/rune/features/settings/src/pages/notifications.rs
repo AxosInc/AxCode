@@ -1,6 +1,3 @@
-//! Settings › Notifications (`settings/notifications/notifications.tsx`): Desktop notifications
-//! (Agent, Permissions, Questions, Errors) and Sound effects (a sound or None for each, and the
-//! interface's sounds).
 
 use opencode_i18n::t;
 use opencode_ui::popup::PopupHost;
@@ -143,7 +140,6 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
     page_with(p, "settings-notifications-page", header(p, t!("settings.tab.notifications"), t!("settings.notifications.description")), body, true)
 }
 
-/// Picks sound `id` (or none) for an event and plays it, as Desktop previews a pick.
 fn set_sound(s: &mut dyn SettingsHost, which: fn(&mut prefs::Sounds) -> &mut Option<String>, id: &str, _tx: &mut Tx) {
     let value = (id != "none").then(|| id.to_owned());
     change_settings(s, |x| *which(&mut x.sounds) = value.clone());

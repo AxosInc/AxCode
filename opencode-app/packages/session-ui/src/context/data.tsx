@@ -54,6 +54,9 @@ export type TurnDiffSource = {
 
 export type NavigateToSessionFn = (sessionID: string) => void
 
+/** Resumes a subagent session that stopped without finishing, as its Continue button does. */
+export type ResumeSubagentFn = (sessionID: string) => Promise<void>
+
 export type SessionHrefFn = (sessionID: string) => string
 
 export type ReadMediaUrlFn = (uri: string, mime: string, signal?: AbortSignal) => Promise<string | undefined>
@@ -88,6 +91,7 @@ export const {
     peekMedia?: PeekMediaUrlFn
     toolFile?: ToolFileSource
     onNavigateToSession?: NavigateToSessionFn
+    onResumeSubagent?: ResumeSubagentFn
     onSessionHref?: SessionHrefFn
     /** Resolved feature flags of the session's location, from the server's experimental flag endpoint. */
     flags?: Readonly<Record<string, boolean>>
@@ -113,6 +117,7 @@ export const {
         return props.flags?.[key] === true
       },
       navigateToSession: props.onNavigateToSession,
+      resumeSubagent: props.onResumeSubagent,
       sessionHref: props.onSessionHref,
       shellRunning: props.shellRunning,
       shellOutput: props.shellOutput,

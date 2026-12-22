@@ -1,27 +1,17 @@
-//! Canonical page keys, bounds, and URL normalization for browser history
-//! (`packages/gui-plugins/src/browser/history/page.ts`).
 
-/// Maximum pages kept in `history.sqlite` and imported in one pass.
 pub const MAX_PAGES: usize = 50_000;
-/// Longer URLs are skipped from history & autocomplete.
 pub const MAX_URL_LENGTH: usize = 2_048;
-/// Stored titles are trimmed and capped at 200 UTF-8 characters.
 pub const MAX_TITLE_LENGTH: usize = 200;
 
-/// One page visit row as stored in `history.sqlite` or read from another browser.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PageVisit {
     pub url: String,
     pub title: String,
-    /// Total visits (at least 1).
     pub visits: i64,
-    /// Visits initiated from an address bar.
     pub typed: i64,
-    /// Last visit timestamp in Unix milliseconds.
     pub visited: i64,
 }
 
-/// One ranked omnibox search result returned from [`crate::history::HistoryStore::search`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct FoundPage {
     pub url: String,
@@ -37,12 +27,6 @@ fn is_forbidden_control_or_bidi(c: char) -> bool {
         )
 }
 
-/// Canonical `(key, host)` for an `http(s)` web URL without credentials and within [`MAX_URL_LENGTH`].
-///
-/// Key = lowercased authority without `www.` + pathname without trailing `/` + query + fragment,
-/// so `http`, `https`, `www.`, and trailing slash collapse onto one row.
-/// Returns `None` for non-web schemes (`file:`, `workspace:`, `artifact:`, `oc-preview:`, `about:`,
-/// `data:`, `chrome-extension:`, etc.), malformed hosts, C0/C1/bidi controls, or URLs carrying `user:pass@`.
 pub fn web_page(url: &str) -> Option<(String, String)> {
     if url.len() > MAX_URL_LENGTH || url.is_empty() {
         return None;
@@ -74,13 +58,10 @@ pub fn web_page(url: &str) -> Option<(String, String)> {
     Some((key, host_lower))
 }
 
-/// Canonical key of `web_page`; `None` for URLs history never keeps.
 pub fn page_key(url: &str) -> Option<String> {
     web_page(url).map(|(k, _)| k)
 }
 
-/// Strips C0/C1 controls and Unicode bidi overrides, trims, and bounds a page title to
-/// [`MAX_TITLE_LENGTH`] Unicode scalar values.
 pub fn page_title(title: &str) -> String {
     title
         .trim()
@@ -90,7 +71,6 @@ pub fn page_title(title: &str) -> String {
         .collect()
 }
 
-/// Strips `http://` / `https://` and a leading `www.` (ASCII case-insensitive).
 pub fn bare(url: &str) -> &str {
     let no_scheme = if url.get(..8).is_some_and(|s| s.eq_ignore_ascii_case("https://")) {
         &url[8..]
@@ -106,7 +86,6 @@ pub fn bare(url: &str) -> &str {
     }
 }
 
-/// Extracts `scheme://authority` origin from an `http(s)` URL.
 pub(crate) fn origin_of(url: &str) -> Option<String> {
     let scheme_len = if url.get(..8).is_some_and(|s| s.eq_ignore_ascii_case("https://")) {
         8

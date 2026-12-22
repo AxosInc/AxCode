@@ -1,9 +1,3 @@
-//! A reply that streams a flowchart and a sequence diagram, for the fixture and the storybook.
-//!
-//! `--scene diagram-stream` streams it into the fixture session. The story (Timeline › Diagram
-//! streaming) streams it again on R; F finishes it. Each diagram draws from its complete lines:
-//! nodes fade and grow in, edges and messages draw on from source to target, and the fence never
-//! shows as code.
 
 use opencode_kit::model::Message;
 use rune::Play;
@@ -14,7 +8,6 @@ use crate::stories::{Trigger, replay, sid};
 
 pub const ASK: &str = "How does a reconnect work now, end to end?";
 
-/// Prose, a flowchart and a sequence diagram.
 pub const REPLY: &str = r#"A dropped socket retries at once, then backs off until it's back or two tries have failed:
 
 ```mermaid

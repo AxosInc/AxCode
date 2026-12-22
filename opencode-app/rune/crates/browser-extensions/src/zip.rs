@@ -1,22 +1,3 @@
-//! Bounded, symlink-free ZIP validator and unpacker for verified CRX3 payloads.
-//!
-//! Mirrors `packages/gui-plugins/src/browser/profile/extensions.ts:353-475` with stricter
-//! hardening:
-//! - Validates EVERY central directory entry and local file header before touching disk.
-//! - Hard caps: `<= 10,000` entries, `<= 64 MiB` per entry, `<= 256 MiB` total uncompressed,
-//!   path `<= 1024` bytes, segment `<= 255` bytes, nesting depth `<= 64`.
-//! - Rejects ZIP64, multi-disk archives, unreferenced gaps before EOCD (`cd_end == eocd`),
-//!   encrypted / strongly-encrypted entries, Unix/macOS symlinks and special device nodes,
-//!   Windows reparse points, unsupported compression methods (only Store 0 and Deflate 8),
-//!   central-vs-local header differentials (method, flags, filename, and non-DD CRC/sizes),
-//!   full Unicode case + NFD normalized collisions, Windows 8.3 short-name aliases, and
-//!   file/directory clashes.
-//! - Rejects path traversal (`..`), backslashes, colons, all Unicode control chars (C0, DEL, C1),
-//!   trailing dots/spaces, and Windows reserved device names (`CON`, `NUL`, `COM0..9`, `COM¹..³`,
-//!   `LPT0..9`, `LPT¹..³`).
-//! - Creates files atomically with `OpenOptions::create_new(true)` (plus `O_NOFOLLOW` on Unix)
-//!   so filesystem-level collisions or symlink races fail closed instead of overwriting.
-//! - Inflates with `Read::take(entry.size + 1)` to stop zip bombs immediately and verifies CRC-32.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::OpenOptions;
@@ -34,8 +15,6 @@ pub const MAX_SEGMENT_BYTES: usize = 255;
 pub const MAX_DEPTH: usize = 64;
 pub const MAX_SEEN_DIRS: usize = 65_536;
 
-/// Flag bits that must agree between central directory and local file header:
-/// bit 0 (encrypted), bit 3 (data descriptor), bit 6 (strong encryption), bit 11 (UTF-8).
 const CRITICAL_FLAG_MASK: u16 = (1 << 0) | (1 << 3) | (1 << 6) | (1 << 11);
 
 #[derive(Clone, Debug)]
@@ -49,9 +28,6 @@ pub struct ZipEntry {
     pub size: u64,
 }
 
-/// Validates and splits a ZIP entry name into OS-safe path segments (`extensions.ts:372-387`).
-/// Enforces `<= 1024` path bytes, `<= 255` segment bytes, `<= 64` depth, no control chars (C0/DEL/C1),
-/// no Windows reserved device names (incl. `COM0`/`LPT0`/superscripts), and no Windows 8.3 aliases.
 pub fn entry_path(name: &str) -> Option<Vec<String>> {
     let body = name.strip_suffix('/').unwrap_or(name);
     if body.len() > MAX_PATH_BYTES
@@ -87,10 +63,6 @@ pub fn entry_path(name: &str) -> Option<Vec<String>> {
     Some(segments)
 }
 
-/// Validates an optional ZIP64 EOCD + Locator sitting cleanly between `cd_end` and `eocd`
-/// (accepts small archives written with forced ZIP64 while requiring every ZIP64 EOCD field to
-/// agree exactly with the 32-bit EOCD, and rejecting unreferenced gaps and multi-disk / >4 GiB
-/// archives).
 fn valid_zip64_trailer(
     zip: &[u8],
     cd_start: usize,
@@ -102,7 +74,6 @@ fn valid_zip64_trailer(
     if cd_end == eocd {
         return true;
     }
-    // ZIP64 EOCD Locator is 20 bytes immediately preceding EOCD (`PK\x06\x07`).
     let Some(loc_off) = eocd.checked_sub(20) else {
         return false;
     };
@@ -115,7 +86,6 @@ fn valid_zip64_trailer(
     if z64_disk != 0 || total_disks != 1 || z64_off != cd_end as u64 {
         return false;
     }
-    // ZIP64 EOCD record starts at `cd_end` (`PK\x06\x06`, minimum 56 bytes) and ends flush at `loc_off`.
     if read_u32_le(zip, cd_end) != Some(0x0606_4b50) {
         return false;
     }
@@ -140,7 +110,6 @@ fn valid_zip64_trailer(
         && z64_cd_offset == cd_start as u64
 }
 
-/// Parses a syntactic Windows 8.3 short-name alias (`PREFIX~N[.EXT]`, `stem <= 8`, `ext <= 3`).
 fn parse_windows_83_alias(name: &str) -> Option<(String, u32, String)> {
     let (stem, ext) = match name.split_once('.') {
         Some((s, e)) => (s, e),
@@ -160,8 +129,6 @@ fn parse_windows_83_alias(name: &str) -> Option<(String, u32, String)> {
     Some((prefix.to_ascii_uppercase(), num, ext.to_ascii_uppercase()))
 }
 
-/// Returns the NTFS/FAT 8.3 short-name basis `(stripped_upper_stem, upper_ext3)` if and only if
-/// `name` is NOT already a valid 8.3 filename (so Windows would synthesize a `~N` alias for it).
 fn windows_83_long_basis(name: &str) -> Option<(String, String)> {
     let valid_83_char = |b: u8| {
         b.is_ascii_alphanumeric()
@@ -200,9 +167,6 @@ fn windows_83_long_basis(name: &str) -> Option<(String, String)> {
     Some((clean_stem, clean_ext))
 }
 
-/// Detects actual Windows 8.3 alias collisions within the same directory (e.g. `background.js` +
-/// `BACKGR~1.JS` or `manifest.json` + `MANIFE~1.JSO`), while allowing non-colliding filenames like
-/// standalone Webpack chunks (`app~1.js`).
 fn has_windows_83_collision(entries: &[String]) -> bool {
     let mut long_bases: Vec<(String, String)> = Vec::new();
     let mut aliases: Vec<(String, u32, String)> = Vec::new();
@@ -227,7 +191,6 @@ fn has_windows_83_collision(entries: &[String]) -> bool {
                     return true;
                 }
             } else {
-                // NTFS switches to 2-char stem prefix + 4 hex hash chars starting at `~5`.
                 let min_prefix = long_stem.len().min(2);
                 if min_prefix > 0 && prefix.starts_with(&long_stem[..min_prefix]) {
                     return true;
@@ -244,7 +207,6 @@ fn read_u64_le(data: &[u8], off: usize) -> Option<u64> {
     Some(u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]))
 }
 
-/// Parses and validates all entries of `zip` before touching disk (`extensions.ts:394-445`).
 pub fn read_zip(zip: &[u8]) -> Option<Vec<ZipEntry>> {
     let eocd = find_eocd(zip)?;
     if eocd.checked_add(22)? > zip.len() {
@@ -260,7 +222,6 @@ pub fn read_zip(zip: &[u8]) -> Option<Vec<ZipEntry>> {
     let total_entries = read_u16_le(zip, eocd + 10)?;
     let cd_size = read_u32_le(zip, eocd + 12)?;
     let cd_offset = read_u32_le(zip, eocd + 16)?;
-    // Reject multi-disk archives and ZIP64 sentinels.
     if disk_num != 0
         || cd_disk != 0
         || disk_entries != total_entries
@@ -276,8 +237,6 @@ pub fn read_zip(zip: &[u8]) -> Option<Vec<ZipEntry>> {
     }
     let cd_start = cd_offset as usize;
     let cd_end = cd_start.checked_add(cd_size as usize)?;
-    // Require central directory to sit flush against EOCD (or a verified single-disk ZIP64
-    // EOCD + Locator trailer for small archives written with forced ZIP64; zero unreferenced gaps).
     if !valid_zip64_trailer(zip, cd_start, cd_size, count, cd_end, eocd) {
         return None;
     }
@@ -286,11 +245,8 @@ pub fn read_zip(zip: &[u8]) -> Option<Vec<ZipEntry>> {
     let mut list = Vec::with_capacity(count);
     let mut offset = cd_start;
     let mut total_uncompressed: u64 = 0;
-    // Full Unicode case-folded + NFD-normalized collision detection (catches NTFS Unicode case
-    // collisions and macOS APFS/HFS+ NFC/NFD collisions before touching disk).
     let mut seen_kind: HashMap<String, bool> = HashMap::with_capacity(count);
     let mut seen_dirs: HashSet<String> = HashSet::new();
-    // Per-directory raw leaf names for collision-only Windows 8.3 short-name checking.
     let mut dir_children: HashMap<String, Vec<String>> = HashMap::new();
 
     for _ in 0..count {
@@ -310,7 +266,6 @@ pub fn read_zip(zip: &[u8]) -> Option<Vec<ZipEntry>> {
                 .collect();
             let key = norm_segs.join("/");
             if let Some(&prev_is_dir) = seen_kind.get(&key) {
-                // Allow duplicate directory records, refuse duplicate files or dir/file clash.
                 if !entry.directory || !prev_is_dir {
                     return None;
                 }
@@ -325,7 +280,6 @@ pub fn read_zip(zip: &[u8]) -> Option<Vec<ZipEntry>> {
                     dir_children.entry(parent_key).or_default().push(leaf.clone());
                 }
             }
-            // Ensure no ancestor prefix was already declared as a file; insert only unseen prefixes.
             let mut prefix = String::with_capacity(key.len());
             for ancestor in &norm_segs[..norm_segs.len().saturating_sub(1)] {
                 if !prefix.is_empty() {
@@ -352,17 +306,12 @@ pub fn read_zip(zip: &[u8]) -> Option<Vec<ZipEntry>> {
     if offset != cd_end {
         return None;
     }
-    // Reject only actual Windows 8.3 short-name collisions within the same directory (e.g.
-    // `background.js` + `BACKGR~1.JS`), allowing non-colliding filenames like Webpack `app~1.js`.
     if dir_children.values().any(|names| has_windows_83_collision(names)) {
         return None;
     }
     Some(list)
 }
 
-/// Unpacks a validated ZIP archive into a dedicated empty `dest_dir`, refusing any zip bomb,
-/// CRC mismatch, filesystem collision, or symlink along the destination path.
-/// On mid-archive error, removes every entry it created inside `dest_dir`.
 pub fn unpack_zip(zip: &[u8], dest_dir: &Path) -> Result<(), String> {
     let entries = read_zip(zip).ok_or_else(|| "The extension package is damaged or unsafe.".to_owned())?;
     std::fs::create_dir_all(dest_dir).map_err(|e| format!("Could not create staging folder: {e}"))?;
@@ -412,8 +361,6 @@ pub fn unpack_zip(zip: &[u8], dest_dir: &Path) -> Result<(), String> {
             if crc32fast::hash(&out) != entry.crc32 {
                 return Err("The extension package failed CRC-32 verification.".into());
             }
-            // Atomic exclusive creation (`O_CREAT | O_EXCL | O_NOFOLLOW` on Unix, `CREATE_NEW` on
-            // Windows): never follows symlinks and never silently overwrites colliding filenames.
             let mut file = open_new_no_follow(&target)
                 .map_err(|e| format!("Could not create extension file cleanly: {e}"))?;
             created_files.push(target);
@@ -522,11 +469,9 @@ fn parse_cd_entry(data: &[u8], at: usize, cd_start: usize) -> Option<(ZipEntry, 
     let segments = entry_path(name)?;
     let directory = name.ends_with('/');
 
-    // Reject encrypted (bit 0) and strongly encrypted (bit 6) entries.
     if (flags & ((1 << 0) | (1 << 6))) != 0 {
         return None;
     }
-    // Reject Unix (3) and macOS (19) symlinks & special device/FIFO/socket file types.
     let host_os = version_made_by >> 8;
     if host_os == 3 || host_os == 19 {
         let mode = (ext_attr >> 16) & 0o170_000;
@@ -534,7 +479,6 @@ fn parse_cd_entry(data: &[u8], at: usize, cd_start: usize) -> Option<(ZipEntry, 
             return None;
         }
     }
-    // Reject Windows/DOS/NTFS reparse points (symlinks / junctions, FILE_ATTRIBUTE_REPARSE_POINT).
     if matches!(host_os, 0 | 10 | 11 | 14) && (ext_attr & 0x0400) != 0 {
         return None;
     }
@@ -550,8 +494,6 @@ fn parse_cd_entry(data: &[u8], at: usize, cd_start: usize) -> Option<(ZipEntry, 
         if size != 0 || crc32 != 0 {
             return None;
         }
-        // Google CWS stores empty Deflate directory entries (`compressed == 2` for `[0x03, 0x00]`);
-        // allow only tiny Deflate streams that actually inflate to 0 bytes, and 0 for Store.
         if method == 0 && compressed != 0 {
             return None;
         }
@@ -562,7 +504,6 @@ fn parse_cd_entry(data: &[u8], at: usize, cd_start: usize) -> Option<(ZipEntry, 
         return None;
     }
 
-    // Strict local-file-header consistency check (blocks Janus / differential ZIP parsers).
     let local = local_u32 as usize;
     if local.checked_add(30)? > cd_start || read_u32_le(data, local)? != 0x0403_4b50 {
         return None;
@@ -578,7 +519,6 @@ fn parse_cd_entry(data: &[u8], at: usize, cd_start: usize) -> Option<(ZipEntry, 
     {
         return None;
     }
-    // When data-descriptor bit 3 is unset, local CRC and sizes must match central directory.
     if (flags & (1 << 3)) == 0
         && (local_crc32 != crc32 || local_comp != compressed_u32 || local_size != size_u32)
     {
@@ -596,7 +536,6 @@ fn parse_cd_entry(data: &[u8], at: usize, cd_start: usize) -> Option<(ZipEntry, 
     if data_end > cd_start {
         return None;
     }
-    // Verify Deflate directory entries genuinely decompress to 0 bytes (zero hidden payload).
     if directory && method == 8 && compressed > 0 {
         let mut probe = Vec::new();
         DeflateDecoder::new(&data[data_start..data_end])

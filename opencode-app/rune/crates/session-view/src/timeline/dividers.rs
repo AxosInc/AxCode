@@ -1,6 +1,3 @@
-//! Dividers back to back sit as one tight group, and a group sits the turn's usual gap from the
-//! rows around it (p265): each divider row learns what's above and below it, and the row above a
-//! divider learns to hold the room over the divider's words (`compaction::Over`).
 
 use opencode_kit::model::{Message, NoticeKind, Transcript};
 
@@ -8,10 +5,6 @@ use super::{RowContent, RowSpec};
 use crate::TimelineHost;
 use crate::compaction::{Beside, Over, Run};
 
-/// Collapses consecutive switch notices (`Agent`, `Model`, `Moved`) with nothing between into at
-/// most one separator for agent+model and one for a move, dropping any kind switched back to where
-/// the run started (`pairSwitches`, `packages/session-ui/src/timeline-next/projection.ts:786-872`,
-/// `opencode#67519`).
 pub(super) fn pair_switches(t: &Transcript, out: &mut Vec<RowSpec>) {
     let is_switch = |row: &RowSpec| match row.content {
         RowContent::Notice { message, .. } => matches!(
@@ -116,7 +109,6 @@ fn flush_switch_run(t: &Transcript, run: &[RowSpec], out: &mut Vec<RowSpec>) {
     }
 }
 
-/// Notes on each divider row in `out` what sits beside it.
 pub(super) fn stack(t: &Transcript, out: &mut [RowSpec]) {
     let shown: Vec<usize> = (0..out.len()).collect();
     let kinds: Vec<Kind> = shown.iter().map(|&i| kind(t, &out[i].content)).collect();
@@ -134,7 +126,6 @@ pub(super) fn stack(t: &Transcript, out: &mut [RowSpec]) {
             Some(Kind::Prompt | Kind::Roomy) | None => Beside::Spaced,
             Some(Kind::Other) => Beside::Other,
         };
-        // The row above holds the room over the divider's words (`Over`).
         let over = if k > 0 { Over::Above } else { Over::Own };
         let run = Run { above, below, over };
         match &mut out[i].content {
@@ -147,8 +138,6 @@ pub(super) fn stack(t: &Transcript, out: &mut [RowSpec]) {
     }
 }
 
-/// [`stack`] for rows `at` alone, against the rows beside them: where two spans of a projection
-/// meet (`projection`). A projection's rows hold no lane.
 pub(super) fn stack_at(t: &Transcript, out: &mut [RowSpec], at: std::ops::Range<usize>) {
     for i in at {
         if out.get(i).is_none_or(|r| kind(t, &r.content) != Kind::Divider) {
@@ -175,8 +164,6 @@ pub(super) fn stack_at(t: &Transcript, out: &mut [RowSpec], at: std::ops::Range<
     }
 }
 
-/// `row` is the first row with messages still to load above it: a divider takes no room over
-/// its words, since the row that lands above it brings that room (`Over::Waiting`).
 pub(super) fn wait(row: &mut RowContent) {
     if let RowContent::Notice { run: r, .. } | RowContent::Compaction { run: r, .. } | RowContent::CompactionQueued(r) | RowContent::TurnDivider(r) = row {
         r.over = Over::Waiting;
@@ -186,9 +173,7 @@ pub(super) fn wait(row: &mut RowContent) {
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
     Divider,
-    /// A prompt: room over it, and its copy line under it.
     Prompt,
-    /// Room over it only: a prompt's pictures, a note, Working.
     Roomy,
     Other,
 }
@@ -210,7 +195,6 @@ fn kind(t: &Transcript, c: &RowContent) -> Kind {
     }
 }
 
-/// Each divider row's key and what sits beside it, top to bottom.
 pub fn divider_runs<S: TimelineHost>(s: &S, t: &Transcript) -> Vec<(String, Run)> {
     super::rows(s, t).iter().filter(|r| kind(t, &r.content) == Kind::Divider).map(|r| {
         let run = match r.content {

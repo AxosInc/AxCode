@@ -1,13 +1,7 @@
-//! A provider's mark beside its name (Manage models), as Desktop's `ProviderModelIcon`
-//! (`provider-group.tsx:23-47`).
 
 use rune::Icon;
 use rune_theme_opencode::provider_icons;
 
-/// The mark for the provider of a row `key` ("provider:model"). A provider with no mark of its
-/// own by id tries its id without a `console-` prefix, hyphens or suffix, then takes Desktop's
-/// stand-in, its custom provider mark ([`CUSTOM`]).
-/// Google AI Ultra plan mark (`packages/ui/src/assets/icons/provider/google-ai-plan.svg`, `opencode#67447`).
 pub static GOOGLE_AI_PLAN: Icon = Icon {
     name: "google-ai-plan",
     view: 40.0,
@@ -22,14 +16,11 @@ pub fn mark(key: &str) -> &'static Icon {
     }
     [id, bare, &bare.replace('-', ""), bare.split('-').next().unwrap_or(bare)]
         .into_iter()
-        // Desktop never draws its `synthetic` mark for a provider (`provider-group.tsx:33`).
         .filter(|id| *id != "synthetic")
         .find_map(provider_icons::named)
         .unwrap_or(&CUSTOM)
 }
 
-/// Desktop's mark for a provider it has no icon for (`providers/custom-managed-provider.svg`,
-/// `provider-group.tsx:23-47`), less its backdrop blur.
 pub static CUSTOM: Icon = Icon {
     name: "custom-managed-provider",
     view: 16.0,

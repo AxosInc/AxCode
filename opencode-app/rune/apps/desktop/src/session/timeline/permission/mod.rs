@@ -1,5 +1,3 @@
-//! Desktop host adapter for `opencode-feature-timeline-extras::permission`
-//! (`features/timeline-extras`).
 
 pub use opencode_feature_timeline_extras::permission::*;
 
@@ -119,7 +117,6 @@ pub fn failed(s: &mut App, e: &WireError) -> bool {
     opencode_feature_timeline_extras::permission::failed(s, e)
 }
 
-// The fixture session at rest; a bash permission arrives 0.6 s in (`--at 1.5` for a still).
 rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
     ("permission", |s| {
         crate::open_scene(s);

@@ -1,14 +1,9 @@
-//! `pin-sound.ts`'s audio graph, rendered: every sound is band-passed noise (some with a low
-//! thud) through a gain envelope and a panner onto one bus, which goes through a 1.2 s room at
-//! 0.18 and a 0.9 master into a limiter. Random numbers are drawn in Desktop's order (the room,
-//! then the noise, then each sound's own), so with the same random source both render the same.
 
 use super::Cue;
 use super::dsp::{self, Biquad, Compressor, Convolver, Kind, Param, QUANTUM};
 
 const PENTATONIC: [i32; 5] = [0, 2, 4, 7, 9];
 
-/// `note`: the pentatonic scale from MIDI 74.
 fn note(step: i32) -> f64 {
     440.0 * 2f64.powf((74 + 12 * step.div_euclid(5) + PENTATONIC[step.rem_euclid(5) as usize] - 69) as f64 / 12.0)
 }
@@ -17,16 +12,13 @@ fn pan_of(x: f64, width: f64) -> f64 {
     if width != 0.0 { (x / width) * 1.6 - 0.8 } else { 0.0 }
 }
 
-/// A source of `Math.random`.
 pub trait Random {
     fn next(&mut self) -> f64;
 }
 
-/// One pebble or the sweep's slide: noise from `offset` seconds, filtered, enveloped and panned.
 struct Voice {
     start: f64,
     stop: f64,
-    /// Read position in the noise buffer, in frames, at `start`.
     offset: f64,
     looping: bool,
     band: Biquad,
@@ -38,7 +30,6 @@ struct Voice {
     env: Param,
     pan: Param,
     thud: Option<Thud>,
-    /// Time the voice is silent from (its envelopes and the filters' ring are done).
     end: f64,
 }
 
@@ -52,19 +43,16 @@ struct Thud {
 
 pub struct Engine {
     pub rate: f64,
-    /// Frames rendered so far: the context's `currentTime` is `frame / rate`.
     pub frame: u64,
     noise: Vec<f32>,
     voices: Vec<Voice>,
     room: [Convolver; 2],
     limiter: Compressor,
     bus: [Vec<f32>; 2],
-    /// When the last voice went quiet.
     last_end: f64,
 }
 
 impl Engine {
-    /// `createAudio`: the room's impulse (two channels of decaying noise), then a second of noise.
     pub fn new(rate: f64, random: &mut dyn Random) -> Engine {
         let len = (rate * 1.2).floor() as usize;
         let ir: Vec<Vec<f32>> = (0..2).map(|_| (0..len).map(|i| ((random.next() * 2.0 - 1.0) * (1.0 - i as f64 / len as f64).powf(3.2)) as f32).collect()).collect();
@@ -86,12 +74,10 @@ impl Engine {
         self.frame as f64 / self.rate
     }
 
-    /// Nothing sounds any more, the room's tail included.
     pub fn silent(&self) -> bool {
         self.voices.is_empty() && self.last_end + 1.3 < self.now()
     }
 
-    /// Plays `cue` now, drawing its random numbers from `random` (burst caps are the asker's).
     pub fn play(&mut self, cue: Cue, random: &mut dyn Random) {
         let at = self.now();
         match cue {
@@ -112,7 +98,6 @@ impl Engine {
         }
     }
 
-    /// One pebble click: band-passed noise with a resonant body and an optional low thud.
     #[allow(clippy::too_many_arguments)]
     fn pebble(&mut self, at: f64, freq: f64, q: f64, gain: f64, decay: f64, pan: f64, thud: Option<f64>, random: &mut dyn Random) {
         let env = Param::new(1.0).set(0.0001, at).exp(gain, at + 0.002).exp(0.0001, at + decay);
@@ -143,7 +128,6 @@ impl Engine {
         });
     }
 
-    /// The wordmark rising in: a gritty stone slide sweeping across with pebbles settling under it.
     fn sweep(&mut self, at: f64, duration: f64, reverse: bool, random: &mut dyn Random) {
         let end = at + duration;
         let (from, to) = if reverse { (1500.0, 260.0) } else { (260.0, 1500.0) };
@@ -175,7 +159,6 @@ impl Engine {
         }
     }
 
-    /// Renders one quantum (128 frames) into `l` and `r`.
     pub fn quantum(&mut self, l: &mut [f32], r: &mut [f32]) {
         let rate = self.rate;
         let t0 = self.now();
@@ -190,7 +173,6 @@ impl Engine {
                 if t < v.start {
                     continue;
                 }
-                // The source: silent outside [start, stop), the buffer read with linear interpolation.
                 let src = if t >= v.start && t < v.stop {
                     let mut pos = v.offset + (t - v.start) * rate;
                     if v.looping {
@@ -238,7 +220,6 @@ impl Engine {
         if self.voices.len() != before {
             self.last_end = end;
         }
-        // The room, from the bus, at 0.18, then the 0.9 master and the limiter.
         let mut wet = [[0.0f32; QUANTUM]; 2];
         for (wet, (bus, room)) in wet.iter_mut().zip(self.bus.iter().zip(&mut self.room)) {
             wet.copy_from_slice(bus);

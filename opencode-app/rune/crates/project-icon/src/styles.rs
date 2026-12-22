@@ -1,89 +1,48 @@
-//! Procedural marks for projects without an image. Each is seeded by the project's name,
-//! built from the palette's avatar colours, and drawn on the CPU into a rounded tile at the
-//! device size it shows at.
 
 use rune::Color;
 
 use crate::Palette;
 use crate::pixels::Buf;
 
-/// The mark for projects without an image.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Style {
-    /// Desktop's look: the first letter on the avatar colour (gray unless one is chosen), lit
-    /// from above.
     Desktop,
-    /// A two-stop diagonal blend between neighbouring avatar hues.
     Gradient,
-    /// Soft colour waves on a gently folded, lit plane (Desktop's experimental generated mark).
     Mesh,
-    /// Three hues swept around a point.
     Conic,
-    /// A diagonal blend under coarse film grain.
     Grain,
-    /// Soft blobs of neighbouring hues on the avatar colour.
     Blob,
-    /// The first letter on a diagonal blend.
     Monogram,
-    /// One small geometric shape on the avatar colour.
     Glyph,
-    /// A mirrored 3×3 pattern on the avatar colour.
     Quilt,
-    /// Concentric rings from a corner.
     Rings,
-    /// A slanted band across the avatar colour.
     Band,
-    /// A low sun on a horizon.
     Horizon,
-    /// A mirrored 5×5 pixel sprite on a bright tile, snapped to whole device pixels.
     Pixel,
-    /// A wobbly blob with a white die-cut edge and a hard shadow, like a laptop sticker.
     Sticker,
-    /// A heavy first letter with a hard offset shadow, halftone dots when it's big.
     Pop,
-    /// Four Bauhaus blocks: quarter circles, discs and triangles in red, yellow, blue and ink.
     Bauhaus,
-    /// A glossy two-hue ball with a highlight and a contact shadow.
     Orb,
-    /// A hand-drawn wave, zigzag or loop and a dot on a bright tile.
     Squiggle,
-    /// A mirrored little invader with eyes, on whole device pixels.
     Sprite,
-    /// A 1-bit ordered-dither (Bayer) glow in a dark and a light tone of the hue.
     Dither,
-    /// The first letter in a 5×7 bitmap font, with a hard drop shadow.
     Bitmap,
-    /// Quarter-circle Truchet tiles, 3×3.
     Truchet,
-    /// A tiny face from seeded eyes and mouth.
     Face,
-    /// Lopsided lava-lamp metaballs.
     Lava,
-    /// A glowing tube shape on a dark tile, with scan lines.
     Neon,
-    /// A Tamagotchi-style critter: seeded body, ears or antennae, eyes, mouth and feet.
     Critter,
-    /// A mushroom, ghost, slime or robot in PICO-8 colours.
     Monster,
-    /// A potion, gem, heart or sword in NES colours.
     Loot,
-    /// A critter in the Game Boy's four greens, on a dithered ground.
     GameBoy,
-    /// A space invader in CGA cyan and magenta on black.
     Cga,
-    /// Two initials in a 3×5 pixel font, light on the hue, with a pixel shadow.
     Duo,
-    /// A bold 5×7 initial in the hue with an ink outline, on a pale tile.
     Chunky,
-    /// A 1-bit dithered landscape: sky, sun and hills in two tones of the hue.
     Dusk,
-    /// An 8×8 Bayer-dithered blend between two PICO-8 colours.
     Blend,
-    /// Error-diffused (Floyd–Steinberg) 1-bit grain of a seeded glow.
     Static,
 }
 
-/// A group of styles in the playground.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Family {
     Gradient,
@@ -180,24 +139,19 @@ impl Style {
         Self::NAMES[self as usize]
     }
 
-    /// A style by name, ignoring case.
     pub fn from_name(name: &str) -> Option<Style> {
         Self::ALL.into_iter().find(|s| s.name().eq_ignore_ascii_case(name))
     }
 
-    /// Drawn with a letter on top.
     pub fn lettered(self) -> bool {
         matches!(self, Style::Desktop | Style::Monogram)
     }
 }
 
-/// A style and the knobs that shape it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Look {
     pub style: Style,
-    /// 1 keeps the palette's colours, 0 is gray, above 1 is more vivid.
     pub saturation: f32,
-    /// Film grain strength for Grain (Mesh takes half).
     pub grain: f32,
 }
 
@@ -231,11 +185,8 @@ pub(crate) fn mix(mut z: u64) -> u64 {
     z ^ (z >> 31)
 }
 
-/// `Palette::avatars` indices around the colour wheel: red, orange, yellow, green, cyan, blue,
-/// purple, pink. Gray (8) is off the wheel.
 const WHEEL: [usize; 8] = [4, 0, 1, 3, 2, 6, 7, 5];
 
-/// The avatar colour `steps` around the wheel from `variant`.
 fn around(variant: usize, steps: i32) -> usize {
     let at = WHEEL.iter().position(|&i| i == variant).unwrap_or(0) as i32;
     WHEEL[(at + steps).rem_euclid(8) as usize]
@@ -265,7 +216,6 @@ fn unit(h: u64, shift: u32) -> f32 {
     ((h >> shift) & 0xffff) as f32 / 65535.0
 }
 
-/// The GLSL-style lattice hash Desktop's mesh uses.
 fn lattice(x: f32, y: f32) -> f32 {
     let fract = |v: f32| v - v.floor();
     let (mut px, mut py) = (fract(x * 123.34), fract(y * 456.21));
@@ -283,16 +233,13 @@ fn noise(x: f32, y: f32) -> f32 {
     a + (b - a) * sx + (c - a + (d - c - b + a) * sx) * sy
 }
 
-/// Signed distance to a rounded box centred at the origin.
 pub(crate) fn round_box(x: f32, y: f32, half: f32, r: f32) -> f32 {
     let (qx, qy) = (x.abs() - half + r, y.abs() - half + r);
     (qx.max(0.0).hypot(qy.max(0.0))) + qx.max(qy).min(0.0) - r
 }
 
-/// The tile's corner radius as a fraction of its side (4 pt at 16 pt).
 pub(crate) const RADIUS: f32 = 0.25;
 
-/// A mark's pixels as straight-alpha sRGB, `px` square, for a tile `size_pt` points wide.
 pub(crate) fn draw(p: &Palette, seed: &str, variant: usize, look: &Look, size_pt: f32, px: u32) -> Vec<u8> {
     if crate::funky::funky(look.style) {
         return crate::funky::draw(look.style, seed, size_pt, px);
@@ -314,7 +261,6 @@ pub(crate) fn draw(p: &Palette, seed: &str, variant: usize, look: &Look, size_pt
     let style = look.style;
     let letter = seed.chars().find(|c| c.is_alphanumeric()).unwrap_or('?');
     let retro = crate::retro::Ctx { h, a, b, c, dark: p.dark, px, sat: s, letter };
-    // A hairline ring half a point wide, in tile units.
     let ring = 0.5 / size_pt;
     let angle = (h >> 16 & 7) as f32 * std::f32::consts::FRAC_PI_4;
     let diag = |x: f32, y: f32| {
@@ -330,7 +276,6 @@ pub(crate) fn draw(p: &Palette, seed: &str, variant: usize, look: &Look, size_pt
         let mut col: Rgb = match style {
             Style::Gradient | Style::Monogram => {
                 let col = lerp(a, b, diag(x, y));
-                // A soft light from one top corner.
                 let (hx, hy) = (if h & 1 == 0 { 0.2 } else { 0.8 }, 0.18);
                 let glow = (1.0 - (u - hx).hypot(v - hy) / 0.75).clamp(0.0, 1.0);
                 let col = lerp(col, fg, 0.16 * glow * glow);
@@ -458,9 +403,6 @@ pub(crate) fn draw(p: &Palette, seed: &str, variant: usize, look: &Look, size_pt
     buf.to_rgba8()
 }
 
-/// Desktop's letter tile (`project-avatar.css`): the avatar colour under a white sheen fading
-/// from `alpha-light-16` at the top to nothing at the bottom, inside a half-point inset ring of
-/// its border colour. Mixed and antialiased in sRGB, as the browser composites them.
 fn desktop(p: &Palette, variant: usize, size_pt: f32, px: u32) -> Vec<u8> {
     let srgb = |c: Color| [c.r, c.g, c.b].map(crate::pixels::enc);
     let (bg, border) = (srgb(p.avatars[variant].0), srgb(p.avatars[variant].1));
@@ -494,7 +436,6 @@ fn desktop(p: &Palette, variant: usize, size_pt: f32, px: u32) -> Vec<u8> {
     out
 }
 
-/// One of eight small shapes, centred, in 16 pt tile points: 1 inside, 0 outside.
 fn glyph(h: u64, x: f32, y: f32) -> f32 {
     let inside = |b: bool| if b { 1.0 } else { 0.0 };
     match (h >> 24) % 8 {
@@ -509,7 +450,6 @@ fn glyph(h: u64, x: f32, y: f32) -> f32 {
     }
 }
 
-/// A mirrored 3×3 grid of cells inside a 2.5 pt margin; at least three cells are filled.
 fn quilt(h: u64, x: f32, y: f32) -> f32 {
     let (m, cell) = (2.5, 11.0 / 3.0);
     let (gx, gy) = ((x - m) / cell, (y - m) / cell);
@@ -517,7 +457,6 @@ fn quilt(h: u64, x: f32, y: f32) -> f32 {
         return 0.0;
     }
     let (cx, cy) = (gx as usize, gy as usize);
-    // Six free cells (two columns, three rows); the third column mirrors the first.
     let mut bits = (h >> 32) as u32 & 0x3f;
     if bits.count_ones() < 3 {
         bits |= 0b010_101;

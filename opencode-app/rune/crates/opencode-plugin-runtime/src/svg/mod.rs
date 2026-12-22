@@ -1,16 +1,3 @@
-//! Strict hostile-input SVG sanitizer and viewBox normalizer for plugin-declared icons
-//! (`icons/<name>.svg`).
-//!
-//! Treats every plugin SVG as untrusted input: enforces hard caps on byte length, nesting depth,
-//! element count, shape count, path length/commands, and SMIL animation tracks; restricts markup
-//! to safe plain-geometry vector elements and SMIL animation elements (`animate`,
-//! `animateTransform`, `set`); forbids external references, `<script>`, `<foreignObject>`,
-//! `<image>`, `<use>`, `<filter>`, `<mask>`, `<clipPath>`, `<style>`, arbitrary CSS, and event
-//! handlers; and re-emits canonical escaped SVG body markup normalized onto a square
-//! `0 0 view view` canvas with root presentation attributes preserved on an outer `<g>`.
-//!
-//! Every refusal returns a diagnostic naming the offending element, attribute, or CSS property so
-//! rejected plugin icons are surfaced immediately in dev builds and the plugin console.
 
 mod validate;
 
@@ -18,9 +5,6 @@ use std::fmt::Write as _;
 
 use validate::{validate_anim, validate_group, validate_root, validate_shape};
 
-/// Hard caps protecting the UI thread and `IconPool` from hostile or oversized plugin SVGs.
-/// Numbers match Rune's backstop caps (`rune-text::icon::anim::parse`) 1:1; this validator
-/// refuses first with plugin, icon, and attribute diagnostics.
 pub const MAX_SVG_BYTES: usize = 32 * 1024;
 pub const MAX_DEPTH: usize = 16;
 pub const MAX_ELEMENTS: usize = 128;
@@ -46,14 +30,11 @@ pub(super) const MAX_SKEW_DEG: f32 = 85.0;
 pub(super) const MIN_SPLINE_Y: f32 = -4.0;
 pub(super) const MAX_SPLINE_Y: f32 = 5.0;
 
-/// Canonicalized safe icon ready for [`crate::icons::intern_icon`].
 #[derive(Clone, Debug)]
 pub struct SanitizedIcon {
     pub view: f32,
     pub body: String,
     pub animated: bool,
-    /// True when the body paints explicit hex colours (`fill="#..."` / `stroke="#..."`);
-    /// Rune renders multi-colour icons statically even if they declare SMIL tags.
     pub is_color: bool,
 }
 
@@ -108,10 +89,6 @@ impl AnimKind {
     }
 }
 
-/// Intentional plain-geometry presentation attributes allowed on `<svg>`, `<g>`, shapes, and
-/// inside validated `style="..."` declarations. Each entry has an explicit value validator in
-/// [`validate::validate_presentation`]; nothing referencing external resources or unvalidated
-/// local IDs (`filter`, `mask`, `clip-path`, `marker-*`, `href`, `url(...)`) is permitted here.
 pub(super) const PRESENTATION_ATTRS: [&str; 19] = [
     "fill",
     "stroke",
@@ -134,9 +111,6 @@ pub(super) const PRESENTATION_ATTRS: [&str; 19] = [
     "color",
 ];
 
-/// Validates and canonicalizes a plugin-supplied SVG document.
-/// Returns `Err(reason)` naming the offending element/attribute when malformed, oversized, or
-/// using disallowed constructs.
 pub fn sanitize(svg: &str) -> Result<SanitizedIcon, String> {
     if svg.is_empty() {
         return Err("empty SVG".into());
@@ -388,7 +362,6 @@ impl<'a> Scanner<'a> {
             self.pos += close + 1;
             return Ok(Some(Token::Close(name)));
         }
-        // Scan opening tag respecting quoted attribute values.
         let bytes = rem.as_bytes();
         let mut i = 1usize;
         let name_start = i;

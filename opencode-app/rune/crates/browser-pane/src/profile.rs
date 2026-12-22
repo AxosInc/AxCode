@@ -1,9 +1,3 @@
-//! Where each app's engine keeps cookies, logins and site data.
-//!
-//! CEF lets one engine use a profile at a time, and the engine falls back to a throwaway profile
-//! when its profile is locked. So each app (by executable path, like its socket) keeps its own
-//! lasting profile. An app can choose another dir with `BrowserHost::set_profile_dir`, and
-//! `OPENCODE_BROWSER_PROFILE` in the app's environment wins over both.
 
 use std::ffi::OsString;
 use std::fs::File;
@@ -15,11 +9,8 @@ use crate::installer::exe_tag;
 
 pub const PROFILE_ENV: &str = "OPENCODE_BROWSER_PROFILE";
 
-/// How long a spawn waits for a held profile to free up: the engine from before per-app
-/// engines stays up 15 s after its last app disconnects, holding the shared profile.
 pub(crate) const UNLOCK_WAIT: Duration = Duration::from_secs(20);
 
-/// The profile every app shared before each got its own; the engine's own default.
 pub fn shared_profile_dir() -> PathBuf {
     try_shared_profile_dir().unwrap_or_else(|| crate::installer::fallback_dir().join("browser-profile"))
 }
@@ -28,12 +19,10 @@ pub fn try_shared_profile_dir() -> Option<PathBuf> {
     Some(crate::installer::engine_dirs()?.state().join("browser-profile"))
 }
 
-/// The app's own lasting profile, tagged like its socket (`browser-profile-<tag>`).
 pub fn profile_dir_for(root: &Path, exe: &Path) -> PathBuf {
     root.join(format!("browser-profile-{}", exe_tag(exe)))
 }
 
-/// The profile the engine gets: the environment's, then the app's choice, then its own.
 pub(crate) fn resolve(env: Option<OsString>, chosen: Option<&Path>, exe: &Path) -> Option<PathBuf> {
     if let Some(dir) = env.filter(|d| !d.is_empty()) {
         return Some(PathBuf::from(dir));
@@ -49,7 +38,6 @@ pub(crate) fn for_spawn(chosen: Option<&Path>) -> Option<PathBuf> {
     resolve(std::env::var_os(PROFILE_ENV), chosen, &exe)
 }
 
-/// Waits up to `timeout` for no engine to hold `dir`'s lock; true once it's free.
 pub(crate) fn wait_until_free(dir: &Path, timeout: Duration) -> bool {
     let start = Instant::now();
     loop {
@@ -63,8 +51,6 @@ pub(crate) fn wait_until_free(dir: &Path, timeout: Duration) -> bool {
     }
 }
 
-/// Whether no engine holds `dir/engine.lock` (the engine's `File::lock`: `flock` on Unix,
-/// `LockFileEx` on Windows).
 pub(crate) fn is_free(dir: &Path) -> bool {
     let Ok(file) = File::open(dir.join("engine.lock")) else {
         return true;
@@ -72,9 +58,6 @@ pub(crate) fn is_free(dir: &Path) -> bool {
     file.try_lock().is_ok()
 }
 
-/// Acquires and returns an exclusive non-blocking lock on `dir/engine.lock` (matching the engine's
-/// `profile.rs`: `flock` on Unix, `LockFileEx` on Windows) so callers can hold it across a
-/// read-modify-write of `Default/Preferences`. Returns `None` if another process holds the lock.
 pub(crate) fn try_lock_exclusive(dir: &Path) -> Option<File> {
     if !dir.is_dir() {
         return None;

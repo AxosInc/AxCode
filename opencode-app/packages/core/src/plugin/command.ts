@@ -6,6 +6,7 @@ import { Bus } from "../bus.js"
 import { Command } from "../command.js"
 import { Location } from "../location.js"
 import { Mcp } from "../mcp/index.js"
+import { Skill } from "../skill.js"
 import PROMPT_INITIALIZE from "./command/initialize.txt"
 import PROMPT_REVIEW from "./command/review.txt"
 
@@ -14,8 +15,19 @@ export const Plugin = define({
   effect: Effect.fn(function* (ctx) {
     const location = yield* Location.Service
     const mcp = yield* Mcp.Service
+    const skills = yield* Skill.Service
     const bus = yield* Bus.Service
-    const loaded = { prompts: [] as Mcp.Prompt[] }
+    const loaded = { prompts: [] as Mcp.Prompt[], skills: [] as Skill.Info[] }
+    yield* bus.subscribe(Skill.Event.Updated).pipe(
+      Stream.runForEach(() =>
+        skills.list().pipe(
+          Effect.tap((list) => Effect.sync(() => (loaded.skills = list))),
+          Effect.andThen(ctx.command.reload()),
+        ),
+      ),
+      Effect.forkScoped({ startImmediately: true }),
+    )
+    loaded.skills = yield* skills.list()
     yield* bus.subscribe(Mcp.PromptsChanged).pipe(
       Stream.runForEach(() =>
         mcp.prompts().pipe(
@@ -43,6 +55,23 @@ export const Plugin = define({
                 delivery: input.delivery,
               })
               .pipe(Effect.asVoid),
+        })
+      }
+      for (const skill of loaded.skills) {
+        editor.add({
+          name: skill.id,
+          description: skill.description,
+          source: "skill",
+          execute: (input) =>
+            Effect.gen(function* () {
+              const text = [Skill.toModelOutput(skill, []), input.prompt.text.trim()].filter(Boolean).join("\n\n")
+              yield* ctx.session.prompt({
+                ...input.prompt,
+                sessionID: input.sessionID,
+                text,
+                delivery: input.delivery,
+              })
+            }).pipe(Effect.asVoid),
         })
       }
       for (const prompt of loaded.prompts) {

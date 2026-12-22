@@ -1,7 +1,3 @@
-//! The storybook's Errors, Retry and Notices stories (Timeline › …), on the fixture's session:
-//! a prompt whose step fails with each kind of error Desktop tells apart, a step the server is
-//! retrying with its countdown, and each notice. R replays; on Retry, N schedules the next
-//! attempt and F fails it.
 
 use rune::{Play, Tx};
 use serde_json::{Value, json};
@@ -111,8 +107,6 @@ fn notice_open(s: &mut App, tx: &mut Play<App>) {
 
 const HEREDOC: &str = "\n  python3 - <<'PY'\nimport subprocess\nfor t,h,r,why in [('b5925','a63fc96ca','ses_e342da27','Re-reviewed moved tests'),\n                   ('b6600','9c1d2e0f','ses_77ab01c3','Handoff repaired')]:\n    print(t, h, r, why)\nPY";
 
-/// Background work coming back: a shell that finished, one that failed, one with a command too
-/// long for the line, a subagent, and two heredocs.
 fn background(s: &mut App, tx: &mut Tx) {
     let shell = |state: &str, command: &str, extra: Value| {
         let mut metadata = json!({ "source": "shell", "state": state, "shellID": "sh_story" });
@@ -127,7 +121,6 @@ fn background(s: &mut App, tx: &mut Tx) {
         shell("completed", "cargo test -p session-view", json!({ "exit": 101 })),
         shell("completed", long, json!({ "exit": 0 })),
         json!({ "text": "", "description": "Find where notices are drawn", "metadata": { "source": "subagent", "state": "completed", "agent": "explore" } }),
-        // A heredoc, and one whose shell call says what it does.
         shell("completed", HEREDOC, json!({ "exit": 0, "shellID": "sh_heredoc" })),
         shell("completed", HEREDOC, json!({ "exit": 0, "shellID": "sh_named" })),
     ];
@@ -155,7 +148,6 @@ rune_register::register!(crate::stories::STORY_LIST: Story = [
 ]);
 
 rune_register::register!(crate::stories::scenes::SCENE_LIST: crate::stories::scenes::Scene = [
-    // The open session waiting to try a step again: the Retry row, a minute on its countdown.
     ("retry", |s| {
         crate::stories::scenes::open_scene(s);
         s.finish_stream();

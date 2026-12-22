@@ -1,4 +1,3 @@
-//! State, line selection, and in-file search (`⌘F`) for [`CodeViewer`](super::CodeViewer).
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -15,9 +14,7 @@ use crate::{CHUNK_LINES, ChunkMap, HighlightChunk, KeyMatch, LINE_H, RowHeights,
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FileLineSelection {
-    /// 1-based start line.
     pub start: u32,
-    /// 1-based end line.
     pub end: u32,
 }
 
@@ -33,8 +30,6 @@ impl From<FileLineSelection> for Lines<u32> {
     }
 }
 
-/// What the document holds: Desktop's `packages/app/src/workspaces/files/content-machine.ts`
-/// `FileEntryState` (`loading`, `ready` as text or binary, `missing`, `error`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Content {
     #[default]
@@ -42,11 +37,9 @@ pub enum Content {
     Text { size: usize },
     Binary { size: usize },
     Missing,
-    /// Its read failed (not a missing file): headline and detail shown in the view.
     Failed { what: String, why: String },
 }
 
-/// Events driving a document's [`Content`] state.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ContentEvent {
     LoadedText { size: usize },
@@ -55,7 +48,6 @@ pub enum ContentEvent {
     Failed { what: String, why: String },
 }
 
-/// Effects returned by [`Content::step`] for [`CodeDocState`] to apply to its text buffers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContentEffect {
     KeepText,
@@ -81,7 +73,6 @@ impl Content {
     pub fn is_failed(&self) -> bool { matches!(self, Self::Failed { .. }) }
     pub fn has_content(&self) -> bool { matches!(self, Self::Text { .. } | Self::Binary { .. }) }
 
-    /// The loaded file's size in bytes (0 while loading, missing, or failed).
     pub fn size_bytes(&self) -> usize {
         match self {
             Self::Text { size } | Self::Binary { size } => *size,
@@ -101,38 +92,28 @@ impl FileLineSelection {
     }
 }
 
-/// Shared code-document state rendered by [`CodeViewer`](super::CodeViewer).
 pub struct CodeDocState {
     path: String,
     source: SourceLines,
     content: Content,
     wrap: bool,
-    /// The text ends with a newline: the empty line after it shows numbered.
     trailing: bool,
     digits: u32,
-    /// Monotonic identity per logical line, preserved across unchanged prefixes and suffixes.
     line_ids: std::sync::Arc<[u64]>,
     row_keys: std::sync::Arc<[Box<str>]>,
     mounted_cur: Cell<(u32, u32)>,
     mounted_prev: Cell<(u32, u32)>,
-    /// The selected lines and the gesture on the line numbers making them (rune-kit's shared machine).
     lines: LineSelection<u32>,
     chunks: RefCell<ChunkMap<u32>>,
     pub find_input: TextEdit,
     find: DocFind,
-    /// The text's folded lines for Find, folded on a worker when Find opens and dropped when
-    /// Find closes or the text changes: a keystroke scans it, never folds the file.
     slab: Slab,
-    /// `(1-based line, byte_range_in_line)`
     matches: Vec<(u32, Range<usize>)>,
     by_line_matches: HashMap<u32, Vec<(Range<usize>, bool)>>,
     view_w: Cell<f32>,
-    /// The rows' laid-out heights, for a drag down the numbers.
     pub(crate) heights: RowHeights,
     pub rev: u64,
     pub keys_rev: u64,
-    /// The line (1-based) the keyboard's line cursor is on: the view's one Tab stop, which Up
-    /// and Down move (a roving tab index).
     pub(super) cursor: u32,
 }
 
@@ -205,7 +186,6 @@ impl CodeDocState {
         } else {
             SourceLines::new(content)
         };
-        // Pierre numbers the empty line after a file's last newline too.
         self.trailing = !binary && content.ends_with('\n');
         let count = self.line_count();
         self.line_ids = if binary { std::sync::Arc::from([]) } else { fresh_line_ids(count) };
@@ -219,8 +199,6 @@ impl CodeDocState {
         self.bump_keys();
     }
 
-    /// Snapshot for [`Prepared::new`], so a background read keeps unchanged line identities and
-    /// colours only what changed around the viewport.
     pub fn prior(&self) -> Prior {
         Prior {
             source: self.source.clone(),
@@ -231,11 +209,6 @@ impl CodeDocState {
         }
     }
 
-    /// A read's text, split (and folded and searched for Find when it was open) off the UI
-    /// thread (`Prepared::new`), in place of what shows: as Desktop's reload, the selected
-    /// lines and the scroll stay, Find keeps its query and lights the first match again
-    /// (`pierre/file-find-machine.ts`, `refresh.requested` with `reset`), without scrolling, and
-    /// unchanged highlight chunks and row identities carry across.
     pub fn refresh(&mut self, prepared: Prepared) {
         let _ = self.content.step(ContentEvent::LoadedText { size: prepared.source.text().len() });
         self.trailing = prepared.trailing;
@@ -255,8 +228,6 @@ impl CodeDocState {
             }
         }
         self.heights.retain_prefix(prepared.prefix_rows);
-        // The old text, its folded copy, matches and evicted chunks are let go on a worker when
-        // large: freeing a big file's is itself proportional to its size.
         let large = self.source.len() > 512 || !stale_chunks.is_empty();
         let old_source = std::mem::replace(&mut self.source, prepared.source);
         let old_ids = std::mem::replace(&mut self.line_ids, prepared.line_ids);
@@ -277,7 +248,6 @@ impl CodeDocState {
                     self.matches = find.matches;
                     self.by_line_matches = find.by_line;
                 } else {
-                    // The query changed during the read: found again as a keystroke finds.
                     self.recompute_matches();
                 }
             }
@@ -325,7 +295,6 @@ impl CodeDocState {
         (1, CHUNK_LINES * 2)
     }
 
-    /// What `refresh` needs for Find: the query its matches are for, when Find is open.
     pub fn find_query(&self) -> Option<String> {
         self.find_open().then(|| self.find.query().to_owned())
     }
@@ -341,10 +310,8 @@ impl CodeDocState {
 
     pub fn set_binary(&mut self, size_bytes: usize) { self.step_content(ContentEvent::LoadedBinary { size: size_bytes }); }
     pub fn set_missing(&mut self) { self.step_content(ContentEvent::Missing); }
-    /// Its read failed (not a missing file): shown as `what`, `why`; a reopen reads it again.
     pub fn set_failed(&mut self, what: String, why: String) { self.step_content(ContentEvent::Failed { what, why }); }
     pub fn content(&self) -> &Content { &self.content }
-    /// The loaded file's size in bytes (0 while loading, missing, or failed).
     pub fn size_bytes(&self) -> usize { self.content.size_bytes() }
 
     fn bump_keys(&mut self) {
@@ -357,13 +324,10 @@ impl CodeDocState {
         &self.path
     }
 
-    /// The whole file.
     pub fn text(&self) -> &str {
         self.source.text()
     }
 
-    /// Up, Down, Home, End, Page Up and Page Down on a focused line: the cursor moves, takes
-    /// focus and comes into view.
     pub(super) fn line_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
         if ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || ev.mods.shift {
             return false;
@@ -423,14 +387,12 @@ impl CodeDocState {
         self.lines.selected().map(FileLineSelection::from)
     }
 
-    /// Selects `sel`, ending any press on the line numbers.
     pub fn set_selection(&mut self, sel: Option<FileLineSelection>) {
         if self.selection() != sel || self.lines.tracking() {
             self.step_lines(LineEvent::Set(sel.map(Lines::from)));
         }
     }
 
-    /// Steps the line-selection gesture; a change of the selected lines redraws the rows.
     fn step_lines(&mut self, event: LineEvent<u32>) {
         let before = self.lines.selected();
         let _ = self.lines.step(event, |&n| Some(n));
@@ -449,14 +411,10 @@ impl CodeDocState {
         Some(out.join("\n"))
     }
 
-    /// A press on line `line`'s number (rune-kit's shared gesture, as Pierre's line numbers).
     pub(crate) fn press_line(&mut self, line: u32, shift: bool) {
         self.step_lines(LineEvent::Press { at: line, column: Column::Numbers, shift });
     }
 
-    /// The held pointer is `dy` points below the top of line `start_line`'s row (the drag's own
-    /// coordinates): the line under it, by the rows' laid-out heights (a wrapped line, or one
-    /// with comments under it, is taller than a line).
     pub(crate) fn drag_to_offset(&mut self, start_line: u32, mut dy: f32) {
         if self.source.is_empty() {
             return;
@@ -479,7 +437,6 @@ impl CodeDocState {
         self.step_lines(LineEvent::Move { at });
     }
 
-    /// The one selected line, while a press on its number waits to see whether it drags.
     pub(crate) fn unselecting(&self) -> Option<FileLineSelection> {
         match self.lines {
             LineSelection::Unselecting { line } => Some(line.into()),
@@ -487,8 +444,6 @@ impl CodeDocState {
         }
     }
 
-    /// A click on line `line`'s code: it selects that line, or clears it when it was the
-    /// selection (`selection-machine.ts`, the `text` column).
     pub(crate) fn click_code(&mut self, line: u32) {
         self.step_lines(LineEvent::Press { at: line, column: Column::Text, shift: false });
         self.step_lines(LineEvent::Release);
@@ -515,7 +470,6 @@ impl CodeDocState {
         tx.scroll_to_y(scroll_key.to_owned(), (top_line - 1) as f32 * LINE_H);
     }
 
-    /// [`Self::scroll_to_line`] at `start`, selecting `start..=end`.
     pub fn scroll_to_lines(&mut self, scroll_key: &str, start: u32, end: u32, tx: &mut Tx) {
         self.scroll_to_line(scroll_key, start, true, tx);
         let lines = self.lines();
@@ -528,7 +482,6 @@ impl CodeDocState {
         matches!(self.find, DocFind::Open { .. })
     }
 
-    /// The find bar opens (focused) or closes (its query gone with it): Pierre's `file-find`.
     pub fn set_find_open(&mut self, open: bool) {
         let event = if open { DocFindEvent::Open } else { DocFindEvent::Close };
         if self.find.step(event) {
@@ -548,7 +501,6 @@ impl CodeDocState {
         true
     }
 
-    /// Open on a text: its slab starts folding on a worker, ready before a person's first key.
     fn prepare_slab(&mut self) {
         if self.find_open() && !self.source.is_empty() && matches!(self.slab, Slab::Absent) {
             self.slab = Slab::fold(&self.source);
@@ -628,7 +580,6 @@ impl CodeDocState {
             self.find_input.set_selection(0, self.find_input.text.len());
             return true;
         }
-        // Enter and Escape commit or cancel an input method's text first (IME).
         if self.find_open() && self.find_input.focused {
             if self.find_input.is_composing() {
                 return false;
@@ -677,8 +628,6 @@ impl CodeDocState {
     }
 }
 
-/// Find in a file: Pierre's `createFileFind` (`session-ui/src/pierre/file-find.ts`), closed or
-/// open on the query its matches are for and the lit match.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum DocFind {
     #[default]
@@ -689,14 +638,11 @@ pub enum DocFind {
 pub enum DocFindEvent<'a> {
     Open,
     Close,
-    /// The field holds `0`: a new query lights its first match.
     Query(&'a str),
-    /// Enter (or Shift+Enter) among `count` matches, wrapping.
     Step { forward: bool, count: usize },
 }
 
 impl DocFind {
-    /// True when the matches must be found again (or, for a step, lit again).
     pub fn step(&mut self, event: DocFindEvent<'_>) -> bool {
         match (&mut *self, event) {
             (DocFind::Closed, DocFindEvent::Open) => {
@@ -720,7 +666,6 @@ impl DocFind {
         }
     }
 
-    /// The text changed under an open Find: its query stays, the first match lights.
     fn restart(&mut self) {
         if let DocFind::Open { active, .. } = self {
             *active = 0;
@@ -742,7 +687,6 @@ impl DocFind {
     }
 }
 
-/// Find's folded copy of the text: none yet, folding on a worker (native) or ready.
 pub(crate) enum Slab {
     Absent,
     #[cfg(not(target_arch = "wasm32"))]
@@ -770,14 +714,11 @@ impl Slab {
         }
     }
 
-    /// The browser has no worker for it: the first query folds.
     #[cfg(target_arch = "wasm32")]
     fn fold(_: &SourceLines) -> Self {
         Slab::Absent
     }
 
-    /// The slab for `source`, waiting for the worker if a query came first (or folding here when
-    /// none was started).
     fn ready(&mut self, source: &SourceLines) -> &opencode_search::SlabFind {
         let slab = match std::mem::replace(self, Slab::Absent) {
             Slab::Ready(slab) => slab,

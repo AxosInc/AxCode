@@ -3,6 +3,8 @@
 export type SettingsRootTab =
   | "general"
   | "appearance"
+  | "interface"
+  | "background"
   | "ambience"
   | "pets"
   | "notifications"
@@ -11,6 +13,7 @@ export type SettingsRootTab =
   | "workspaces"
   | "providers"
   | "models"
+  | "local"
   | "extensions"
   | "automation"
   | "auto-jb"
@@ -30,6 +33,7 @@ export type SettingsServerTab =
   | "workspaces"
   | "providers"
   | "models"
+  | "local"
   | "extensions"
   | "automation"
   | "auto-jb"
@@ -60,6 +64,8 @@ export type SettingsTransientView = Pick<SettingsView, "target" | "searchActivat
 const rootTabs: Record<SettingsRootTab, true> = {
   general: true,
   appearance: true,
+  interface: true,
+  background: true,
   ambience: true,
   pets: true,
   notifications: true,
@@ -68,6 +74,7 @@ const rootTabs: Record<SettingsRootTab, true> = {
   workspaces: true,
   providers: true,
   models: true,
+  local: true,
   extensions: true,
   automation: true,
   "auto-jb": true,

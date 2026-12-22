@@ -1,7 +1,3 @@
-//! Native actions for links in assistant Markdown. Follow the file plugin's resolve-link.ts
-//! and browser policy; never reinterpret a remote session's paths on the client, never probe
-//! UNC/mapped/subst/reparse paths before showing a menu, and never execute local files via the OS
-//! default handler.
 use crate::App;
 use crate::files::{FilesHost, Link, links, video};
 use crate::popup::{self, Item, Menu};
@@ -21,8 +17,6 @@ fn target(app: &App, href: &str) -> Option<(String, Link)> {
         Some(raw_dir.clone())
     };
     if is_file_scheme(href) {
-        // This form names a file inside the workspace, never a foreign host or a path
-        // escaping its root through a symlink. Remote paths use the server's file route.
         browser_policy::local_file_path(href)?;
         let root = pinned.as_deref()?;
         if app.can_open_in() && !file_url_within(href, &[root.to_owned()]) {
@@ -67,11 +61,6 @@ fn display_local_path(clean: String) -> String {
     }
 }
 
-/// Decides on reply display whether a standalone video link shows a click-to-load play control.
-/// **No video in a reply ever loads without a user click** (neither inside-workspace nor
-/// outside-workspace), keeping cloned-repo bytes out of in-process OS demuxers/decoders until
-/// clicked. Returns the real sanitized display path shown on the control with zero disk or
-/// network I/O on display. `http(s)` video links stay ordinary links and open in the browser pane.
 pub(crate) fn video(app: &App, href: &str) -> Option<String> {
     if !cfg!(any(target_os = "macos", target_os = "windows")) { return None; }
     let (dir, link) = target(app, href)?;
@@ -89,17 +78,12 @@ pub(crate) fn video(app: &App, href: &str) -> Option<String> {
                 }
                 Some(path)
             } else {
-                // A workspace whose aliased root was refused at start-up (`pinned_local_root`)
-                // shows no Play control. Pure lexical pre-check on display; full
-                // `verify_within_root` runs in `load_video` only when the user clicks Play.
                 let root = app.pinned_local_root(&dir)?;
                 let abs = opencode_kit::path::absolute(&root, &path);
                 browser_policy::safe_local_reveal_path(&abs).map(display_local_path)
             }
         }
         Link::Outside { path } if app.can_open_in() && !remote && video::is_video(&path) => {
-            // Pure lexical pre-check on display (zero disk/SMB/autofs I/O); full
-            // `verify_local_path` runs in `load_video` only when the user clicks Play.
             browser_policy::safe_local_reveal_path(&path).map(display_local_path)
         }
         _ => None,
@@ -120,14 +104,6 @@ fn keep_reply_temp_media(temp: opencode_kit::client::TempMediaFile) -> Option<St
     Some(path)
 }
 
-/// Verifies and resolves a standalone reply video target strictly on an explicit user click on
-/// the Play control:
-/// - `Link::Inside`: verifies inside workspace via `video::source` (`verify_within_root` on local
-///   sessions; ranged URL for unauthenticated remote servers or `Authorization`-header temp download
-///   for password-protected remote servers — never `auth_token` in a URL).
-/// - `Link::Outside` (local sessions only): verifies via `browser_policy::verify_local_path`
-///   (fixed drive / `MNT_LOCAL`, no UNC, mapped/`subst`-to-UNC, symlinks/junctions, or autofs;
-///   regular file only).
 pub(crate) fn load_video(app: &mut App, href: &str) -> Option<String> {
     if !cfg!(any(target_os = "macos", target_os = "windows")) { return None; }
     let Some((dir, link)) = target(app, href) else {
@@ -193,20 +169,10 @@ pub(crate) fn menu(app: &mut App, href: &str, press: PointerPress, tx: &mut Tx) 
     if !app.can_reveal_outside() { return false; }
     let Some((dir, link)) = target(app, href) else { return false };
     let (inside, path) = match link {
-        // `target` gives the pinned physical root, or the session's own directory where
-        // `pinned_local_root` refused it: that pin enforces the browser HTML preview scope
-        // (`is_safe_workspace_root`, official `packages/gui-plugins/src/browser/disk/preview-scope.ts`)
-        // and refuses broad folders such as `$HOME`, where official still opens and reveals a
-        // linked file (`packages/app/src/workspaces/files/model.tsx`), as `ops::ensure_file_loaded`
-        // does for videos. `verify_local_path` below still walks every component of the file's
-        // path (`O_NOFOLLOW`, local fixed drive / `MNT_LOCAL`), so a symlinked, UNC or network
-        // root shows no file menu.
         Link::Inside { path, .. } => (true, opencode_kit::path::absolute(&dir, &path)),
         Link::Outside { path } => (false, path),
         _ => return false,
     };
-    // Verify local fixed drive / MNT_LOCAL and zero reparse points BEFORE touching disk so
-    // right-clicking a mapped drive, subst-to-UNC, junction, or autofs link never leaks credentials.
     let Ok(verified) = browser_policy::verify_local_path(&path) else { return false };
     let is_plain_dir = verified.is_dir
         && !browser_policy::is_macos_bundle(&verified.path)
@@ -215,11 +181,9 @@ pub(crate) fn menu(app: &mut App, href: &str, press: PointerPress, tx: &mut Tx) 
     let menu = if is_plain_dir {
         menu.item(Item::new("manager", t!("plugin.file.open.ariaLabel", app = manager)))
     } else if inside && verified.is_file {
-        // Inside-workspace files open in the built-in viewer (never OS default-app execution).
         menu.item(Item::new("open", t!("ui.sessionReview.openFile")))
             .item(Item::new("manager", t!("plugin.file.view.reveal", app = manager)))
     } else if verified.is_file || verified.is_dir {
-        // Outside-workspace files and bundles offer reveal only — never OS default-app execution.
         menu.item(Item::new("manager", t!("plugin.file.view.reveal", app = manager)))
     } else {
         return false;

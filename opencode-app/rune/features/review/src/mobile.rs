@@ -1,7 +1,3 @@
-//! The narrow window's Changes view (`gui-plugins/src/review/mobile.tsx`, `SessionReview` with
-//! `changeSummary`, `session-review.css`, `accordion.css`): a 40 pt header with the change
-//! scope, the totals in its middle and Expand all / Collapse all at its end, over every changed
-//! file as one accordion. A file's row opens to its `+N -M` and Open file over its unified diff.
 
 use std::rc::Rc;
 
@@ -18,15 +14,12 @@ use opencode_ui::style::{HOVER_FADE, INSTANT, UI};
 use crate::data::{ReviewFileMeta, prepare_narrow_paths};
 use crate::{ReviewHost, SessionReview};
 
-/// The open files of a session's narrow review, in the order they opened, each with its own
-/// unified diff (`Accordion multiple`).
 #[derive(Default)]
 pub struct NarrowReview {
     open: Vec<(String, DiffDocState)>,
 }
 
 impl NarrowReview {
-    /// The open files' paths, in the order they opened.
     pub fn open_paths(&self) -> Vec<String> {
         self.open.iter().map(|(p, _)| p.clone()).collect()
     }
@@ -35,7 +28,6 @@ impl NarrowReview {
         self.open.iter().any(|(p, _)| p == path)
     }
 
-    /// Opens `path` shut, or shuts it open.
     pub fn toggle(&mut self, files: &[FileDiff], path: &str) {
         if self.is_open(path) {
             self.open.retain(|(p, _)| p != path);
@@ -46,8 +38,6 @@ impl NarrowReview {
         }
     }
 
-    /// Expand all opens every file that has lines; Collapse all, shown while any is open, shuts
-    /// them all (`handleExpandOrCollapseAll`).
     pub fn toggle_all(&mut self, files: &[FileDiff], meta: &[ReviewFileMeta]) {
         if !self.open.is_empty() {
             self.open.clear();
@@ -58,8 +48,6 @@ impl NarrowReview {
         }
     }
 
-    /// Takes the session's newly loaded diffs: open files keep open with their new lines, gone
-    /// ones shut.
     pub fn refresh(&mut self, files: &[FileDiff]) {
         let paths = self.open_paths();
         *self = Self::from_paths(&paths, files);
@@ -92,7 +80,6 @@ impl NarrowReview {
         self.open.into_iter().map(|(p, d)| (p, d.into_prepared())).collect()
     }
 
-    /// Settings › Wrap lines: whether `set_wrap(wrap)` would change an open diff.
     pub fn wraps_otherwise(&self, wrap: bool) -> bool {
         self.open.iter().any(|(_, d)| d.wrap() != wrap)
     }
@@ -112,7 +99,6 @@ impl NarrowReview {
     }
 }
 
-/// Expands all changed files or collapses all open files in session `sid`'s narrow view.
 pub fn toggle_all(host: &mut dyn ReviewHost, sid: &str, tx: &mut Tx) {
     tx.instant();
     let wrap = host.wrap_lines();
@@ -128,7 +114,6 @@ pub fn toggle_all(host: &mut dyn ReviewHost, sid: &str, tx: &mut Tx) {
     }
 }
 
-/// Expands or collapses file `path` in session `sid`'s narrow Changes accordion.
 pub fn toggle_file(host: &mut dyn ReviewHost, sid: &str, path: &str, tx: &mut Tx) {
     tx.instant();
     let wrap = host.wrap_lines();
@@ -144,28 +129,21 @@ pub fn toggle_file(host: &mut dyn ReviewHost, sid: &str, path: &str, tx: &mut Tx
     }
 }
 
-/// Opens `path` in the host's Files panel for the active session.
 pub fn open_file(host: &mut dyn ReviewHost, path: &str, tx: &mut Tx) {
     let Some(sid) = host.active_session_id().map(str::to_owned) else { return };
     host.open_file_in_files_panel(&sid, path, tx);
 }
 
-/// `DiffChanges` standard: the mono face at 14 / 21, regular.
 const COUNT: TextStyle = TextStyle::new(14.0, 440.0).mono().lh(21.0);
-/// `button-v2` small: 13 / 20 at 530.
 const BUTTON: TextStyle = TextStyle::new(13.0, 530.0).lh(20.0);
-/// An accordion trigger: `font-size-small` at 440 on `line-height-large`.
 const ROW: TextStyle = TextStyle::new(13.0, 440.0).lh(19.5);
 
-/// `chevron-grabber-vertical`.
 static GRABBER: Icon = Icon {
     name: "chevron-grabber-vertical",
     view: 20.0,
     body: r#"<path d="M6.66675 12.4998L10.0001 15.8332L13.3334 12.4998M6.66675 7.49984L10.0001 4.1665L13.3334 7.49984" stroke="currentColor" stroke-linecap="square" fill="none"/>"#,
 };
 
-/// The narrow Changes view of session `id`, `title` (the plugin's source picker) at its header's
-/// start, with optional line comments `notes` attached to each open inline diff.
 pub fn view<H: ReviewHost + 'static>(
     s: &H,
     p: &Pal,
@@ -217,8 +195,6 @@ fn toggle_all_button_shell(p: &Pal, empty_open: bool) -> El {
         .child(text(label).font(BUTTON).color(p.text).truncate().shrink().min_w(0.0))
 }
 
-/// `session-review-header` (`!px-2 !h-10 !pb-0`, a 1 px `border-base` rule along its foot):
-/// three columns, the middle one the totals.
 fn header_shell(p: &Pal, has: bool, adds: u32, dels: u32, scope: El, toggle: Option<El>) -> El {
     let side = |e: El| row().grow(1.0).w(0.0).min_w(0.0).center_y().child(e);
     row()
@@ -234,20 +210,17 @@ fn header_shell(p: &Pal, has: bool, adds: u32, dels: u32, scope: El, toggle: Opt
         .child(side(row().w_full().min_w(0.0).justify_end().children(toggle)))
 }
 
-/// `button-v2` neutral's ring and drop (`--v2-elevation-button`'s two shadows).
 fn neutral_ring(p: &Pal) -> [Shadow; 4] {
     let ring = Shadow { spread: 0.5, color: p.q.neutral_ring, ..Shadow::default() };
     let drop = Shadow { y: 1.0, blur: 2.0, color: p.q.neutral_shadow, ..Shadow::default() };
     [ring, drop, Shadow::default(), Shadow::default()]
 }
 
-/// `DiffChanges` standard: `+N` and `-M`, 8 apart, in the diff's colours.
 fn counts(p: &Pal, adds: u32, dels: u32) -> El {
     row()
         .key("counts")
         .gap(8.0)
         .center_y()
-        // `--text-diff-add-base` and `-delete-base`, which Desktop's theme points at `state-fg-*`.
         .child(text(format!("+{adds}")).dir(Direction::Ltr).font(COUNT).color(p.success))
         .child(text(format!("-{dels}")).dir(Direction::Ltr).font(COUNT).color(p.danger))
 }
@@ -275,8 +248,6 @@ fn list_container(p: &Pal, id: &str, items: El) -> El {
         .scroll_bar_styled(bar)
 }
 
-/// The accordion, edge to edge: 1 px `border-base` rules between rows, none at its ends. Files
-/// keep the server's order, as Desktop's narrow list does.
 fn list<H: ReviewHost + 'static>(
     s: &H,
     p: &Pal,
@@ -318,10 +289,6 @@ fn trigger_shell(p: &Pal, m: &ReviewFileMeta, open: bool, last: bool) -> El {
         .center_y()
         .fill(p.bg_base)
         .border_sides([0.0, 0.0, if last { 0.0 } else { 1.0 }, 0.0], p.border)
-        // `simple-overlay-hover` under the pointer, eased in and out over 0.15 s
-        // (`accordion.css`'s `transition: background-color 0.15s ease`). Desktop's selected file
-        // (`session-review.css:53-57`) never fills: Kobalte's item overwrites the
-        // `session-review-accordion-item` slot that rule needs.
         .hover(p.hover)
         .hover_motion(HOVER_FADE, HOVER_FADE)
         .child(
@@ -347,8 +314,6 @@ fn trigger_shell(p: &Pal, m: &ReviewFileMeta, open: bool, last: bool) -> El {
     if !can {
         return r;
     }
-    // `session-review-diff-chevron`: chevron-down at small (14) in icon-weaker, turned
-    // -90deg while shut (`session-review.css:163-172`); the press lands at once.
     r.child(
         icon(&ic::CHEVRON_DOWN, 14.0)
             .key("chevron")
@@ -357,8 +322,6 @@ fn trigger_shell(p: &Pal, m: &ReviewFileMeta, open: bool, last: bool) -> El {
     )
 }
 
-/// An accordion trigger: 32 tall, `8 12` in, the file's icon, its folder in `text-base` (v1)
-/// and its name in `text-strong`, 12 apart; the chevron at its end turns down while open.
 fn trigger<H: ReviewHost + 'static>(p: &Pal, id: &str, m: &ReviewFileMeta, open: bool, last: bool) -> El {
     let r = trigger_shell(p, m, open, last);
     if m.additions + m.deletions == 0 {
@@ -407,8 +370,6 @@ fn summary_shell(p: &Pal, m: &ReviewFileMeta, open: El) -> El {
         .child(open)
 }
 
-/// `session-review-change-summary`: `8 12` in, the file's `+N -M` (Added or Removed for a new or
-/// deleted file), and Open file at its end; a 0.5 pt `border-base` rule under it.
 fn summary<H: ReviewHost + 'static>(p: &Pal, m: &ReviewFileMeta) -> El {
     let path = m.path.clone();
     let open = open_file_button_shell(p).on_press_tx(move |s: &mut H, tx: &mut Tx| open_file(s, &path, tx));
@@ -424,7 +385,6 @@ fn diff_container(p: &Pal, last: bool, body: Option<El>) -> El {
         .children(body)
 }
 
-/// The file's unified diff, on `layer-01` (`accordion-content`).
 fn diff<H: ReviewHost + 'static>(
     s: &H,
     p: &Pal,
@@ -434,8 +394,6 @@ fn diff<H: ReviewHost + 'static>(
     notes: Option<Rc<dyn LineNotes<H>>>,
 ) -> El {
     let (get_sid, get_path, mut_sid, mut_path) = (id.to_owned(), path.to_owned(), id.to_owned(), path.to_owned());
-    // Wrapped (Settings › Wrap lines), the diff is as tall as its rows come out; unwrapped, it
-    // scrolls sideways at the height of its rows one under another.
     let doc = s.review().sessions.get(id).and_then(|sr| sr.narrow.diff(path));
     let body = doc.map(|d| {
         let mut viewer = DiffViewer::new(

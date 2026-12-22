@@ -1,8 +1,3 @@
-//! Each session's line comments, kept in the app's database (`opencode.comments`, one row per
-//! session, Desktop's `CommentStore` shape: `{ comments: Record<file, LineComment[]> }`), so the
-//! comments under a file's lines come back after a restart with their cards in the composer
-//! (`restore::draft_doc`). Written behind when a session's list changes, never per keystroke in a
-//! comment box; read once after the storage opens, off the UI thread.
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -19,10 +14,8 @@ pub fn key(session: &str) -> String {
     format!("{KEY_PREFIX}{session}")
 }
 
-/// What's kept of the sessions' comments.
 #[derive(Default)]
 pub struct Saved {
-    /// Sessions whose list changed since it was written.
     dirty: HashSet<String>,
     phase: Phase,
 }
@@ -32,17 +25,13 @@ type SavedSlot = Arc<Mutex<Option<LoadedComments>>>;
 
 #[derive(Default)]
 enum Phase {
-    /// Nothing read yet.
     #[default]
     Unread,
-    /// The rows are being read on the storage thread.
     Reading(SavedSlot),
-    /// The stored lists are in.
     Read,
 }
 
 impl Saved {
-    /// Session `sid`'s list changed.
     pub fn touch(&mut self, sid: &str) {
         self.dirty.insert(sid.to_owned());
     }
@@ -111,8 +100,6 @@ pub fn decode(v: &Value) -> Vec<LineComment> {
     list
 }
 
-/// Every poll of a window that keeps state: the stored lists are read once, and lists that
-/// changed are written. True when stored comments came in.
 pub fn poll(host: &mut dyn LineCommentsHost) -> bool {
     let mut landed = false;
     enum Action {
@@ -151,7 +138,6 @@ pub fn poll(host: &mut dyn LineCommentsHost) -> bool {
             let lc = host.line_comments_mut();
             for (sid, list) in lists {
                 let session = lc.sessions.entry(sid).or_default();
-                // Comments written meanwhile keep their place after the stored ones.
                 let mine = std::mem::replace(&mut session.list, list);
                 let fresh: Vec<LineComment> = mine.into_iter().filter(|c| !session.list.iter().any(|x| x.id == c.id)).collect();
                 session.list.extend(fresh);
@@ -161,7 +147,6 @@ pub fn poll(host: &mut dyn LineCommentsHost) -> bool {
         }
         Action::None => {}
     }
-    // Written only once the stored ones are in, so a write never drops what's on disk.
     let should_flush = matches!(host.line_comments().saved.phase, Phase::Read) && !host.line_comments().saved.dirty.is_empty();
     if should_flush {
         let writes: Vec<(String, Option<Value>)> = {

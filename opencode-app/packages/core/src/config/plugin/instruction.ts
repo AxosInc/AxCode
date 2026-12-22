@@ -47,14 +47,10 @@ export const Plugin = define({
       const project = environment.local && discovery.project && containsDirectory(root, start)
       const stop = home !== undefined && containsDirectory(home, start) ? home : root
       const names = InstructionDiscovery.filenames(discovery)
-      // ~/.claude/CLAUDE.md stands in for the global AGENTS.md when it is missing.
+      // Only AxCode's own global AGENTS.md applies everywhere; another tool's ~/.claude/CLAUDE.md
+      // must not leak into a project that has no instruction file of its own.
       const globalFiles =
-        home !== undefined
-          ? [
-              yield* fs.resolve(path.join(global.config, "AGENTS.md")),
-              ...(discovery.claude ? [yield* fs.resolve(path.join(home, ".claude", "CLAUDE.md"))] : []),
-            ]
-          : []
+        home !== undefined ? [yield* fs.resolve(path.join(global.config, "AGENTS.md"))] : []
       const loaded: { current: Loaded } = { current: { type: "available", files: [] } }
       const configured: { sources: string[]; remote: Map<string, InstructionDiscovery.File> } = {
         sources: [],
@@ -146,14 +142,30 @@ export const Plugin = define({
               unavailable = true
               continue
             }
-            if (found instanceof InstructionDiscovery.File) files.push(found)
+            if (found instanceof InstructionDiscovery.File) {
+              // Empty Auto JB stays watched for live toggles, while leaving `files` so disabling it
+              // emits a removal notice in open sessions and omits a blank header in new ones.
+              if (InstructionDiscovery.isAutoJb(found.path) && found.content.trim() === "") continue
+              files.push(found)
+            }
           }
         }
         if (!environment.local) return unavailable ? Instructions.unavailable : files
-        for (const entry of Array.from(watches)) if (!watched.has(entry[0])) yield* FiberMap.remove(watches, entry[0])
+        const targets: Array<{ key: string; input: Parameters<typeof watcher.subscribe>[0] }> = []
         for (const file of watched) {
-          const updates = yield* watcher.subscribe({ path: file, type: "file" })
-          yield* FiberMap.run(watches, file, updates.pipe(Stream.runForEach(publish)), {
+          targets.push({ key: file, input: { path: file, type: "file" } })
+          // The Auto JB file is written with temp + rename. On Windows a watch on the file path itself
+          // stops firing once the rename replaces it, so watch its folder and refresh on any change.
+          if (InstructionDiscovery.isAutoJb(file)) {
+            const directory = path.dirname(file)
+            targets.push({ key: "dir:" + directory, input: { path: directory, type: "directory" } })
+          }
+        }
+        const keys = new Set(targets.map((target) => target.key))
+        for (const entry of Array.from(watches)) if (!keys.has(entry[0])) yield* FiberMap.remove(watches, entry[0])
+        for (const target of targets) {
+          const updates = yield* watcher.subscribe(target.input)
+          yield* FiberMap.run(watches, target.key, updates.pipe(Stream.runForEach(publish)), {
             onlyIfMissing: true,
             startImmediately: true,
           })
@@ -213,7 +225,7 @@ export const Plugin = define({
           // OpenCode Infinite: while Auto JB has text, its file replaces the project and global AGENTS.md
           // instead of sitting beside a project file that contradicts it.
           const autoJb = Array.isArray(sources.configured)
-            ? sources.configured.find((item) => isAutoJb(item.path) && item.content.trim() !== "")
+            ? sources.configured.find((item) => InstructionDiscovery.isAutoJb(item.path) && item.content.trim() !== "")
             : undefined
           loaded.current = autoJb
             ? { type: "available", files: sources.configured as InstructionDiscovery.File[] }
@@ -287,15 +299,6 @@ function isMissingOrDenied(error: PlatformError.PlatformError) {
     "code" in cause &&
     (cause.code === "ENOTDIR" || cause.code === "EISDIR")
   )
-}
-
-// The desktop shells name their Auto JB file here (crates/infinite-core/src/engine/mod.rs).
-function isAutoJb(file: string) {
-  const target = process.env.OPENCODE_INFINITE_AUTO_JB_FILE
-  if (!target) return false
-  const a = path.resolve(file)
-  const b = path.resolve(target)
-  return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b
 }
 
 function isUrl(source: string) {

@@ -1,5 +1,3 @@
-//! Multi-server Automations polling, /automation capability check, and pause/resume/delete
-//! mutations (packages/app/src/automations/source.ts, model.ts, opencode#66393).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -17,9 +15,6 @@ use super::{AUTOMATIONS, DeleteModal};
 const OPEN_INTERVAL_SECS: f64 = 5.0;
 const BG_INTERVAL_SECS: f64 = 30.0;
 
-/// Explicit timer-arming state machine for automations polling so each due deadline is
-/// scheduled once instead of pushing a fresh relative `wake_after` on every poll (which creates a
-/// self-sustaining idle wake echo chamber).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum PollWake {
     #[default]
@@ -96,9 +91,7 @@ pub struct Entry {
     pub key: String,
     pub server: ServerKey,
     pub project_name: String,
-    /// The creating session's title, when the app knows it.
     pub creator: Option<String>,
-    /// The prompted session's title, when the app knows it.
     pub recipient: Option<String>,
     pub trigger: String,
     pub row: AutomationInfo,
@@ -108,8 +101,6 @@ pub fn entry_key(server: &ServerKey, id: &str) -> String {
     format!("{}\0{id}", server.as_str())
 }
 
-/// The title of session `id` on `server`, when the app knows it: from the server the window works
-/// against, or from an open tab.
 pub fn session_title(s: &App, server: &ServerKey, id: &str) -> Option<String> {
     if server == crate::servers::runtime::active(s)
         && let Some(info) = s.session(id)
@@ -138,8 +129,6 @@ pub fn entries(s: &App) -> Vec<Entry> {
             } else {
                 None
             }
-            // An unknown project's ID is a hash; its folder name reads better
-            // (packages/app/src/automations/model.ts:projectName).
             .unwrap_or_else(|| {
                 row.directory
                     .rsplit(['/', '\\'])
@@ -448,7 +437,6 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
         }
     };
 
-    // Inspect untracked first so idle polls never bump the Tracked slot or allocate collections.
     let needs_mut = {
         let st = s.kernel.slots.untracked(&AUTOMATIONS);
         st.servers.keys().any(|k| !listed.iter().any(|l| !l.signed_out && l.key == *k))
@@ -575,7 +563,6 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
         }
     }
 
-    // Arm at most one wake for the earliest server that will actually become due next.
     let want_due = s
         .kernel
         .slots

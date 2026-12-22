@@ -1,4 +1,3 @@
-//! Screenshot capture, console/network diagnostics, and tab-owned file list/get executors.
 
 use std::io::Cursor;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -21,9 +20,7 @@ use crate::App;
 
 const MAX_FULLPAGE_EDGE: f64 = 16_384.0;
 const MAX_FULLPAGE_PIXELS: f64 = 16_000_000.0;
-/// Maximum raw base64 characters accepted from `Page.captureScreenshot` before rejecting (16 MiB).
 const MAX_RAW_SCREENSHOT_B64: usize = 16 * 1024 * 1024;
-/// Cap concurrent off-UI screenshot decodes so 16 in-flight commands cannot amplify peak RAM.
 const MAX_CONCURRENT_IMG_DECODES: usize = 2;
 static ACTIVE_IMG_DECODES: AtomicUsize = AtomicUsize::new(0);
 
@@ -97,9 +94,7 @@ impl ScreenshotState {
 
 pub(super) enum ScreenshotStage {
     GetBox { cdp_req: u64 },
-    /// An element in a child frame: its box through every frame owner (official `rect`).
     Locate { resolver: Box<PointResolver> },
-    /// That box, waiting for the page's scroll offset.
     PlaceRef { cdp_req: u64, rect: (f64, f64, f64, f64) },
     GetMetrics { cdp_req: u64 },
     Capture { cdp_req: u64 },
@@ -316,12 +311,9 @@ fn exec_network_get(att: &mut SessionAttachment, app: &mut App, cmd: &Command) -
         ));
     };
     let include_body = cmd.action.get("includeBody").and_then(Value::as_bool).unwrap_or(false);
-    // Official `diagnostics.ts:287`: `includeResponseBody ?? includeBody`.
     let include_resp = cmd.action.get("includeResponseBody").and_then(Value::as_bool).unwrap_or(include_body);
     let max_body = cmd.action.get("maxBodyChars").and_then(Value::as_u64)
         .map_or(20_000, |v| (v as usize).clamp(1, 20_000));
-    // The request body is only what Chromium captured inline (`maxPostDataSize`), never
-    // `Network.getRequestPostData`, as official (`diagnostics-machine.ts:289-300`).
     let host = &mut app.workspace_panes.browser.host;
     if include_resp
         && hop.response_body_fetchable()
@@ -532,7 +524,6 @@ pub(super) fn step_screenshot(
         ScreenshotStage::PlaceRef { cdp_req, rect } => {
             let (rect, resp) = (*rect, app.workspace_panes.browser.host.take_cdp_response(*cdp_req)?);
             let val = resp.unwrap_or_default();
-            // Page coordinates, as official adds `cssLayoutViewport.pageX/pageY` (`chromium.ts` `emulatedScreenshot`).
             let page = |k: &str| val.get("cssLayoutViewport").and_then(|v| v.get(k)).and_then(Value::as_f64).unwrap_or(0.0);
             capture_clip(app, st, (rect.0 + page("pageX"), rect.1 + page("pageY"), rect.2, rect.3))
         }
@@ -594,8 +585,6 @@ pub(super) fn step_screenshot(
         }
         ScreenshotStage::Capture { cdp_req } => {
             let resp = app.workspace_panes.browser.host.take_cdp_response(*cdp_req)?;
-            // Re-verify generation and target right after capture so a redirect mid-capture
-            // cannot leak pixels from a newly loaded denied origin.
             if let Err(o) = verify_authorized_state(
                 att,
                 app,
@@ -758,8 +747,6 @@ fn maybe_downscale(bytes: &[u8], format: &str, max_w: u32) -> Vec<u8> {
     }
 }
 
-/// An element box: drawn (finite, positive; an ancestor's `scale(0)` gives none) and within the
-/// full-page pixel bounds, scaled down to fit.
 fn capture_clip(app: &mut App, st: &mut ScreenshotState, (x, y, w, h): (f64, f64, f64, f64)) -> Option<Outcome> {
     if ![x, y, w, h].iter().all(|v| v.is_finite()) || w <= 0.0 || h <= 0.0 {
         return Some(Outcome::fail(failure_code::OPERATION_FAILED, "Element has zero visible size."));

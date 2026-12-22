@@ -6,7 +6,6 @@ use crate::pickers::PickerHost as _;
 use crate::tabs::{self, ClosedTab, Tab, TabKind};
 use crate::{App, Route, TabStatus, shortcuts};
 
-/// Active session/tab list layout presented by the sidebar or titlebar (`App::nav_surface`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NavSurface {
     Narrow,
@@ -33,7 +32,6 @@ fn extend_unique(order: &mut Vec<String>, items: impl IntoIterator<Item = String
 
 impl App {
     pub(crate) fn save_tabs(&mut self) {
-        // Keep titles fresh for sessions outside the loaded list next launch.
         let here = crate::servers::runtime::active(self).clone();
         for t in self.tabs.iter_mut().filter(|t| t.kind == TabKind::Session && t.server == here) {
             if let Some(s) = self.sessions.iter().find(|s| s.id == t.id) {
@@ -42,7 +40,6 @@ impl App {
             }
         }
         if self.persists() {
-            // The mixed list and what `tabs.info` keeps of each, as Desktop's window file has them.
             let (mut list, info): (Vec<_>, serde_json::Map<String, Value>) = self.tabs.iter().map(Tab::to_doc).fold((Vec::new(), serde_json::Map::new()), |(mut list, mut info), (tab, i)| {
                 if !i.is_empty() {
                     info.insert(tab.key().encode(), i.to_json());
@@ -56,9 +53,6 @@ impl App {
         }
     }
 
-    /// The server listed its sessions or one session's info: a tab whose saved title or folder that
-    /// changed is saved again, so a launch that can't reach the server still names its tabs (it was
-    /// saved only when the tabs themselves changed).
     pub(crate) fn note_tab_titles(&mut self) {
         let here = crate::servers::runtime::active(self).clone();
         let stale = self.tabs.iter().filter(|t| t.kind == TabKind::Session && t.server == here).any(|t| {
@@ -69,13 +63,10 @@ impl App {
         }
     }
 
-    /// Whether `tab` belongs to a visible (non-hidden) server (`tabs.visible`, `opencode#67520`).
     pub(crate) fn tab_visible(&self, tab: &Tab) -> bool {
         !crate::servers::registry::is_hidden(self, &tab.server)
     }
 
-    /// Updates server visibility and immediately leaves any session/draft/preview on a hidden
-    /// server (`packages/app/src/shell/tabs/tabs.tsx:373-398`, `opencode#67520`).
     pub(crate) fn set_server_hidden_tx(&mut self, key: &opencode_kit::servers::ServerKey, hidden: bool, tx: &mut Tx) {
         if hidden && !crate::servers::registry::can_hide(self, key) {
             return;
@@ -86,7 +77,6 @@ impl App {
         }
     }
 
-    /// Leaves any preview, session route, or draft route belonging to a hidden server.
     pub(crate) fn leave_hidden_server(&mut self, tx: &mut Tx) {
         if self.previewed_tab().and_then(|uid| self.tab(uid)).is_some_and(|t| !self.tab_visible(t)) {
             self.clear_preview(tx);
@@ -116,7 +106,6 @@ impl App {
         }
     }
 
-    /// A dropped tab: it takes its new place, and ⌘1–9 follow the new order.
     pub fn move_tab(&mut self, from: usize, to: usize) {
         if from >= self.tabs.len() || to >= self.tabs.len() {
             return;
@@ -126,8 +115,6 @@ impl App {
         self.save_tabs();
     }
 
-    /// Reorders `visible_indices` from `from` to `to` while keeping unlisted (e.g. hidden-server)
-    /// tabs at their original slots (`packages/app/src/shell/tabs/tabs.tsx:583-599`, `opencode#67520`).
     pub fn reorder_visible_tabs(&mut self, visible_indices: &[usize], from: usize, to: usize) {
         if from >= visible_indices.len() || to >= visible_indices.len() || from == to {
             return;
@@ -152,14 +139,10 @@ impl App {
         self.save_tabs();
     }
 
-    /// The root of a session's family.
     pub fn root_of<'a>(&'a self, id: &'a str) -> &'a str {
         self.ancestors(id).last().unwrap_or(id)
     }
 
-    /// A tab's mark, from its family's marks (`session_status`): busy while anything in the
-    /// family works (unless it's waiting on you), then nothing for the open tab, then attention
-    /// before unread.
     pub fn tab_status(&self, id: &str) -> Option<TabStatus> {
         match self.tab(id) {
             Some(t) if !t.is_draft() => self.tab_status_of(t),
@@ -167,7 +150,6 @@ impl App {
         }
     }
 
-    /// Tab `t`'s mark: on a server the window isn't working against, as of when it last did.
     pub fn tab_status_of(&self, t: &Tab) -> Option<TabStatus> {
         if t.server != *crate::servers::runtime::active(self) {
             return self.checkout.snap(&t.server, &t.id);
@@ -175,7 +157,6 @@ impl App {
         self.status_here(&t.id)
     }
 
-    /// Session `id`'s mark on the server the window works against.
     fn status_here(&self, id: &str) -> Option<TabStatus> {
         let marks = self.marks(id);
         if marks.busy {
@@ -188,12 +169,9 @@ impl App {
             return Some(TabStatus::Attention);
         }
         let info = self.session(id).filter(|_| marks.unread)?;
-        // As in the inbox, an unread run that failed gets the danger dot.
         Some(if info.outcome.as_deref() == Some("failed") { TabStatus::Failed } else { TabStatus::Unread })
     }
 
-    /// Where the tab `key` names is: its `Tab::uid`, else the draft or session with that id, the
-    /// checked-out server's first (a session id alone can name tabs on two keys of one server).
     pub(crate) fn tab_at(&self, key: &str) -> Option<usize> {
         let here = crate::servers::runtime::active(self);
         self.tabs
@@ -203,12 +181,10 @@ impl App {
             .or_else(|| self.tabs.iter().position(|t| t.id == key))
     }
 
-    /// The tab `key` names (`tab_at`).
     pub(crate) fn tab(&self, key: &str) -> Option<&Tab> {
         self.tab_at(key).map(|i| &self.tabs[i])
     }
 
-    /// Home's button and ⌘B: Home, or back to the tab that opened Home if it's still here.
     pub(crate) fn toggle_home(&mut self, tx: &mut Tx) -> bool {
         if self.project_navigation() {
             crate::view::home::browse::open(self, tx);
@@ -226,13 +202,10 @@ impl App {
         true
     }
 
-    /// ⇧⌘B and the sidebar toggle. Top tabs have no sidebar, so it does nothing there.
     pub(crate) fn toggle_sidebar(&mut self, tx: &mut Tx) -> bool {
         if !self.shows_sidebar() {
             return false;
         }
-        // The side region's contents glide with its edge while the sidebar's flight moves it
-        // (`panels::view::region_card`), and land at once again after.
         if self.side_open()
             && let Some(crate::panels::EdgeFlightEffect::WakeAfter(after)) = self
                 .kernel
@@ -252,12 +225,10 @@ impl App {
         true
     }
 
-    /// How wide the docked sidebar is: none for top tabs, or while it's closed.
     pub(crate) fn sidebar_shown_w(&self) -> f32 {
         if *self.sidebar_open && self.shows_sidebar() { *self.sidebar_w } else { 0.0 }
     }
 
-    /// The open draft's folder, where its session will start; off a draft, the folder last picked.
     pub fn draft_dir(&self) -> &str {
         match &*self.route {
             Route::Draft(id) => self.tabs.iter().find(|t| t.id == *id).map_or(self.default_dir.as_str(), |t| t.directory.as_str()),
@@ -265,7 +236,6 @@ impl App {
         }
     }
 
-    /// Picks the folder for the open draft (Desktop's `updateDraft`), and for drafts to come.
     pub fn set_draft_dir(&mut self, dir: String) {
         if self.can_reveal_outside() && !dir.is_empty() {
             let _ = self.pinned_local_root(&dir);
@@ -284,8 +254,6 @@ impl App {
         *self.default_dir = dir;
     }
 
-    /// Whether the active layout lists sessions rather than open tabs, surfacing drafts in a
-    /// dedicated Drafts section (`Inbox`, `Organize::Recent`, and `Consolidated` + `List`).
     pub(crate) fn uses_drafts_section(&self) -> bool {
         match self.tab_layout() {
             crate::layout_state::TabLayout::Inbox => true,
@@ -298,7 +266,6 @@ impl App {
         }
     }
 
-    /// Drops empty draft tabs (other than `keep`) and clears their parked/history entries.
     fn prune_empty_drafts(&mut self, keep: Option<&str>) {
         let stale: Vec<String> = self
             .tabs
@@ -319,11 +286,6 @@ impl App {
         }
     }
 
-    /// Adds a "New session" draft tab in the last folder picked and shows it (`newDraft`).
-    ///
-    /// In session-list layouts (`uses_drafts_section`), where inactive empty drafts are omitted
-    /// from the sidebar, reuses an already-active empty draft on the active server and prunes stale
-    /// empty drafts so repeated "New session" clicks never accumulate hidden empty tabs.
     pub(crate) fn open_draft_tab(&mut self) -> String {
         let dir = (*self.default_dir).clone();
         let here = crate::servers::runtime::active(self).clone();
@@ -357,8 +319,6 @@ impl App {
         };
         let _ = self.show_draft();
         self.apply_default_destination();
-        // Official's `LocationProvider` (`workspaces/location.tsx:63-64`) resolves the draft's
-        // directory on mount, bumping the project's `time.active` above untouched projects.
         if let Some(pid) = self.project_at(&dir).map(|p| p.id.clone()) {
             self.touch_project(&pid);
         }
@@ -367,15 +327,12 @@ impl App {
         id
     }
 
-    /// Shows tab `key` (`tab_at`): a session tab opens its session, a draft tab its new-session
-    /// page.
     pub fn select_tab(&mut self, key: &str, tx: &mut Tx) {
         let Some(tab) = self.tab(key).cloned() else { return self.open(key, tx) };
         let changing = self.current_tab().as_deref() != Some(tab.uid().as_str());
         if changing && (tab.is_draft() || tab.server != *crate::servers::runtime::active(self)) {
             crate::shell::memory_reclaim::on_tab_switched(self);
         }
-        // The window works against the tab's server from here on (`servers::runtime`).
         crate::servers::runtime::switch(self, &tab.server);
         if !tab.is_draft() {
             return self.open(&tab.id, tx);
@@ -398,13 +355,10 @@ impl App {
         tx.settle();
     }
 
-    /// The draft the open page shows becomes session `id`'s tab, in its place (Desktop's
-    /// `prepareSession`). The draft's id, or None when no draft is open.
     pub(crate) fn promote_draft(&mut self, id: &str, directory: &str) -> Option<String> {
         let Route::Draft(draft) = (*self.route).clone() else { return None };
         let idx = self.tabs.iter().position(|t| t.id == draft)?;
         if self.tab_layout() == crate::layout_state::TabLayout::Inbox {
-            // Inbox keeps no session tabs; drop the draft slot once its session starts (`opencode#66496`).
             self.tabs.remove(idx);
         } else {
             self.tabs[idx] = Tab::session(id, "", directory);
@@ -414,8 +368,6 @@ impl App {
         Some(draft)
     }
 
-    /// A start failed: session `id`'s tab turns back into draft `draft` in its place (the
-    /// promotion's rollback), or comes back at the end while its page is still showing.
     pub(crate) fn demote_session(&mut self, id: &str, draft: &str, directory: &str) {
         let back = Tab::draft(draft, directory);
         match self.tabs.iter_mut().find(|t| t.id == id) {
@@ -426,7 +378,6 @@ impl App {
         self.save_tabs();
     }
 
-    /// Closes tab `key` (`tab_at`).
     pub fn close_tab(&mut self, key: &str, tx: &mut Tx) {
         tx.instant();
         let Some(i) = self.tab_at(key) else { return };
@@ -443,15 +394,11 @@ impl App {
         let (id, server, closed_session) = (tab.id.clone(), tab.server.clone(), tab.kind == TabKind::Session);
         match tab.kind {
             TabKind::Session => {
-                // Its history goes where its server's sessions are known: the window's own fields
-                // while it works against that server.
                 crate::servers::runtime::with_server(self, &server, |s| s.forget_history(|s, x| s.root_of(x) == id));
                 let prompted = crate::servers::runtime::with_server(self, &server, |s| s.prompted(&id)).unwrap_or(false);
                 self.gestures.closed.push(ClosedTab { tab, index: i, prompted });
                 *self.gestures.tab_closed_ms = Some(*self.now_ms);
             }
-            // A draft with something in it is kept, words, files and all, and can be reopened
-            // (⇧⌘T, or the toast's Undo); Desktop disposes of it (`disposeTab`).
             TabKind::Draft if self.draft_has_content(&id) => {
                 self.forget_draft_history(&id);
                 if shown {
@@ -462,7 +409,6 @@ impl App {
                 *self.gestures.tab_closed_ms = Some(now);
                 crate::undo::offer(self, opencode_i18n::t!("rune.undo.draftClosed"), crate::undo::Undoable::DraftTab { draft: id.clone() });
             }
-            // An empty one just goes.
             TabKind::Draft => {
                 self.forget_draft_history(&id);
                 let r = self.kernel.slots.get_mut(&crate::restore::RESTORE);
@@ -485,8 +431,6 @@ impl App {
                 None => {
                     self.close_picker(false);
                     self.go_home(tx);
-                    // Desktop leaves nothing focused on Home after its last tab (`fn-key-tab.close`),
-                    // where the closed page's focus would fall to New session.
                     tx.blur();
                 }
             }
@@ -502,10 +446,7 @@ impl App {
         self.save_tabs();
     }
 
-    /// ⇧⌘T: the newest closed tab back in its place.
     pub(crate) fn reopen_tab(&mut self, tx: &mut Tx) {
-        // The side panel's tab when it closed since the last titlebar tab (`reopensSideTab`,
-        // `use-session-commands.tsx:129-136`), wherever focus is.
         let side = self.panel_session_id().and_then(|sid| self.kernel.slots.get(&crate::panels::SIDE).sessions.get(sid)).and_then(|s| s.closed.first()).map(|c| c.closed_ms);
         if side.is_some_and(|side| self.gestures.tab_closed_ms.is_none_or(|tab| side >= tab)) && self.reopen_closed_side_tab(None, tx) {
             return;
@@ -516,8 +457,6 @@ impl App {
         self.reopen_closed(None, false, tx);
     }
 
-    /// Reopens closed tab `target` (or the newest), at its old index or, with `append`, at the
-    /// end as "Recently closed" does (`reopenClosedTab`).
     pub(crate) fn reopen_closed(&mut self, target: Option<&str>, append: bool, tx: &mut Tx) {
         let visible: std::collections::BTreeSet<_> = crate::servers::registry::visible(self).into_iter().map(|e| e.key()).collect();
         let hidden = crate::projects::home::hidden();
@@ -526,13 +465,10 @@ impl App {
         let (id, uid, draft) = (entry.tab.id.clone(), entry.tab.uid(), entry.tab.is_draft());
         crate::servers::runtime::switch(self, &entry.tab.server);
         self.tabs.insert(at, entry.tab);
-        // A draft comes back with what it held (its words and the rest stayed parked).
         if draft { self.select_tab(&uid, tx) } else { self.open(&id, tx) }
         self.save_tabs();
     }
 
-    /// Puts closed tab `target` back at its old index without showing it: the page stays where
-    /// it is.
     pub(crate) fn put_back_closed(&mut self, target: &str) {
         let Some(entry) = self.gestures.closed.take(&self.tabs, Some(target)) else { return };
         let at = entry.index.min(self.tabs.len());
@@ -540,8 +476,6 @@ impl App {
         self.save_tabs();
     }
 
-    /// Whether session `id` had a prompt, so "Recently closed" lists it once closed (Desktop's
-    /// `TabInfo.prompted`). One whose messages never loaded counts when the server has it.
     fn prompted(&self, id: &str) -> bool {
         match self.transcripts.get(id) {
             Some(t) => t.messages.iter().any(|m| matches!(m, Message::User { .. })),
@@ -554,13 +488,10 @@ impl App {
         self.nav.forget(|p| matches!(&p.route, Route::Draft(id) if id == draft));
     }
 
-    /// Open window tabs in strip order as canonical pure-data descriptors.
     pub(crate) fn tab_summaries(&self) -> Vec<opencode_runtime::TabSummary> {
         self.tabs.iter().map(Tab::summary).collect()
     }
 
-    /// The tab the open page belongs to, if any (its `Tab::uid`): a draft's, or the root
-    /// session's on the page's server.
     pub(crate) fn current_tab(&self) -> Option<String> {
         match &*self.route {
             Route::Draft(id) => self.tabs.iter().find(|t| t.id == *id).map(Tab::uid),
@@ -572,10 +503,6 @@ impl App {
         }
     }
 
-    /// The active session/tab list layout currently presented by the window chrome.
-    ///
-    /// Shared by `view::sidebar::list` and `nav_order` / `nav_current` / `nav_select` so
-    /// keyboard shortcuts (⌥↑/⌥↓, ⌃Tab, ⌘1–⌘9, ⌥⇧↑/⌥⇧↓) always match the visible sidebar order.
     pub(crate) fn nav_surface(&self) -> NavSurface {
         if self.narrow() {
             return NavSurface::Narrow;
@@ -610,8 +537,6 @@ impl App {
         }
     }
 
-    /// The exact top-to-bottom (or left-to-right for top tabs) visible session/draft order shown by
-    /// the active sidebar or titlebar layout, read from the same helpers each view renders.
     pub(crate) fn nav_order(&self) -> Vec<String> {
         let plain = || self.tabs.iter().filter(|t| self.tab_visible(t)).map(Tab::uid).collect::<Vec<_>>();
         match self.nav_surface() {
@@ -632,8 +557,6 @@ impl App {
             }
             NavSurface::ConsolidatedTabs => {
                 let mut order = crate::tabs::pins::visible_uids(self);
-                // Under Settings › Group tabs, the groups' shown tabs in the groups' order: a
-                // collapsed group's hidden tabs take no key (`tab-strip.tsx:715-719`, `:916-917`).
                 let rest = match crate::tabs::auto_groups::groups(self) {
                     Some(groups) => crate::tabs::auto_groups::visible_uids(&groups, &self.tabs),
                     None => self
@@ -654,7 +577,6 @@ impl App {
         }
     }
 
-    /// The tab, pinned session, recent/customize row, or inbox row the open page belongs to.
     pub(crate) fn nav_current(&self) -> Option<String> {
         match (&*self.route, self.nav_surface()) {
             (_, NavSurface::Narrow) => self.current_tab(),
@@ -684,8 +606,6 @@ impl App {
         }
     }
 
-    /// Resolves a navigation UID (`Tab::uid` / `session_uid`) back to its `(server, session_id)`
-    /// across open tabs, visible pins, and active-server sessions (including non-sidecar `~hash` UIDs).
     fn resolve_session_uid(&self, uid: &str) -> Option<(opencode_kit::servers::ServerKey, String)> {
         if let Some(t) = self.tab(uid)
             && !t.is_draft()
@@ -705,7 +625,6 @@ impl App {
             .map(|s| (here.clone(), s.id.clone()))
     }
 
-    /// Shows `id` from the tab keys: its tab, pinned session, Recent/Customize row, or inbox row.
     fn nav_select(&mut self, id: &str, tx: &mut Tx) {
         if self.nav_surface() == NavSurface::Inbox {
             if self.tab(id).is_some_and(Tab::is_draft) {
@@ -727,19 +646,15 @@ impl App {
         self.select_tab(id, tx);
     }
 
-    /// ⌘1–⌘9: the `n`th tab, or inbox row, from the top.
     pub(crate) fn select_nth(&mut self, n: usize, tx: &mut Tx) {
         if let Some(id) = self.nav_order().get(n).cloned() {
             self.nav_select(&id, tx);
-            // A numbered pick scrolls the inbox's row into view; stepping doesn't (`inbox.tsx`
-            // `navigate(key, reveal)`, `tab-strip.tsx` `createSessionRowNavigation`).
             if self.nav_surface() == NavSurface::Inbox {
                 crate::view::inbox::reveal(self, &id, tx);
             }
         }
     }
 
-    /// ⌃Tab, ⌥↑ and ⌥↓: the next tab or inbox row that way, wrapping (`adjacentTabKey`).
     pub(crate) fn select_adjacent(&mut self, offset: i32, tx: &mut Tx) {
         let order = self.nav_order();
         let order: Vec<&str> = order.iter().map(String::as_str).collect();
@@ -749,16 +664,10 @@ impl App {
         }
     }
 
-    /// ⌥⇧↑ and ⌥⇧↓, Previous and Next unread session: the nearest tab or inbox row that way
-    /// whose dot shows, a question or permission waiting on you or something new, wrapping; none
-    /// without an open tab (`session.previous.unseen`, tab-strip.tsx:578-591, `adjacentTabKey`).
     pub(crate) fn select_unread(&mut self, offset: i32, tx: &mut Tx) {
         let order = self.nav_order();
         let Some(current) = self.nav_current().filter(|c| order.contains(c)) else { return };
         let order: Vec<&str> = order.iter().map(String::as_str).collect();
-        // In the inbox a row is unread while a result waits to be read: done or failed
-        // (`inbox.tsx` `createSessionRowNavigation`'s `unread`, opencode#66327). One that waits
-        // on a person stands in Needs attention and isn't stepped to.
         let inbox_unread: Option<Vec<String>> = (self.nav_surface() == NavSurface::Inbox).then(|| {
             let ui = self.kernel.slots.get(&crate::restore::RESTORE).inbox;
             let unread = |e: &&crate::inbox_model::Entry<'_>| matches!(e.status, crate::inbox_model::InboxStatus::Done | crate::inbox_model::InboxStatus::Failed);

@@ -1,6 +1,3 @@
-//! What the card draws (`location-missing.tsx`, `location-missing.css`): a raised body with the
-//! warning, the folder that is gone and what to do, over a footer tray with Choose worktree (a
-//! Git project's) and Choose directory. The button whose move runs reads "Moving session…".
 
 use opencode_i18n::t;
 use opencode_ui::palette::{Elevate as _, Pal, kit};
@@ -14,23 +11,15 @@ use super::card::{Card, Source};
 use super::{CHOOSE, LOCATION_MISSING, WORKTREE};
 use crate::App;
 
-/// `location-title`: 13 on the base line height at 530.
 const TITLE: TextStyle = TextStyle::new(13.0, 530.0).lh(20.0);
-/// `location-path`: the code face at 12.
 const PATH: TextStyle = TextStyle::new(12.0, 400.0).mono().lh(20.0);
-/// `location-description`: 13 at 440.
 const COPY: TextStyle = TextStyle::new(13.0, 440.0).lh(20.0);
-/// `button-v2`'s label.
 const BUTTON: TextStyle = TextStyle::new(13.0, 530.0).lh(20.0).tracking(-0.04).features("\"tnum\"");
-/// How far the tray tucks up under the body (`margin-block-start: -9px`).
 const TUCK: f32 = 9.0;
 
-/// `SessionLocationMissing`, in the composer's place.
 pub(crate) fn panel(s: &App, p: &Pal) -> El {
     let st = s.kernel.slots.get(&LOCATION_MISSING);
-    // A frame before the poll that starts its steps draws it at rest.
     let Some((subject, card)) = st.card.clone().or_else(|| super::subject(s).map(|subject| (subject, Card::default()))) else { return el() };
-    // `light-dark(yellow-800, yellow-700)`.
     let yellow = opencode_ui::palette::token(p.dark, if p.dark { "yellow-700" } else { "yellow-800" }).unwrap_or(p.warning);
     let description = t!("session.location.description");
     let status = row()
@@ -69,8 +58,6 @@ pub(crate) fn panel(s: &App, p: &Pal) -> El {
             if live { b.on_press_tx(super::choose_directory) } else { b }
         }
     };
-    // The tray (`location-footer`): `layer-01` with a 0.5 border, under the body's bottom edge so
-    // the body's shadow falls on it (the Classic question's tray, `dock/question/classic.rs`).
     let footer = row()
         .key("location-footer")
         .w_full()
@@ -100,7 +87,6 @@ pub(crate) fn panel(s: &App, p: &Pal) -> El {
         .child(footer)
 }
 
-/// A button while its move runs (`variant="loading"`): the loader, then "Moving session…".
 fn moving(p: &Pal, key: &str) -> El {
     let label = t!("session.location.moving");
     row()

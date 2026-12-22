@@ -1,5 +1,3 @@
-//! Native OS subprocess helpers for plugin TTS (`say`, PowerShell `System.Speech`,
-//! `spd-say`/`espeak-ng`) and Linux audio clip playback (`pw-play`, `paplay`, `ffplay`, `aplay`).
 
 #[cfg(target_os = "windows")]
 use std::path::PathBuf;
@@ -12,12 +10,9 @@ use rune_psychoscript::{Completer, Data};
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 use super::AudioSource;
 
-/// Maximum OS voice name length.
 const MAX_VOICE_LEN: usize = 128;
-/// Maximum OS TTS voices returned by `Audio:VoicesAsync`.
 const MAX_VOICES: usize = 512;
 
-/// One installed OS TTS voice returned by `Audio:VoicesAsync`.
 #[derive(Clone, Debug)]
 pub(super) struct VoiceInfo {
     pub id: String,
@@ -25,7 +20,6 @@ pub(super) struct VoiceInfo {
     pub locale: String,
 }
 
-/// Lists installed OS text-to-speech voices on the current platform.
 #[cfg(target_os = "macos")]
 pub(super) fn list_os_voices() -> Vec<VoiceInfo> {
     let Ok(out) = std::process::Command::new("say").args(["-v", "?"]).output() else {
@@ -59,7 +53,6 @@ pub(super) fn list_os_voices() -> Vec<VoiceInfo> {
     voices
 }
 
-/// Lists installed OS text-to-speech voices on Windows via `System.Speech`.
 #[cfg(target_os = "windows")]
 pub(super) fn list_os_voices() -> Vec<VoiceInfo> {
     use std::os::windows::process::CommandExt as _;
@@ -99,8 +92,6 @@ pub(super) fn list_os_voices() -> Vec<VoiceInfo> {
     voices
 }
 
-/// Lists installed OS text-to-speech voices on Linux, matching `run_os_tts` priority
-/// (`spd-say -L` first, then `espeak-ng --voices`, then `espeak --voices`).
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub(super) fn list_os_voices() -> Vec<VoiceInfo> {
     if let Ok(out) = std::process::Command::new("spd-say").arg("-L").output()
@@ -112,7 +103,6 @@ pub(super) fn list_os_voices() -> Vec<VoiceInfo> {
             if voices.len() >= MAX_VOICES {
                 break;
             }
-            // `spd-say -L` prints fixed columns: NAME, LANGUAGE, VARIANT (names may contain spaces).
             let trimmed = line.trim();
             if trimmed.is_empty() {
                 continue;
@@ -147,7 +137,6 @@ pub(super) fn list_os_voices() -> Vec<VoiceInfo> {
                 let cols: Vec<&str> = line.split_whitespace().collect();
                 if cols.len() >= 4 {
                     let locale = cols[1];
-                    // Columns: Pty Language Age/Gender VoiceName... File
                     let name_end = if cols.len() >= 5 { cols.len() - 1 } else { cols.len() };
                     let name = cols[3..name_end].join(" ");
                     let id = if cols.len() >= 5 { cols[cols.len() - 1].to_owned() } else { name.clone() };
@@ -162,9 +151,6 @@ pub(super) fn list_os_voices() -> Vec<VoiceInfo> {
     Vec::new()
 }
 
-/// Shared cancellation handle for a supervised native subprocess (TTS or Linux audio player).
-/// Keeps `Child` inside the mutex for its entire lifetime so `cancel()` kills and reaps it
-/// immediately and resolves any pending `Completer` with `false`.
 #[derive(Clone)]
 pub(super) struct ProcCancel {
     cancelled: Arc<AtomicBool>,
@@ -203,8 +189,6 @@ impl ProcCancel {
         true
     }
 
-    /// Waits for the attached child without removing it from the mutex, so `cancel()` can kill
-    /// and reap it immediately at any point.
     fn wait(&self) -> bool {
         loop {
             if self.is_cancelled() {
@@ -248,8 +232,6 @@ impl ProcCancel {
     }
 }
 
-/// Validates an OS TTS voice identifier: non-empty, `<= 128` bytes, no leading `-`, path
-/// separators, traversal, query chars, newlines, or control characters.
 pub(super) fn validate_voice(voice: &str) -> Option<&str> {
     let v = voice.trim();
     if v.is_empty()
@@ -278,8 +260,6 @@ fn spawn_with_stdin(mut cmd: std::process::Command, input: &str, cancel: &ProcCa
     }
     let Ok(mut child) = cmd.spawn() else { return false };
     let stdin = child.stdin.take();
-    // Attach child BEFORE writing stdin so cancellation kills the process and breaks the pipe
-    // rather than deadlocking on large (>4 KiB) TTS text.
     if !cancel.attach(child) {
         return false;
     }

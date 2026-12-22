@@ -1,7 +1,3 @@
-//! The agent's plan as a pill over the composer, beside the subagent capsule, as Desktop shows it
-//! (`app/src/session/composer/todo-pill.tsx`, `todos.ts`): the todo in hand, opening a list of
-//! the whole plan. The `todowrite` tool keeps no server state, so the plan is the input of the
-//! session's latest finished call before any staged revert. The timeline hides those calls.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -34,50 +30,37 @@ impl Todo {
     }
 }
 
-/// Object-safe host boundary for the todo pill and floating plan list over the composer.
 pub trait TodosHost: opencode_kernel::AppEnv {
     fn is_session_running(&self, id: &str) -> bool;
-    /// Transcript for session `id` (untracked read preferred to avoid unrelated rebuilds).
     fn transcript(&self, id: &str) -> Option<&Transcript>;
-    /// Monotonic version of `id`'s transcript family for plan caching.
     fn transcript_version(&self, id: &str) -> u64;
-    /// Session `id`'s first message that may have changed since [`Self::transcript_version`]
-    /// `since`, when only a streamed reply's writes came between; `None` when anything else may have.
     fn transcript_changed_from(&self, _id: &str, _since: u64) -> Option<usize> {
         None
     }
-    /// Active staged revert boundary for session `id`, if any.
     fn session_revert(&self, id: &str) -> Option<&str>;
     fn knobs(&self) -> &Knobs;
     fn todo_open(&self) -> bool;
     fn set_todo_open(&mut self, open: bool);
     fn todo_ticks(&self) -> &Ticks;
     fn todo_ticks_mut(&mut self) -> &mut Ticks;
-    /// Called after the todo pill toggles (e.g. to close sibling composer popovers).
     fn on_todo_toggled(&mut self, open: bool) {
         let _ = open;
     }
-    /// Base composer pill shell (desktop delegates to `subagents::chip` to share capsule knobs).
     fn todo_chip(&self, p: &Pal, key: &str, label: String, open: bool) -> El {
         default_chip(self.knobs(), p, key, label, open)
     }
 }
 
-/// The session, transcripts version and revert a plan was read at; the plan; the message it is in.
 type PlanCache = Option<((String, u64, Option<String>), Vec<Todo>, Option<usize>)>;
 
 thread_local! {
-    /// The open session's plan, and the session, transcripts version and revert it was read at.
     static PLAN: std::cell::RefCell<PlanCache> = const { std::cell::RefCell::new(None) };
 }
 
-/// The plan in a transcript: the latest completed `todowrite` call's todos, among the messages
-/// a staged revert at `boundary` leaves.
 pub fn session_todos(t: &Transcript, boundary: Option<&str>) -> Vec<Todo> {
     latest_plan(&t.messages[..t.visible_len(boundary)], 0).map_or_else(Vec::new, |(_, input)| parse(input))
 }
 
-/// The latest completed `todowrite` call among `messages[from..]`: its message and its input.
 fn latest_plan(messages: &[Message], from: usize) -> Option<(usize, &Value)> {
     messages
         .iter()
@@ -112,8 +95,6 @@ fn parse(input: &Value) -> Vec<Todo> {
         .collect()
 }
 
-/// The todo the agent is on: the one in progress, else the next pending one, else the last
-/// finished one.
 pub fn current(todos: &[Todo]) -> Option<&Todo> {
     todos
         .iter()
@@ -123,23 +104,17 @@ pub fn current(todos: &[Todo]) -> Option<&Todo> {
         .or(todos.first())
 }
 
-/// The plan the pill shows: only while the session runs and work is left, so a finished or
-/// abandoned plan never lingers.
 pub fn shown_todos(host: &dyn TodosHost, id: &str) -> Vec<Todo> {
     if !host.is_session_running(id) {
         return Vec::new();
     }
     let Some(t) = host.transcript(id) else { return Vec::new() };
     let revert = host.session_revert(id);
-    // Every poll asks: the plan is read once per version of the transcripts, not by walking
-    // a long session back to its last plan each frame.
     let version = (id.to_owned(), host.transcript_version(id), revert.map(str::to_owned));
     let todos = PLAN.with_borrow_mut(|kept| {
         if let Some((_, todos, _)) = kept.as_ref().filter(|(v, ..)| *v == version) {
             return todos.clone();
         }
-        // A streamed reply's writes change only the messages from the one they name on
-        // (`transcript_changed_from`): a plan found above them stands unless a newer one follows.
         let from = kept
             .as_ref()
             .filter(|((sid, _, rev), ..)| *sid == version.0 && *rev == version.2)
@@ -162,21 +137,14 @@ pub const CLOSE: Knob = Knob::new("Todo ring", 0.0, 0.8, 0.4).step(0.01).label("
 pub const BOUNCE: Knob = Knob::new("Todo bounce", 0.0, 0.7, 0.4).step(0.01).label("Ring bounce").about("How far the fill springs past full");
 pub const GROUP: Group = Group::new("Todo pill", "todos", &[CLOSE, BOUNCE]).under("Composer");
 
-/// The open session's plan as last seen, and the todos that finished while it showed, each
-/// filling its circle and striking its words on tracks of its own (t1150).
 #[derive(Default)]
 pub struct Ticks {
     session: String,
     seen: Vec<(String, Status)>,
     growing: HashMap<usize, Fill>,
-    /// The host's clock as of the last poll, which a filling todo is drawn at.
     now: f64,
 }
 
-/// A todo finishing: its fill sweeps clockwise from the top, from the half it had round to a
-/// full disc, then springs out past full and back, all about its centre and drawn afresh each
-/// frame from `at`, the host's clock. From halfway through, a clip over its struck words opens
-/// left to right at the same pace.
 struct Fill {
     from: Status,
     start: f64,
@@ -189,8 +157,6 @@ impl Fill {
     fn new(from: Status, content: &str, wrap: f32, now: f64, secs: f32, bounce: f32) -> Self {
         let (w, _) = rune::text::measure(content, &[], ROW, Some(wrap));
         let w = w.max(1.0);
-        // The clip runs on past the words to the widest a row can be, so a list that widens
-        // later never cuts a finished strike; it opens at zero halfway through the fill.
         let (from_w, to_w) = (-w / 2.0, WIDEST);
         let strike = Duration::from_secs_f32(secs * (to_w - from_w) / w);
         Fill {
@@ -202,7 +168,6 @@ impl Fill {
         }
     }
 
-    /// How far round the fill has swept (0 to 1) and its radius at `at`; `None` once settled.
     fn at(&self, at: f64) -> Option<(f32, f32)> {
         let t = (at - self.start).max(0.0) as f32;
         let close = self.secs * SWEEP_SHARE;
@@ -219,14 +184,10 @@ impl Fill {
     }
 }
 
-/// Closes the list once its pill goes, so the next plan doesn't bring it back open (t1132),
-/// starts a fill for each todo that has just finished, and draws each frame of those filling.
 pub fn sync(host: &mut dyn TodosHost, now: f64, tx: &mut Tx) -> bool {
     let Some(id) = host.active_session_id().map(str::to_owned) else { return false };
     let todos = shown_todos(host, &id);
     let (secs, bounce) = (host.knobs().get(&CLOSE), host.knobs().get(&BOUNCE));
-    // Every poll comes here: with no fill growing and the list as last seen, nothing below
-    // changes, so the ticks aren't written.
     let seen = host.todo_ticks();
     let quiet = seen.session == id
         && seen.growing.is_empty()
@@ -268,26 +229,21 @@ pub fn sync(host: &mut dyn TodosHost, now: f64, tx: &mut Tx) -> bool {
     true
 }
 
-/// The list's width for these todos: its widest todo's words on one line, from 240 to 400.
 fn panel_width(todos: &[Todo]) -> f32 {
     let widest = todos.iter().map(|t| rune::text::measure(&t.content, &[], ROW, None).0).fold(0.0, f32::max);
-    // Panel inset 4 + hairline 0.5, row inset 6, glyph 16 and its gap 8.
     let natural = 2.0 * (PAD + 0.5 + 6.0) + 16.0 + 8.0 + widest;
     natural.clamp(240.0, 400.0).ceil()
 }
 
-/// The width a row's words wrap to.
 fn words_width(todos: &[Todo]) -> f32 {
     panel_width(todos) - 2.0 * (PAD + 0.5 + 6.0) - 16.0 - 8.0
 }
 
-/// "2 of 5 todos done", the pill's and list's name for screen readers (`todo-pill.tsx:31`).
 fn label(todos: &[Todo]) -> String {
     let done = todos.iter().filter(|t| t.status == Status::Completed).count();
     opencode_i18n::plural!("session.todo.label", todos.len(), done = done)
 }
 
-/// Toggles the todo plan popover, notifies sibling popovers, and reveals the active todo.
 pub fn toggle_pill(host: &mut dyn TodosHost, id: &str, tx: &mut Tx) {
     let open = !host.todo_open();
     host.set_todo_open(open);
@@ -298,8 +254,6 @@ pub fn toggle_pill(host: &mut dyn TodosHost, id: &str, tx: &mut Tx) {
     }
 }
 
-/// The pill: the current todo's glyph and words, cut with a fade past 260, and "+2" when more
-/// than one is in progress.
 pub fn pill<H: TodosHost + 'static>(host: &H, p: &Pal, id: &str) -> Option<El> {
     let sid = id.to_owned();
     pill_shell(host, p, id).map(|chip| chip.on_press_tx(move |s: &mut H, tx: &mut Tx| toggle_pill(s, &sid, tx)))
@@ -314,7 +268,6 @@ fn pill_shell(host: &dyn TodosHost, p: &Pal, id: &str) -> Option<El> {
         .child(glyph(p, now.status, 0.0, None))
         .child(text(now.content.clone()).key("todo-now").dir(rune::Direction::Auto).font(UI).color(p.text).truncate_fade().max_w(PILL_TEXT_MAX).shrink().min_w(0.0));
     if more > 0 {
-        // Desktop's compact `Badge`: 16 tall, a hairline over `layer-02`.
         let hairline = rune::Shadow { spread: 0.5, color: p.border, inset: true, ..rune::Shadow::default() };
         chip = chip.child(
             row().key("todo-more").h(16.0).px(4.0).center().radius(2.0).fill(p.layer2).box_shadow(hairline)
@@ -324,14 +277,8 @@ fn pill_shell(host: &dyn TodosHost, p: &Pal, id: &str) -> Option<El> {
     Some(chip)
 }
 
-/// The list (`session-todo-panel`), at once above the pill, start edges aligned: every todo
-/// with its glyph, the one in progress in full text, finished ones struck through and faint.
-/// At least 240 wide, at most 400, its words wrapping; past 232 it scrolls, keeping the todo in
-/// progress in view.
 pub fn panel<H: TodosHost + 'static>(host: &H, p: &Pal, id: &str) -> Option<El> {
     let content = build_panel_content(host, p, id)?;
-    // `MenuScroll` (`todo-pill.tsx:85`). What it holds comes in with the list, not on fades of its
-    // own, and changes at once; only a finishing todo's fill springs, on its own curves.
     let viewport = col().transition(rune::Transition::none()).w_full().max_h(MAX_H).scroll_edge_fade(12.0).scroll_margin(PAD).motion(rune::Spring::NONE);
     let rows = session_view::scroller::scroller("todo-scroll").bar(session_view::scroller::Bar::MenuScroll).build::<H>(p, viewport, content.list);
     Some(build_panel_frame(host.knobs(), p, content.width, content.label, rows).on_press(|_: &mut H| {}))
@@ -377,7 +324,6 @@ fn build_panel_frame(knobs: &Knobs, p: &Pal, width: f32, label: String, rows: El
         .child(rows)
 }
 
-/// Keeps the todo in progress in view when the list opens or the plan moves on.
 pub fn reveal_current(host: &dyn TodosHost, id: &str, tx: &mut Tx) {
     if let Some(k) = shown_todos(host, id).iter().position(|t| t.status == Status::InProgress) {
         tx.scroll_into_view_in("todo-scroll", format!("todo-{k}"));
@@ -398,8 +344,6 @@ fn default_chip(knobs: &Knobs, p: &Pal, key: &str, label: String, open: bool) ->
     if open { chip } else { chip.hover(p.hover).press(p.pressed) }
 }
 
-/// A row's words, struck through once finished. A todo finishing draws its strike: the same
-/// words, struck with clear glyphs, over its own, in a clip that opens left to right.
 fn words(t: &Todo, color: rune::Color, wrap: f32, fill: Option<&Fill>) -> El {
     let words = || text(t.content.clone()).dir(rune::Direction::Auto).font(ROW).wrap().w_full();
     let own = words().key("text").color(color);
@@ -410,7 +354,6 @@ fn words(t: &Todo, color: rune::Color, wrap: f32, fill: Option<&Fill>) -> El {
     }))
 }
 
-/// One strike per line the words wrap to at `wrap`, each from its line's first word to its last.
 fn strikes(words: &str, wrap: f32, color: Option<rune::Color>) -> Vec<(usize, usize, Option<rune::Color>)> {
     if rune::text::measure(words, &[], ROW, None).0 <= wrap {
         return vec![(0, words.len(), color)];
@@ -438,8 +381,6 @@ fn strikes(words: &str, wrap: f32, color: Option<rune::Color>) -> Vec<(usize, us
     out
 }
 
-/// Desktop's 16 pt status glyph: a ring, half filled in progress, filled when done, struck
-/// through when cancelled.
 fn glyph(p: &Pal, status: Status, now: f64, fill: Option<&Fill>) -> El {
     let (shape, color) = match status {
         Status::Pending => (&PENDING, p.icon_faint),
@@ -459,12 +400,10 @@ fn glyph(p: &Pal, status: Status, now: f64, fill: Option<&Fill>) -> El {
         }))
 }
 
-/// A finishing todo's fill, `r` points about the glyph's centre.
 fn disc(from: Status, swept: f32, r: f32, color: rune::Color) -> Shape {
     use std::f32::consts::{FRAC_PI_2, PI, TAU};
     let (start, rest) = if from == Status::InProgress { (FRAC_PI_2, PI) } else { (-FRAC_PI_2, TAU) };
     let end = -FRAC_PI_2 + rest * swept + if from == Status::InProgress { TAU } else { 0.0 };
-    // Within a few degrees of closing it draws closed, so no hairline shows at the seam.
     let closed = end - start > TAU - 0.12;
     let (start, end) = if closed { (-FRAC_PI_2, -FRAC_PI_2 + TAU) } else { (start, end) };
     let steps = ((end - start) / TAU * 64.0).ceil().max(1.0) as usize;

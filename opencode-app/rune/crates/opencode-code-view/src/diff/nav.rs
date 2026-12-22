@@ -1,4 +1,3 @@
-//! Selection, scroll reveal, and keyboard navigation (`j`/`k`, `]`/`[`, `←`/`→`, `⌘C`) for [`DiffDocState`].
 
 use rune::{Key, KeyEvent, Tx};
 use rune_kit::diff::{DiffLine, Expand, LineRange, LineRef, Side};
@@ -12,7 +11,6 @@ impl DiffDocState {
         self.lines.selected().map(LineRange::from)
     }
 
-    /// Selects `sel`, ending any press on the line numbers.
     pub fn set_selection(&mut self, sel: Option<LineRange>) {
         let _ = self.lines.step(LineEvent::Set(sel.map(LineRange::lines)), |_| None);
     }
@@ -42,20 +40,16 @@ impl DiffDocState {
         self.rows[r].file() == sel.file && (a as usize..=b as usize).contains(&r)
     }
 
-    /// A press on line `at`'s number (rune-kit's shared gesture, as Pierre's line numbers).
     pub(crate) fn press_line(&mut self, file: usize, at: LineRef, shift: bool) {
         let event = LineEvent::Press { at: DiffLine { file, at }, column: Column::Numbers, shift };
         let row_of = &self.row_of;
         let _ = self.lines.step(event, |p| row_of.get(&(p.file as u32, p.at.side, p.at.line)).copied());
     }
 
-    /// The held press reached line `at`; a row without one (a fold) sends nothing.
     pub(crate) fn drag_to(&mut self, file: usize, at: LineRef) {
         let _ = self.lines.step(LineEvent::Move { at: DiffLine { file, at } }, |_| None);
     }
 
-    /// A click on line `at`'s code: it selects that line, or clears it when it was the
-    /// selection (`selection-machine.ts`, the `text` column).
     pub(crate) fn click_code(&mut self, file: usize, at: LineRef) {
         let row_of = &self.row_of;
         let _ = self.lines.step(
@@ -65,7 +59,6 @@ impl DiffDocState {
         let _ = self.lines.step(LineEvent::Release, |_| None);
     }
 
-    /// The one selected line, while a press on its number waits to see whether it drags.
     pub(crate) fn unselecting(&self) -> Option<LineRange> {
         match self.lines {
             rune_kit::line_selection::LineSelection::Unselecting { line } => Some(LineRange::from(line)),
@@ -182,12 +175,10 @@ impl DiffDocState {
         Some(r as u32)
     }
 
-    /// Whether row `r` is a line of code (not a file's header, a note or a fold).
     pub(super) fn is_line(&self, r: usize) -> bool {
         matches!(self.rows.get(r), Some(DiffRow::Line { .. } | DiffRow::Ctx { .. } | DiffRow::Pair { .. }))
     }
 
-    /// The line row that is the diff's Tab stop: the cursor, else the first line.
     pub(super) fn cursor_row(&self) -> Option<usize> {
         self.cursor
             .map(|c| c as usize)
@@ -195,9 +186,6 @@ impl DiffDocState {
             .or_else(|| (0..self.rows.len()).find(|&r| self.is_line(r)))
     }
 
-    /// Up, Down, Home, End, Page Up and Page Down with focus on a line: the cursor moves to
-    /// the next line (past headers and folds), takes focus and comes into view. True when the
-    /// key was the cursor's.
     pub fn line_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
         if ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || ev.mods.shift {
             return false;

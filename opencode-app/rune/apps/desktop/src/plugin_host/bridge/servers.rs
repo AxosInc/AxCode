@@ -1,8 +1,3 @@
-//! The app's registry of servers besides its own (Desktop's `Server` registry): the ones plugins'
-//! server sources list (`ServerSource:SetEntries`), keyed `<plugin>:<id>`, ordered by
-//! their source's `order`, checked for health once they're ready (their version, as Desktop's
-//! health poll reads it); then the ones added by address (`crate::servers`), keyed by it. Every
-//! window shares it: servers are added to the app, not switched to.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -17,29 +12,22 @@ use crate::App;
 
 pub use opencode_plugin_runtime::server_sources::ServerRec;
 
-/// A server in the registry with what the app knows of it.
 #[derive(Clone, Debug)]
 pub struct Contributed {
-    /// `<plugin>:<id>`, or the address of one added by address.
     pub key: String,
     pub rec: ServerRec,
-    /// Added by address (`crate::servers`), rather than by a plugin.
     address: bool,
 }
 
 impl Contributed {
-    /// Added by address, rather than by a plugin.
     pub fn by_address(&self) -> bool {
         self.address
     }
 }
 
-/// Every contributed server, its source's `order` first, then as listed.
 pub fn all(_app: &App) -> Vec<Contributed> {
-    // Server sources' entries, shared by every window; a window half draws their rows.
     let mut out: Vec<(i64, Contributed)> = super::server_sources::all().into_iter().map(|(plugin, order, rec)| (order, Contributed { key: format!("{plugin}:{}", rec.id), rec, address: false })).collect();
     out.sort_by_key(|(order, _)| *order);
-    // Then the servers added by address, as Desktop lists its stored ones after those provided.
     let by_address = crate::servers::list().into_iter().map(|s| Contributed {
         key: s.url.clone(),
         rec: ServerRec { source: "http".into(), id: s.url.clone(), name: s.label(), label: String::new(), state: ServerState::Ready, url: s.url, password: s.password.unwrap_or_default(), listed: true, managed: false },
@@ -48,8 +36,6 @@ pub fn all(_app: &App) -> Vec<Contributed> {
     out.into_iter().map(|(_, c)| c).chain(by_address).collect()
 }
 
-/// What sources list changed: checks the health of servers that became ready, and forgets it
-/// for the ones that aren't any more (a plugin source whose list isn't complete keeps it).
 pub fn changed(app: &mut App, tx: &mut Tx) {
     tx.instant();
     let servers = all(app);
@@ -76,7 +62,6 @@ pub fn changed(app: &mut App, tx: &mut Tx) {
     }
 }
 
-/// Reads the app's own server's version (`/api/info`) for plugins that compare against it.
 pub fn read_own_version(app: &mut App) {
     let crate::Source::Live { server, .. } = &*app.source else { return };
     let (server, deliver) = (server.clone(), app.deliverer());
@@ -93,11 +78,7 @@ pub fn read_own_version(app: &mut App) {
     });
 }
 
-/// Home shows plugin server `key` once it's ready and listed (`Servers:Connect`, kept as the
-/// design's deprecated alias): every listed server is live at once (`servers::runtime`), so
-/// nothing connects or switches.
 pub fn connect(app: &mut App, key: &str, tx: &mut Tx) {
-    // One that waits for a sign-in starts it, as Home's Authenticate does.
     sync_actions(app);
     if can_authenticate(key) {
         return authenticate(app, key, tx);
@@ -108,7 +89,6 @@ pub fn connect(app: &mut App, key: &str, tx: &mut Tx) {
     app.focus_server(&opencode_kit::servers::ServerKey::new(key), tx);
 }
 
-/// A plugin server's stage (any state but ready).
 pub fn stage(state: ServerState) -> PluginStage {
     match state {
         ServerState::Starting => PluginStage::Starting,
@@ -119,7 +99,6 @@ pub fn stage(state: ServerState) -> PluginStage {
     }
 }
 
-/// What the app reads of plugin server `c`'s entry (`PluginEntrySnapshot`).
 fn entry(c: &Contributed) -> PluginEntry {
     if c.rec.state != ServerState::Ready {
         return PluginEntry::staged(stage(c.rec.state));
@@ -131,8 +110,6 @@ fn entry(c: &Contributed) -> PluginEntry {
     PluginEntry::ready(if c.rec.password.is_empty() { http } else { http.with_password(&c.rec.password) })
 }
 
-/// One plugin server's sign-in (`PluginServerState`, [`plugin_server`]) and its timeout, and
-/// whether its managed stream was last seen up.
 #[derive(Clone, Debug, PartialEq)]
 struct Action {
     machine: plugin_server::State,
@@ -146,8 +123,6 @@ enum Timeout {
     Due { attempt: Attempt, at: f64 },
 }
 
-/// A managed server's reach: a drop (SSE or health) runs the plugin's `reconnect` once until
-/// the stream comes back (`on_stream_up`) or a newer health probe (`health::version()`) settles Healthy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Link {
     Unknown,
@@ -157,31 +132,23 @@ enum Link {
 
 thread_local! {
     static ACTIONS: RefCell<HashMap<String, Action>> = RefCell::default();
-    /// `connect` tasks that returned, as `(key, attempt, ready)`, for the next poll.
     static SETTLED: RefCell<Vec<(String, Attempt, bool)>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Signs in to plugin server `key`, which waits for it (Home's Authenticate, a signed-out tab's
-/// Sign in, `plugins.authenticate`, `Servers:Connect`): its source's `connect` runs once, a
-/// second press joins it, and 120 s bound the wait.
 pub fn authenticate(app: &mut App, key: &str, tx: &mut Tx) {
     sync_actions(app);
     let effects = ACTIONS.with_borrow_mut(|a| a.get_mut(key).map(|slot| plugin_server::step(&mut slot.machine, plugin_server::Event::Authenticate { on_connected: None })));
     run_actions(app, key, effects.unwrap_or_default(), tx);
 }
 
-/// Whether plugin server `key` waits for a sign-in it can start, or one is on its way.
 pub fn can_authenticate(key: &str) -> bool {
     ACTIONS.with_borrow(|a| a.get(key).is_some_and(|s| s.machine.can_authenticate()))
 }
 
-/// Whether a sign-in of plugin server `key` is on its way.
 pub fn authenticating(key: &str) -> bool {
     ACTIONS.with_borrow(|a| a.get(key).is_some_and(|s| matches!(s.machine, plugin_server::State::Authenticating { .. })))
 }
 
-/// A managed plugin server's SSE stream opened/reconnected: mark `Link::Up` so any later
-/// drop triggers `reconnect` again.
 pub fn on_stream_up(app: &App, key: &opencode_kit::servers::ServerKey) {
     if key.is_sidecar() || key.as_str().starts_with("http://") || key.as_str().starts_with("https://") {
         return;
@@ -194,9 +161,6 @@ pub fn on_stream_up(app: &App, key: &opencode_kit::servers::ServerKey) {
     });
 }
 
-/// A managed plugin server's SSE stream dropped: call its plugin's `reconnect` immediately
-/// (`packages/app/src/runtime/server/client.tsx:100-118`, `resolveEndpoint`), entering
-/// `Link::Reconnecting` so stale `Healthy` probes do not reset it and trigger 1 s storms.
 pub fn on_stream_down(app: &mut App, key: &opencode_kit::servers::ServerKey, tx: &mut Tx) {
     let key_str = key.as_str();
     if key.is_sidecar() || key_str.starts_with("http://") || key_str.starts_with("https://") {
@@ -221,8 +185,6 @@ pub fn on_stream_down(app: &mut App, key: &opencode_kit::servers::ServerKey, tx:
     }
 }
 
-/// `poll`: each plugin server's machine follows its entry, a sign-in that ran out of time ends,
-/// and a managed server whose health dropped runs its plugin's `reconnect`.
 pub fn poll_actions(app: &mut App, tx: &mut Tx) {
     sync_actions(app);
     let settings_open = app.settings_open();
@@ -282,7 +244,6 @@ pub fn poll_actions(app: &mut App, tx: &mut Tx) {
     }
 }
 
-/// Every plugin server has a machine following its entry; one no longer listed is disposed.
 fn sync_actions(app: &App) {
     let servers: Vec<(String, PluginEntry)> = all(app).into_iter().filter(|c| !c.by_address()).map(|c| (c.key.clone(), entry(&c))).collect();
     ACTIONS.with_borrow_mut(|a| {
@@ -316,7 +277,6 @@ fn run_actions(app: &mut App, key: &str, effects: rune::machine::Effects<plugin_
                 tx.wake_at(at);
                 let answer = key.to_owned();
                 let settle: super::server_sources::Settle = Box::new(move |ready| SETTLED.with_borrow_mut(|q| q.push((answer, attempt, ready))));
-                // A source without `connect` can't sign in: the attempt ends at once.
                 if !super::server_sources::call(app, key, "connect", Some(settle), tx) {
                     SETTLED.with_borrow_mut(|q| q.push((key.to_owned(), attempt, false)));
                 }
@@ -332,8 +292,6 @@ fn run_actions(app: &mut App, key: &str, effects: rune::machine::Effects<plugin_
     tx.instant();
 }
 
-/// The window's visits: each page change starts a new one (Desktop's routed path, the SSH
-/// window machine's `visit.changed`), on which a cover may offer a sign-in once per server.
 #[derive(Default)]
 pub struct CoverVisit {
     page: Option<(crate::Route, bool)>,
@@ -341,8 +299,6 @@ pub struct CoverVisit {
 }
 
 impl CoverVisit {
-    /// The page is `route`, Settings open over it or not.
-    /// Whether the window went somewhere ollow hasn't seen: polls write only then.
     fn moved(&self, route: &crate::Route, settings: bool) -> bool {
         self.page.as_ref().is_none_or(|(r, open)| r != route || *open != settings)
     }
@@ -359,7 +315,6 @@ impl CoverVisit {
     }
 }
 
-/// A dialog shows over the window (`plugin.dialogs.active()`): a cover offers no sign-in then.
 pub fn dialog_shows(app: &App) -> bool {
     app.plugins.dialog_open()
         || app.kernel.slots.get(&crate::switcher::SWITCHER).is_open()
@@ -373,9 +328,6 @@ pub fn dialog_shows(app: &App) -> bool {
         || app.kernel.slots.get(&crate::projects::REMOTE_PICKER).is_open()
 }
 
-/// The plugin cover over the routed session or draft tab (`PluginServerCover`): drawn by the
-/// window half of the plugin whose server the tab is on while that server isn't ready and its
-/// source has a `cover`. None otherwise; the tab stays mounted under it.
 pub fn cover(app: &App, p: &crate::palette::Pal) -> Option<rune::El> {
     let (server, tab) = match &*app.route {
         crate::Route::Session { server, id } => (server.clone(), format!("{}:{id}", server.as_str())),
@@ -386,7 +338,6 @@ pub fn cover(app: &App, p: &crate::palette::Pal) -> Option<rune::El> {
     crate::plugin_host::surfaces::server_cover(app, p, &c.key, &c.rec, &tab)
 }
 
-/// Contributed server `c`'s connection row in Settings › Servers, as its plugin draws it.
 pub fn row(app: &App, p: &crate::palette::Pal, c: &Contributed) -> Option<rune::El> {
     if c.by_address() {
         return crate::servers::list().into_iter().find(|s| s.url == c.key).map(|s| {

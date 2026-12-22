@@ -1,4 +1,3 @@
-//! Kernel feature registration and overlay/key handlers for `PluginHost`.
 
 use rune::{KeyEvent, Tx};
 
@@ -8,7 +7,6 @@ use crate::plugin_host::{
     services, trust_dialog, ui, window_overlay_slots,
 };
 
-/// Esc closes the open plugin popover (stepping back from Site settings view 2 to view 1 first).
 pub fn popover_key(app: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if ev.key != rune::Key::Escape || !app.plugins.overlay.is_open() {
         return false;
@@ -30,9 +28,6 @@ pub fn popover_key(app: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-/// The pane's passkey notice asks the bundled browser plugin for its import dialog on the page's
-/// `site`: chosen already when `choose` (a tab of the person's), and `tab` loads again once cookies
-/// came in (official `panel.tsx:603-618`).
 pub fn browser_import_site(app: &mut App, site: Option<String>, choose: bool, tab: u64, tx: &mut Tx) {
     let payload = rune_psychoscript::Data::Map(std::collections::BTreeMap::from([
         ("site".to_owned(), site.map_or(rune_psychoscript::Data::Nil, rune_psychoscript::Data::String)),
@@ -51,7 +46,6 @@ pub fn browser_import_site(app: &mut App, site: Option<String>, choose: bool, ta
     }
 }
 
-/// Esc closes the open plugin dialog, telling its plugin (yielding when another overlay sits above it).
 pub fn dialog_key(app: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if ev.key != rune::Key::Escape || app.plugins.dialog.is_none() {
         return false;
@@ -71,7 +65,6 @@ pub fn workspace_removed(server: &str, directory: &str) {
     if !directory.is_empty() { services::app_meta::push_workspace_removed(server.to_owned(), directory.to_owned()); bump(); }
 }
 
-/// Kernel feature registration for the PsychoScript (JS) plugin host's overlays and idle memory/dormancy rest hook.
 pub struct PluginHostFeature;
 
 impl opencode_kernel::Feature<App> for PluginHostFeature {

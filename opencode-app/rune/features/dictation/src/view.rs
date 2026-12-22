@@ -1,7 +1,3 @@
-//! Composer toolbar mic/stop control and below-toolbar dictation status line.
-//!
-//! Element construction stays non-generic (`&dyn DictationHost`); only [`toolbar`] and [`status`]
-//! are generic over `H: DictationHost + 'static` to bind 1-line `rune::El` press callbacks.
 
 use opencode_ui::focus::FocusExt;
 use hex_client::Fix;
@@ -21,8 +17,6 @@ const MIC: Icon = Icon {
 fn toolbar_button(host: &dyn DictationHost, p: &Pal) -> Option<(El, bool)> {
     let d = host.dictation();
     let backend = resolve_backend(host);
-    // Off Windows the mic hides without Hex: the first toolbar starts the watcher.
-    // Its waker comes with the window's first frame (`on_ready`).
     if !hex_client::MIC_WITHOUT_HEX
         && !d.watching.get()
         && let Some(wake) = host.dictation_waker()
@@ -34,7 +28,6 @@ fn toolbar_button(host: &dyn DictationHost, p: &Pal) -> Option<(El, bool)> {
         return None;
     }
     let finishing = matches!(d.phase, Phase::Finishing { .. });
-    // The mic and the stop swap at once on the press, as iOS's do.
     let still = Spring::NONE;
     let mut b = el()
         .key("mic")
@@ -45,10 +38,7 @@ fn toolbar_button(host: &dyn DictationHost, p: &Pal) -> Option<(El, bool)> {
         .motion(still)
         .motion_intent(MotionIntent::CUT)
         .preserve_focus_on_press(true)
-        // Desktop's composer has no Tab stop after its variant select: Tab goes on to the
-        // titlebar, so the mic keeps out of the Tab order (its shortcut still toggles it).
         .tab_index(-1)
-        // Inside the composer's clip its keyboard ring sits 2 in (`editor.css:70-73`).
         .focus_inset(p);
     b = match &d.phase {
         Phase::Idle | Phase::Failed(_) => b
@@ -60,7 +50,6 @@ fn toolbar_button(host: &dyn DictationHost, p: &Pal) -> Option<(El, bool)> {
             .label_static(opencode_i18n::t!("rune.dictation.finishing"))
             .fill(p.layer2)
             .child(activity_ring_sized(p, 14.0)),
-        // iOS's stop.fill in a tertiary fill; the same square as the run's Stop.
         Phase::Starting { .. } | Phase::Listening { .. } => b
             .label_static(opencode_i18n::t!("rune.dictation.stop"))
             .help(opencode_i18n::t!("rune.dictation.stop"))
@@ -71,15 +60,11 @@ fn toolbar_button(host: &dyn DictationHost, p: &Pal) -> Option<(El, bool)> {
     Some((b, !finishing))
 }
 
-/// What sits before Send, as in the iOS app's composer: the mic, a quiet stop while it listens,
-/// and a spinner in the stop while the words come. Nothing while Hex isn't there (except on
-/// Windows, where the mic offers Hex's download).
 pub fn toolbar<H: DictationHost + 'static>(host: &H, p: &Pal) -> Option<El> {
     let (mut b, clickable) = toolbar_button(host, p)?;
     if clickable {
         b = b.hover(p.hover).press(p.pressed).on_press_tx(|s: &mut H, tx: &mut Tx| toggle(s, tx));
     }
-    // Its slot rides the composer's edge on the panel's spring; the button's own swap lands at once.
     Some(el().key("mic-slot").size(28.0, 28.0).child(b))
 }
 
@@ -101,7 +86,6 @@ fn status_view(host: &dyn DictationHost, p: &Pal) -> Option<StatusView> {
             heard_line(line, p, w).map(|line| StatusView { line, fix: None })
         }
         Phase::Failed(why) => {
-            // In a narrow composer the reason gives way, so its fix stays whole.
             let line = line.child(text(why.says.clone()).font(UI_SMALL).color(p.danger).truncate());
             Some(StatusView {
                 line,
@@ -112,8 +96,6 @@ fn status_view(host: &dyn DictationHost, p: &Pal) -> Option<StatusView> {
     }
 }
 
-/// Under the toolbar, as in iOS: "Preparing dictation…" while Hex is slow to start, the words so
-/// far while it listens, or what went wrong with what to do about it.
 pub fn status<H: DictationHost + 'static>(host: &H, p: &Pal) -> Option<El> {
     let view = status_view(host, p)?;
     match view.fix {
@@ -124,8 +106,6 @@ pub fn status<H: DictationHost + 'static>(host: &H, p: &Pal) -> Option<El> {
     }
 }
 
-/// The words so far: the settled text, cut at its start when the line is full, then the faint
-/// tail Hex may still change.
 fn heard_line(line: El, p: &Pal, w: &Words) -> Option<El> {
     if w.stable.is_empty() && w.tentative.is_empty() {
         return None;
@@ -138,7 +118,6 @@ fn heard_line(line: El, p: &Pal, w: &Words) -> Option<El> {
     Some(line.child(words))
 }
 
-/// What a problem offers: Hex's download, Hex's window, or the microphone privacy page.
 fn fix_button_el(p: &Pal, fix: Fix) -> El {
     row()
         .key("dictation-fix")

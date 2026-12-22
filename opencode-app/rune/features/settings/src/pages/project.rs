@@ -1,9 +1,3 @@
-//! A project's own settings (`settings/shell.tsx`'s `ProjectSettings`, `workspaces/project.tsx`):
-//! the rail's Back to projects over General, Worktrees and Extensions. General reads the
-//! project's avatar and name over its menu, then Project name (saved when the field loses
-//! focus), Icon (an image chosen or dropped, or the custom one taken off), Color (while no image
-//! is set), Auto-accept permissions (the default, On or Off for this project) and the Worktree
-//! startup script; a save that fails says so under its field with Retry.
 
 use opencode_i18n::t;
 use opencode_kit::model::{Project, project_meta};
@@ -19,7 +13,6 @@ use crate::host::SettingsHost;
 use crate::jobs::{SettingsJob, SettingsRequest};
 use crate::{input_lift, list, setting};
 
-/// A project page's tab (`SettingsProjectTab`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Tab {
     #[default]
@@ -56,7 +49,6 @@ impl Tab {
     }
 }
 
-/// A field whose last save failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Field {
     Name,
@@ -64,33 +56,24 @@ pub enum Field {
     Startup,
 }
 
-/// What the page holds for the project it shows.
 #[derive(Default)]
 pub struct State {
-    /// The project the fields were filled for.
     pub dir: String,
     pub name: TextEdit,
     pub startup: TextEdit,
-    /// The script field's text height once its resize grip was dragged (`resize: vertical`).
     pub startup_h: Option<f32>,
     pub failed: Vec<Field>,
-    /// The name and script as last saved or read: leaving a field that differs saves it.
     pub sent: (String, String),
-    /// A Projects row being renamed in place, by folder, and its field.
     pub renaming: Option<String>,
     pub rename: TextEdit,
-    /// Whether the server reported `LocationNotFoundError` for the loaded project's folder
-    /// (`workspaces/location.tsx:63-77`, works on both local and remote servers).
     pub missing: bool,
     pub extensions: super::project_extensions::State,
 }
 
-/// The project `dir` names.
 pub fn project<'a>(s: &'a dyn SettingsHost, dir: &str) -> Option<&'a Project> {
     s.project_at(dir)
 }
 
-/// Fills the fields for `dir`'s project, as it opens.
 pub fn load(s: &mut dyn SettingsHost, dir: &str, tab: Tab) {
     if s.settings_pages().project.dir != dir {
         let meta = project(s, dir).map(|p| project_meta(&p.id)).unwrap_or_default();
@@ -118,7 +101,6 @@ pub fn load(s: &mut dyn SettingsHost, dir: &str, tab: Tab) {
     }
 }
 
-/// The project's tab `tab`.
 pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, dir: &str, tab: Tab) -> El {
     let Some(x) = project(s, dir).cloned() else {
         return page(p, "settings-project-page", header(p, t!("rune.settings.project.menu"), ""), el());
@@ -135,8 +117,6 @@ const COPY: TextStyle = TextStyle::new(13.0, 440.0).lh(20.0);
 const TITLE: TextStyle = TextStyle::new(13.0, 530.0).lh(16.0);
 const FAILED: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0);
 const HINT_CODE: TextStyle = TextStyle::new(12.0, 440.0).lh(20.0).mono();
-/// Narrow no-break spaces flanking an inline `<code>` span, matching `rune_kit::markdown`
-/// (`inline_code_pad = 4.0` for `project.css:382` `padding-inline: 4px`).
 const INLINE_CODE_PAD: &str = "\u{202f}\u{202f}";
 
 fn inline_code_pad_size(font: TextStyle, pad: f32) -> f32 {
@@ -156,7 +136,6 @@ fn inline_code_pad_size(font: TextStyle, pad: f32) -> f32 {
     size
 }
 
-/// Desktop's avatar colours, in its order (`PROJECT_AVATAR_VARIANTS`).
 const COLORS: [&str; 9] = ["orange", "yellow", "cyan", "green", "red", "pink", "blue", "purple", "gray"];
 
 fn color_name(name: &str) -> &'static str {
@@ -184,8 +163,6 @@ fn variant(color: &str) -> usize {
 
 fn tile(p: &Pal, letter: &str, v: usize, size: f32, font: f32) -> El {
     let (bg, ring) = p.avatars[v];
-    // `project-avatar.css:24-26`: top-to-bottom `alpha-light-16` sheen applies to all 9 colour
-    // variants including `gray` (`v == 8`).
     let t = el()
         .size(size, size)
         .radius(6.0)
@@ -207,8 +184,6 @@ fn avatar(s: &dyn SettingsHost, p: &Pal, x: &Project) -> El {
     tile(p, name.chars().next().map(String::from).as_deref().unwrap_or(""), variant(&x.icon.color), 32.0, 16.0)
 }
 
-/// `ProjectFolderMissing` (`project-folder-missing.tsx`, `project.css:105-140`): shown at the
-/// top of Project › General and Project › Extensions when the project's folder is gone on disk.
 pub fn folder_missing(p: &Pal, dir: &str) -> El {
     let copy = col()
         .grow(1.0)
@@ -275,8 +250,6 @@ fn general<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, x: &Project) -
             rune_kit::TextInput::new(&st.name)
                 .placeholder(folder)
                 .label(t!("project.settings.name.title"))
-                // `.project-settings-name { width: min(280px, 100%); }` inside `width: auto`
-                // `[data-slot="settings-row-control"]` resolves to the `<input>`'s intrinsic width (195 px at 1x).
                 .width(if crate::rows_wrap() { None } else { Some(195.0) })
                 .spellcheck(s.settings().spellcheck)
                 .text_style(super::NAME_REGULAR)
@@ -308,8 +281,6 @@ fn general<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, x: &Project) -
     page(p, "settings-project-page", head, body)
 }
 
-/// `ProjectOptions`: Add project when it isn't in use, Edit and Rename where `row` offers them,
-/// Reveal in the file manager, and Clear notifications for one in use.
 pub fn options<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, x: &Project, key: &str, size: f32) -> El {
     options_with(s, p, x, key, size, false)
 }
@@ -460,8 +431,6 @@ fn colors<H: SettingsHost + 'static>(p: &Pal, x: &Project) -> El {
             .radius(6.0)
             .focus_default(p)
             .on_press_tx(move |s: &mut H, tx: &mut Tx| pick_color(s, &id, i, selected, tx));
-        // Selection is a neutral ring and focus the shared outline, so the two stay apart (`project.css`, opencode#64909);
-        // unselected swatches fade in the `border-strong` double ring on hover over 120 ms (`project.css:341-346`).
         let swatch = if selected {
             ring(p.v2.border_inverse).into_iter().rev().fold(swatch, El::box_shadow)
         } else {
@@ -565,11 +534,6 @@ fn startup<H: SettingsHost + 'static>(s: &H, p: &Pal) -> El {
         .child(input)
         .child(resize_grip::<H>());
     let field = if failed { field.box_shadow(Pal::ring_out(p.danger)) } else { field };
-    // `workspaces/project.tsx:189-192,262-265` + `project.css:373-389` + `tokens/theme.css:143`:
-    // `13px / 20px` muted copy containing an inline `12px` mono `<code>` span (`padding-inline: 4px`,
-    // `border-radius: 4px`, `bg-layer-02`, `text-base`). Rendering as real inline `rich` text lets
-    // Rune's font-metric `Span::bg` box (`ascent.round() + descent.round()`) match Chromium across
-    // every scale factor (1x, 1.25x, 1.5x, 2x) with zero hardcoded row or pill heights.
     let pad_sz = inline_code_pad_size(COPY, 4.0);
     let hint = |sentence: &'static str| {
         let at = sentence.find('$').unwrap_or(sentence.len());
@@ -643,7 +607,6 @@ fn save_failed<H: SettingsHost + 'static>(p: &Pal, field: Field) -> El {
         )
 }
 
-/// A field left with a change saves it (Desktop saves on `blur`).
 pub fn poll(s: &mut dyn SettingsHost, tx: &mut Tx) -> bool {
     if !matches!(s.settings_pages().page, Page::Project(..)) || !s.settings_open() {
         return false;
@@ -724,13 +687,11 @@ fn set_icon(s: &mut dyn SettingsHost, id: &str, url: Option<String>, tx: &mut Tx
     patch(s, id, Field::Icon, json!({ "icon": { "color": color, "override": url.unwrap_or_default() } }), tx);
 }
 
-/// Opens Settings on project `dir`'s own General page (Edit project).
 pub fn edit_project(s: &mut dyn SettingsHost, dir: &str, tx: &mut Tx) {
     tx.instant();
     crate::open_settings_tx(s, Page::Project(dir.to_owned(), Tab::General), tx);
 }
 
-/// Renames project `dir` as a Projects row's field has it (`createInlineRename`).
 pub fn commit_project_rename(s: &mut dyn SettingsHost, _tx: &mut Tx) {
     let (dir, typed) = {
         let st = &mut s.settings_pages_mut().project;
@@ -745,7 +706,6 @@ pub fn commit_project_rename(s: &mut dyn SettingsHost, _tx: &mut Tx) {
     s.spawn_job(SettingsJob::ActiveServer(SettingsRequest::RenameProject { id: x.id, name }));
 }
 
-/// Standard RFC 4648 base64 encoder with `=` padding.
 fn encode_base64(bytes: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);

@@ -1,6 +1,3 @@
-//! Safe headless `libghostty-vt` emulator (`VtCore`): lifecycle, VT byte feeding, resize reflow,
-//! and scrollback. Selection lives in `selection.rs`; input encoding in `input.rs`; render
-//! extraction in `render_extract.rs`.
 
 use std::collections::{HashMap, VecDeque};
 use std::ffi::{c_char, c_int, c_void};
@@ -30,22 +27,13 @@ unsafe extern "C" fn on_write_pty(
     if userdata.is_null() || data.is_null() || len == 0 {
         return;
     }
-    // SAFETY: `userdata` is non-null and is the `Box::into_raw` `VtCore::cb` pointer registered in
-    // `VtCore::new`; `libghostty-vt` invokes callbacks synchronously during FFI calls where no Rust
-    // reference to `*cb` is live, callbacks do not re-enter `libghostty-vt`, and `Drop` frees
-    // `term` before reclaiming `cb`.
     let state = unsafe { &mut *(userdata as *mut CallbackState) };
-    // SAFETY: `data` is checked non-null and `len > 0` above, and `GhosttyTerminalWritePtyFn`
-    // guarantees `data` points to `len` readable bytes for the duration of the callback.
     let slice = unsafe { std::slice::from_raw_parts(data, len) };
     state.pty_writes.extend_from_slice(slice);
 }
 
 unsafe extern "C" fn on_bell(_term: GhosttyTerminal, userdata: *mut c_void) {
     if !userdata.is_null() {
-        // SAFETY: `userdata` is the non-null `Box::into_raw` `VtCore::cb` pointer; invoked
-        // synchronously by `libghostty-vt` while no Rust reference to `*cb` is live, without
-        // re-entrancy, and before `Drop` frees `term` and `cb`.
         let state = unsafe { &mut *(userdata as *mut CallbackState) };
         state.bell_count = state.bell_count.saturating_add(1);
         state.events.push(VtEvent::Bell);
@@ -54,18 +42,12 @@ unsafe extern "C" fn on_bell(_term: GhosttyTerminal, userdata: *mut c_void) {
 
 unsafe extern "C" fn on_title_changed(_term: GhosttyTerminal, userdata: *mut c_void) {
     if !userdata.is_null() {
-        // SAFETY: `userdata` is the non-null `Box::into_raw` `VtCore::cb` pointer; invoked
-        // synchronously by `libghostty-vt` while no Rust reference to `*cb` is live, without
-        // re-entrancy, and before `Drop` frees `term` and `cb`.
         unsafe { (&mut *(userdata as *mut CallbackState)).title_dirty = true };
     }
 }
 
 unsafe extern "C" fn on_pwd_changed(_term: GhosttyTerminal, userdata: *mut c_void) {
     if !userdata.is_null() {
-        // SAFETY: `userdata` is the non-null `Box::into_raw` `VtCore::cb` pointer; invoked
-        // synchronously by `libghostty-vt` while no Rust reference to `*cb` is live, without
-        // re-entrancy, and before `Drop` frees `term` and `cb`.
         unsafe { (&mut *(userdata as *mut CallbackState)).pwd_dirty = true };
     }
 }
@@ -78,12 +60,7 @@ unsafe extern "C" fn on_color_scheme(
     if userdata.is_null() || out_scheme.is_null() {
         return false;
     }
-    // SAFETY: `userdata` is the non-null `Box::into_raw` `VtCore::cb` pointer; invoked
-    // synchronously by `libghostty-vt` while no Rust reference to `*cb` is live, without
-    // re-entrancy, and before `Drop` frees `term` and `cb`.
     let state = unsafe { &*(userdata as *const CallbackState) };
-    // SAFETY: `out_scheme` is checked non-null above, and `GhosttyTerminalColorSchemeFn`
-    // guarantees it is a valid, aligned out-pointer for `GhosttyColorScheme` (`c_int`).
     unsafe {
         *out_scheme = if state.dark_scheme {
             GHOSTTY_COLOR_SCHEME_DARK
@@ -102,12 +79,7 @@ unsafe extern "C" fn on_size(
     if userdata.is_null() || out_size.is_null() {
         return false;
     }
-    // SAFETY: `userdata` is the non-null `Box::into_raw` `VtCore::cb` pointer; invoked
-    // synchronously by `libghostty-vt` while no Rust reference to `*cb` is live, without
-    // re-entrancy, and before `Drop` frees `term` and `cb`.
     let state = unsafe { &*(userdata as *const CallbackState) };
-    // SAFETY: `out_size` is checked non-null above, and `GhosttyTerminalSizeFn` guarantees it
-    // is a valid, aligned out-pointer for `GhosttySizeReportSize`.
     unsafe {
         *out_size = state.size;
     }
@@ -116,9 +88,6 @@ unsafe extern "C" fn on_size(
 
 unsafe extern "C" fn on_render_hold(_term: GhosttyTerminal, userdata: *mut c_void, held: bool) {
     if !userdata.is_null() {
-        // SAFETY: `userdata` is the non-null `Box::into_raw` `VtCore::cb` pointer; invoked
-        // synchronously by `libghostty-vt` while no Rust reference to `*cb` is live, without
-        // re-entrancy, and before `Drop` frees `term` and `cb`.
         let state = unsafe { &mut *(userdata as *mut CallbackState) };
         state.render_held = held;
         state.events.push(VtEvent::RenderHold(held));
@@ -134,9 +103,6 @@ pub struct VtCore {
     pub(crate) key_event: GhosttyKeyEvent,
     pub(crate) mouse_encoder: GhosttyMouseEncoder,
     pub(crate) mouse_event: GhosttyMouseEvent,
-    /// Owned heap allocation (`Box::into_raw`) shared with `libghostty-vt`'s `userdata`. Stored as
-    /// a raw pointer so moving or borrowing `VtCore` never retags `*cb` across C callbacks; freed
-    /// in `Drop` after `ghostty_terminal_free(self.term)`.
     cb: *mut CallbackState,
     pub(crate) theme: TerminalTheme,
     pub(crate) title: String,
@@ -147,12 +113,9 @@ pub struct VtCore {
     pub(crate) row_cache: HashMap<u128, Arc<TerminalRow>>,
     pub(crate) row_lru: VecDeque<u128>,
     pub(crate) last_viewport_rows: Vec<Arc<TerminalRow>>,
-    /// The find bar's search, made the first time it opens (`find.rs`).
     pub(crate) search: GhosttySearch,
     pub(crate) finding: bool,
-    /// Finished commands, from the shell's OSC 133 marks (`marks.rs`).
     pub(crate) marks: crate::marks::Marks,
-    /// Bytes fed so far: a program's output, a restored screen, a clear.
     pub(crate) written: u64,
 }
 
@@ -173,9 +136,6 @@ impl VtCore {
         let mut mouse_encoder: GhosttyMouseEncoder = std::ptr::null_mut();
         let mut mouse_event: GhosttyMouseEvent = std::ptr::null_mut();
 
-        // SAFETY: `cols` and `rows` are clamped `>= 1`, `NULL` selects the default allocator,
-        // each out-pointer is a valid stack slot, and on partial failure every non-null handle
-        // already created is freed once before returning `Err`.
         unsafe {
             check(ffi::ghostty_terminal_new(std::ptr::null(), &mut term, cols, rows), "terminal_new")?;
             if let Err(e) = (|| -> Result<(), String> {
@@ -239,9 +199,6 @@ impl VtCore {
             events: Vec::new(),
         }));
 
-        // SAFETY: `term` and `key_encoder` are freshly allocated live handles; `cb` was produced by
-        // `Box::into_raw` with no live Rust reference to `*cb` during registration or the initial
-        // `ghostty_terminal_vt_write` call; and every option pointer matches its key's C type.
         unsafe {
             let userdata_ptr = cb.cast::<c_void>();
             let _ = ffi::ghostty_terminal_set(term, GHOSTTY_TERMINAL_OPT_USERDATA, userdata_ptr);
@@ -293,12 +250,7 @@ impl VtCore {
                 GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_BLINK,
                 (&blink as *const bool).cast(),
             );
-            // Apply DECSCUSR 0 so the initial screen cursor picks up default Bar + blink immediately.
             ffi::ghostty_terminal_vt_write(term, b"\x1b[0 q".as_ptr(), 5);
-            // Scrollback is capped by bytes only: about 1 KB a 120-column line, so this keeps at
-            // least scrollback_lines up to ~240 columns. A line cap makes Ghostty free and zero
-            // a page each time the oldest one ages out, which was 59% of feeding plain output
-            // (69 MB/s against 306 MB/s with the byte cap alone); the byte cap reuses the page.
             let max_bytes = scrollback_lines.saturating_mul(2048);
             let _ = ffi::ghostty_terminal_set(
                 term,
@@ -306,7 +258,6 @@ impl VtCore {
                 (&max_bytes as *const usize).cast(),
             );
 
-            // Enable cursor blinking (mode 12) and Unicode grapheme clustering (mode 2027) by default.
             for mode in [GHOSTTY_MODE_CURSOR_BLINKING, GHOSTTY_MODE_GRAPHEME_CLUSTER] {
                 let m = GhosttyTerminalModeQuery { mode, value: true };
                 let _ = ffi::ghostty_terminal_set(
@@ -356,19 +307,11 @@ impl VtCore {
         Ok(core)
     }
 
-    /// Shared access to the callback state while no FFI call into `libghostty-vt` is active.
     pub(crate) fn cb(&self) -> &CallbackState {
-        // SAFETY: `self.cb` was allocated with `Box::into_raw` in `VtCore::new` and is freed only
-        // in `Drop` after `self.term` is freed. `VtCore` is `!Sync`, and no `libghostty-vt`
-        // callback runs during `&self` methods or while this borrow is held.
         unsafe { &*self.cb }
     }
 
-    /// Exclusive access to the callback state while no FFI call into `libghostty-vt` is active.
     pub(crate) fn cb_mut(&mut self) -> &mut CallbackState {
-        // SAFETY: `self.cb` was allocated with `Box::into_raw` in `VtCore::new` and is freed only
-        // in `Drop` after `self.term` is freed. `&mut self` guarantees exclusive access and prevents
-        // any `libghostty-vt` FFI call (and thus any callback) while this borrow is live.
         unsafe { &mut *self.cb }
     }
 
@@ -377,9 +320,6 @@ impl VtCore {
         let bg = theme.bg.to_ffi();
         let cursor = theme.cursor.to_ffi();
         let palette = theme.full_palette_ffi();
-        // SAFETY: `self.term` was created in `VtCore::new` and is freed only in `Drop`; `fg`,
-        // `bg`, and `cursor` are valid `GhosttyColorRgb` values, and `palette` is a 256-element
-        // `GhosttyColorRgb` array as required by `GHOSTTY_TERMINAL_OPT_COLOR_PALETTE`.
         unsafe {
             let _ = ffi::ghostty_terminal_set(
                 self.term,
@@ -428,8 +368,6 @@ impl VtCore {
         };
         let mut buf = [0u8; 32];
         let mut written = 0usize;
-        // SAFETY: `buf` is valid writable stack storage of `buf.len()` bytes and `&mut written`
-        // is a valid out-pointer.
         let rc = unsafe {
             ffi::ghostty_color_scheme_report_encode(
                 scheme,
@@ -441,7 +379,6 @@ impl VtCore {
         (rc == GHOSTTY_SUCCESS && written > 0).then(|| buf[..written].to_vec())
     }
 
-    /// Feeds a program's output, stopping at each OSC 133 mark to note it where the cursor is.
     pub fn feed(&mut self, bytes: &[u8]) {
         self.written += bytes.len() as u64;
         let mut rest = bytes;
@@ -454,12 +391,8 @@ impl VtCore {
         self.feed_vt(rest);
     }
 
-    /// The emulator's id for the row the cursor is on, while it's in view.
     fn cursor_row_id(&mut self) -> Option<u128> {
         let mut cursor = GhosttyRenderStateCursor::default();
-        // SAFETY: `self.render_state`, `self.term`, and `self.row_iter` were created in
-        // `VtCore::new` and are freed only in `Drop`; `&mut self` ensures exclusive access,
-        // `cursor` has `size` initialized via `Default`, and each out-pointer matches its key.
         unsafe {
             let _ = ffi::ghostty_render_state_update(self.render_state, self.term);
             let _ = ffi::ghostty_render_state_get(self.render_state, GHOSTTY_RENDER_STATE_DATA_CURSOR, (&mut cursor as *mut GhosttyRenderStateCursor).cast());
@@ -469,13 +402,9 @@ impl VtCore {
             return None;
         }
         let mut row = 0;
-        // SAFETY: `self.row_iter` was just populated from `self.render_state` with no intervening
-        // render-state update.
         while unsafe { ffi::ghostty_render_state_row_iterator_next(self.row_iter) } {
             if row == cursor.viewport_y {
                 let mut id = GhosttyRenderStateRowId::default();
-                // SAFETY: `self.row_iter` is positioned on a row (`next` returned `true`) and
-                // `&mut id` matches `GhosttyRenderStateRowId*`.
                 unsafe {
                     let _ = ffi::ghostty_render_state_row_get(self.row_iter, GHOSTTY_RENDER_STATE_ROW_DATA_ID, (&mut id as *mut GhosttyRenderStateRowId).cast());
                 }
@@ -490,9 +419,6 @@ impl VtCore {
         if bytes.is_empty() {
             return;
         }
-        // SAFETY: `self.term` is live, `&mut self` serializes terminal access, `bytes` is valid for
-        // `bytes.len()` readable bytes, and `self.cb` is stored as a raw pointer with no live Rust
-        // reference to `*self.cb` across this FFI call, so synchronous callbacks may access it.
         unsafe {
             ffi::ghostty_terminal_vt_write(self.term, bytes.as_ptr(), bytes.len());
         }
@@ -533,9 +459,6 @@ impl VtCore {
             cell_width: cw,
             cell_height: ch,
         };
-        // SAFETY: `self.term` is live, `&mut self` serializes terminal access, and no Rust
-        // reference to `*self.cb` is live across this FFI call (the temporary `cb_mut()` borrow
-        // above has ended), so synchronous callbacks may access `CallbackState` via `userdata`.
         unsafe {
             let _ = ffi::ghostty_terminal_resize(self.term, cols, rows, cw, ch);
         }
@@ -545,8 +468,6 @@ impl VtCore {
     }
 
     pub fn scroll(&mut self, op: ScrollOp) {
-        // SAFETY: `GhosttyTerminalScrollViewport` is a `#[repr(C)]` POD struct of an integer tag
-        // and integer union for which all-zeros is a valid bit pattern.
         let mut sv: GhosttyTerminalScrollViewport = unsafe { std::mem::zeroed() };
         match op {
             ScrollOp::Top => sv.tag = GHOSTTY_SCROLL_VIEWPORT_TOP,
@@ -564,8 +485,6 @@ impl VtCore {
                 sv.value.delta_prompt = delta;
             }
         }
-        // SAFETY: `self.term` was created in `VtCore::new` and is freed only in `Drop`, and `sv`
-        // has its tag and matching union payload initialized above.
         unsafe {
             ffi::ghostty_terminal_scroll_viewport(self.term, sv);
         }
@@ -574,22 +493,16 @@ impl VtCore {
     pub fn hyperlink_at(&self, col: u16, row: u16) -> Option<String> {
         let mut gref = GhosttyGridRef::default();
         let pt = GhosttyPoint::new(GHOSTTY_POINT_TAG_VIEWPORT, col, u32::from(row));
-        // SAFETY: `self.term` was created in `VtCore::new` and is freed only in `Drop`, and
-        // `gref` has `size` initialized via `Default`.
         if unsafe { ffi::ghostty_terminal_grid_ref(self.term, pt, &mut gref) } != GHOSTTY_SUCCESS {
             return None;
         }
         let mut buf = vec![0u8; 512];
         let mut len = 0usize;
-        // SAFETY: `gref` was just produced by `self.term` with no intervening mutation, `buf` is
-        // writable for `buf.len()` bytes, and `&mut len` is a valid out-pointer.
         let rc = unsafe {
             ffi::ghostty_grid_ref_hyperlink_uri(&gref, buf.as_mut_ptr(), buf.len(), &mut len)
         };
         if rc == GHOSTTY_OUT_OF_SPACE && len > buf.len() {
             buf.resize(len, 0);
-            // SAFETY: `gref` is still valid (no terminal mutation occurred), `buf` was resized to
-            // the required `len` writable bytes, and `&mut len` is a valid out-pointer.
             let rc2 = unsafe {
                 ffi::ghostty_grid_ref_hyperlink_uri(&gref, buf.as_mut_ptr(), buf.len(), &mut len)
             };
@@ -604,8 +517,6 @@ impl VtCore {
 
     pub fn mode_enabled(&self, mode: GhosttyMode) -> bool {
         let mut q = GhosttyTerminalModeQuery { mode, value: false };
-        // SAFETY: `self.term` was created in `VtCore::new` and is freed only in `Drop`, and `&mut q`
-        // matches `GhosttyTerminalModeConfig*` for `GHOSTTY_TERMINAL_DATA_MODE`.
         unsafe {
             ffi::ghostty_terminal_get(
                 self.term,
@@ -618,30 +529,18 @@ impl VtCore {
 
     fn query_string(&self, kind: c_int) -> String {
         let mut gs = GhosttyString { ptr: std::ptr::null(), len: 0 };
-        // SAFETY: `self.term` is live, and `query_string` is only called with
-        // `GHOSTTY_TERMINAL_DATA_TITLE` / `GHOSTTY_TERMINAL_DATA_PWD`, which both write a
-        // `GhosttyString` into `out`.
         let rc = unsafe {
             ffi::ghostty_terminal_get(self.term, kind, (&mut gs as *mut GhosttyString).cast())
         };
         if rc != GHOSTTY_SUCCESS || gs.ptr.is_null() || gs.len == 0 {
             return String::new();
         }
-        // SAFETY: `ghostty_terminal_get` succeeded with non-null `gs.ptr` and `gs.len > 0`;
-        // `terminal.h` guarantees the borrowed bytes stay valid until the next mutating call on
-        // `self.term` (`&self` prevents mutation while copying).
         unsafe { String::from_utf8_lossy(std::slice::from_raw_parts(gs.ptr, gs.len)).into_owned() }
     }
 }
 
 impl Drop for VtCore {
     fn drop(&mut self) {
-        // SAFETY: every handle except `self.search` was created in `VtCore::new` and is freed
-        // only here; `self.search` is either null or created in `find`, and `ghostty_search_free`
-        // treats `NULL` as a no-op (`search.h`). Freeing `self.search` before `self.term` detaches
-        // tracked state cleanly, and `self.term` is freed before reclaiming `self.cb` (allocated
-        // via `Box::into_raw` in `VtCore::new`) so `libghostty-vt` can never invoke a callback into
-        // freed `CallbackState`.
         unsafe {
             ffi::ghostty_search_free(self.search);
             ffi::ghostty_mouse_event_free(self.mouse_event);

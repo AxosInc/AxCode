@@ -1,12 +1,3 @@
-//! A session's first screen in a compact binary form: the messages the timeline draws when the
-//! session opens, as the app parsed them, with what its user messages keep beside them (files,
-//! path cards, comments, mentions, when each was sent). The app's database keeps one per open
-//! session and hands the shown one to the first frame, so a restored session paints its
-//! messages before any server answers, with no JSON to parse: decoding is a walk over
-//! length-prefixed fields.
-//!
-//! The layout is private to this module and versioned ([`VERSION`]): bytes of another version
-//! decode as none, and the session waits for the server as it would without a preview.
 
 use std::sync::Arc;
 
@@ -17,10 +8,7 @@ use crate::mention::{MentionKind, UserMention};
 use crate::prompt::PathAttachment;
 use crate::quote::PromptComment;
 
-/// Bumped with every change to the layout.
 pub const VERSION: u8 = 4;
-/// An inline file larger than this keeps its name and kind but not its bytes (the server's
-/// copy fills it in once it answers): a preview stays a few pages of the database.
 const INLINE_MAX: usize = 32 * 1024;
 
 fn varint_len(mut v: usize) -> usize {
@@ -32,7 +20,6 @@ fn varint_len(mut v: usize) -> usize {
     n
 }
 
-/// Encodes `messages`, oldest first.
 pub fn encode(messages: &[Message]) -> Vec<u8> {
     let mut w = W(Vec::with_capacity(4096));
     w.0.push(VERSION);
@@ -43,9 +30,6 @@ pub fn encode(messages: &[Message]) -> Vec<u8> {
     w.0
 }
 
-/// Encodes the longest suffix of `messages` whose serialized length fits in `max_bytes`, always
-/// keeping at least the last message when `messages` is non-empty. Walks backwards once instead of
-/// repeatedly re-encoding shrinking suffixes (O(max_bytes) instead of O(N²)).
 pub fn encode_suffix_within(messages: &[Message], max_bytes: usize) -> Vec<u8> {
     if messages.is_empty() {
         return encode(&[]);
@@ -83,9 +67,6 @@ pub fn encode_suffix_within(messages: &[Message], max_bytes: usize) -> Vec<u8> {
     w.0
 }
 
-/// Encodes at least `min_count` messages from the start of `messages`, then appends further
-/// messages while the total length stays within `grow_limit`. Returns `None` if the encoded
-/// result exceeds `hard_limit` (aborting early without encoding the full slice).
 pub fn encode_prefix_within(
     messages: &[Message],
     min_count: usize,
@@ -123,19 +104,14 @@ pub fn encode_prefix_within(
     Some(w.0)
 }
 
-/// Decodes what [`encode`] wrote, putting each user message's files, path cards, comments,
-/// mentions and send time back where the timeline reads them. None for other bytes.
 pub fn decode(bytes: &[u8]) -> Option<Vec<Message>> {
     read(bytes, Extras::Restore)
 }
 
-/// Reads message bodies for an offline index. Unlike restoring a timeline, this never
-/// populates global attachment, path or comment stores for sessions nobody opened.
 pub fn decode_for_search(bytes: &[u8]) -> Option<Vec<Message>> {
     read(bytes, Extras::Skip)
 }
 
-/// How many messages [`encode`]'s bytes hold, read from their head. None for other bytes.
 pub fn count(bytes: &[u8]) -> Option<usize> {
     let mut r = R { b: bytes, at: 0 };
     if r.u8()? != VERSION {
@@ -328,7 +304,6 @@ fn read_message(r: &mut R<'_>, extras: Extras) -> Option<Message> {
     })
 }
 
-/// What a user message keeps beside its text, from the stores the timeline reads.
 fn user_extras(w: &mut W, id: &str) {
     files(w, &super::user_files(id));
     let paths = crate::mention::user_path_attachments(id);
@@ -374,7 +349,6 @@ fn read_user_extras(r: &mut R<'_>, id: &str) -> Option<()> {
     if !paths.is_empty() {
         crate::mention::set_user_path_attachments(id, paths);
     }
-    // Comments are few and rare: their own small JSON.
     let comments = r.s()?;
     if !comments.is_empty() {
         crate::quote::set_user_comments(id, serde_json::from_str::<Vec<PromptComment>>(&comments).unwrap_or_default());
@@ -664,7 +638,6 @@ fn read_notice(r: &mut R<'_>) -> Option<Notice> {
     Some(Notice { id, kind })
 }
 
-/// A tool's input or state as a tagged tree (no text to parse back).
 fn value(w: &mut W, v: &Value) {
     match v {
         Value::Null => w.0.push(0),

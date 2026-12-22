@@ -1,5 +1,3 @@
-//! Storybook stories for Rewind (`Rewind to here`, `Rewound` toast with `Undo`, `/undo` and
-//! `/redo`) and Fork (`Fork from here` in the message menu and the `Fork from message` dialog).
 
 use rune::Play;
 use rune_register::register;

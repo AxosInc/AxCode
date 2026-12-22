@@ -1,8 +1,3 @@
-//! The lodger in the final "e" (Desktop's `new-session/wordmark.tsx` `mountLodger`): eyes peek out
-//! when the pointer comes near; dragging them pulls the lodger and a single corner pin out on a
-//! stretchy neck; pull far enough and the pin sets off the pin board. From its perch beside the
-//! board it can be carried back into the hole, tapped to hop, or dropped on the composer to play.
-//! Lengths are the logo's 234x42 units; the stage maps them to panel points.
 
 mod steps;
 pub mod render;
@@ -18,13 +13,10 @@ pub const GROUND: f64 = 36.0;
 pub const HOME: f64 = 246.0;
 const SLIP: f64 = 60.0;
 const HOLE_MAGNET: f64 = 24.0;
-/// A blink (`blinkOnce`): the eyes close to a tenth and open again over 160 ms, eased in and out.
 pub const BLINK: f64 = 0.16;
 
-/// Each letter's bottom-centre pivot.
 pub const LETTER_CX: [f64; 8] = [12.0, 42.0, 72.0, 102.0, 132.0, 162.0, 192.0, 222.0];
 
-/// Everything the lodger draws, as `render` writes it (`c` in Desktop).
 #[derive(Clone, Copy, Debug)]
 pub struct Critter {
     pub t0: f64,
@@ -80,7 +72,6 @@ impl LetterPose {
     const REST: LetterPose = LetterPose { x: 0.0, y: 0.0, sx: 1.0, sy: 1.0, opacity: 1.0 };
 }
 
-/// The pointer in logo units, and where the press was.
 #[derive(Clone, Copy, Debug)]
 pub struct Pointer {
     pub x: f64,
@@ -90,7 +81,6 @@ pub struct Pointer {
     pub down_y: f64,
 }
 
-/// Where the lodger sits in the panel: the stage's top-left in panel points and points per unit.
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct Stage {
     pub x: f64,
@@ -98,7 +88,6 @@ pub struct Stage {
     pub k: f64,
 }
 
-/// The eyes' blink: the one playing, and the next one due (`timers.blink`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Blink {
     Open,
@@ -111,12 +100,9 @@ pub enum BlinkTimer {
     Due(f64),
 }
 
-/// Something the lodger asks of the egg around it as it moves.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Ask {
-    /// A sound, its random numbers drawn (`sound::ask`).
     Sound(super::sound::Sound),
-    /// Brick Breaker has gone: the composer takes the keyboard again.
     FocusComposer,
 }
 
@@ -124,20 +110,15 @@ pub struct Lodger {
     pub c: Critter,
     pub poses: [LetterPose; 8],
     pub pointer: Pointer,
-    /// Squash and stretch on landings: when and how hard (`impacts`).
     pub impacts: Vec<(f64, f64)>,
     pub blink: Blink,
     pub blink_timer: BlinkTimer,
     pub stage: Stage,
-    /// The composer, in lodger units, while carried from the perch (`drop`).
     pub drop: Option<[f64; 4]>,
-    /// The frame clock and whether a frame is wanted (`timers.raf`, `timers.last`).
     pub now: f64,
     pub frames: FrameLoop,
     pub still: bool,
-    /// Brick Breaker may start from a drop on the composer (`play`).
     pub play: bool,
-    /// What the last `render` wrote, which the compositor draws.
     pub drawn: render::Drawn,
 }
 
@@ -160,7 +141,6 @@ impl Lodger {
         }
     }
 
-    /// Asks for frames from `now` (`wake`).
     pub fn wake(&mut self, now: f64) {
         self.frames.step(FrameLoopEvent::Wake { now });
     }
@@ -169,7 +149,6 @@ impl Lodger {
         self.poses = [LetterPose { opacity, ..LetterPose::REST }; 8];
     }
 
-    /// Panel points to logo units (`toUnits`).
     pub fn to_units(&self, x: f64, y: f64) -> [f64; 2] {
         [(x - self.stage.x) / self.stage.k, (y - self.stage.y) / self.stage.k]
     }
@@ -178,8 +157,6 @@ impl Lodger {
         [self.stage.x + x * self.stage.k, self.stage.y + y * self.stage.k]
     }
 
-    /// One frame (`frame`). Each step reads the state again: one step can hand over to the next
-    /// within the same frame. Returns whether to keep the frames coming.
     pub fn frame(&mut self, now: f64, s: &mut Sender) -> bool {
         let dt = self.frames.step(FrameLoopEvent::BeginFrame { now }).unwrap_or(1.0 / 60.0);
         self.now = now;
@@ -205,14 +182,10 @@ impl Lodger {
             self.pack(now - self.c.t0, cue, s);
         }
         self.render();
-        // Desktop draws only in these frames: a squash still running when they stop stays
-        // drawn as it was until the next one, and so does it here.
         self.frames.step(FrameLoopEvent::EndFrame { now, keep_running: wordmark::animating(*s.state) });
         self.frames.is_running()
     }
 
-    /// Gaze toward the pointer, snapped to 0.08 units (about 0.2 pt), so far-off pointer moves
-    /// that wouldn't move the eyes skip the frame (`look`).
     fn look(&mut self) {
         if !self.pointer.inside {
             self.c.look_x = 0.0;
@@ -254,12 +227,10 @@ impl Lodger {
         self.blink = Blink::Closing { since: self.now };
     }
 
-    /// Blinks are only scheduled while the eyes are showing, so the hidden lodger holds no timers.
     fn eyes_visible(&self, state: State) -> bool {
         matches!(state, State::Idle { .. }) || (state == State::Hidden && self.c.eyes > 0.1)
     }
 
-    /// `scheduleBlink`: the next in 2.5 to 6 s, drawing a random number only then.
     pub fn schedule_blink(&mut self, state: State, now: f64, random: &mut super::rng::Rng) {
         if self.blink_timer != BlinkTimer::Off || self.still || !self.eyes_visible(state) {
             return;
@@ -267,7 +238,6 @@ impl Lodger {
         self.blink_timer = BlinkTimer::Due(now + 2.5 + random.next() * 3.5);
     }
 
-    /// The blink timer came due.
     pub fn blink_due(&mut self, now: f64, state: State, random: &mut super::rng::Rng) {
         self.blink_timer = BlinkTimer::Off;
         self.now = now;
@@ -278,15 +248,12 @@ impl Lodger {
         self.schedule_blink(state, now, random);
     }
 
-    /// The blink ends once its 160 ms have passed.
     pub fn end_blink(&mut self, now: f64) {
         if let Blink::Closing { since } = self.blink && now - since >= BLINK {
             self.blink = Blink::Open;
         }
     }
 
-    /// The eyes' vertical scale at `now`: 1, eased to 0.1 and back over 160 ms (`blinkOnce`'s
-    /// keyframes, `ease-in-out` over the whole).
     pub fn blink_scale_at(&self, now: f64) -> f64 {
         let Blink::Closing { since } = self.blink else { return 1.0 };
         let t = (now - since) / BLINK;
@@ -297,10 +264,7 @@ impl Lodger {
         if p < 0.5 { 1.0 + (0.1 - 1.0) * (p / 0.5) } else { 0.1 + (1.0 - 0.1) * ((p - 0.5) / 0.5) }
     }
 
-    // Pointer input, in panel points.
 
-    /// The pointer moved over the panel (`onMove`). Moves only ask for a frame when the lodger
-    /// visibly changes; far from the "e" they do nothing.
     pub fn pointer_move(&mut self, x: f64, y: f64, now: f64, state: State) -> bool {
         let [ux, uy] = self.to_units(x, y);
         self.pointer.x = ux;
@@ -310,20 +274,14 @@ impl Lodger {
         if !wordmark::can_interact(state) {
             return false;
         }
-        // Whether only the gaze can have changed: the perched lodger's eyes are always open; the
-        // hidden one's are when their opacity stays as it was.
         let gaze_only = match state {
             State::Hidden => {
                 let eyes = self.c.near * 0.55;
                 let same = eyes == self.c.eyes;
-                // Far from the "e" (eyes shut) a move does nothing.
                 if same && eyes == 0.0 {
                     return false;
                 }
                 self.c.eyes = eyes;
-                // Not Desktop's: it skips every hidden move that leaves the opacity as it is
-                // (`wordmark.tsx:1065-1070`), so within 10 units of the hole, where it's full,
-                // the open eyes stop following the pointer: on the grip itself. Here they follow.
                 same
             }
             State::Idle { .. } => true,
@@ -334,7 +292,6 @@ impl Lodger {
         if gaze_only && gaze == (self.c.look_x, self.c.look_y) {
             return false;
         }
-        // `onMove` starts the blink timer once the eyes show (it draws its delay then).
         self.schedule_blink(state, now, &mut super::rng::Rng::shared());
         self.wake(now);
         true
@@ -353,8 +310,6 @@ impl Lodger {
         self.wake(now);
     }
 
-    /// A press on the grip (`onGrab`), the composer's rect in panel points when there is one.
-    /// False when the lodger can't be grabbed now.
     pub fn grab(&mut self, x: f64, y: f64, now: f64, composer: Option<[f64; 4]>, s: &mut Sender) -> bool {
         if !wordmark::can_interact(*s.state) {
             return false;
@@ -373,7 +328,6 @@ impl Lodger {
         true
     }
 
-    /// The press ended (`onRelease`), or was taken away.
     pub fn release(&mut self, now: f64, s: &mut Sender) {
         let state = *s.state;
         if state != State::Drag && !matches!(state, State::Carry { .. }) {
@@ -429,7 +383,6 @@ impl Lodger {
         self.wake(now);
     }
 
-    // The ball Brick Breaker plays with (`LodgerBall`), in panel points.
 
     pub fn ball_radius(&self) -> f64 {
         5.0 * self.stage.k
@@ -452,7 +405,6 @@ impl Lodger {
         self.render();
     }
 
-    /// Uncurls and hops back to its perch beside the pin board.
     pub fn ball_done(&mut self, now: f64, s: &mut Sender) {
         self.c.from_x = self.c.x;
         self.c.from_y = self.c.y;
@@ -476,10 +428,6 @@ pub struct BallPose {
     pub curl: f64,
 }
 
-/// Sends events to the wordmark machine for the lodger and Brick Breaker, and collects what they
-/// ask of the egg. The egg mounts or drops the pin board as the state asks once the call returns,
-/// in the same frame, where Desktop's view does it inside the dispatch: nothing the lodger reads
-/// in between depends on it.
 pub struct Sender<'a> {
     pub state: &'a mut State,
     pub asks: &'a mut Vec<Ask>,
@@ -499,7 +447,6 @@ impl Sender<'_> {
         self.asks.push(a);
     }
 
-    /// Desktop's `PinSound` call at `now`: it draws its random numbers there and then.
     pub fn sound(&mut self, cue: super::sound::Cue, now: f64) {
         if let Some(s) = super::sound::ask(cue, now) {
             self.asks.push(Ask::Sound(s));

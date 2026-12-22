@@ -1,5 +1,3 @@
-//! An untracked folder is one Git status row. Only opening it reads its entries; the panel
-//! remembers a loaded listing across collapse (`gui-plugins/src/review/folder-machine.ts`).
 
 use std::collections::HashMap;
 
@@ -26,7 +24,6 @@ enum Event {
 }
 
 impl Listing {
-    /// A transition returns true only when its caller needs to issue a request.
     fn step(&mut self, event: Event) -> bool {
         match (&*self, event) {
             (Self::Unopened, Event::Open) => {
@@ -57,8 +54,6 @@ impl SessionReview {
     }
 }
 
-/// Expands or collapses folder `path` in session `sid`'s change tree, issuing a server read
-/// when an untracked folder is opened for the first time.
 pub fn expand_folder(host: &mut dyn ReviewHost, sid: &str, path: &str, open: bool) {
     let request = {
         let Some(sr) = host.review_mut().sessions.get_mut(sid) else { return };
@@ -87,7 +82,6 @@ pub fn expand_folder(host: &mut dyn ReviewHost, sid: &str, path: &str, open: boo
     });
 }
 
-/// Toggles folder `path` in session `sid`'s change tree.
 pub fn toggle_folder(host: &mut dyn ReviewHost, sid: &str, path: &str) {
     let Some(open) = host.review().sessions.get(sid).map(|sr| !sr.tree.is_expanded(path)) else { return };
     expand_folder(host, sid, path, open);

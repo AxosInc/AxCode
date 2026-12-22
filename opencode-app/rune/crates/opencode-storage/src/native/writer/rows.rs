@@ -1,4 +1,3 @@
-//! What the writer's commits apply, and how it reports on itself.
 
 use std::collections::HashMap;
 use std::time::Instant;
@@ -12,8 +11,6 @@ use crate::Cmd;
 use crate::machine::draft_gc::BLOB_GRACE_MS;
 use crate::machine::write_behind::WriteBehindEvent;
 
-/// One batch's rows. Documents' long strings become chunks here (never on the caller's thread);
-/// a chunk this run touched within half the grace period isn't touched again.
 pub(super) fn apply(tx: &Connection, batch: &Batch, now: i64, touched: &HashMap<String, i64>, fresh: &mut Vec<String>) -> rusqlite::Result<()> {
     match batch {
         Batch::State(_, rows) => {
@@ -74,7 +71,6 @@ pub(super) fn apply(tx: &Connection, batch: &Batch, now: i64, touched: &HashMap<
     Ok(())
 }
 
-/// How a batch's write went, as its machine's event.
 pub(super) fn settled<K, V>(attempt: Attempt, error: &Option<String>) -> WriteBehindEvent<K, V> {
     match error {
         None => WriteBehindEvent::WriteSucceeded { attempt },
@@ -82,8 +78,6 @@ pub(super) fn settled<K, V>(attempt: Attempt, error: &Option<String>) -> WriteBe
     }
 }
 
-/// A storage-thread step that held the writer (and so every write and a quit behind it) for long:
-/// said on stderr, with what it was.
 pub(super) fn slow(what: &str, since: Instant) {
     let us = since.elapsed().as_micros();
     if us >= 250_000 {
@@ -112,8 +106,6 @@ pub(super) fn cmd_name(cmd: &Cmd) -> &'static str {
     }
 }
 
-/// A write's outcome for `write_trouble`: SQLite's own `SQLITE_FULL`, or the OS saying the disk
-/// has no space (Windows' ERROR_DISK_FULL / ERROR_HANDLE_DISK_FULL, ENOSPC) under an I/O error.
 pub(super) fn note<T>(result: &rusqlite::Result<T>) {
     crate::note_write(result.as_ref().err().map(|e| {
         let why = e.to_string();

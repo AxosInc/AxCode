@@ -1,7 +1,3 @@
-//! The toast that lists the uploads in flight (`attachments/uploads.tsx` `UploadToast`): one
-//! persistent toast while any file is copying, a row per file with its name, its percent and a
-//! bar, and a button that cancels it. It goes when the last upload settles. It stacks with the
-//! status toasts (`opencode_ui::toast`) as Sonner stacks them.
 
 use rune::{El, Spring, TextStyle, Transition, Tx, col, el, icon, row, text};
 use rune_theme_opencode::icons as ic;
@@ -11,7 +7,6 @@ use session_view::style::INSTANT;
 use crate::attachments::AttachmentsHost;
 use crate::attachments::uploads::Upload;
 
-/// `upload-row-label`: 13 on the base line, -0.04 tracking; the name at 530.
 const NAME: TextStyle = TextStyle::new(13.0, 530.0).lh(20.0).tracking(-0.04);
 const PERCENT: TextStyle = TextStyle::new(13.0, 440.0).lh(20.0).tracking(-0.04).features("\"tnum\"");
 
@@ -28,7 +23,6 @@ fn cancel_button_shell(p: &Pal, name: &str) -> El {
         .size(16.0, 16.0)
         .radius(4.0)
         .center()
-        // `cursor: pointer` (`attachments.css:85`), which Desktop's cursor reset does not name.
         .cursor(rune::Cursor::Pointer)
         .hover(p.hover)
         .hover_group()
@@ -37,8 +31,6 @@ fn cancel_button_shell(p: &Pal, name: &str) -> El {
         .child(icon(&ic::OUTLINE_XMARK, 12.0).color(p.icon).absolute(2.0, 2.0).group_opacity(0.0, 1.0))
 }
 
-/// `upload-row`: the name and percent over the bar and its cancel, 4 apart; 8 more above every
-/// row after the first.
 fn upload_row_shell(p: &Pal, u: &Upload, after: bool, cancel: El) -> El {
     let percent = u.percent();
     let label = row()
@@ -49,8 +41,6 @@ fn upload_row_shell(p: &Pal, u: &Upload, after: bool, cancel: El) -> El {
         .child(text(u.name.clone()).key("upload-row-name").font(NAME).color(p.text).truncate().shrink().min_w(0.0))
         .child(el().grow(1.0))
         .child(text(opencode_i18n::t!("prompt.toast.uploading.percent", percent = percent)).key("upload-row-percent").font(PERCENT).color(p.muted));
-    // `upload-progress`: 4 tall, round, `bg-layer-02`; its bar `icon-base`, its width moving
-    // over 160 ms ease-out.
     let bar = el()
         .key("upload-progress-bar")
         .h_full()
@@ -97,8 +87,6 @@ fn card_shell(p: &Pal, content_shows: bool, rows: Vec<El>) -> El {
         .child(content)
 }
 
-/// The upload toast's card, which `opencode_ui::toast::view` places in the stack; its rows hide
-/// while it's behind the front toast of a collapsed stack.
 pub fn card<H: AttachmentsHost + 'static>(s: &H, p: &Pal, content_shows: bool) -> El {
     let rows = s
         .attach_ref()

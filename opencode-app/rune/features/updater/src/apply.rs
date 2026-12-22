@@ -1,21 +1,3 @@
-//! `opencode-desktop --apply-update …`: the app's own executable as the Windows update helper. It
-//! puts a staged update in place once the app has exited, since Windows locks a running
-//! program's files (see `windows.rs` for the install model). The app hard-links the staged version's
-//! executable into the updates folder (a copy across volumes) and starts it:
-//!
-//! ```text
-//! opencode-desktop.exe --apply-update --wait <pid> --root <install> --staged <next>
-//!     --exe opencode-desktop.exe --version <v> --sha256 <hex> --updates <updates folder>
-//!     --cwd <app's folder> [--relaunch] -- <app arguments>
-//! ```
-//!
-//! It waits for `<pid>` to exit, renames the install folder aside and the staged folder into
-//! its place (both on one volume, so each rename is atomic), records the installed release, and
-//! with `--relaunch` starts the new version with the app's arguments. When a rename fails it puts
-//! the previous folder back and starts that instead. It runs in the updates folder, never in the
-//! install, whose folder a working directory would hold open, opens no window, and logs to
-//! `<updates>\apply.log`.
-// Waiting on a process is Win32; each block says what it relies on.
 #![allow(unsafe_code)]
 
 use std::fs::OpenOptions;
@@ -29,16 +11,10 @@ use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
 use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
 
 const DETACHED_PROCESS: u32 = 0x0000_0008;
-/// How long the app has to exit after asking for the update.
 const EXIT_WAIT_MS: u32 = 120_000;
-/// How long a rename keeps trying while a scanner or a straggling child holds a file.
 const RENAME_TRIES: u32 = 128;
-/// How many of the swap's tries come 10 ms apart (half a second), before the 250 ms ones (about
-/// 20 s more, as before).
 const QUICK_TRIES: u32 = 50;
 
-/// Applies the update and exits, when this run is the update helper. `product` supplies the
-/// build's Windows install identity for refreshing the Apps & features uninstall entry.
 pub fn run_if_asked(product: impl FnOnce() -> win_install::Product) {
     if std::env::args().nth(1).as_deref() == Some("--apply-update") {
         std::process::exit(run(&product()));
@@ -54,7 +30,6 @@ struct Args {
     version: String,
     sha256: String,
     updates: PathBuf,
-    /// The app's working folder, which the new version starts in.
     cwd: PathBuf,
     relaunch: bool,
     rest: Vec<String>,
@@ -86,8 +61,6 @@ fn parse() -> Option<Args> {
 
 fn run(product: &win_install::Product) -> i32 {
     let Some(a) = parse() else { return 2 };
-    // Every line ends with the microseconds since this code began, so a slow update names its step
-    // (a real one took 4.5 s between the old app's exit and the new process, and the log had no times).
     let began = rune::time::Instant::now();
     let log = |line: &str| {
         std::fs::create_dir_all(&a.updates).ok();
@@ -131,7 +104,6 @@ fn run(product: &win_install::Product) -> i32 {
     }
     super::windows::receipt::clear_apply_failure(&a.updates);
     log(&format!("{} is in place ({})", a.version, mode.label()));
-    // This is the new version's executable: its version goes in Apps & features.
     match win_install::refresh(product, &a.root) {
         Ok(changed) => changed.iter().for_each(|line| log(line)),
         Err(e) => log(&format!("couldn't update the uninstall entry: {e}")),
@@ -151,7 +123,6 @@ fn start(a: &Args, log: &dyn Fn(&str)) {
     }
     let exe = a.root.join(&a.exe);
     let cwd = if a.cwd.is_dir() { &a.cwd } else { &a.root };
-    // Stripped again here: the app that handed these over may predate the strip.
     let began = rune::time::Instant::now();
     match Command::new(&exe).args(rune::tooling::without_relaunch_drops(a.rest.iter().map(std::ffi::OsString::from).collect())).current_dir(cwd).creation_flags(DETACHED_PROCESS).spawn() {
         Ok(child) => log(&format!("started {} (pid {}); making its process took {} us", exe.display(), child.id(), began.elapsed().as_micros())),
@@ -160,12 +131,10 @@ fn start(a: &Args, log: &dyn Fn(&str)) {
 }
 
 fn wait_for_exit(pid: u32) -> bool {
-    // SAFETY: a plain handle request; a process that's already gone answers null.
     let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
     if handle.is_null() {
-        return std::io::Error::last_os_error().raw_os_error() == Some(87); // PID no longer exists
+        return std::io::Error::last_os_error().raw_os_error() == Some(87);
     }
-    // SAFETY: `handle` is the open process handle, closed once.
     unsafe {
         let done = WaitForSingleObject(handle, EXIT_WAIT_MS) == WAIT_OBJECT_0;
         CloseHandle(handle);
@@ -173,11 +142,6 @@ fn wait_for_exit(pid: u32) -> bool {
     }
 }
 
-/// Swaps the folders, trying again while something still holds the old one after its app exited
-/// (a child process of it that is still ending, a scanner's look at one of its files). The first
-/// [`QUICK_TRIES`] come 10 ms apart, the rest 250 ms: each wait here is between the old window
-/// closing and the new one, and a hold is usually gone in tens of milliseconds. The log names
-/// the first refusal and every tenth, with Windows' error.
 fn publish(root: &Path, staged: &Path, old: &Path, log: &dyn Fn(&str)) -> std::io::Result<super::windows::bundle::Mode> {
     let mut last = None;
     for attempt in 0..RENAME_TRIES {
@@ -203,19 +167,15 @@ fn publish(root: &Path, staged: &Path, old: &Path, log: &dyn Fn(&str)) -> std::i
     Err(last.unwrap_or_else(|| std::io::Error::other("rename failed")))
 }
 
-/// Microseconds since this process was made. A helper's exe links the staged library beside
-/// itself and loads it before any of this code runs (`apps/desktop-thin`): that time is here.
 #[allow(unsafe_code, clippy::disallowed_methods)]
 fn process_age_us() -> u64 {
     use windows_sys::Win32::Foundation::FILETIME;
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
     let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
     let (mut made, mut exited, mut kernel, mut user) = (zero, zero, zero, zero);
-    // SAFETY: the pseudo-handle of this process and four out-values of the documented type.
     if unsafe { GetProcessTimes(GetCurrentProcess(), &mut made, &mut exited, &mut kernel, &mut user) } == 0 {
         return 0;
     }
-    // A FILETIME counts 100 ns from 1601; the system clock is read as time since 1970.
     let made = ((u64::from(made.dwHighDateTime) << 32) | u64::from(made.dwLowDateTime)) / 10;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_micros() as u64) + 11_644_473_600_000_000;
     now.saturating_sub(made)

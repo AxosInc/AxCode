@@ -1,6 +1,3 @@
-//! The storybook's Auto-accept story (Composer › Auto-accept): a permission is asked, the card waits for
-//! an answer, and with auto-accept on (A, or ⇧⌘A) it's answered at once and the composer shows the mark.
-//! R replays from the card; variants start with it Off or On.
 
 use opencode_kit::model::Pending;
 use rune::Play;

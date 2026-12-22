@@ -1,14 +1,6 @@
-//! Unified `<background-result kind="..." ...>` completion notice parser
-//! (`packages/core/src/session/background-result.ts`, anomalyco/opencode#64971), with backward
-//! compatibility for legacy `<shell>`, `<subagent>`, `<codemode>`, `<image>`, and `<video>`
-//! notice blocks emitted by older OpenCode servers (`v2.2.6`, `v2.3.0`, pre-20 Nov `dev`).
-//!
-//! Unknown `kind` values are preserved in [`BackgroundResultKind::Unknown`] so future server
-//! background-work notices are never dropped or crashed on.
 
 use super::Outcome;
 
-/// Kind of background work reported in a completion notice.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BackgroundResultKind {
     Shell,
@@ -16,7 +8,6 @@ pub enum BackgroundResultKind {
     CodeMode,
     Image,
     Video,
-    /// Unrecognized `kind="..."` from a newer server.
     Unknown(String),
 }
 
@@ -44,27 +35,18 @@ impl BackgroundResultKind {
     }
 }
 
-/// Structured fields parsed from either `<background-result kind="..." ...>...</background-result>`
-/// or a legacy `<shell>` / `<subagent>` / `<codemode>` / `<image>` / `<video>` wrapper block.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BackgroundResult {
     pub kind: BackgroundResultKind,
-    /// `id` (or `jobID`) attribute on the opening tag, if present.
     pub id: Option<String>,
-    /// `sessionID` attribute (subagent reports), if present.
     pub session_id: Option<String>,
-    /// Raw `state` attribute (`"completed"`, `"error"`, `"cancelled"`, `"running"`, ...).
     pub state: Option<String>,
-    /// `command` attribute (shell reports), if present.
     pub command: Option<String>,
-    /// `description` attribute (subagent reports), if present.
     pub description: Option<String>,
-    /// Inner report body with the wrapper's outer newlines removed.
     pub body: String,
 }
 
 impl BackgroundResult {
-    /// Maps `state` to the timeline's [`Outcome`], matching `timeline-next/row.tsx`.
     pub fn outcome(&self) -> Outcome {
         match self.state.as_deref() {
             Some("error") => Outcome::Error,
@@ -73,12 +55,10 @@ impl BackgroundResult {
         }
     }
 
-    /// Job or child identifier carried by the XML tag.
     pub fn target_id(&self) -> Option<&str> {
         self.id.as_deref().or(self.session_id.as_deref()).filter(|id| !id.is_empty())
     }
 
-    /// Non-empty readable fallback label when a synthetic notice lacks `description`.
     pub fn fallback_description(&self) -> Option<String> {
         if let Some(desc) = self.description.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             return Some(desc.to_owned());
@@ -99,11 +79,6 @@ impl BackgroundResult {
 const UNIFIED_TAG: &str = "background-result";
 const LEGACY_TAGS: [&str; 5] = ["shell", "subagent", "codemode", "image", "video"];
 
-/// Parses a `<background-result ...>...</background-result>` or legacy
-/// `<shell>`/`<subagent>`/`<codemode>`/`<image>`/`<video>` block from a synthetic notice's `text`.
-///
-/// Tolerates leading prose lines (such as `ShellResult.userNotification`'s prefix) and unescaped
-/// quotes or `>` characters inside `command="..."` / `description="..."` attributes.
 pub fn parse_background_result(text: &str) -> Option<BackgroundResult> {
     if let Some(parsed) = parse_tag(text, UNIFIED_TAG, true) {
         return Some(parsed);
@@ -153,7 +128,6 @@ fn parse_tag(text: &str, tag: &str, unified: bool) -> Option<BackgroundResult> {
     Some(BackgroundResult { kind, id, session_id, state, command, description, body })
 }
 
-/// Finds `<tag` at the start of `text` or at the start of a line, followed by whitespace or `>`.
 fn find_opening_tag(text: &str, tag: &str) -> Option<usize> {
     let needle = format!("<{tag}");
     let mut offset = 0;
@@ -169,12 +143,6 @@ fn find_opening_tag(text: &str, tag: &str) -> Option<usize> {
     None
 }
 
-/// Parses `key="value"` attributes from `s` (immediately after `<tag`) up to the closing `>` of
-/// the opening tag. Returns the parsed attributes and the byte offset immediately after `>`.
-///
-/// Server emissions (`ShellResult.notification`, `SubagentCompletion.deliver`) interpolate raw
-/// command/description text inside quotes without XML-escaping `"` or `>`, so a closing quote is
-/// recognized only when immediately followed by `>` or by whitespace and another `attr="` pair.
 fn parse_opening_attrs(s: &str, multiline: bool) -> Option<(Vec<(&str, &str)>, usize)> {
     let bytes = s.as_bytes();
     let mut pos = 0;
@@ -197,18 +165,18 @@ fn parse_opening_attrs(s: &str, multiline: bool) -> Option<(Vec<(&str, &str)>, u
             return fallback_close(s, attrs);
         }
         let name = &s[name_start..pos];
-        pos += 1; // skip '='
+        pos += 1;
         if pos >= bytes.len() || bytes[pos] != b'"' {
             return fallback_close(s, attrs);
         }
-        pos += 1; // skip opening '"'
+        pos += 1;
         let val_start = pos;
         let freeform = matches!(name, "command" | "description");
         let Some(val_end) = find_attr_value_end(s, val_start, freeform && multiline) else {
             return fallback_close(s, attrs);
         };
         attrs.push((name, &s[val_start..val_end]));
-        pos = val_end + 1; // skip closing '"'
+        pos = val_end + 1;
     }
     None
 }
@@ -243,7 +211,6 @@ fn looks_like_next_attr(bytes: &[u8], mut i: usize, require_line_end_on_gt: bool
     if bytes[i] == b'>' {
         return !require_line_end_on_gt || matches!(bytes.get(i + 1), None | Some(b'\n' | b'\r'));
     }
-    // OpenCode XML attributes start with a lowercase letter (avoids matching shell `FOO="1"`).
     if !bytes[i].is_ascii_lowercase() {
         return false;
     }

@@ -12,6 +12,7 @@ import { formatServerError } from "@/runtime/server/errors"
 import { showToast } from "@/shell/notifications/toast"
 import { toaster } from "@axcode/ui/toast"
 import { createConfigReloadState, transitionConfigReload, type ConfigReloadEvent } from "@/composer/reload-machine"
+import { useSettingsSurface } from "@/settings/surface"
 
 const withCategory = (category: string) => {
   return (option: Omit<CommandOption, "category">): CommandOption => ({
@@ -36,6 +37,8 @@ export const useComposerCommands = (input: { model?: ModelSelection } = {}) => {
   const viewCommand = withCategory(language.t("command.category.view"))
   const presetCommand = withCategory(language.t("command.category.prompt"))
   const serverCommand = withCategory(language.t("command.category.server"))
+  const settingsCommand = withCategory(language.t("command.category.settings"))
+  const settings = useSettingsSurface()
 
   // Mirrors the TUI's `/connect`, which the Console's setup steps tell people to run.
   const connectProvider = async () => {
@@ -95,6 +98,11 @@ export const useComposerCommands = (input: { model?: ModelSelection } = {}) => {
     void dialog.show(() => <DialogPresets />)
   }
 
+  const openDoctor = async () => {
+    const { DialogDoctor } = await import("@/diagnostics/doctor")
+    void dialog.show(() => <DialogDoctor />)
+  }
+
   const viewUsage = async () => {
     const { DialogUsage } = await import("@/usage/dialog")
     const current = model.current()
@@ -143,12 +151,26 @@ export const useComposerCommands = (input: { model?: ModelSelection } = {}) => {
       description: language.t("command.usage.view.description"),
       onSelect: () => void viewUsage(),
     }),
+    settingsCommand({
+      id: "plugin.marketplace",
+      title: language.t("command.plugin.marketplace"),
+      description: language.t("command.plugin.marketplace.description"),
+      slash: "plugin",
+      onSelect: () => settings.open("extensions"),
+    }),
     providerCommand({
       id: "provider.connect",
       title: language.t("command.provider.connect"),
       description: language.t("command.provider.connect.description"),
       slash: "connect",
       onSelect: connectProvider,
+    }),
+    serverCommand({
+      id: "doctor.open",
+      title: language.t("command.doctor.open"),
+      description: language.t("command.doctor.open.description"),
+      slash: "doctor",
+      onSelect: () => void openDoctor(),
     }),
     serverCommand({
       id: "config.reload",

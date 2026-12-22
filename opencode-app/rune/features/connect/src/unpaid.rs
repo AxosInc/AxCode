@@ -1,9 +1,3 @@
-//! Unpaid free-model picker (`packages/app/src/providers/models/unpaid.tsx`, `#64927`).
-//!
-//! Shown instead of the full model dialog when the user has no paid provider connected and at
-//! least one free OpenCode model is available: lists free models above a card grid of popular
-//! providers (OpenCode Go, OpenCode Console, OpenAI, Anthropic, Google, GitHub Copilot) and a
-//! link to view all providers in the Connect dialog.
 
 use opencode_ui::focus::FocusExt;
 use opencode_i18n::t;
@@ -17,11 +11,8 @@ use crate::catalog;
 use crate::ui::{self, BODY, BODY_MED, DIALOG_CLOSE, Fit};
 use crate::{ConnectHost, Modal, ModalEvent};
 
-/// Header title (`dialog.tsx` / `unpaid.tsx:87`): `15px`, `530`, `-0.13px`.
 const TITLE: TextStyle = TextStyle::new(15.0, 530.0).lh(16.0).tracking(-0.13);
 
-/// Featured provider order (`unpaid.tsx:19`): OpenCode, then top providers. Go connects through
-/// the OpenCode connection, so it is not featured (`#65466`).
 const FEATURED: [(&str, &str); 5] = [
     ("opencode", "OpenCode"),
     ("openai", "OpenAI"),
@@ -36,7 +27,6 @@ enum Target {
     AllProviders,
 }
 
-/// Strips trailing `(free)` / `free` suffix (`unpaid.tsx:21`).
 fn display_model_name(name: &str) -> String {
     let trimmed = name.trim_end();
     let lower = trimmed.to_ascii_lowercase();
@@ -94,7 +84,6 @@ fn targets(host: &dyn ConnectHost) -> Vec<Target> {
     out
 }
 
-/// Opens the unpaid free-model picker modal.
 pub fn open(host: &mut dyn ConnectHost, tx: &mut Tx) {
     tx.instant();
     host.before_dialog_open();
@@ -104,12 +93,10 @@ pub fn open(host: &mut dyn ConnectHost, tx: &mut Tx) {
     crate::apply_modal(host, ModalEvent::OpenUnpaid, tx);
 }
 
-/// Opens the unpaid free-model picker directly for scenes/previews.
 pub fn preview(host: &mut dyn ConnectHost) {
     host.connect_mut().modal = Modal::Unpaid { active: None };
 }
 
-/// Closes the unpaid free-model picker modal and restores composer focus.
 pub fn close(host: &mut dyn ConnectHost, tx: &mut Tx) {
     if !host.connect().is_unpaid_open() {
         return;
@@ -129,7 +116,6 @@ fn activate(host: &mut dyn ConnectHost, target: Target, tx: &mut Tx) {
     }
 }
 
-/// Esc closes; Up/Down cycle through free models and provider cards; Enter activates.
 pub fn key(host: &mut dyn ConnectHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(active) = host.connect().unpaid_active() else {
         return false;
@@ -160,7 +146,6 @@ pub fn key(host: &mut dyn ConnectHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-/// Modal overlay layer for the unpaid free-model picker (`DialogSize::Large`, content fit).
 pub fn layer<H: ConnectHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> Vec<El> {
     if !s.connect().is_unpaid_open() {
         return Vec::new();
@@ -190,7 +175,6 @@ pub fn dialog<H: ConnectHost + 'static>(s: &H, p: &Pal, win: [f32; 2]) -> Vec<El
         .on_press_tx(|s: &mut H, tx: &mut Tx| close(s, tx))
         .child(icon(&DIALOG_CLOSE, 16.0).color(p.icon_muted));
 
-    // `unpaid.tsx:87` (`#64927`): `px-5 pb-1` header with 15px 530 title.
     let header = row()
         .key("unpaid-models-header")
         .w_full()
@@ -249,8 +233,6 @@ pub fn dialog<H: ConnectHost + 'static>(s: &H, p: &Pal, win: [f32; 2]) -> Vec<El
         free_section = free_section.child(r);
     }
 
-    // `unpaid.tsx:138-190` (`#64927`): light uses `layer2` container + elevated `bg_base` cards;
-    // dark uses `layer1` container + `bg_base` cards with `inset 0 0 0 0.5px border-strong`.
     let card_index_base = models.len();
     let provider_card = |idx: usize, id: String, name: String| -> El {
         let is_active = active == Some(card_index_base + idx);

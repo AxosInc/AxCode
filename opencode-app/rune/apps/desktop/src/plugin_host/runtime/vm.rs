@@ -1,6 +1,3 @@
-//! What every plugin VM gets: the `@axcode/plugin` and `@axcode/ui` modules, the app's
-//! palette, elevations and type, its host nodes, and the hooks that start a half's setup and
-//! put the app within the bindings' reach around every entry from the UI.
 
 use std::any::Any;
 use std::cell::{Cell, RefCell};
@@ -18,22 +15,16 @@ use super::plugin::{Contribs, Half, Kind};
 use crate::App;
 use crate::plugin_host::{bridge, console, cx, requests, services, surfaces, ui};
 
-/// One VM's view of its half, held by every binding it has.
 pub struct Vmx {
     pub half: Rc<Half>,
-    /// The VM's id, once its entry module ran (`ScriptOptions::start`).
     pub vm: Cell<u64>,
-    /// `require("@rune/signal").new`.
     pub script_signal: JsFn,
-    /// The host's async functions, by name (`Process.RunAsync`, etc.).
     pub asyncs: JsObj,
-    /// The hot-state object shared with `@axcode/plugin` (`save` / `load`).
     pub hot: JsObj,
     warned: RefCell<HashSet<String>>,
 }
 
 impl Vmx {
-    /// Runs `f` on the contributions this VM is adding to: its setup's, or the running ones.
     pub fn with_contribs<R>(&self, f: impl FnOnce(&mut Contribs) -> R) -> R {
         let mut made = self.half.made.borrow_mut();
         match made.as_mut() {
@@ -42,7 +33,6 @@ impl Vmx {
         }
     }
 
-    /// Writes `message` to the console once per VM.
     pub fn warn(&self, message: &str) {
         if self.warned.borrow_mut().insert(message.to_owned()) {
             console::push(&self.half.id, LogLevel::Warn, message);
@@ -50,13 +40,10 @@ impl Vmx {
     }
 }
 
-/// Returns the [`Vmx`] attached to `ctx`'s active PsychoScript VM, if any.
 pub fn vmx_of(ctx: &HostCtx<'_>) -> Option<Rc<Vmx>> {
     ctx.get_user_data::<Rc<Vmx>>()
 }
 
-/// Invokes a pinned [`JsFn`] inside the running plugin VM `vm_id` (window half or app half),
-/// wired into `opencode_plugin_runtime::contracts::Hooks::invoke_in_vm` for cross-VM contract calls.
 #[allow(dead_code)]
 pub fn invoke_in_vm(vm_id: u64, f: &JsFn, args: &[Data]) -> Result<Data, String> {
     if let Some(res) = cx::with_app(|app| {
@@ -76,7 +63,6 @@ pub fn invoke_in_vm(vm_id: u64, f: &JsFn, args: &[Data]) -> Result<Data, String>
     Err(format!("contract provider VM {vm_id} is no longer running"))
 }
 
-/// The options every plugin half's script runs with.
 pub fn options(half: Rc<Half>) -> ScriptOptions {
     let kind = half.kind;
     let log_half = half.clone();
@@ -130,7 +116,6 @@ fn setup(host: &mut Host<'_>, half: &Rc<Half>) -> JsResult<()> {
     Ok(())
 }
 
-/// Runs the half's setup with its `ctx`, collecting its contributions for VM `vm`.
 fn start(ctx: &mut HostCtx<'_>, module: Val, vm: u64, kind: Kind) -> JsResult<()> {
     let vmx = vmx_of(ctx).ok_or_else(|| JsError::runtime("the plugin host isn't set up"))?;
     vmx.vm.set(vm);
@@ -151,16 +136,12 @@ fn start(ctx: &mut HostCtx<'_>, module: Val, vm: u64, kind: Kind) -> JsResult<()
         .obj_get(module, k_setup)
         .ok_or_else(|| JsError::runtime("the module is missing __setup"))?;
     opencode_plugin_runtime::js::call_fn_val(ctx, setup_fn, module, &[plugin_ctx])?;
-    // Fire `ctx.Disposing("reload")` on the previous VM only AFTER the new VM compiled and its
-    // `setup(ctx)` succeeded, while the old VM is still alive in `rune_psychoscript::Inner::swap`.
     if let Some(old_vm) = vmx.half.adopted_vm.get().filter(|&old| old != vm) {
         fire_reload_disposing(old_vm, &vmx.half);
     }
     Ok(())
 }
 
-/// Fires `ctx.Disposing("reload")` on the previous VM (`old_vm`) while it is still alive inside
-/// `rune_psychoscript::Inner::swap`.
 fn fire_reload_disposing(old_vm: u64, half: &Rc<Half>) {
     let old_fire = half.fire.borrow().get(&old_vm).cloned();
     let old_sig = half.signals.borrow().get(&(old_vm, "ctx.Disposing".to_owned())).cloned();
@@ -195,9 +176,6 @@ fn fire_reload_disposing(old_vm: u64, half: &Rc<Half>) {
     }
 }
 
-/// Every press, hover, visible-rows or error-card Reload entry: the app within reach, then
-/// adopt any VM swapped in by `rune-psychoscript`'s error card and carry out what the plugin
-/// asked for in the same transaction.
 fn around(state: &mut dyn Any, mut tx: Option<&mut Tx>, run: &mut dyn FnMut(Option<&mut Tx>), half: &Rc<Half>) {
     let Some(app) = state.downcast_mut::<App>() else { return run(tx) };
     cx::enter(app, || run(tx.as_deref_mut()));

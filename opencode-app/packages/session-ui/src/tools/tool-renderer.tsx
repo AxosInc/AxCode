@@ -48,6 +48,7 @@ import { useDialog } from "@axcode/ui/context/dialog"
 import { Dialog, DialogBody, DialogHeader, DialogTitle } from "@axcode/ui/dialog"
 import { IconButton } from "@axcode/ui/icon-button"
 import { TextShimmer } from "@axcode/ui/text-shimmer"
+import { Loader } from "@axcode/ui/loader"
 import { AnimatedNumber } from "@axcode/ui/animated-number"
 import { changedFileDiff, patchFileGroups } from "../components/apply-patch-file"
 import { animate } from "@kitlangton/solid-motion"
@@ -2020,19 +2021,40 @@ ToolRegistry.register({
 
     const title = createMemo(() => taskAgentName(input().agent, data.store.agent) ?? i18n.t("ui.tool.agent.default"))
 
-    const run = createMemo((state: SubagentRunState) => {
+    const busy = createMemo(() => {
       const id = childSessionId()
-      const childBusy = !!id && (data.store.session_status[id]?.type ?? "idle") !== "idle"
 
+      return !!id && (data.store.session_status[id]?.type ?? "idle") !== "idle"
+    })
+
+    const run = createMemo((state: SubagentRunState) => {
       return transitionSubagentRun(state, {
         type: "sync",
-        props: subagentRunProps({ status: props.status, metadata: metadata() }, childBusy),
+        props: subagentRunProps({ status: props.status, metadata: metadata() }, busy()),
       })
     }, INITIAL_SUBAGENT_RUN_STATE)
 
     const view = createMemo(() => viewSubagentRun(run()))
 
     const subtitle = createMemo(() => input().description || childSessionId())
+
+    // A call left running after its child went idle, or one that failed, stopped without finishing: it can be picked
+    // up again from the child's own history.
+    const resumable = createMemo(
+      () => !!childSessionId() && !busy() && (props.status === "running" || props.status === "error"),
+    )
+
+    const [resuming, setResuming] = createSignal(false)
+
+    const resume = (event: MouseEvent) => {
+      event.preventDefault()
+      event.stopPropagation()
+      const id = childSessionId()
+
+      if (!id || resuming() || !data.resumeSubagent) return
+      setResuming(true)
+      void data.resumeSubagent(id).finally(() => setResuming(false))
+    }
 
     const href = createMemo(() => sessionLink(childSessionId(), data.sessionHref))
     const clickable = createMemo(() => !!(childSessionId() && (data.navigateToSession || href())))
@@ -2097,6 +2119,22 @@ ToolRegistry.register({
             clickable={clickable()}
             onTriggerClick={navigate}
             onTriggerKeyDown={navigateKey}
+            action={
+              <Show when={resumable()}>
+                <span data-slot="task-tool-continue">
+                  <Tooltip value={i18n.t("ui.tool.agent.continue")} placement="top">
+                    <IconButton
+                      icon={resuming() ? <Loader /> : <Icon name="arrow-right" />}
+                      size="normal"
+                      variant="ghost"
+                      aria-label={i18n.t("ui.tool.agent.continue")}
+                      aria-busy={resuming() || undefined}
+                      onClick={resume}
+                    />
+                  </Tooltip>
+                </span>
+              </Show>
+            }
           />
         }
       >

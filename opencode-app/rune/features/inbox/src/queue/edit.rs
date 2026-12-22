@@ -1,10 +1,3 @@
-//! Editing a queued prompt in the composer, as Desktop's queue does (`queue.ts:70-121, 430-479`,
-//! `composer/model.ts:540-560`, `editor/interaction.ts:535-540`, `editor/editor.tsx:358-362`).
-//! A click on a row's words, or Mod+Up for the first row, puts the prompt in the composer and
-//! keeps what the composer held; Return puts the edited prompt back in its place in the queue,
-//! the other delivery (Mod+Return, the Steer hint) steers it, and Escape puts the composer back
-//! as it was. If the server delivers or drops the prompt meanwhile, the composer gets its draft
-//! back, with what was typed into the edit after it.
 
 use opencode_kit::client::rewrite::{edited_admission, is_composer_file, queued_text};
 use opencode_kit::client::{Prompt, message_id};
@@ -16,13 +9,11 @@ use super::QueueHost;
 use super::machine::{Draft, Effect, Event, Queue, Row, merged_text};
 use super::view::row_label;
 
-/// The queued prompt open in the composer of the open session.
 pub fn editing(host: &dyn QueueHost) -> Option<&str> {
     let id = host.active_session_id()?;
     host.queue_ops().get(id).and_then(|q| q.editing())
 }
 
-/// The open session's queue rows, as the strip shows them.
 pub fn rows(host: &dyn QueueHost, session: &str) -> Vec<Row> {
     let items: Vec<&model::InboxItem> = host.inboxes().get(session).map(|i| i.queued().collect()).unwrap_or_default();
     match host.queue_ops().get(session) {
@@ -31,7 +22,6 @@ pub fn rows(host: &dyn QueueHost, session: &str) -> Vec<Row> {
     }
 }
 
-/// The session's raw server queued rows filtered only by `gone` (`queuedPromptRows(items, [], gone)`).
 pub fn base_rows(host: &dyn QueueHost, session: &str) -> Vec<Row> {
     let items: Vec<&model::InboxItem> = host.inboxes().get(session).map(|i| i.queued().collect()).unwrap_or_default();
     match host.queue_ops().get(session) {
@@ -40,7 +30,6 @@ pub fn base_rows(host: &dyn QueueHost, session: &str) -> Vec<Row> {
     }
 }
 
-/// A row's words: the queued prompt goes into the composer (`edit.start`).
 pub fn edit_queued(host: &mut dyn QueueHost, session: &str, id: &str) -> bool {
     let Some(item) = host.inboxes().get(session).and_then(|i| i.queued().find(|i| i.id == id)).cloned() else { return false };
     let loaded = match model::inbox_payload(id) {
@@ -62,15 +51,12 @@ pub fn edit_queued(host: &mut dyn QueueHost, session: &str, id: &str) -> bool {
     host.queue_ops().get(session).and_then(|q| q.editing()) == Some(id)
 }
 
-/// Mod+Up: the first queued prompt goes into the composer.
 fn edit_first_queued(host: &mut dyn QueueHost) -> bool {
     let Some(id) = host.active_session_id().map(str::to_owned) else { return false };
     let Some(first) = rows(host, &id).into_iter().next() else { return false };
     edit_queued(host, &id, &first.id)
 }
 
-/// Return (`queue`) or the other delivery (`steer`) while a queued prompt is open: it goes
-/// back as the composer has it (`edit.confirm`).
 pub fn confirm_edit(host: &mut dyn QueueHost, alternate: bool) {
     let Some(session) = host.active_session_id().map(str::to_owned) else { return };
     let Some(original) = host.queue_ops().get(&session).and_then(|q| q.editing()).map(str::to_owned) else { return };
@@ -102,8 +88,6 @@ pub fn confirm_edit(host: &mut dyn QueueHost, alternate: bool) {
     super::step_queue(host, &session, event);
 }
 
-/// The composer's draft is about to swap for another page's: an edit open in a session the
-/// route left gives the composer its draft back first, so that draft is what's kept.
 pub fn leave_edits(host: &mut dyn QueueHost) {
     let active = host.active_session_id().map(str::to_owned);
     let leaving: Vec<String> = host
@@ -127,7 +111,6 @@ pub fn leave_edits(host: &mut dyn QueueHost) {
     }
 }
 
-/// Escape cancels an open edit; Mod+Up opens the first queued prompt.
 pub fn key(host: &mut dyn QueueHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let plain = !ev.mods.shift && !ev.mods.alt;
     if ev.key == Key::Escape && plain && !ev.mods.cmd && !ev.mods.ctrl && editing(host).is_some() {
@@ -143,7 +126,6 @@ pub fn key(host: &mut dyn QueueHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     false
 }
 
-/// What the composer holds (`EditStash`).
 pub fn composer_draft(host: &dyn QueueHost) -> Draft {
     Draft {
         entry: Entry::of(host.composer()),
@@ -154,7 +136,6 @@ pub fn composer_draft(host: &dyn QueueHost) -> Draft {
     }
 }
 
-/// The composer takes `draft`, focused with the caret at `caret`.
 fn put_draft(host: &mut dyn QueueHost, draft: Draft, focus: bool) {
     if draft.shell != host.composer_shell() {
         host.sync_composer_shell(draft.shell);
@@ -167,7 +148,6 @@ fn put_draft(host: &mut dyn QueueHost, draft: Draft, focus: bool) {
     }
 }
 
-/// Carries out the queue's composer effects for `session`; the others go back to the caller.
 pub(super) fn apply_draft_effect(host: &mut dyn QueueHost, session: &str, effect: Effect) -> Option<Effect> {
     let shown = host.active_session_id() == Some(session);
     match effect {
@@ -177,8 +157,6 @@ pub(super) fn apply_draft_effect(host: &mut dyn QueueHost, session: &str, effect
         }
         Effect::Restore { stash, focus, keep } if shown => {
             let current = composer_draft(host);
-            // What was typed into the edit of a prompt the server took meanwhile joins the
-            // draft it gave back.
             let changed = keep.is_some_and(|k| current.entry.text.trim() != k.entry.text.trim() || current.files != k.files || current.paths != k.paths);
             let draft = if changed {
                 let text = merged_text(&stash.entry.text, &current.entry.text);
@@ -205,7 +183,6 @@ pub(super) fn apply_draft_effect(host: &mut dyn QueueHost, session: &str, effect
             }
             host.extend_composer_attachments(files, paths);
         }
-        // Another page shows: the words land in the session's saved draft.
         Effect::Merge { text, files, paths } => {
             host.merge_parked_draft(session, text, files, paths);
         }

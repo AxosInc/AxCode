@@ -1,5 +1,3 @@
-//! The storybook's Navigation › Back and forward story: a session, another, Home, the first again
-//! and its subagent, then ⌘[ three times and ⌘] once. The strip on top is the history.
 
 use crate::stories::fixture_ids::{MAIN, CHILD, THIRD as OTHER};
 use rune::{El, Play, Step, col, row, text};

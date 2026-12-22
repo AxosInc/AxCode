@@ -1,24 +1,3 @@
-//! Page downloads for both human users and agent-driven tabs (`notes/review-rd-engine.md` §4):
-//!
-//! - **Human downloads** (`!agent_driven`) and explicit right-click **"Save image as…"**
-//!   (`SaveImage`) NEVER write to `opencode-page-downloads` and NEVER enter `BrowserTab.files`.
-//!   Instead, the engine holds CEF's `BeforeDownloadCallback` and asks the host app
-//!   (`EngineMsg::DownloadSaveRequest`) to present a native OS Save dialog (`HostMsg::AnswerDownloadSave`),
-//!   rejecting any destination inside the engine profile or download staging directories.
-//! - **Agent downloads** (`agent_driven && !SaveImage`) go into private staging folders (`0o700` on
-//!   Unix), capped at 5 MiB (`MAX_FILE_BYTES`) and 64 per tab (`MAX_TAB_FILES`), deleted on tab
-//!   close and engine exit:
-//!   - `Default` context -> `<profile>/opencode-page-downloads/<tab>/<file_id>/<safe_name>`
-//!   - Isolated contexts (`RemoteServer`, `Private`) -> `<lasting-profile>-isolated-downloads/pid-<pid>/<tab>/<file_id>/<safe_name>`
-//!     (strictly off the shared profile disk; lazily created, locked, and swept on exit/restart).
-//! - **`Preview` and `Artifact` tabs** are completely blocked from downloading.
-//! - **URL policy & executable guards** run in both `can_download` and `on_before_download`
-//!   (covering `start_download` and redirects), stripping Unicode bidi overrides, bounding names,
-//!   blocking executable downloads on agent tabs & `SaveImage`, and neutralizing suggested names
-//!   for human Save dialogs with `.download`.
-//! - **Per-tab-instance lifetimes (`tab_gen` + `tab_alive`)** replace the permanent `closed` tab-ID
-//!   set, preventing `tab_id` reuse collisions across reconnects / Linux `ReopenTabs` and pruning
-//!   `files` entries on `close_tab`.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::File;
@@ -39,26 +18,16 @@ use crate::output::Output;
 use crate::prompts::TabPrompts;
 use crate::wire::{DownloadFile, DownloadState, EngineMsg};
 
-/// The default-context agent downloads folder name in the engine's profile.
 pub const DIR_NAME: &str = "opencode-page-downloads";
-/// Marker proving the engine created `opencode-page-downloads`.
 const MARKER: &str = ".opencode-page-downloads";
-/// Marker proving the engine created an isolated downloads `pid-<pid>` folder.
 const ISOLATED_MARKER: &str = ".opencode-isolated-downloads";
-/// Desktop's limit on a file the agent's tools take (`plugin-browser/src/rpc.ts`).
 pub const MAX_FILE_BYTES: u64 = 5 * 1024 * 1024;
-/// A tab's agent files at most: a page that keeps starting downloads stops at this many.
 pub const MAX_TAB_FILES: usize = 64;
-/// Maximum concurrent pending OS Save dialogs per tab instance.
 const MAX_PENDING_SAVES_PER_TAB: usize = 4;
-/// Maximum concurrent pending OS Save dialogs across the entire engine.
 const MAX_PENDING_SAVES_TOTAL: usize = 16;
-/// Maximum queued `SaveImage` URL markers per tab instance.
 const MAX_PENDING_SAVE_IMAGES: usize = 8;
-/// How long a right-click `SaveImage` marker remains valid before expiring.
 const SAVE_IMAGE_TTL: Duration = Duration::from_secs(30);
 
-/// Profile and sibling isolated-downloads roots handed from `CefRuntime` to `Downloads::open`.
 #[derive(Clone, Debug)]
 pub struct DownloadRoots {
     pub profile: PathBuf,
@@ -79,34 +48,21 @@ struct PendingSave {
     callback: BeforeDownloadCallback,
 }
 
-/// Engine-wide download state across all tabs and `CefRequestContext`s.
 pub struct Downloads {
-    /// Forbidden root directories that human `AnswerDownloadSave` paths must never land inside.
     forbidden_roots: Vec<PathBuf>,
-    /// `None` when `opencode-page-downloads` exists without our marker or cannot be created.
     default_dir: Option<PathBuf>,
-    /// Lazily initialized sibling directory `<lasting>-isolated-downloads/pid-<pid>` for isolated
-    /// agent tabs (`RemoteServer`, `Private`) so isolated downloads never touch `<profile>`.
     isolated: Mutex<IsolatedStore>,
-    /// Whether the connected host advertised `Hello.download_save == true`.
     download_save_enabled: AtomicBool,
     next_file: AtomicU64,
     next_save_req: AtomicU64,
     next_tab_gen: AtomicU64,
-    /// Agent downloads keyed by `(tab_id, tab_gen, chromium_item_id)`.
     files: Mutex<HashMap<(u64, u64, u32), DownloadFile>>,
-    /// Active human-approved downloads keyed by `(tab_id, tab_gen, chromium_item_id)` so we cancel
-    /// them on tab close / context suspend without exposing them in `files` or enforcing 5 MiB.
     user_saves: Mutex<HashSet<(u64, u64, u32)>>,
-    /// Held human `BeforeDownloadCallback`s awaiting `HostMsg::AnswerDownloadSave`.
     pending_saves: Mutex<HashMap<(u64, u64), PendingSave>>,
-    /// Verified right-click `SaveImage` URLs keyed by `(tab_id, tab_gen)`.
     pending_save_images: Mutex<HashMap<(u64, u64), VecDeque<(String, Instant)>>>,
 }
 
 impl Downloads {
-    /// Initializes default agent downloads under `roots.profile` and sweeps dead isolated staging
-    /// folders under `roots.isolated_base` without creating `isolated_base` until needed.
     pub fn open(roots: &DownloadRoots) -> Arc<Self> {
         let default_dir = roots.profile.join(DIR_NAME);
         remove_owned(&roots.profile);
@@ -142,7 +98,6 @@ impl Downloads {
         self.next_tab_gen.fetch_add(1, Ordering::Relaxed)
     }
 
-    /// Whether `tab_id` currently owns any staged agent download files on disk.
     pub fn has_tab_files(&self, tab_id: u64) -> bool {
         self.files.lock().unwrap().keys().any(|&(tid, _, _)| tid == tab_id)
     }
@@ -155,8 +110,6 @@ impl Downloads {
         self.download_save_enabled.load(Ordering::Acquire)
     }
 
-    /// Records a verified right-click `SaveImage` URL so `on_before_download` always routes it to
-    /// the human OS Save dialog even on an `agent_driven` tab.
     pub fn mark_pending_save_image(&self, tab_id: u64, tab_gen: u64, url: &str) {
         let now = Instant::now();
         let norm = strip_url_fragment(url);
@@ -192,7 +145,6 @@ impl Downloads {
         matched
     }
 
-    /// Lazily creates `<isolated_base>/pid-<pid>` with lock + marker and `0o700` permissions.
     fn ensure_isolated_dir(&self) -> Option<PathBuf> {
         let mut iso = self.isolated.lock().unwrap();
         if let Some(dir) = &iso.dir {
@@ -218,14 +170,11 @@ impl Downloads {
         Some(dir)
     }
 
-    /// Resolves a held human Save dialog callback (`HostMsg::AnswerDownloadSave`). Returns whether
-    /// it answered a held request: the download then has its place, or was cancelled.
     pub fn answer_save(&self, tab_id: u64, id: u64, path: Option<&str>, context_ready: bool) -> bool {
         let Some(pending) = self.pending_saves.lock().unwrap().remove(&(tab_id, id)) else {
             return false;
         };
         if !context_ready || !pending.tab_alive.load(Ordering::Acquire) {
-            // Drop `pending.callback` without calling `.cont()` -> cancels in CEF.
             return true;
         }
         let Some(target) = path.and_then(|raw| self.validate_user_save_path(raw)) else {
@@ -284,19 +233,15 @@ impl Downloads {
         Some(target)
     }
 
-    /// Cancels all held Save dialogs for `tab_id` (e.g. when a `RemoteServer` proxy suspends).
     pub fn cancel_pending_saves_for_tab(&self, tab_id: u64) {
         self.pending_saves.lock().unwrap().retain(|&(tid, _), _| tid != tab_id);
     }
 
-    /// Cancels all held Save dialogs and disables `download_save` when the host UI disconnects.
     pub fn cancel_all_pending_saves(&self) {
         self.download_save_enabled.store(false, Ordering::Release);
         self.pending_saves.lock().unwrap().clear();
     }
 
-    /// Tab instance `(tab_id, tab_gen)` closed: prunes its `files` entries, cancels its pending
-    /// Save dialogs, removes its staged files, and removes empty `<tab_id>` staging folders.
     pub fn close_tab(&self, tab_id: u64, tab_gen: u64) {
         let mut to_remove: Vec<String> = Vec::new();
         self.files.lock().unwrap().retain(|&(tid, g, _), file| {
@@ -327,7 +272,6 @@ impl Downloads {
         }
     }
 
-    /// Drops every held CEF `BeforeDownloadCallback` and clears tracked state before `cef::shutdown`.
     pub fn close_all(&self) {
         self.download_save_enabled.store(false, Ordering::Release);
         self.pending_saves.lock().unwrap().clear();
@@ -343,14 +287,11 @@ impl Downloads {
         for path in &drained {
             remove_file_folder(path);
         }
-        // Release the isolated-dir lock so `CefRuntime::drop` can delete `pid-<pid>` on Windows.
         let mut iso = self.isolated.lock().unwrap();
         iso._lock = None;
     }
 }
 
-/// Removes `profile`'s `opencode-page-downloads` folder only when it is not a symlink/reparse
-/// point and holds our marker.
 pub fn remove_owned(profile: &Path) {
     let dir = profile.join(DIR_NAME);
     if is_owned_dir(&dir, MARKER) {
@@ -358,7 +299,6 @@ pub fn remove_owned(profile: &Path) {
     }
 }
 
-/// Removes this engine's `<isolated_base>/pid-<pid>` folder when owned, then prunes empty base.
 pub fn remove_owned_isolated(isolated_base: &Path, pid: u32) {
     let dir = isolated_base.join(format!("pid-{pid}"));
     if is_owned_dir(&dir, ISOLATED_MARKER) {
@@ -472,7 +412,6 @@ fn strip_verbatim_prefix(canon: &Path) -> Option<PathBuf> {
     }
 }
 
-/// Canonicalizes `dir` if it exists; otherwise canonicalizes its existing parent and rejoins the leaf.
 fn normalize_root(dir: &Path) -> PathBuf {
     let raw = if let Ok(c) = std::fs::canonicalize(dir) {
         c
@@ -510,7 +449,6 @@ fn path_within_os(candidate: &Path, root: &Path) -> bool {
     }
 }
 
-/// Removes a staged file and its own `<file_id>` folder (`<dir>/<tab>/<file_id>`).
 fn remove_file_folder(path: &str) {
     if path.is_empty() {
         return;
@@ -554,9 +492,6 @@ wrap_download_handler! {
             i32::from(browser_policy::download_url_allowed(&url))
         }
 
-        // Always returns `1` (handler handled): calling `callback.cont()` proceeds, whereas
-        // returning `1` without calling `callback.cont()` (or dropping the held callback) explicitly
-        // cancels in both Alloy and Chrome styles.
         fn on_before_download(
             &self,
             browser: Option<&mut Browser>,
@@ -573,8 +508,6 @@ wrap_download_handler! {
             let (Some(item), Some(callback)) = (item, callback) else { return 1 };
             let url = CefString::from(&item.url()).to_string();
             let orig_url = CefString::from(&item.original_url()).to_string();
-            // Re-check URL policy here because `BrowserHost::start_download` bypasses `can_download`
-            // and HTTP downloads may redirect to a disallowed scheme or credentialed URL.
             if browser_policy::extension_origin(&url)
                 || browser_policy::extension_origin(&orig_url)
                 || !browser_policy::download_url_allowed(&url)
@@ -588,13 +521,9 @@ wrap_download_handler! {
             let mime = browser_policy::sanitize_download_mime(&CefString::from(&item.mime_type()).to_string());
             let dangerous = browser_policy::is_dangerous_download(&clean_name, &mime);
             let is_save_image = self.downloads.take_pending_save_image(self.tab_id, self.tab_gen, &orig_url, &url);
-            // Official `policy.ts:166-177`: the agent owns a download only while it drives the tab;
-            // the person's own input reclaims it (`TabPrompts::user_reclaimed`).
             let is_agent = self.prompts.agent_driven.load(Ordering::Acquire)
                 && !self.prompts.user_reclaimed.load(Ordering::Acquire);
 
-            // The person's downloads and right-click "Save image as…" go to the OS Save dialog
-            // (official `chromium.ts:1055-1080`), never to agent-readable staging or `BrowserTab.files`.
             if !is_agent || is_save_image {
                 if !self.downloads.download_save_enabled() {
                     return 1;
@@ -627,7 +556,6 @@ wrap_download_handler! {
                 });
                 return 1;
             }
-            // Agent-driven tab download: stage in private per-context directory, capped & sanitized.
             let id = format!("file_{}", self.downloads.next_file.fetch_add(1, Ordering::Relaxed));
             let source_url = if !url.is_empty() {
                 Some(url.clone())
@@ -721,7 +649,6 @@ wrap_download_handler! {
             }
             let Some(item) = item else { return };
             let key = (self.tab_id, self.tab_gen, item.id());
-            // Human saves stay invisible to `BrowserTab.files` and bypass the 5 MiB agent cap.
             {
                 let mut saves = self.downloads.user_saves.lock().unwrap();
                 if saves.contains(&key) {
@@ -772,7 +699,6 @@ impl TabDownloadHandler {
     }
 }
 
-/// Chromium's interrupt reason, by its `DownloadInterruptReason` name in snake case.
 fn reason(reason: DownloadInterruptReason) -> String {
     let debug = format!("{:?}", reason.as_ref());
     let name = debug.rsplit("CEF_DOWNLOAD_INTERRUPT_REASON_").next().unwrap_or(&debug);

@@ -36,7 +36,6 @@ fn wide_nul(s: &str) -> Vec<u16> {
 fn query_dos_device(drive_letter: char) -> Option<String> {
     let dev = wide_nul(&format!("{drive_letter}:"));
     let mut buf = vec![0u16; 4096];
-    // SAFETY: `dev` is NUL-terminated UTF-16 and `buf` has capacity `buf.len()`.
     let len = unsafe { QueryDosDeviceW(dev.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) } as usize;
     if len == 0 || len > buf.len() {
         return None;
@@ -57,9 +56,6 @@ fn is_network_nt_device(target: &str) -> bool {
         || lower.starts_with(r"\device\vmci")
 }
 
-/// Checks `QueryDosDeviceW("X:")` BEFORE `GetDriveTypeW("X:\\") == DRIVE_FIXED` so a `subst`
-/// drive targeting `\\server\share` (or targeting a local junction to UNC) is rejected without
-/// ever initiating an SMB/WebDAV handshake.
 pub(super) fn is_safe_fixed_drive(path: &str, depth: u8) -> bool {
     if depth >= MAX_SUBST_DEPTH {
         return false;
@@ -75,8 +71,6 @@ pub(super) fn is_safe_fixed_drive(path: &str, depth: u8) -> bool {
     if nt_target.is_empty() || is_network_nt_device(&nt_target) {
         return false;
     }
-    // `subst X: C:\dir` reports `\??\C:\dir`. Verify the underlying target recursively so
-    // `subst X: C:\junction_to_unc` is refused before touching anything on `X:`.
     if let Some(subst_target) = nt_target.strip_prefix(r"\??\") {
         if safe_local_reveal_path(subst_target).is_none() {
             return false;
@@ -84,14 +78,12 @@ pub(super) fn is_safe_fixed_drive(path: &str, depth: u8) -> bool {
         return verify_path(subst_target, depth + 1).is_ok_and(|v| v.is_dir);
     }
     let root = wide_nul(&format!("{letter}:\\"));
-    // SAFETY: `root` is a valid NUL-terminated UTF-16 drive root string.
     unsafe { GetDriveTypeW(root.as_ptr()) == DRIVE_FIXED }
 }
 
 fn final_dos_path(handle: HANDLE) -> Option<String> {
     let mut buf = vec![0u16; 32_768];
     let flags = FILE_NAME_NORMALIZED | VOLUME_NAME_DOS;
-    // SAFETY: `handle` is an open Win32 file handle and `buf` is valid writable memory.
     let len = unsafe { GetFinalPathNameByHandleW(handle, buf.as_mut_ptr(), buf.len() as u32, flags) } as usize;
     if len == 0 || len >= buf.len() {
         return None;
@@ -115,7 +107,6 @@ fn open_raw_no_reparse(path: &std::path::Path) -> Result<(std::fs::File, BY_HAND
             _ => LocalPathError::UnsafePath,
         })?;
     let handle = file.as_raw_handle() as HANDLE;
-    // SAFETY: `handle` is owned by `file` for the duration of these queries.
     if unsafe { GetFileType(handle) } != FILE_TYPE_DISK {
         return Err(LocalPathError::UnsafePath);
     }
@@ -153,16 +144,12 @@ fn open_no_reparse(path: &std::path::Path) -> Result<(std::fs::File, BY_HANDLE_F
     Ok((file, info))
 }
 
-/// Reads the NTFS symlink or mount-point/junction substitute target directly from the open
-/// `FILE_FLAG_OPEN_REPARSE_POINT` handle via `FSCTL_GET_REPARSE_POINT` (pure local NTFS metadata;
-/// never traverses the target or initiates SMB/network traffic).
 fn read_reparse_target(handle: HANDLE, expected_tag: u32) -> Option<(String, bool)> {
     if expected_tag != IO_REPARSE_TAG_MOUNT_POINT && expected_tag != IO_REPARSE_TAG_SYMLINK {
         return None;
     }
     let mut buf = vec![0u8; MAX_REPARSE_BUFFER];
     let mut returned = 0u32;
-    // SAFETY: `handle` is open on the local reparse point and `buf` is valid writable memory.
     let ok = unsafe {
         DeviceIoControl(
             handle,
@@ -236,9 +223,6 @@ fn resolve_reparse_hop(parent_dir: &str, target: &str, relative: bool, rest: &[&
             format!("{drive}/{}", stack.join("/"))
         }
     } else {
-        // Strip `\??\` (NT object prefix used by local NTFS junctions/symlinks such as
-        // `\??\D:\repos\proj`). `\??\UNC\...` becomes `UNC\...` and is refused by
-        // `safe_local_reveal_path` below without ever contacting SMB.
         let stripped = target.strip_prefix(r"\??\").unwrap_or(target);
         stripped.replace('\\', "/")
     };
@@ -253,9 +237,6 @@ fn resolve_reparse_hop(parent_dir: &str, target: &str, relative: bool, rest: &[&
     safe_local_reveal_path(&full)
 }
 
-/// Resolves a local workspace root directory once up front: allows a symlink/junction alias whose
-/// NTFS target stays on a verified local fixed drive (common in `subst`-free dev setups), while
-/// refusing UNC/network/mapped-drive/volume-GUID targets BEFORE following them.
 pub(super) fn resolve_root(clean: &str, hops: u8) -> Result<VerifiedLocalPath, LocalPathError> {
     if hops >= MAX_ROOT_ALIAS_HOPS {
         return Err(LocalPathError::SymlinkOrReparse);
@@ -338,9 +319,6 @@ pub(super) fn verify_path(clean: &str, depth: u8) -> Result<VerifiedLocalPath, L
     Err(LocalPathError::UnsafePath)
 }
 
-/// Strictly non-alias containment walk: `root` must already be a physical non-reparse root
-/// (callers supporting symlinked workspaces resolve and pin `root` once up front via
-/// `resolve_safe_local_workspace_root`).
 pub(super) fn verify_within_root(target_lex: &str, root: &str, require_existing_leaf: bool) -> Option<String> {
     let verified_root = verify_path(&safe_local_reveal_path(root)?, 0).ok()?;
     if !verified_root.is_dir {
@@ -395,8 +373,6 @@ pub(super) fn verify_within_root(target_lex: &str, root: &str, require_existing_
                 }
             }
             Err(LocalPathError::NotFound) if !require_existing_leaf => {
-                // Every existing ancestor under `root` is verified non-reparse; a not-yet-
-                // created leaf cannot traverse a junction or escape `root`.
                 return Some(cur.to_string_lossy().into_owned());
             }
             Err(_) => return None,
@@ -405,10 +381,6 @@ pub(super) fn verify_within_root(target_lex: &str, root: &str, require_existing_
     None
 }
 
-/// Selects `path` in File Explorer via binary PIDL (`SHOpenFolderAndSelectItems`) using
-/// `(parent_pidl, 1, &child_pidl, 0)` so `.zip`, `.cab`, `.search-ms`, `dir.{CLSID}`, `.lnk`,
-/// `.url`, executables, and directories are ALWAYS selected in their parent folder rather than
-/// executed or opened into a shell namespace container.
 pub(super) fn shell_select(path: &str) -> bool {
     use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
     use windows_sys::Win32::UI::Shell::Common::ITEMIDLIST;
@@ -416,8 +388,6 @@ pub(super) fn shell_select(path: &str) -> bool {
         ILClone, ILCreateFromPathW, ILFindLastID, ILFree, ILRemoveLastID, SHOpenFolderAndSelectItems,
     };
     let wide = wide_nul(path);
-    // SAFETY: COM apartment balanced with `CoUninitialize`, valid NUL-terminated UTF-16 path,
-    // and all allocated PIDLs freed before returning.
     unsafe {
         let hr = CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32);
         let full = ILCreateFromPathW(wide.as_ptr());

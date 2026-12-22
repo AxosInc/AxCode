@@ -1,8 +1,3 @@
-//! `ui.state`, `ui.snapshot` and `ui.matches` from Rune's element tree.
-//!
-//! One numbering serves all of them: the visible elements worth naming (a key, a label, text or a
-//! role), in tree order, numbered from 1. `ui.state` lists the interactive ones with the same
-//! numbers, so a semantic node's `element` is a `ui.click` target.
 
 use std::collections::{HashMap, HashSet};
 
@@ -14,14 +9,12 @@ const CLICKABLE: &[&str] = &[
     "treeitem", "combobox", "textbox", "searchbox", "slider", "spinbutton",
 ];
 
-/// An element as the protocol names it.
 pub(crate) struct Node {
     pub(crate) num: u64,
     pub(crate) id: String,
     pub(crate) parent: Option<String>,
     pub(crate) role: &'static str,
     pub(crate) label: Option<String>,
-    /// The visible part, in window points.
     pub(crate) rect: [f32; 4],
     focused: bool,
     focusable: bool,
@@ -84,9 +77,6 @@ pub(crate) fn inspect(elements: &[ElementInfo]) -> Inspected {
     Inspected { nodes, editing, texts }
 }
 
-/// Each node's semantic id, unique in the snapshot: its key while no other node has it, else
-/// `<nearest uniquely keyed ancestor>/<key>` (steady while the rest of the tree changes), else its
-/// path; a clash left over gets `#2`, `#3`, … in tree order.
 fn ids(elements: &[ElementInfo], named: &[&ElementInfo]) -> Vec<String> {
     let mut keys: HashMap<&str, usize> = HashMap::new();
     for key in named.iter().filter_map(|e| e.key.as_deref()).filter(|k| !k.is_empty()) {
@@ -118,7 +108,6 @@ fn ids(elements: &[ElementInfo], named: &[&ElementInfo]) -> Vec<String> {
     for id in &candidates {
         *counts.entry(id.as_str()).or_default() += 1;
     }
-    // Two keyed siblings under one owner share a scoped id: both take their paths instead.
     let preferred: Vec<String> = candidates
         .iter()
         .zip(named)
@@ -149,14 +138,11 @@ fn label(e: &ElementInfo) -> Option<String> {
     (!text.is_empty()).then(|| text.chars().take(240).collect())
 }
 
-/// Text as a person reads it: without the bidirectional controls that isolate a path or a name
-/// in a sentence (a file name in a reply), which a script's search string never has.
 fn plain(text: &str) -> String {
     text.chars().filter(|c| !matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')).collect()
 }
 
 impl Inspected {
-    /// `Frontend.State`.
     pub(crate) fn state(&self) -> Value {
         let focused = self.nodes.iter().find(|n| n.focused).map(|n| n.num);
         let elements: Vec<Value> = self
@@ -179,7 +165,6 @@ impl Inspected {
         json!({ "focused": focus, "elements": elements })
     }
 
-    /// `Frontend.SemanticSnapshot`.
     pub(crate) fn snapshot(&self) -> Value {
         let nodes: Vec<Value> = self
             .nodes
@@ -210,7 +195,6 @@ impl Inspected {
         json!({ "format": "opencode-ui-snapshot-v1", "nodes": nodes })
     }
 
-    /// `ui.matches`: some visible text or label contains `text`.
     pub(crate) fn matches(&self, text: &str) -> bool {
         self.texts.iter().any(|t| t.contains(text)) || self.nodes.iter().any(|n| n.label.as_deref().is_some_and(|l| l.contains(text)))
     }

@@ -1,9 +1,3 @@
-//! Pinned sessions and pin groups for Consolidated navigation (`packages/app/src/shell/tabs/pins.ts`,
-//! `pinned-area.tsx`, #64668).
-//!
-//! Groups exist only among pins (Arc's folders): grouping a session pins it, and unpinning removes
-//! it from its group (pruning empty groups). Persisted globally in `opencode.global.dat` under
-//! `"navigation.pins"` in Desktop's exact JSON shape.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -23,7 +17,6 @@ pub static PINS: Slot<PinsState> = Slot::new();
 const GLOBAL: &str = "opencode.global.dat";
 const KEY: &str = "navigation.pins";
 
-/// Group color palette shared with tab groups (`TAB_GROUP_COLORS`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PinColor {
     Blue,
@@ -118,7 +111,6 @@ pub enum PinItem {
     Group(PinGroup),
 }
 
-/// Persisted `navigation.pins` document (`PinsStateSchema`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PinsDoc {
     pub items: Vec<PinItem>,
@@ -205,7 +197,6 @@ impl PinsDoc {
         })
     }
 
-    /// Every pinned session in the pins' order, a group's among them (`pins.ts` `pinnedRefs`).
     pub fn refs(&self) -> impl Iterator<Item = &PinRef> {
         self.items.iter().flat_map(|item| match item {
             PinItem::Session(r) => std::slice::from_ref(r),
@@ -257,7 +248,6 @@ impl PinsDoc {
         true
     }
 
-    /// Starts a new group holding `r`, placed where `r` was pinned or at the end.
     pub fn create_group(&mut self, r: PinRef, id: String, name: String, color: PinColor) -> bool {
         let created = PinItem::Group(PinGroup { id, name, color, sessions: vec![r.clone()] });
         if let Some(pos) = self.items.iter().position(|item| matches!(item, PinItem::Session(s) if s == &r)) {
@@ -271,7 +261,6 @@ impl PinsDoc {
         true
     }
 
-    /// Moves `r` into `group_id`, pinning it first if needed.
     pub fn move_to_group(&mut self, r: PinRef, group_id: &str) -> bool {
         if !self.groups().any(|g| g.id == group_id) {
             return false;
@@ -292,7 +281,6 @@ impl PinsDoc {
         false
     }
 
-    /// Takes `r` out of its group and keeps it pinned right after the group.
     pub fn remove_from_group(&mut self, r: &PinRef) -> bool {
         let Some(pos) = self.items.iter().position(|item| matches!(item, PinItem::Group(g) if g.sessions.contains(r))) else {
             return false;
@@ -310,7 +298,6 @@ impl PinsDoc {
         true
     }
 
-    /// Dissolves `group_id`; its sessions stay pinned in place.
     pub fn ungroup(&mut self, group_id: &str) -> bool {
         let Some(pos) = self.items.iter().position(|item| matches!(item, PinItem::Group(g) if g.id == group_id)) else {
             return false;
@@ -323,7 +310,6 @@ impl PinsDoc {
         true
     }
 
-    /// Removes `group_id` and unpins all of its sessions.
     pub fn unpin_group(&mut self, group_id: &str) -> bool {
         let before = self.items.len();
         self.items.retain(|item| !matches!(item, PinItem::Group(g) if g.id == group_id));
@@ -360,8 +346,6 @@ impl PinsDoc {
         false
     }
 
-    /// Accordion toggle (`toggleGroup`): expanding one group collapses the rest; clicking an open
-    /// group collapses all.
     pub fn toggle_group(&mut self, group_id: &str) -> bool {
         let was_open = !self.collapsed.get(group_id).copied().unwrap_or(false);
         let mut next = BTreeMap::new();
@@ -456,7 +440,6 @@ pub fn holds_session(s: &App, server: &ServerKey, id: &str) -> bool {
     state(s).doc.is_pinned(&PinRef::new(server.clone(), id))
 }
 
-/// Sessions shown for a group: all when open, or only the active session while collapsed.
 pub fn visible_in_group<'a>(s: &App, group: &'a PinGroup) -> Vec<&'a PinRef> {
     let collapsed = state(s).doc.collapsed.get(&group.id).copied().unwrap_or(false);
     if collapsed {
@@ -466,8 +449,6 @@ pub fn visible_in_group<'a>(s: &App, group: &'a PinGroup) -> Vec<&'a PinRef> {
     }
 }
 
-/// Pinned items belonging to visible (non-hidden) servers (`visibleItems`,
-/// `packages/app/src/shell/titlebar/pinned-area.tsx:79-86`, `opencode#67520`).
 pub fn visible_items(s: &App) -> Vec<PinItem> {
     let doc = &state(s).doc;
     let mut out = Vec::new();
@@ -493,7 +474,6 @@ pub fn visible_items(s: &App) -> Vec<PinItem> {
     out
 }
 
-/// Visible pinned sessions in display order (used for ⌘1–9 numbering and keyboard tab stepping).
 pub fn visible_refs(s: &App) -> Vec<PinRef> {
     let mut out = Vec::new();
     for item in visible_items(s) {
@@ -514,8 +494,6 @@ pub fn open_pin(s: &mut App, r: &PinRef, tx: &mut Tx) {
     s.open(&r.session_id, tx);
 }
 
-/// A middle click on a pinned session (`pinned-area.tsx`'s `close`, opencode#66265): unpins it
-/// and closes its tab, if one is open.
 pub fn close(s: &mut App, r: &PinRef, tx: &mut Tx) {
     tx.instant();
     update(s, |d| d.unpin(r));
@@ -540,7 +518,6 @@ pub enum HiddenMark {
     Unread,
 }
 
-/// What a collapsed pin group's hidden sessions need (`hiddenMark`, `pinned-area.tsx`).
 pub fn hidden_mark(s: &App, group: &PinGroup) -> Option<HiddenMark> {
     if !state(s).doc.collapsed.get(&group.id).copied().unwrap_or(false) {
         return None;
@@ -571,7 +548,6 @@ pub fn status_of(s: &App, r: &PinRef) -> Option<crate::TabStatus> {
     None
 }
 
-/// Pin, Unpin, and Add to group submenu rows (`PinMenuItems`, `pinned-area.tsx`).
 pub fn menu_lines(s: &App, server: &ServerKey, session_id: &str) -> Vec<Line> {
     let r = PinRef::new(server.clone(), session_id);
     let doc = &state(s).doc;
@@ -594,7 +570,6 @@ pub fn menu_lines(s: &App, server: &ServerKey, session_id: &str) -> Vec<Line> {
     if current_group.is_some() {
         sub = sub.separator().item(Item::new("pin:group-out", t!("tabs.groups.removeFromGroup")));
     }
-    // New navigation groups sessions in `navigation.groups`, not in pin folders (`pinned-area.tsx:629`).
     if s.settings.new_navigation_enabled() {
         return vec![Line::Extra(pin_item)];
     }

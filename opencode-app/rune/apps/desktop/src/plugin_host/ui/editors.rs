@@ -1,6 +1,3 @@
-//! The text fields plugins draw (`ctx:CreateEditor`, `ui.field`): owned by the window's host, so
-//! typing, IME, selection and undo stay native and a hot reload keeps them. A plugin's n-th
-//! editor is the same field from one setup to the next.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -11,12 +8,9 @@ use rune::TextEdit;
 use crate::App;
 use crate::plugin_host::{bump, cx};
 
-/// Every plugin's fields in one window, by `(plugin, index)`.
 pub type Editors = RefCell<HashMap<(String, usize), TextEdit>>;
 
 thread_local! {
-    /// One-shot paste markers set on Mod+V before the next `Changed` read so paste never triggers
-    /// inline address-bar completion (matching official `panel.tsx:1074` `insertText` gate).
     static PASTED: RefCell<std::collections::HashSet<(String, usize)>> = RefCell::new(std::collections::HashSet::new());
 }
 
@@ -42,7 +36,6 @@ fn with<R>(f: impl FnOnce(&Editors) -> R) -> Option<R> {
     cx::with_app(|app| f(&app.plugins.editors))
 }
 
-/// Makes field `index` of `plugin` if this window has none yet.
 pub fn ensure(plugin: &str, index: usize, initial: &str) {
     with(|e| e.borrow_mut().entry((plugin.to_owned(), index)).or_insert_with(|| TextEdit::new(initial)).text.len());
 }
@@ -51,7 +44,6 @@ pub fn text(plugin: &str, index: usize) -> String {
     with(|e| e.borrow().get(&(plugin.to_owned(), index)).map(|t| t.text.clone())).flatten().unwrap_or_default()
 }
 
-/// Changes with the field's text, selection, composition and focus.
 pub fn version(plugin: &str, index: usize) -> f64 {
     with(|e| version_of(e.borrow().get(&(plugin.to_owned(), index)))).unwrap_or(0) as f64
 }
@@ -169,7 +161,6 @@ pub fn redo(plugin: &str, index: usize) -> bool {
     changed
 }
 
-/// Returns `(start, end, len, composing, focused)` in UTF-8 bytes for `plugin`'s editor `index`.
 pub fn selection_in(app: &App, plugin: &str, index: usize) -> (usize, usize, usize, bool, bool) {
     app.plugins
         .editors
@@ -184,22 +175,18 @@ pub fn focused(plugin: &str, index: usize) -> bool {
     with(|e| e.borrow().get(&(plugin.to_owned(), index)).is_some_and(|t| t.focused)).unwrap_or(false)
 }
 
-/// Whether field `index` of `plugin` has the keyboard.
 pub fn focused_in(app: &App, plugin: &str, index: usize) -> bool {
     app.plugins.editors.borrow().get(&(plugin.to_owned(), index)).is_some_and(|t| t.focused)
 }
 
-/// Whether any plugin field in this window has the keyboard.
 pub fn any_focused(app: &App) -> bool {
     app.plugins.editors.borrow().values().any(|t| t.focused)
 }
 
-/// Whether one of `plugin`'s fields has the keyboard.
 pub fn plugin_focused(app: &App, plugin: &str) -> bool {
     app.plugins.editors.borrow().iter().any(|((p, _), t)| p == plugin && t.focused)
 }
 
-/// What an edit of field `index` of `plugin` changes.
 pub fn get_mut<'a>(app: &'a mut App, plugin: &str, index: usize) -> &'a mut TextEdit {
     app.plugins.editors.get_mut().entry((plugin.to_owned(), index)).or_insert_with(|| TextEdit::new(""))
 }
@@ -208,9 +195,6 @@ pub fn text_in(app: &App, plugin: &str, index: usize) -> String {
     app.plugins.editors.borrow().get(&(plugin.to_owned(), index)).map(|t| t.text.clone()).unwrap_or_default()
 }
 
-/// A plugin's field took an edit (a press focuses it, keys type in it): when its plugin's tab is the one a
-/// side pane shows, the side region has the keyboard, as Desktop's side focus follows a focus or
-/// click inside `#review-panel`.
 pub fn note_side_field(app: &mut App, plugin: &str) {
     if app.kernel.slots.get(&crate::panels::SIDE).focus.is_quiet() {
         app.kernel.slots.get_mut(&crate::panels::SIDE).focus.wake();

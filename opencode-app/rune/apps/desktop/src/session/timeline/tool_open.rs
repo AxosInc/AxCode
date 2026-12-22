@@ -1,10 +1,3 @@
-//! A tool step's sidebar button (on its row while hovered) opens what it touched in the side
-//! region: an edit or a patch in Changes, scrolled to that change and selected; a read or a
-//! write in Files, at the lines read. A press on the row folds the step open inline, as
-//! Desktop's does; the button follows how Desktop's file links open (`gui-plugins/src/file/renderer.tsx`, `LinkHandler`): the side region opens
-//! if it was shut, the file's tab is added or selected, and the lines are selected and
-//! scrolled into view. Here it opens at once, focus stays in the timeline, and the same click
-//! or Esc puts the side region back how it was.
 
 use rune::{Anim, El, Tx};
 use rune_kit::diff::{FileDiff, LineKind, Side, parse};
@@ -18,12 +11,9 @@ use crate::review::REVIEW_KEY;
 #[allow(unused_imports)]
 pub use crate::review::{Anchor, Located, locate};
 
-/// Where a step opens.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Target {
-    /// Changes, at the change the step made.
     Change { path: String, anchor: Option<Anchor> },
-    /// Files, with lines `start..=end` selected.
     File { path: String, lines: Option<(u32, u32)> },
 }
 
@@ -43,18 +33,14 @@ impl Target {
     }
 }
 
-/// What a step opened, so the same click or Esc can put things back.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opened {
     pub session: String,
     pub step: String,
     pub tab: String,
-    /// The tab showing before, or `None` when the side region was shut.
     pub before: Option<String>,
 }
 
-/// Where a finished `name` call with `input` and `metadata` opens; `directory` is the session's,
-/// which paths are made relative to.
 pub fn target(name: &str, status: &ToolStatus, input: &Value, metadata: &Value, directory: &str) -> Option<Target> {
     if *status != ToolStatus::Completed {
         return None;
@@ -85,9 +71,6 @@ pub fn target(name: &str, status: &ToolStatus, input: &Value, metadata: &Value, 
     }
 }
 
-/// `path` inside `directory`, relative to it; `None` for any path outside `directory`, UNC or
-/// device prefix, drive-letter / drive-relative / NTFS ADS (`:`), `..` traversal in either
-/// separator, or trailing dots/spaces in any path component.
 pub(crate) fn relative(path: &str, directory: &str) -> Option<String> {
     if path.is_empty()
         || path.starts_with(char::is_whitespace)
@@ -109,9 +92,6 @@ pub(crate) fn relative(path: &str, directory: &str) -> Option<String> {
     } else {
         path
     };
-    // Normalise separators and strip leading `./` / `.\` repeatedly BEFORE checking for drive
-    // letters, `:`, absolute/UNC forms, or `..` so `./C:/...`, `.\D:\...`, `.\C:foo`, `./a:ads`
-    // can never sneak past the relative-path check.
     let fwd = raw_rel.replace('\\', "/");
     let mut s = fwd.as_str();
     while let Some(rest) = s.strip_prefix("./") {
@@ -146,7 +126,6 @@ pub(crate) fn relative(path: &str, directory: &str) -> Option<String> {
     Some(rel)
 }
 
-/// The first changed line of the step's own diff (`metadata.files[].patch`) for `path`.
 fn metadata_anchor(metadata: &Value, path: &str, directory: &str) -> Option<Anchor> {
     let files = metadata["files"].as_array()?;
     let entry = files.iter().find(|f| {
@@ -169,7 +148,6 @@ fn first_change(fd: &FileDiff) -> Option<Anchor> {
     pick(LineKind::Added, Side::New).or_else(|| pick(LineKind::Removed, Side::Old))
 }
 
-/// An edit's first new line, from its `oldString` and `newString`.
 fn edit_anchor(input: &Value) -> Option<Anchor> {
     let (old, new) = (input["oldString"].as_str().unwrap_or(""), input["newString"].as_str().unwrap_or(""));
     let fresh = |a: &str, b: &str| {
@@ -181,7 +159,6 @@ fn edit_anchor(input: &Value) -> Option<Anchor> {
         .or_else(|| fresh(old, new).map(|text| Anchor { side: Side::Old, text, near: None }))
 }
 
-/// The files an `apply_patch` patch text adds or updates, in order.
 fn patch_files(text: &str) -> Vec<String> {
     text.lines()
         .filter_map(|l| l.strip_prefix("*** Update File: ").or_else(|| l.strip_prefix("*** Add File: ")))
@@ -189,7 +166,6 @@ fn patch_files(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// The first `+` (or else `-`) line in `path`'s section of an `apply_patch` patch text.
 fn patch_text_anchor(text: &str, path: &str) -> Option<Anchor> {
     let mut inside = false;
     let (mut added, mut removed) = (None, None);
@@ -220,9 +196,6 @@ fn patch_text_anchor(text: &str, path: &str) -> Option<Anchor> {
         .or_else(|| removed.map(|text| Anchor { side: Side::Old, text, near: None }))
 }
 
-/// The step's "open in sidebar" button, beside its row while hovered, when the step has somewhere
-/// to open: a press on the row itself folds the step open inline, as Desktop's does. An edit,
-/// write or patch shows in a card of file rows, which take none, as Desktop's don't.
 pub fn action(s: &App, p: &Pal, session: &str, call: &session_view::tools::Call) -> Option<El> {
     let directory = s.session(session).map(|i| i.directory.as_str()).unwrap_or("");
     let (id, name, status, input, metadata) = (call.id, call.name, call.status, call.input, call.metadata);
@@ -243,17 +216,12 @@ pub fn action(s: &App, p: &Pal, session: &str, call: &session_view::tools::Call)
         .hover(p.hover)
         .press(p.pressed)
         .hover_motion(Anim::INSTANT, Anim::INSTANT)
-        // It shows while the pointer is anywhere over its tool's row and hides at once as it
-        // leaves (`basic-tool.css:200-213`, no transition); hidden, it stays pressable, as
-        // Desktop's tool actions do. On the button rather than its glyph, so the row's hover
-        // reveals it, not only its own.
         .group_opacity(if session_view::style::hover_none() { 1.0 } else { 0.0 }, 1.0)
         .child(rune::icon(&rune_theme_opencode::icons::SIDEBAR, 14.0).color(ink))
         .on_press_tx({
             let (step, t) = (step.clone(), t.clone());
             move |s: &mut App, tx: &mut Tx| s.open_tool_step(&step, t.clone(), tx)
         })
-        // Each click of a double-click presses too: the second shut what the first opened.
         .on_double_press_tx(move |s: &mut App, tx: &mut Tx| {
             if !s.tool_step_showing(&step) {
                 s.open_tool_step(&step, t.clone(), tx);
@@ -262,7 +230,6 @@ pub fn action(s: &App, p: &Pal, session: &str, call: &session_view::tools::Call)
 }
 
 impl App {
-    /// Where step `id` of the open session opens, as its row would.
     pub fn tool_step_target(&self, id: &str) -> Option<Target> {
         let sid = self.active_session_id()?;
         let directory = self.session(sid).map(|i| i.directory.as_str()).unwrap_or("");
@@ -275,14 +242,12 @@ impl App {
         })
     }
 
-    /// Presses step `id`'s row.
     pub fn press_tool_step(&mut self, id: &str, tx: &mut Tx) {
         if let Some(t) = self.tool_step_target(id) {
             self.open_tool_step(id, t, tx);
         }
     }
 
-    /// Whether step `step`'s view is what the side region shows now.
     pub fn tool_step_showing(&self, step: &str) -> bool {
         self.workspace_panes.tool_open.as_ref().is_some_and(|o| o.step == step && self.showing(o))
     }
@@ -293,9 +258,7 @@ impl App {
             && self.resolve_side_region().and_then(|r| r.active.clone()).as_deref() == Some(o.tab.as_str())
     }
 
-    /// Opens `target` for step `step`; pressed again while it shows, puts the side region back.
     pub fn open_tool_step(&mut self, step: &str, target: Target, tx: &mut Tx) {
-        // The timeline narrows or widens with the side region; the pressed row stays put.
         tx.keep_on_screen(format!("tool-{step}"));
         if self.tool_step_showing(step) {
             self.dismiss_tool_step(tx);
@@ -303,7 +266,6 @@ impl App {
         }
         let Some(sid) = self.active_session_id().map(str::to_owned) else { return };
         let was = crate::panels::panes_shown(self);
-        // A chain of steps opened one after another still goes back to where it began.
         let before = match self.workspace_panes.tool_open.take().filter(|o| self.showing(o)) {
             Some(o) => o.before,
             None if self.side_open() => self.resolve_side_region().and_then(|r| r.active.clone()),
@@ -316,17 +278,11 @@ impl App {
                 crate::files::data::file_tab_key(&path)
             }
         };
-        // Focus stays in the timeline, as a link's click leaves it.
         self.kernel.slots.get_mut(&crate::panels::SIDE).focus.blur();
         *self.workspace_panes.tool_open = Some(Opened { session: sid, step: step.to_owned(), tab, before });
-        // Once more over the whole open: a closed side region flies open on `SIDE_SPRING` even
-        // after a second tab or a scroll to a line asked for `tx.instant()`; an open one switches
-        // tabs at once.
         crate::panels::state::finish_show_pane_tab(self, was, tx);
     }
 
-    /// Opens Changes at `path`'s change, or Files at its line when Changes doesn't list it.
-    /// Returns the tab it opened.
     fn open_change(&mut self, sid: &str, path: &str, anchor: Option<&Anchor>, tx: &mut Tx) -> String {
         self.show_pane_tab(tx, |s| s.show_side_tab(sid, REVIEW_KEY, None));
         self.ensure_session_review(sid);
@@ -343,13 +299,10 @@ impl App {
         crate::files::data::file_tab_key(path)
     }
 
-    /// Scrolls Changes to `path` and selects its change; false when Changes doesn't list it.
     pub fn focus_review_change(&mut self, sid: &str, path: &str, anchor: Option<&Anchor>, tx: &mut Tx) -> bool {
         crate::review::focus_change(self, sid, path, anchor, tx)
     }
 
-    /// Esc while a step's view shows: puts the side region back. True when it did.
-    /// A tool step's view is open in the side region (the escape stack's `ToolStep` layer).
     pub(crate) fn tool_view_open(&self) -> bool {
         self.workspace_panes.tool_open.as_ref().is_some_and(|o| self.showing(o))
     }
@@ -361,12 +314,10 @@ impl App {
         }
         tx.keep_on_screen(format!("tool-{}", o.step));
         match o.before {
-            // Back to the tab it showed: a tab switch, at once (`select_side_tab`).
             Some(tab) => {
                 self.select_side_tab(&tab, tx);
                 self.kernel.slots.get_mut(&crate::panels::SIDE).focus.blur();
             }
-            // Shut, as the region's toggle does: on `SIDE_SPRING`.
             None => {
                 self.session_side_mut(&o.session).visibility.step(false);
                 self.kernel.slots.get_mut(&crate::panels::SIDE).focus.blur();

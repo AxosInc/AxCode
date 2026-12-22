@@ -1,10 +1,3 @@
-//! Desktop's colour themes (Settings › Appearance › Theme). `assets/themes.json` holds each
-//! of Desktop's theme files resolved as Desktop resolves them (`tools/themes.ts`), so a theme
-//! here paints what it paints there. The default, OpenCode, keeps `assets/theme.json` and
-//! takes only its code colours from there.
-//!
-//! The chosen theme is per thread, like Rune's blend mode: the view reads it through
-//! `palette::pal`, and tests on other threads keep the default.
 
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -14,7 +7,6 @@ use serde_json::{Map, Value};
 
 const THEMES: &str = include_str!("../../../apps/desktop/assets/themes.json");
 
-/// Desktop's id for its default theme.
 pub const DEFAULT: &str = "oc-2";
 
 pub struct Info {
@@ -24,17 +16,12 @@ pub struct Info {
     tokens: Tokens,
 }
 
-/// A theme's tokens for light and dark, laid over `assets/theme.json`'s.
 enum Tokens {
-    /// One of Desktop's: its object in `themes.json`, read when the theme is first painted or
-    /// compared. Reading every theme at start kept 1 MB that only the theme in use needs.
     Asset { json: &'static str, read: OnceLock<[Map<String, Value>; 2]> },
-    /// A registered theme's own.
     Given([Map<String, Value>; 2]),
 }
 
 impl Info {
-    /// Looks up raw hex token `key` for `dark` mode (used for plugin theme swatches).
     pub fn token(&self, dark: bool, key: &str) -> Option<&str> {
         self.tokens()[usize::from(dark)].get(key).and_then(Value::as_str)
     }
@@ -50,7 +37,6 @@ impl Info {
     }
 }
 
-/// A theme's id and name in `themes.json`; its modes are skipped, not built.
 #[derive(serde::Deserialize)]
 struct Head {
     id: String,
@@ -60,7 +46,6 @@ struct Head {
 fn desktop() -> &'static [Arc<Info>] {
     static ALL: OnceLock<Vec<Arc<Info>>> = OnceLock::new();
     ALL.get_or_init(|| {
-        // Each element's own text, so one theme can be read alone later.
         let mut rest = THEMES.trim_start().strip_prefix('[').unwrap_or_else(|| panic!("themes.json: not a list"));
         let mut list: Vec<(Head, &'static str)> = Vec::new();
         loop {
@@ -86,12 +71,8 @@ fn desktop() -> &'static [Arc<Info>] {
     })
 }
 
-/// The list, Desktop's themes then the ones the host registered (reference-counted so replacing
-/// or removing plugin themes never leaks memory).
 static LIST: RwLock<Option<Arc<[Arc<Info>]>>> = RwLock::new(None);
 
-/// Every theme in Desktop's picker order (OpenCode, then the rest by id), then the host's own
-/// (system contrast and plugins, registered at run time).
 pub fn all() -> Arc<[Arc<Info>]> {
     if let Some(list) = LIST.read().unwrap_or_else(|e| e.into_inner()).as_ref() {
         return Arc::clone(list);
@@ -110,10 +91,6 @@ fn overlay_tokens(tokens: [Map<String, Value>; 2]) -> [Map<String, Value>; 2] {
     [over(0, light), over(1, dark)]
 }
 
-/// Adds theme `id` (or replaces the one with that id, keeping its place, so its index stays
-/// put) with `light` and `dark` tokens laid over OpenCode's own, so a theme may set only the
-/// tokens it changes. A change moves [`generation`], so the colours built for the old tokens
-/// go and a hot-reloaded theme repaints at once.
 pub fn register(id: &str, name: &str, tokens: [Map<String, Value>; 2]) {
     let tokens = overlay_tokens(tokens);
     let mut guard = LIST.write().unwrap_or_else(|e| e.into_inner());
@@ -134,12 +111,8 @@ pub fn register(id: &str, name: &str, tokens: [Map<String, Value>; 2]) {
     GENERATION.fetch_add(1, Ordering::Relaxed);
 }
 
-/// One plugin-contributed theme registration: `(id, display_name, [light_tokens, dark_tokens])`.
 pub type PluginThemeEntry = (String, String, [Map<String, Value>; 2]);
 
-/// Reconciles all plugin-owned themes against `entries`, adding/updating present themes and
-/// removing any whose plugin was disabled, unloaded, or withdrew its contribution. Moves
-/// [`generation`] only when the resolved set changes.
 pub fn sync_plugin_themes(entries: Vec<PluginThemeEntry>) {
     let resolved: Vec<PluginThemeEntry> = entries
         .into_iter()
@@ -167,7 +140,6 @@ pub fn sync_plugin_themes(entries: Vec<PluginThemeEntry>) {
     GENERATION.fetch_add(1, Ordering::Relaxed);
 }
 
-/// Removes all plugin-owned themes contributed by `plugin_id` (keyed `"<plugin_id>:*"`).
 pub fn unregister_plugin(plugin_id: &str) {
     let prefix = format!("{plugin_id}:");
     let mut guard = LIST.write().unwrap_or_else(|e| e.into_inner());
@@ -186,13 +158,10 @@ pub fn unregister_plugin(plugin_id: &str) {
 
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
-/// Which registration of the themes is current: it moves each time [`register`] adds or
-/// changes one. Caches of a theme's colours key on it with the theme's index.
 pub fn generation() -> u64 {
     GENERATION.load(Ordering::Relaxed)
 }
 
-/// The index of `id` in [`all`], or the default's (0) for an unknown id.
 pub fn index(id: &str) -> usize {
     all().iter().position(|t| t.id == id).unwrap_or(0)
 }
@@ -201,8 +170,6 @@ thread_local! {
     static ACTIVE: Cell<usize> = const { Cell::new(0) };
 }
 
-/// The theme `palette::pal` paints with on this thread, as an index into [`all`].
-/// Falls back to the default theme (0) if the previously active plugin theme was removed.
 pub fn active() -> usize {
     let idx = ACTIVE.with(Cell::get);
     if idx < all().len() { idx } else { 0 }
@@ -216,8 +183,6 @@ thread_local! {
     static RAISED: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Whether this thread's palette draws the contrast highlights over its theme's colours:
-/// the system asks for more contrast (macOS's Increase Contrast, `Cx::system_increased_contrast`).
 pub fn raised_contrast() -> bool {
     RAISED.with(Cell::get)
 }
@@ -226,8 +191,6 @@ pub fn set_raised_contrast(on: bool) {
     RAISED.with(|r| r.set(on));
 }
 
-/// `base` (the default theme's JSON) with theme `i`'s tokens laid over both modes (the default's
-/// are its code colours alone), or None when `base` has no modes to lay them over.
 pub fn json(i: usize, base: &str) -> Option<String> {
     let list = all();
     let t = list.get(i)?;
@@ -241,23 +204,14 @@ pub fn json(i: usize, base: &str) -> Option<String> {
 }
 
 
-/// The id [`contrast`] registers.
 pub const CONTRAST: &str = "rune-system-contrast";
 
-/// A theme painted only in the system contrast theme's colours (Windows' Contrast themes, CSS
-/// `forced-colors: active`), registered or brought up to date for `c`; its id. Every colour
-/// OpenCode's theme names becomes one of them, by what it paints: grounds, layers and their
-/// washes the window colour; text, icons, borders and code the text colour (borders solid);
-/// accents, selections and state colours the highlight; what sits on an accent the highlight's
-/// text. The same colours set on a theme again register nothing.
 pub fn contrast(c: &rune::SystemContrast) -> &'static str {
     static LAST: std::sync::Mutex<Option<rune::SystemContrast>> = std::sync::Mutex::new(None);
     let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
     if last.as_ref() == Some(c) {
         return CONTRAST;
     }
-    // OpenCode's theme as it paints: `theme.json` with Desktop's own tokens over it (its code
-    // colours among them).
     let src = json(0, crate::palette::THEME).unwrap_or_else(|| crate::palette::THEME.to_owned());
     let base: Value = serde_json::from_str(&src).unwrap_or_default();
     let mut names: Vec<String> = ["light", "dark", "palette"].iter().filter_map(|k| base[*k].as_object()).flat_map(|m| m.keys().cloned()).collect();
@@ -273,8 +227,6 @@ pub fn contrast(c: &rune::SystemContrast) -> &'static str {
     CONTRAST
 }
 
-/// What `col`, token `name` of OpenCode's theme over ground `bg` with text `fg`, paints as in
-/// contrast theme `c`.
 fn forced(name: &str, col: rune::Color, bg: rune::Color, fg: rune::Color, c: &rune::SystemContrast) -> rune::Color {
     let ink = name.starts_with("text") || name.starts_with("icon") || name.starts_with("syntax") || name.starts_with("border");
     let (r, g, b) = (rune::color::srgb_encode(col.r), rune::color::srgb_encode(col.g), rune::color::srgb_encode(col.b));
@@ -287,6 +239,5 @@ fn forced(name: &str, col: rune::Color, bg: rune::Color, fg: rune::Color, c: &ru
         _ if (col.luminance() - bg.luminance()).abs() <= (col.luminance() - fg.luminance()).abs() => c.window,
         _ => c.text,
     };
-    // Borders draw solid: a contrast theme's lines are what separates its surfaces.
     rune::Color { a: if name.starts_with("border") { 1.0 } else { col.a }, ..pick }
 }

@@ -1,36 +1,24 @@
-//! One image's load, as an explicit machine (Desktop's `<img>` behind `site-icon.tsx`'s
-//! `loading | loaded | failed`): its bytes are fetched on the store's worker, decoded by Rune's
-//! image cache on its own threads, and then it has pixels or it failed. Where the bytes come
-//! from is a [`Source`]; reading one runs on the worker, never on the UI thread.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use rune::{Image, Pixels};
 
-/// Where an image is.
 pub enum Load {
-    /// Its bytes are on their way from the worker.
     Fetching,
-    /// Rune's image cache decodes them.
     Decoding { image: Image, bytes: Arc<[u8]> },
     Loaded { image: Image, bytes: Arc<[u8]>, size: [u32; 2] },
-    /// Live updatable RGBA8 GPU frame surface (`Images:CreateSurface`, `Images:UpdateRgba`).
     Surface { pixels: Pixels, size: [u32; 2], handle_gen: u64 },
     Failed(String),
 }
 
 pub enum LoadEvent {
-    /// The worker's answer, the bytes already handed to the image cache.
     Fetched(Result<(Image, Arc<[u8]>), String>),
-    /// The image cache settled the decode (`Image::is_ready`).
     Decoded,
 }
 
-/// What a transition asks of the store.
 #[derive(Debug, PartialEq, Eq)]
 pub enum LoadEffect {
-    /// What `Images:State` answers moved: the renders that read it run again.
     Changed,
 }
 
@@ -42,7 +30,6 @@ impl Load {
             (Load::Decoding { image, bytes }, LoadEvent::Decoded) => {
                 let next = match (image.error(), image.size()) {
                     (Some(e), _) => Load::Failed(e.to_string()),
-                    // An image with no pixels failed, as Desktop checks `naturalWidth > 0`.
                     (None, Some(size @ [w, h])) if w > 0 && h > 0 => Load::Loaded { image, bytes, size },
                     (None, _) => Load::Failed("the image has no pixels".into()),
                 };
@@ -52,7 +39,6 @@ impl Load {
         }
     }
 
-    /// `Images:State`'s status.
     pub fn status(&self) -> &'static str {
         match self {
             Load::Fetching | Load::Decoding { .. } => "loading",
@@ -68,7 +54,6 @@ impl Load {
         }
     }
 
-    /// The GPU-backed `Pixels` handle for rendering in `ui.image` and `ui.surface`.
     pub fn pixels(&self) -> Option<&Pixels> {
         match self {
             Load::Decoding { image, .. } | Load::Loaded { image, .. } => Some(image.pixels()),
@@ -77,7 +62,6 @@ impl Load {
         }
     }
 
-    /// Pixel dimensions once known.
     pub fn size(&self) -> Option<[u32; 2]> {
         match self {
             Load::Loaded { size, .. } | Load::Surface { size, .. } => Some(*size),
@@ -85,7 +69,6 @@ impl Load {
         }
     }
 
-    /// Structural handle generation: changes when a `Surface` is created or replaces a static image.
     pub fn handle_gen(&self) -> u64 {
         match self {
             Load::Surface { handle_gen, .. } => *handle_gen,
@@ -101,24 +84,16 @@ impl Load {
     }
 }
 
-/// Where an image's bytes are read from (`Images:Load`'s `src`).
 pub enum Source {
-    /// The web, as a browser loads an `<img>`.
     Web(String),
-    /// A path on the window's server, with its sign-in.
     Server { server: opencode_kit::client::Server, path: String },
-    /// A `data:` URL.
     Data(String),
-    /// A file of a plugin's folder.
     File(PathBuf),
-    /// A workspace-confined local image file, resolved and canonicalized on the worker thread.
     WorkspaceFile { root: String, path: String },
-    /// A text file of a built-in plugin's embedded copy (an SVG).
     Embedded(&'static str),
 }
 
 impl Source {
-    /// Reads the bytes (on the store's worker).
     pub fn read(self) -> Result<Vec<u8>, String> {
         match self {
             Source::Web(url) => opencode_platform::web_fetch::get(&url),
@@ -131,7 +106,6 @@ impl Source {
     }
 }
 
-/// Maximum local image file size read for a plugin image (32 MiB).
 const MAX_FILE_IMAGE_BYTES: u64 = 32 << 20;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -176,17 +150,14 @@ fn read_file_bounded(path: &std::path::Path) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-/// Maximum `data:` URL length decoded for a plugin image (16 MiB encoded).
 const MAX_DATA_URL_BYTES: usize = 16 << 20;
 
-/// A `data:[<type>][;base64],<data>` URL's bytes.
 fn data_url(url: &str) -> Result<Vec<u8>, String> {
     if url.len() > MAX_DATA_URL_BYTES {
         return Err("data URL exceeds 16 MiB limit".into());
     }
     use base64::Engine as _;
     use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
-    // As browsers read them: padding optional, whitespace ignored.
     const LENIENT: GeneralPurpose = GeneralPurpose::new(
         &base64::alphabet::STANDARD,
         GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent),
@@ -220,7 +191,6 @@ fn percent_decode(s: &str) -> Vec<u8> {
     out
 }
 
-/// The MIME type of encoded image bytes, for the viewer's file (a drag out, Copy image).
 pub fn mime(bytes: &[u8]) -> &'static str {
     match bytes {
         [0x89, b'P', b'N', b'G', ..] => "image/png",

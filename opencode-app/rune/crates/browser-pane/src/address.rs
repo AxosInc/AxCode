@@ -1,29 +1,20 @@
-//! Address bar input resolution and canonical host display matching OpenCode Desktop
-//! (`packages/gui-plugins/src/browser/address.ts`, `host-display.ts`).
 
 use crate::BrowserTab;
 
-/// Maximum host characters named as text in prompts, bars, and lists (`host-display.ts` `HOST_MAX`).
 pub const HOST_MAX: usize = 64;
 
-/// Turns user-typed address bar input into a destination URL or Google search (`policy::resolve_address`).
 pub fn resolve_address(raw: &str) -> String {
     crate::policy::resolve_address(raw)
 }
 
-/// A URL without its scheme or trailing slash, as tabs and address bars show it.
 pub fn bare_url(url: &str) -> String {
     url.trim_start_matches("https://").trim_start_matches("http://").trim_end_matches('/').to_owned()
 }
 
-/// Just the host of `url` (`github.com`).
 pub fn host_of(url: &str) -> String {
     bare_url(url).split('/').next().unwrap_or(url).to_owned()
 }
 
-/// Canonical ASCII/punycode authority of an `http:` or `https:` URL (port kept, credentials
-/// rejected), left-elided behind `"…"` when longer than `max` characters so the registrable
-/// right edge is never hidden (`host-display.ts::displayHost`).
 pub fn display_host(url: &str, max: usize) -> String {
     let Some(parts) = host_display(url) else {
         return String::new();
@@ -31,7 +22,6 @@ pub fn display_host(url: &str, max: usize) -> String {
     elide_host_left(&parts.host, max)
 }
 
-/// Parts of a credential-free `http:` / `https:` address for the address bar (`host-display.ts::hostDisplay`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HostDisplay {
     pub scheme: String,
@@ -39,8 +29,6 @@ pub struct HostDisplay {
     pub rest: String,
 }
 
-/// Splits a credential-free `http:` / `https:` URL into scheme, canonical ASCII/punycode authority,
-/// and path/query/fragment (`host-display.ts::hostDisplay`).
 pub fn host_display(address: &str) -> Option<HostDisplay> {
     let trimmed = address.trim();
     let (scheme, after) = if trimmed.len() >= 8 && trimmed.as_bytes()[..8].eq_ignore_ascii_case(b"https://") {
@@ -64,7 +52,6 @@ pub fn host_display(address: &str) -> Option<HostDisplay> {
     })
 }
 
-/// Keeps the rightmost `max - 1` characters behind `"…"` when `host` exceeds `max` Unicode scalar values.
 pub fn elide_host_left(host: &str, max: usize) -> String {
     let len = host.chars().count();
     if max == 0 || len <= max {
@@ -75,8 +62,6 @@ pub fn elide_host_left(host: &str, max: usize) -> String {
     format!("…{tail}")
 }
 
-/// Lowercases ASCII host labels and encodes non-ASCII IDN labels to RFC 3492 punycode (`xn--...`),
-/// preserving IPv6 literals and valid numeric ports.
 fn canonical_authority(authority: &str) -> Option<String> {
     let (raw_host, port) = if let Some(rest) = authority.strip_prefix('[') {
         let end = rest.find(']')?;
@@ -126,7 +111,6 @@ fn canonical_authority(authority: &str) -> Option<String> {
     }
 }
 
-/// RFC 3492 Bootstring / Punycode encoder for a single non-ASCII domain label.
 fn encode_punycode(input: &str) -> Option<String> {
     const BASE: u32 = 36;
     const TMIN: u32 = 1;
@@ -200,7 +184,6 @@ fn encode_punycode(input: &str) -> Option<String> {
 }
 
 impl BrowserTab {
-    /// What its tab says: the page's title, else its bare URL, else "New tab".
     pub fn label(&self) -> String {
         if !self.title.is_empty() && self.title != "New tab" {
             return self.title.clone();
@@ -208,7 +191,6 @@ impl BrowserTab {
         if self.url.is_empty() || self.url == "about:blank" { opencode_i18n::t!("plugin.browser.tab.new").into() } else { bare_url(&self.url) }
     }
 
-    /// No page yet.
     pub fn is_blank(&self) -> bool {
         self.url.is_empty() || self.url == "about:blank"
     }

@@ -1,23 +1,14 @@
-//! Hex's capture API: Hex records the microphone the user chose in Hex, the app keeps the
-//! capture alive until the stop or the cancel, then waits for the whole transcript. Asked for,
-//! Hex also sends the words so far while its model streams. A pause never ends it, and Hex
-//! pastes nothing.
 
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::Duration;
 
-// The page's clock in a browser, where std's panics; std's own natively.
 use web_time::Instant;
 
 use super::{Cmd, Heard, Problem, TAIL};
 use crate::{Capture, Hex, NO_ENGINE};
 
-/// How long a Hex that's just started has to load its model before its listener records.
 const WARM_UP: Duration = Duration::from_secs(30);
 
-/// `records`: this Hex said it records captures (`Hex::start`). `warming`: this dictation
-/// started that Hex, whose listener records only once its model has loaded, so the start is
-/// asked again until then.
 pub(super) fn run(hex: &Hex, cmds: &Receiver<Cmd>, warming: bool, records: bool, heard: &mut dyn FnMut(Heard)) {
     let cap = match start(hex, cmds, warming, records) {
         Some(Ok(c)) => c,
@@ -35,7 +26,6 @@ pub(super) fn run(hex: &Hex, cmds: &Receiver<Cmd>, warming: bool, records: bool,
             Ok(Cmd::Cancel) | Err(RecvTimeoutError::Disconnected) => return hex.cancel(&cap),
             Err(RecvTimeoutError::Timeout) => {}
         }
-        // Only the newest words matter; each carries the whole text so far.
         if let Some(latest) = words.try_iter().last()
             && latest != shown
         {
@@ -46,7 +36,6 @@ pub(super) fn run(hex: &Hex, cmds: &Receiver<Cmd>, warming: bool, records: bool,
             beat = Instant::now();
             match hex.heartbeat(&cap) {
                 Ok(()) => missed = 0,
-                // Hex ended it (Escape in Hex, or it restarted): there's nothing to finish.
                 Err(code) if code.starts_with("dictation-") => return heard(Heard::Failed(Problem::of("Hex stopped listening"))),
                 Err(_) => {
                     missed += 1;
@@ -65,8 +54,6 @@ pub(super) fn run(hex: &Hex, cmds: &Receiver<Cmd>, warming: bool, records: bool,
     });
 }
 
-/// Starts the capture, asking again while a Hex this dictation started loads its model. None
-/// when the app cancelled meanwhile.
 fn start(hex: &Hex, cmds: &Receiver<Cmd>, warming: bool, records: bool) -> Option<Result<Capture, String>> {
     let since = Instant::now();
     loop {
@@ -82,10 +69,8 @@ fn start(hex: &Hex, cmds: &Receiver<Cmd>, warming: bool, records: bool) -> Optio
     }
 }
 
-/// The capture's words so far on their own thread, as they come.
 fn follow(hex: &Hex, cap: &Capture) -> Receiver<(String, String)> {
     let (tx, rx) = mpsc::channel();
-    // A Hex without them (macOS, or older) sends none, and the words come from the finish.
     if let Ok(words) = hex.partials(cap) {
         std::thread::spawn(move || words.take_while(|w| tx.send(w.clone()).is_ok()).for_each(drop));
     }

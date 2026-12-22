@@ -1,6 +1,3 @@
-//! Settings › Appearance (`settings/appearance/appearance.tsx`): Color scheme, Theme (with Learn
-//! more), the UI, Code and Terminal fonts as 220 pt fields in their own faces, Zoom and Reduce
-//! motion, and this app's Text rendering.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -15,8 +12,6 @@ use crate::host::SettingsHost;
 use crate::types::{CODE_FONTS, ReduceMotion, Scheme, TERMINAL_FONTS, TextRenderer, UI_FONTS, ZOOM_LEVELS};
 use crate::{Settings, list, setting, setting_with};
 
-/// Desktop's defaults, shown as each field's placeholder (`sansDefault`, `monoDefault`,
-/// `terminalDefault`, `packages/app/src/settings/model.tsx:41-45`, `opencode#64797`).
 const UI_DEFAULT: &str = "Inter";
 const CODE_DEFAULT: &str = "OpenMono";
 const TERMINAL_DEFAULT: &str = "OpenMono";
@@ -48,7 +43,6 @@ fn terminal_preview_family(st: &Settings) -> Family {
     }
 }
 
-/// The three font fields as typed.
 #[derive(Default)]
 pub struct Fields {
     pub ui: TextEdit,
@@ -57,7 +51,6 @@ pub struct Fields {
 }
 
 impl Fields {
-    /// The fields for the saved fonts: empty for a default, its name otherwise.
     pub fn from(s: &Settings) -> Fields {
         let named = |custom: &str, name: &str, default: bool| TextEdit::new(if !custom.is_empty() { custom } else if default { "" } else { name });
         Fields {
@@ -74,7 +67,6 @@ impl Fields {
     }
 }
 
-/// The bundled face a typed name is: matched without case or spaces.
 fn find(names: &[&str], typed: &str) -> Option<usize> {
     let squash = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_lowercase();
     let typed = squash(typed);
@@ -291,7 +283,6 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
     page(p, "settings-appearance-page", header(p, t!("settings.general.section.appearance"), t!("settings.appearance.description")), card)
 }
 
-/// Text rendering's description, and what the choice falls back to here when it does.
 fn text_rendering_note(s: &dyn SettingsHost) -> String {
     match s.text_rendering_fallback_reason() {
         Some(reason) if !reason.is_empty() => format!("{} {reason}.", t!("rune.textRendering.description")),

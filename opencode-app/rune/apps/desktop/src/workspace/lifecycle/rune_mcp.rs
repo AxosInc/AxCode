@@ -1,5 +1,3 @@
-//! Desktop host adapter for `opencode-feature-workspace-tools::rune_mcp`
-//! (`features/workspace-tools`).
 
 pub use opencode_feature_workspace_tools::rune_mcp::*;
 
@@ -11,7 +9,6 @@ use rune::{Tx, Waker};
 
 use crate::{App, Route, Source};
 
-/// Binds desktop's plugin MCP tool catalog and generation counter once per process.
 pub fn init() {
     tools::configure(tools::ToolsProvider {
         catalog: crate::plugin_host::mcp_tools,

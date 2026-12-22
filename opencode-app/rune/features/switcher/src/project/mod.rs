@@ -1,10 +1,3 @@
-//! ⇧⌘O ("Search projects"), Desktop's project and worktree switcher (`new-session/location/dialog.tsx`),
-//! which the new-session page's project and worktree buttons open too.
-//!
-//! Lists this client's recent/used projects first, then any other server projects (`Other projects`),
-//! a Git project's worktrees behind its chevron (its checkout, New worktree, then the server's
-//! inventory), and `+ Add project` (`⌘O`) last. Selecting a project updates the open draft's
-//! folder on a New Session page, or opens a new session in that project from anywhere else.
 
 pub mod branches;
 mod location;
@@ -27,25 +20,21 @@ pub use view::view;
 use crate::entries::{move_for, target};
 use crate::{PROJECT_OVERLAY_ID, folder_name, search_fold};
 
-/// Object-safe host boundary for the project, worktree, server, and base-branch location switcher.
 pub trait ProjectSwitcherHost: opencode_kernel::AppEnv + opencode_kernel::AppOverlays {
     fn project_switcher(&self) -> &ProjectSwitcher;
     fn project_switcher_mut(&mut self) -> &mut ProjectSwitcher;
 
-    // Projects & worktrees on the active server
     fn project(&self, id: &str) -> Option<&Project>;
     fn used_projects(&self) -> Vec<&Project>;
     fn other_projects(&self) -> Vec<&Project>;
     fn project_worktrees(&self, id: &str, root: &str) -> Vec<String>;
 
-    // Route & draft state
     fn is_draft_route(&self) -> bool;
     fn is_stage(&self) -> bool {
         false
     }
     fn open_draft_tab(&mut self);
     fn set_composer_focused(&mut self, focused: bool);
-    /// Focuses the composer after picking a project/worktree when appropriate.
     fn auto_focus_composer(&mut self, tx: &mut Tx);
     fn draft_base(&self) -> Option<&str> {
         None
@@ -56,7 +45,6 @@ pub trait ProjectSwitcherHost: opencode_kernel::AppEnv + opencode_kernel::AppOve
     fn draft_project(&self) -> Option<&Project> {
         None
     }
-    /// The folder the open draft runs in, which the worktree step checks (`currentDestination`).
     fn draft_dir(&self) -> Option<&str> {
         None
     }
@@ -71,104 +59,69 @@ pub trait ProjectSwitcherHost: opencode_kernel::AppEnv + opencode_kernel::AppOve
     fn open_project_dir(&mut self, directory: &str, open_session: bool, tx: &mut Tx);
     fn open_project_dialog(&mut self, tx: &mut Tx);
 
-    // Branch cache & async branch search
     fn enqueue_branch_dir(&mut self, _directory: String) {}
     fn checkout_branch(&self, _directory: &str) -> Option<&str> {
         None
     }
-    /// Starts an off-thread `/api/vcs/branches` search on `server` (`None` = active server) and
-    /// delivers the result via [`apply_branch_answer`]. Returns `false` if offline/unavailable.
     fn fetch_branches(&mut self, _server: Option<&ServerKey>, _directory: String, _query: String, _attempt: Attempt) -> bool {
         false
     }
 
-    // Multi-server
     fn active_server(&self) -> ServerKey {
         ServerKey::sidecar()
     }
-    /// Reads all ready, healthy servers when more than one is listed (`Vec::new()` for a single server).
     fn read_listed_servers(&mut self, _drilled_project: Option<&str>) -> Vec<servers::Listed> {
         Vec::new()
     }
-    /// Requests the worktree inventory (and enqueues checkout branch lookup) for `project_id` on `server`.
     fn list_worktrees_on(&mut self, _server: Option<&ServerKey>, _project_id: &str) {}
-    /// Moves the active draft or opens a new session in `directory` on `server`.
     fn select_server_location(&mut self, _server: &ServerKey, _directory: String, _tx: &mut Tx) {}
-    /// Opens the remote folder picker on `server` for adding a project there.
     fn pick_remote_project_folder(&mut self, _server: &ServerKey, _title: String, _tx: &mut Tx) {}
 
-    // Lifecycle, overlays, visuals & shortcuts
-    /// Prepares the shell before opening the project switcher (closes pickers, switcher, settings,
-    /// home menu, blurs composer/search) and returns whether composer focus should be restored.
     fn before_project_switcher_open(&mut self) -> bool {
         false
     }
-    /// Restores composer focus after closing the project switcher when `restore_composer` is true.
     fn after_project_switcher_close(&mut self, _restore_composer: bool) {}
     fn project_badge(&self, p: &Pal, project: Option<&Project>, name: &str) -> El;
     fn handle_shortcut(&mut self, _ev: &KeyEvent, _tx: &mut Tx) -> bool {
         false
     }
-    /// The row picked in a dialog opened on one project's worktrees alone
-    /// ([`open_worktree_dialog`]'s `onSelect`).
     fn worktree_picked(&mut self, _pick: WorktreePick, _tx: &mut Tx) {}
 }
 
-/// What the dialog is open for (`useNewSessionLocationDialog`, `useWorktreeDialog`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Purpose {
-    /// A new session's project and worktree.
     #[default]
     NewSession,
-    /// One project's worktree step on its own, with no way back to the projects; the pick goes
-    /// to the host. `omit` is a folder that can't be chosen, such as a session's missing one.
     Worktree { omit: String },
 }
 
-/// A pick in a dialog opened on one project's worktrees alone (`useWorktreeDialog`'s `"create"`,
-/// or `"main"` and a worktree as their folders).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WorktreePick {
-    /// New worktree.
     Create,
-    /// The project's own checkout, or one of its worktrees.
     Directory(String),
 }
 
-/// The dialog's step (`LocationDialogState.type`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum StepMode {
     #[default]
     Projects,
     Others,
-    /// Add project with several servers: which one (`servers`).
     Servers,
-    /// A project's worktrees, on `server` (None: the window's); `direct` when the dialog opened
-    /// on them.
     Worktrees { project: String, server: Option<ServerKey>, direct: bool, base: Option<String> },
     Branches { project: String, server: Option<ServerKey>, direct: bool, directory: String, list: branches::List },
 }
 
-/// State that exists only while the project/worktree/branch switcher dialog is open
-/// (`new-session/location/dialog.tsx`, `new-session/location/machine.ts`).
 #[derive(Clone, Debug)]
 pub struct OpenState {
     pub mode: StepMode,
-    /// The steps to step back through, innermost last.
     pub(crate) history: Vec<location::Frame>,
-    /// The lit row: the first until one's chosen, which holds while the step lists it
-    /// (`dialog.tsx:212-217`); typing keeps it.
     pub(crate) active: Highlight,
-    /// The pointer's last point on a row: only a pointer that moved takes one (`dialog.tsx:395-399`).
     pub(crate) pointer: Option<[f32; 2]>,
     pub(crate) restore_composer: bool,
-    /// Every ready server's projects, when more than one is listed (`servers.rs`).
     pub(crate) servers: Vec<servers::Listed>,
     pub(crate) purpose: Purpose,
 }
 
-/// Modal lifecycle of [`ProjectSwitcher`]: step, history, highlight, pointer, focus-return origin,
-/// and listed servers live only while the dialog is open (`new-session/location/dialog.tsx`).
 #[derive(Clone, Debug, Default)]
 pub enum ProjectSwitcherState {
     #[default]
@@ -207,8 +160,6 @@ impl ProjectSwitcherState {
         }
     }
 
-    /// Transitions between `Closed` and `Open`, returning the open state's `restore_composer`
-    /// flag when closing from `Open`.
     pub(crate) fn step(&mut self, event: LifecycleEvent) -> Option<bool> {
         match event {
             LifecycleEvent::Open { restore_composer, servers } => {
@@ -243,15 +194,12 @@ pub struct ProjectSwitcher {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RowKind {
-    /// `server`: another server's (None: the window's own).
     Project { id: String, directory: String, used: bool, drillable: bool, server: Option<ServerKey> },
     Worktree { project_id: String, directory: String, main: bool, server: Option<ServerKey> },
-    /// New worktree: the session starts in a worktree made from the project's checkout.
     Create { project_id: String, directory: String, server: Option<ServerKey> },
     Branch,
     Other { count: usize },
     Add,
-    /// A server Add project adds to (the Servers step).
     Server { key: ServerKey },
 }
 
@@ -284,7 +232,6 @@ impl ProjectSwitcher {
         }
     }
 
-    /// The pointer moved on row `key` to `at`: it takes the row only when it moved.
     pub(crate) fn point(&mut self, key: &str, at: [f32; 2]) -> bool {
         let Some(open) = self.state.open_state_mut() else {
             return false;
@@ -318,7 +265,6 @@ pub fn rows(host: &dyn ProjectSwitcherHost) -> Vec<SwitcherRow> {
     if let StepMode::Branches { list, .. } = &open.mode {
         return branches::rows(list, q);
     }
-    // A folder that can't be chosen is left out; New worktree stays (`dialog.tsx`'s `omit`).
     if let Purpose::Worktree { omit } = &open.purpose {
         let mut rows = step_rows(host, open, q);
         rows.retain(|r| !matches!(&r.kind, RowKind::Worktree { directory, .. } if same_directory(directory, omit)));
@@ -327,7 +273,6 @@ pub fn rows(host: &dyn ProjectSwitcherHost) -> Vec<SwitcherRow> {
     step_rows(host, open, q)
 }
 
-/// `sameDirectory`: one folder however its separators and trailing slash are written.
 fn same_directory(a: &str, b: &str) -> bool {
     let norm = |s: &str| s.trim_end_matches(['/', '\\']).replace('\\', "/");
     norm(a) == norm(b)
@@ -350,7 +295,6 @@ fn step_rows(host: &dyn ProjectSwitcherHost, open: &OpenState, q: &str) -> Vec<S
         StepMode::Worktrees { project: pid, .. } => {
             let Some(project) = host.project(pid) else { return Vec::new() };
             let (id, root) = (project.id.clone(), project.directory.clone());
-            // The checkout and New worktree, then the worktrees (`dialog.tsx:156-173`).
             let main = SwitcherRow {
                 key: format!("wt:main:{id}"),
                 title: project.name.clone(),
@@ -423,8 +367,6 @@ pub fn toggle(host: &mut dyn ProjectSwitcherHost, tx: &mut Tx) {
         close(host, true);
         return;
     }
-    // Outside a new session's page it opens one and searches there, so the pick is that
-    // draft's project (`titlebar.tsx:478-492`); the page's own command searches in place.
     if !host.is_draft_route() && !host.is_stage() {
         host.open_draft_tab();
         if !opencode_ui::style::touch_controls() {
@@ -453,9 +395,6 @@ pub fn open_with_focus(host: &mut dyn ProjectSwitcherHost, return_focus: Option<
     host.on_overlay_opened(PROJECT_OVERLAY_ID, return_focus);
 }
 
-/// Opens the dialog on `project`'s worktrees, Choose worktree's way
-/// (`createLocationDialogState(drilled)`): Escape there closes it, and ← or Backspace with
-/// nothing typed step back to the projects with `project` lit.
 pub fn open_worktrees(host: &mut dyn ProjectSwitcherHost, project: &str, tx: &mut Tx) {
     open_with_focus(host, tx.focused().map(str::to_owned));
     host.list_worktrees_on(None, project);
@@ -471,9 +410,6 @@ pub fn open_worktrees(host: &mut dyn ProjectSwitcherHost, project: &str, tx: &mu
     }
 }
 
-/// Opens `project`'s worktree step on its own, with no way back to the projects
-/// (`useWorktreeDialog`, `createLocationDialogState(drilled, only)`): the row picked goes to
-/// [`ProjectSwitcherHost::worktree_picked`], and `omit` is left out of the rows.
 pub fn open_worktree_dialog(host: &mut dyn ProjectSwitcherHost, project: &str, omit: String, tx: &mut Tx) {
     open_with_focus(host, tx.focused().map(str::to_owned));
     host.list_worktrees_on(None, project);
@@ -502,7 +438,6 @@ pub fn close(host: &mut dyn ProjectSwitcherHost, restore: bool) {
     host.on_overlay_closed(PROJECT_OVERLAY_ID);
 }
 
-/// Steps into `project_id`'s worktrees (a Git project's), asking the server for them.
 pub fn drill_worktrees(host: &mut dyn ProjectSwitcherHost, project_id: &str, tx: &mut Tx) {
     if !host.project_switcher().is_open() || !drillable(host, project_id) {
         return;
@@ -512,8 +447,6 @@ pub fn drill_worktrees(host: &mut dyn ProjectSwitcherHost, project_id: &str, tx:
     location_event(host, location::Event::Drilled { project: project_id.to_owned(), server: None, active }, tx);
 }
 
-/// A row's chevron: steps into `project_id`'s worktrees on `server`; `key` is lit again on
-/// the way back.
 pub(crate) fn drill_server_worktrees(host: &mut dyn ProjectSwitcherHost, server: Option<ServerKey>, project_id: &str, key: String, tx: &mut Tx) {
     if !host.project_switcher().is_open() || (server.is_none() && !drillable(host, project_id)) {
         return;
@@ -526,7 +459,6 @@ pub fn back(host: &mut dyn ProjectSwitcherHost, tx: &mut Tx) {
     location_event(host, location::Event::Back, tx);
 }
 
-/// Runs `event` through the step machine and its effects; true when it took the key.
 pub(super) fn location_event(host: &mut dyn ProjectSwitcherHost, event: location::Event, tx: &mut Tx) -> bool {
     if !host.project_switcher().is_open() {
         return false;
@@ -574,7 +506,6 @@ pub(super) fn location_event(host: &mut dyn ProjectSwitcherHost, event: location
 
 pub fn choose(host: &mut dyn ProjectSwitcherHost, key: &str, tx: &mut Tx) {
     let Some(row) = rows(host).into_iter().find(|r| r.key == key) else { return };
-    // One project's worktrees alone: the pick is the host's, whatever page is open.
     if matches!(host.project_switcher().state.open_state().map(|open| &open.purpose), Some(Purpose::Worktree { .. })) {
         let pick = match row.kind {
             RowKind::Create { .. } => WorktreePick::Create,
@@ -591,7 +522,6 @@ pub fn choose(host: &mut dyn ProjectSwitcherHost, key: &str, tx: &mut Tx) {
         _ => None,
     };
     let active_server = host.active_server();
-    // Another server's row: the new session moves there first (`selectProject`).
     let elsewhere = match &row.kind {
         RowKind::Project { server: Some(k), .. } | RowKind::Worktree { server: Some(k), .. } | RowKind::Create { server: Some(k), .. } if *k != active_server => Some(k.clone()),
         _ => None,
@@ -604,7 +534,6 @@ pub fn choose(host: &mut dyn ProjectSwitcherHost, key: &str, tx: &mut Tx) {
         close(host, false);
         host.select_server_location(&server, directory.clone(), tx);
         if !matches!(row.kind, RowKind::Project { .. }) {
-            // The worktree step's own choices (New worktree, a worktree) run there now.
             choose_here(host, row, worktree, base, tx);
             return;
         }
@@ -659,7 +588,6 @@ fn choose_here(host: &mut dyn ProjectSwitcherHost, row: SwitcherRow, worktree: b
     }
 }
 
-/// Add project. With several servers it asks which one first (`choosesServer`).
 fn add_project(host: &mut dyn ProjectSwitcherHost, tx: &mut Tx) {
     if host.project_switcher().servers().is_empty() {
         host.open_project_dialog(tx);
@@ -675,8 +603,6 @@ pub fn key(host: &mut dyn ProjectSwitcherHost, ev: &KeyEvent, tx: &mut Tx) -> bo
     if host.project_switcher().search.is_composing() {
         return false;
     }
-    // ⌘O is Add project here, as Desktop binds `project.open` while this dialog shows. One that
-    // lists a single project's worktrees has no projects to open one from, and leaves it to the app.
     let only = matches!(host.project_switcher().state.open_state().map(|open| &open.purpose), Some(Purpose::Worktree { .. }));
     if !only && Bind::OpenProject.matches_tx(ev, tx) {
         add_project(host, tx);
@@ -688,7 +614,6 @@ pub fn key(host: &mut dyn ProjectSwitcherHost, ev: &KeyEvent, tx: &mut Tx) -> bo
         (len, search.anchor == len && search.focus == len, search.anchor == 0 && search.focus == 0)
     };
     let plain = !ev.mods.shift && !ev.mods.cmd && !ev.mods.alt;
-    // Right to left, ← goes forward (`machine.ts:152-153`).
     let rtl = opencode_i18n::direction() == opencode_i18n::Direction::Rtl;
     let pressed = match ev.key {
         Key::Right if plain => if rtl { location::Pressed::Backward } else { location::Pressed::Forward },
@@ -769,13 +694,10 @@ fn project_row_item(p: &Project, used: bool) -> SwitcherRow {
     }
 }
 
-/// A Git project steps into its worktrees (`dialog.tsx:185`), as does one the server already
-/// knows worktrees of.
 fn drillable(host: &dyn ProjectSwitcherHost, project_id: &str) -> bool {
     project_git(project_id) || host.project(project_id).is_some_and(|p| !host.project_worktrees(project_id, &p.directory).is_empty())
 }
 
-// --- Thin non-generic callback helpers invoked by `project/view.rs` ---
 
 pub(crate) fn key_or_shortcut(host: &mut dyn ProjectSwitcherHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     key(host, ev, tx) || host.handle_shortcut(ev, tx)

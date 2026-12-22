@@ -1,5 +1,3 @@
-//! Pure-Rust FIPS-197 AES-128-CBC decryption with strict PKCS#7 unpadding for macOS and Linux
-//! Chromium `v10`/`v11` Safe Storage cookie blobs (zero external crates, zero `unsafe`).
 
 #![forbid(unsafe_code)]
 
@@ -49,7 +47,6 @@ fn expand_key(key: &[u8; 16]) -> [[u8; 16]; 11] {
     for round in 1..=10 {
         let prev = rk[round - 1];
         let mut next = [0u8; 16];
-        // RotWord + SubWord + Rcon
         next[0] = prev[0] ^ SBOX[prev[13] as usize] ^ RCON[round - 1];
         next[1] = prev[1] ^ SBOX[prev[14] as usize];
         next[2] = prev[2] ^ SBOX[prev[15] as usize];
@@ -80,17 +77,14 @@ fn gf_mul(mut a: u8, mut b: u8) -> u8 {
 
 fn inv_shift_rows(s: &mut [u8; 16]) {
     let t = *s;
-    // Row 1: shift right by 1
     s[1] = t[13];
     s[5] = t[1];
     s[9] = t[5];
     s[13] = t[9];
-    // Row 2: shift right by 2
     s[2] = t[10];
     s[6] = t[14];
     s[10] = t[2];
     s[14] = t[6];
-    // Row 3: shift right by 3
     s[3] = t[7];
     s[7] = t[11];
     s[11] = t[15];
@@ -133,8 +127,6 @@ fn decrypt_block(block: &[u8; 16], rk: &[[u8; 16]; 11]) -> [u8; 16] {
     s
 }
 
-/// Decrypts AES-128-CBC ciphertext with PKCS#7 padding validation. Returns `None` on invalid block
-/// length or bad PKCS#7 padding.
 pub fn decrypt_cbc_pkcs7(key: &[u8; 16], iv: &[u8; 16], ciphertext: &[u8]) -> Option<Vec<u8>> {
     if ciphertext.is_empty() || !ciphertext.len().is_multiple_of(16) {
         return None;

@@ -1,5 +1,3 @@
-//! Desktop host adapter for `opencode-feature-composer-input::slash`
-//! (`features/composer-input`).
 
 pub use opencode_feature_composer_input::slash::*;
 
@@ -59,7 +57,6 @@ impl SlashHost for App {
             .filter(|c| !matches!(c.run, crate::commands::Run::Plugin(_)))
             .filter_map(|c| {
                 let name = c.slash?;
-                // Desktop's `/new` is `session.new`, which has no keys of its own (`use-session-commands.tsx:446-451`).
                 let keys = if name == "new" { Vec::new() } else { c.strokes() };
                 Some(BuiltinSlashCommand {
                     id: c.id,
@@ -67,18 +64,15 @@ impl SlashHost for App {
                     title: c.title.into(),
                     description: c.description.into(),
                     keys,
-                    // `/rename` takes a title (`message-timeline.tsx:306-307`).
                     args: self.kernel.commands.get(c.id).is_some_and(|e| e.words.is_some()),
                 })
             })
             .collect();
-        // Plugin commands, hidden ones too (`/btw`), as Desktop's `slashCommands` lists them.
         own.extend(crate::plugin_host::slash_commands(self).into_iter().map(|c| BuiltinSlashCommand {
             id: c.id,
             name: c.name.into(),
             title: c.title.into(),
             description: c.description.into(),
-            // A plugin's keys show too, as Desktop's `/terminal` shows Ctrl+` (`editor.tsx:1400-1402`).
             keys: crate::keymap::command_strokes(self, c.id),
             args: c.args,
         }));
@@ -92,7 +86,6 @@ impl SlashHost for App {
     }
 
     fn run_slash_command(&mut self, id: &str, args: &str, tx: &mut Tx) {
-        // An app command that takes words, else a plugin's.
         if let Some(words) = self.kernel.commands.get(id).copied().filter(|e| e.is_enabled(self)).and_then(|e| e.words) {
             return words(self, args, tx);
         }
@@ -138,7 +131,6 @@ impl App {
     }
 }
 
-/// The `/` popover over the composer.
 pub fn commands_view(s: &App, p: &Pal, cx: &Cx<App>) -> Option<El> {
     opencode_feature_composer_input::slash::commands_view::<App>(s, p, cx)
 }

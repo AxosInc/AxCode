@@ -1,5 +1,3 @@
-//! Agent keyboard chord parser and clipboard/context-menu accelerator guard
-//! (`packages/gui-plugins/src/browser/keys.ts:11-20`, `chromium.ts:2510-2560`).
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CdpKeySpec {
@@ -10,10 +8,8 @@ pub struct CdpKeySpec {
     pub windows_virtual_key_code: u32,
 }
 
-/// Refuses clipboard and native context-menu shortcuts before a CDP key event reaches Blink
-/// (`keys.ts:11-20`, matching `browser_policy::check_cdp`).
 pub fn agent_key_refusal(key: &str, modifiers: u32, virtual_code: u32) -> Option<&'static str> {
-    let shortcuts = (modifiers & 6) != 0; // Control (2) | Meta (4)
+    let shortcuts = (modifiers & 6) != 0;
     let ctrl = (modifiers & 2) != 0;
     let shift = (modifiers & 8) != 0;
     let is_cvx = matches!(key, "c" | "C" | "v" | "V" | "x" | "X") || matches!(virtual_code, 67 | 86 | 88);
@@ -30,9 +26,6 @@ pub fn agent_key_refusal(key: &str, modifiers: u32, virtual_code: u32) -> Option
     }
 }
 
-/// Parses a Playwright/OpenCode key or chord (`"Enter"`, `"ArrowDown"`, `"Control+A"`,
-/// `"Meta+Shift+Z"`) into CDP `Input.dispatchKeyEvent` fields and validates against
-/// [`agent_key_refusal`].
 pub fn parse_key_chord(raw: &str) -> Result<CdpKeySpec, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {

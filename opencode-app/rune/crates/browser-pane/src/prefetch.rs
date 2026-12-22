@@ -1,23 +1,3 @@
-//! The one engine download job of the process, shared by every window's host: started quietly
-//! once a launch is over and finds no engine this build accepts (`Mode::Launch`), by a page that
-//! waits for the engine (`Mode::Urgent`), or once a run after the first page opens to fetch a
-//! newer release (`Mode::Update`), and never twice. A page that opens while it runs joins it and
-//! shows where it is.
-//!
-//! A launch's fetch runs on a background-priority thread and says nothing to the windows: it
-//! waits while the OS reports a metered connection or its battery saver, leaves the disk some
-//! room, waits for the network when the source is out of reach, and stops for the run when a try
-//! can't help (no room, bytes that don't check out twice). An update also runs throttled and
-//! waits on battery power. When a page waits the job goes on at full speed and normal priority,
-//! and what it does shows in the pane.
-//!
-//! The job reads the source's index, then streams the archive into place: the bytes land in a
-//! partial file that a later try (or a later run) resumes, unpack as they arrive, and the folder
-//! moves into place only once the archive's hash and the trust rule pass. The partial file is
-//! locked while it downloads, so a second copy of the app never downloads it too: it follows the
-//! first one's progress instead. A connection that goes silent is dropped (`download::Cut::Stalled`)
-//! and the download goes on from the partial file: at once the first time, and at once for a page
-//! that began to wait meanwhile, with the backoff after that.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -36,50 +16,28 @@ use crate::source::{self, Artifact, Payload, Release};
 use crate::trust::Verifier;
 use crate::unpack;
 
-/// An update's bandwidth: 2 MB/s, about a minute for the whole engine.
 const BACKGROUND_RATE: u64 = 2_000_000;
-/// How often a running quiet download asks the OS whether to pause.
 const PAUSE_CHECK: Duration = Duration::from_secs(5);
-/// How often a paused download asks again.
 const PAUSED_RECHECK: Duration = Duration::from_secs(60);
-/// A quiet job's tries at a source that answers with errors before it waits for the next run.
 const MAX_ATTEMPTS: u32 = 6;
-/// What a launch's fetch leaves free on the disk beyond what the engine needs: 1 GiB. A page
-/// that waits installs with less.
 const LAUNCH_HEADROOM: u64 = 1 << 30;
-/// How long a running app waits between two reads of an index that publishes nothing for it.
 const PROBE_RECHECK: Duration = Duration::from_secs(60 * 60);
-/// How often a page that waits reads the progress of another app's download.
 const FOLLOW_EVERY: Duration = Duration::from_millis(500);
-/// How long the keyboard and mouse must have been still before a new engine's files are loaded.
 const WARM_QUIET: Duration = Duration::from_secs(2);
-/// How long the warm-up waits for that stillness before it leaves the first load to a page.
 const WARM_PATIENCE: Duration = Duration::from_secs(60);
-/// How long the warm-up's process may take (it takes a few seconds on a slow disk).
 const WARM_LIMIT: Duration = Duration::from_secs(60);
-/// How often a quiet job looks whether another app's download ended.
 const BUSY_RECHECK: Duration = Duration::from_secs(5);
-/// How long another app's download may show no new byte before this job stops following it.
 const FOLLOW_STALLED: Duration = Duration::from_secs(90);
 
 static STAGING_SEQ: AtomicU64 = AtomicU64::new(1);
 
-/// What a job is for, which sets its pace and what it reports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Mode {
-    /// A page waits for the engine: full speed, normal priority, no pausing, one try, and every
-    /// step shows in the pane.
     Urgent,
-    /// The app is up and no engine this build accepts is installed: full speed on a
-    /// background-priority thread, quiet (no status, no wake), retried for as long as the
-    /// network is the reason.
     Launch,
-    /// An engine runs; a newer release installs beside it for its next start, throttled, without
-    /// touching the engine's status.
     Update,
 }
 
-/// The job's state (one per process).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum State {
     Idle,
@@ -89,17 +47,14 @@ enum State {
 #[derive(Clone, Copy, Debug)]
 enum Event {
     Start(Mode),
-    /// The source lists no engine for this build: the job stays, quietly, to read it again.
     Unlisted,
     Finished,
-    /// The app quits: the job stops at its next step.
     Quit,
 }
 
 #[derive(Debug, PartialEq)]
 enum Effect {
     Spawn(Mode),
-    /// Wake the running job's waits.
     Nudge,
 }
 
@@ -115,27 +70,14 @@ fn step(state: State, event: Event) -> (State, Option<Effect>) {
     }
 }
 
-/// The files a try writes (the partial download, and what it unpacks from it as it arrives).
-///
-/// A process that ends while they are open leaves their close to its own teardown, and Windows
-/// Defender scans a half-written DLL inside that close, at 50 to 70 ms per MiB (the process's
-/// last thread, in `PspRundownSingleProcess`, `ObKillProcess`, `ExSweepHandleTable`,
-/// `IopCloseFile`, `MpPreCleanup`, `MpScanFile`):
-/// with `libcef.dll` half unpacked the old app, already ended, was not released for 2.9 to 6.9 s
-/// at "Install and restart" (four of five real updates with the download running), and the new
-/// window came that much later. Closed by the job itself the same file costs the process
-/// nothing, so the quit waits for `Closed` (`Prefetch::wait_closed`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Files {
     Closed,
     Open,
 }
 
-/// How long the quit waits for the job to close its files: past it the process ends as it did
-/// before, and its teardown closes them.
 const QUIT_WAIT: Duration = Duration::from_millis(500);
 
-/// A host whose page waits for the job: it hears every status.
 struct Watcher {
     shared: Arc<Mutex<SharedEngine>>,
     waker: Option<Waker>,
@@ -144,21 +86,14 @@ struct Watcher {
 struct Ctl {
     run: State,
     watchers: Vec<Watcher>,
-    /// Every host that asked this run (a window that closed drops out): they hear whether the
-    /// source publishes an engine, and that a quiet job installed one.
     hosts: Vec<(Weak<Mutex<SharedEngine>>, Option<Waker>)>,
-    /// Where the job is: what a page that joins now shows.
     shown: EngineStatus,
-    /// Counts the network's changes: a wait for the network ends at the next one.
     kicks: u64,
-    /// A launch asked: a source that publishes nothing is read again every hour.
     launched: bool,
-    /// Whether a try has the files it writes open.
     files: Files,
 }
 
 impl Ctl {
-    /// Steps every live host with `event`; the wakers of those it changed.
     fn each_host(&mut self, event: impl Fn() -> EngineEvent) -> Vec<Waker> {
         self.hosts.retain(|(host, _)| host.strong_count() > 0);
         self.hosts
@@ -170,7 +105,6 @@ impl Ctl {
             .collect()
     }
 
-    /// Gives every waiting page `status` and lets them go; the wakers of those it changed.
     fn release_watchers(&mut self, status: &EngineStatus) -> Vec<Waker> {
         std::mem::take(&mut self.watchers)
             .iter()
@@ -181,9 +115,7 @@ impl Ctl {
 
 pub(crate) struct Prefetch {
     ctl: Mutex<Ctl>,
-    /// Wakes the job's waits early (a page waits now, the network changed).
     nudge: Condvar,
-    /// Wakes the quit's wait when a try has closed its files.
     closed: Condvar,
 }
 
@@ -195,7 +127,6 @@ impl Default for Prefetch {
 }
 
 impl Prefetch {
-    /// The process's job: every window's host starts and joins the same one.
     pub(crate) fn global() -> Arc<Self> {
         static JOB: OnceLock<Arc<Prefetch>> = OnceLock::new();
         JOB.get_or_init(Arc::default).clone()
@@ -205,9 +136,6 @@ impl Prefetch {
         self.ctl.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Starts a job for `mode`, or when one runs and a page waits, joins it: the job goes on at
-    /// full speed and the page shows where it is. Without a source, a page waiting hears the
-    /// browser isn't available, and nothing else starts.
     pub(crate) fn start(self: &Arc<Self>, mode: Mode, shared: &Arc<Mutex<SharedEngine>>, waker: Option<Waker>) {
         if !source::configured() {
             if mode == Mode::Urgent {
@@ -234,7 +162,6 @@ impl Prefetch {
             if !ctl.watchers.iter().any(|w| Arc::ptr_eq(&w.shared, shared)) {
                 ctl.watchers.push(Watcher { shared: shared.clone(), waker: waker.clone() });
             }
-            // The download it joins shows at once, where it is.
             if effect == Some(Effect::Nudge) && matches!(ctl.shown, EngineStatus::Downloading { .. } | EngineStatus::Verifying) {
                 wake = tell(shared, waker.as_ref(), EngineEvent::InstallStatus(ctl.shown.clone()));
             }
@@ -261,9 +188,6 @@ impl Prefetch {
         }
     }
 
-    /// The app quits: the job stops at its next step (its partial file stays, and the next run
-    /// goes on from it) and its threads get normal priority back. `wait_closed` then waits for
-    /// its files.
     pub(crate) fn quit(&self) {
         let mut ctl = self.lock();
         let (next, effect) = step(ctl.run, Event::Quit);
@@ -275,21 +199,17 @@ impl Prefetch {
         }
     }
 
-    /// A try opens the files it writes, or has closed them all.
     fn files(&self, files: Files) {
         self.lock().files = files;
         self.closed.notify_all();
     }
 
-    /// The quit's last step, after `quit`: waits until the job has closed the files it writes,
-    /// `QUIT_WAIT` at most. False when they are still open.
     pub(crate) fn wait_closed(&self) -> bool {
         let ctl = self.lock();
         let (ctl, _) = self.closed.wait_timeout_while(ctl, QUIT_WAIT, |c| c.files == Files::Open).unwrap_or_else(PoisonError::into_inner);
         ctl.files == Files::Closed
     }
 
-    /// The network changed: a job that waits for it tries again now.
     pub(crate) fn network_changed(&self) {
         let mut ctl = self.lock();
         if ctl.run == State::Idle {
@@ -307,7 +227,6 @@ impl Prefetch {
         }
     }
 
-    /// Whether a window's engine starts or runs.
     fn engine_starts(&self) -> bool {
         self.lock().hosts.iter().filter_map(|(host, _)| host.upgrade()).any(|host| {
             let host = host.lock().unwrap_or_else(PoisonError::into_inner);
@@ -315,13 +234,10 @@ impl Prefetch {
         })
     }
 
-    /// Whether a source that publishes nothing is watched (a launch asked this run).
     fn watches_source(&self) -> bool {
         self.lock().launched
     }
 
-    /// Where the job is now: the pages that wait hear it, and a quiet job keeps it for a page
-    /// that joins.
     fn report(&self, next: EngineStatus) {
         let mut ctl = self.lock();
         if ctl.run != State::Running(Mode::Urgent) {
@@ -334,14 +250,10 @@ impl Prefetch {
         wake_all(wakes);
     }
 
-    /// Where a quiet job is (paused, waiting for its next try): never shown as it is, since a
-    /// page that joins makes the job go on at once.
     fn note(&self, next: EngineStatus) {
         self.lock().shown = next;
     }
 
-    /// Waits `for_`, or until a page waits or the job stops; with `network`, also until the
-    /// network changes.
     fn wait(&self, for_: Duration, network: bool) {
         let ctl = self.lock();
         let kicks = ctl.kicks;
@@ -350,8 +262,6 @@ impl Prefetch {
             .ok();
     }
 
-    /// The source lists no engine this build accepts: the pages that wait hear it and stop
-    /// waiting, every idle host hears it, and the job stays to read the source again.
     fn unlisted(&self, fault: Fault) {
         let mut ctl = self.lock();
         let failed = EngineStatus::Failed(fault.clone().into());
@@ -363,14 +273,11 @@ impl Prefetch {
         wake_all(wakes);
     }
 
-    /// The source lists an engine again.
     fn listed(&self) {
         let wakes = self.lock().each_host(|| EngineEvent::ProbePublished);
         wake_all(wakes);
     }
 
-    /// The job ends with `last` (installed, or why a page's download failed): every page that
-    /// waits hears it, one that joined since the job last reported too.
     fn end(&self, last: EngineStatus) {
         let mut ctl = self.lock();
         let mut wakes = ctl.release_watchers(&last);
@@ -383,7 +290,6 @@ impl Prefetch {
         wake_all(wakes);
     }
 
-    /// A quiet job stops for this run. False when a page joined meanwhile: the job goes on for it.
     fn give_up(&self) -> bool {
         let mut ctl = self.lock();
         if !ctl.watchers.is_empty() {
@@ -401,15 +307,8 @@ struct Job {
 impl Job {
     fn run(self, root: &Path) {
         let mut attempts = 0;
-        // A launch's fetch runs at background priority throughout. An update's index check and
-        // pause answer come at normal priority (they're small, and a busy machine would starve
-        // them for minutes); its download sets its pace.
         let low = Arc::new(AtomicBool::new(false));
         let mut unlisted = false;
-        // What the partial file held at the last failed try, and the silent connections since it
-        // last grew: a download that still gets somewhere starts its tries and its backoff anew.
-        // Tracked per active partial path so switching from the CEF phase to the wrapper phase
-        // starts its progress and retry counters fresh.
         let mut reached_partial: Option<PathBuf> = None;
         let mut reached = 0;
         let mut stalls = 0;
@@ -417,8 +316,6 @@ impl Job {
             let Some(mode) = self.ctl.mode() else { break };
             self.pace_thread(mode, false, &low);
             let installed = installer::installed();
-            // A launch that finds its engine asks the source nothing: a newer release of the same
-            // revision is the update's to find, once a page runs.
             if mode == Mode::Launch && installed.is_some() {
                 rune::marks::mark("browser.engine.probe.installed");
                 self.ctl.end(EngineStatus::Installed);
@@ -434,14 +331,10 @@ impl Job {
             }
             rune::marks::mark("browser.engine.probe.index");
             let release = match source::latest() {
-                // A page waits and the source is out of reach, but an engine is here: use it.
                 Err(_) if installed.is_some() && mode != Mode::Update => {
                     self.ctl.end(EngineStatus::Installed);
                     break;
                 }
-                // Nothing published for this build (a stale copy, or a revision it rejects): the
-                // index is read again every hour, so a running app finds an engine published
-                // meanwhile.
                 Err(err @ (Fault::NotPublished | Fault::Incompatible { .. })) if self.ctl.watches_source() => {
                     rune::marks::mark("browser.engine.probe.not_published");
                     if !std::mem::replace(&mut unlisted, true) {
@@ -463,7 +356,6 @@ impl Job {
             if std::mem::take(&mut unlisted) {
                 self.ctl.listed();
             }
-            // Up to date, or another app sharing the engine folder installed it meanwhile.
             if installed.as_ref().is_some_and(|i| i.version.is_none_or(|v| v >= release.version)) {
                 if mode == Mode::Update {
                     log(&format!("browser engine: {} is current", release.version));
@@ -482,14 +374,10 @@ impl Job {
                 Ok(()) => {
                     rune::marks::mark("browser.engine.installed");
                     log(&format!("browser engine {} installed in {} µs", release.version, started.elapsed().as_micros()));
-                    // During Mode::Update the older engine may still be actively running; defer
-                    // old-version/CEF removal until sidecar.rs spawns the new version.
                     if mode != Mode::Update {
                         installer::remove_old(root, release.version);
                     }
                     installer::sweep_partials(root);
-                    // A page that waits starts the engine itself, now. Else its files load once
-                    // here, so the first page doesn't pay their first load.
                     let quiet = self.ctl.mode().filter(|&now| now != Mode::Urgent);
                     self.ctl.end(EngineStatus::Installed);
                     if let Some(quiet) = quiet
@@ -516,15 +404,11 @@ impl Job {
                         attempts = 0;
                         stalls = 0;
                     }
-                    // A page began to wait during a quiet try that the network then failed: the
-                    // page gets its own try, now, from what the partial file holds.
                     let joined = mode != Mode::Urgent && self.ctl.mode() == Some(Mode::Urgent);
                     match cut {
                         Cut::Stalled => {
                             log(&format!("browser engine: the download went silent at {} of {} MB; connecting again", have / 1_000_000, total.div_ceil(1_000_000)));
                             stalls += 1;
-                            // Once at once; a source that goes silent again without a new byte
-                            // is a failed try, with its backoff.
                             if joined || stalls == 1 {
                                 continue;
                             }
@@ -535,13 +419,10 @@ impl Job {
                             continue;
                         }
                         Cut::Failed(err) | Cut::Rejected(err) => err,
-                        // Handled above.
                         Cut::Stopped => continue,
                     }
                 }
             };
-            // Another app finished the same install while this try ran (and took the partial
-            // file with it): the engine is there, whatever this try tripped on.
             if installer::installed().is_some_and(|i| i.version.is_some_and(|v| v >= release.version)) {
                 self.ctl.end(EngineStatus::Installed);
                 break;
@@ -552,20 +433,9 @@ impl Job {
         }
     }
 
-    /// Loads a newly installed engine's program and libraries once, in the background, and lets
-    /// it exit (`--print-cef-dir` returns at the top of the engine's `main`: no Chromium, no
-    /// profile, no Keychain, no socket). The OS's first load of newly written images (Windows
-    /// Defender scans each one; macOS checks the bundle's signature) took the first page after
-    /// an install 4.1 s against 0.4 s for every later start; this pays it before the page comes.
-    ///
-    /// Considerate about it: the process runs at idle priority, only once the keyboard and
-    /// mouse have been still for `WARM_QUIET` (it waits up to `WARM_PATIENCE` for that, then
-    /// leaves the first load to the first page), not at all when a page starts the engine
-    /// meanwhile, and it is ended if it hasn't exited after `WARM_LIMIT`.
     fn warm(&self, bin: &Path, mode: Mode) {
         let asked = Instant::now();
         loop {
-            // After a launch's fetch no engine runs: one that starts now loads the files itself.
             if mode == Mode::Launch && self.ctl.engine_starts() {
                 return log("browser engine: not warmed (a page starts it)");
             }
@@ -601,8 +471,6 @@ impl Job {
         log(&format!("browser engine: warmed in {} µs ({ran}{peak})", started.elapsed().as_micros()));
     }
 
-    /// A try failed: true when the job ended (a page waits and hears why, or a quiet job has
-    /// nothing more to try this run), else it waited out its backoff.
     fn failed(&self, err: Fault, attempts: &mut u32) -> bool {
         log(&format!("browser engine: {err}"));
         *attempts += 1;
@@ -621,8 +489,6 @@ impl Job {
         false
     }
 
-    /// Another app holds `partial`: follow its progress until the lock releases (returns `true`)
-    /// or `FOLLOW_STALLED` elapses without growth (returns `false`).
     fn follow(&self, partial: &Path, size: u64, progress_base: u64, progress_total: u64) -> bool {
         log("browser engine: another app is downloading it; following that download");
         let mut grew = (Instant::now(), 0);
@@ -649,8 +515,6 @@ impl Job {
         }
     }
 
-    /// Installs `release` into `root`: for a split release, reuses an already-verified CEF
-    /// runtime under `<root>/cef/<cef_build>/` and downloads only the lightweight wrapper (~1.8–3.4 MB).
     fn install_release(
         &self,
         root: &Path,
@@ -689,7 +553,6 @@ impl Job {
         }
     }
 
-    /// Downloads, verifies, and moves CEF `cef_build` into `<root>/cef/<cef_build>`.
     fn install_cef(
         &self,
         root: &Path,
@@ -733,12 +596,6 @@ impl Job {
         )
     }
 
-    /// macOS split install: downloads and unpacks the small wrapper first so we can check whether
-    /// its `CodeResources` seals `Chromium Embedded Framework.framework` before fetching the
-    /// ~127 MB CEF runtime. After APFS-cloning CEF into `Contents/Frameworks/`, verifies the
-    /// *joined* `OpenCode Browser Engine.app` with `codesign --verify --deep --strict`. If the
-    /// wrapper does not seal the framework or the joined bundle fails verification, falls back to
-    /// the signed combined archive from the same manifest when available.
     #[cfg(target_os = "macos")]
     #[allow(clippy::too_many_arguments)]
     fn install_macos_split(
@@ -931,8 +788,6 @@ impl Job {
         Ok(())
     }
 
-    /// Downloads, verifies, optionally pairs with cached CEF via hard links on Windows/Linux, and
-    /// moves `version` into `<root>/<version>`.
     #[allow(clippy::too_many_arguments)]
     fn install_engine(
         &self,
@@ -1141,9 +996,6 @@ impl Job {
         Ok(())
     }
 
-    /// The thread's priority for `mode`: normal when a page waits, background for a launch's
-    /// fetch throughout, and for an update while it downloads and unpacks (`working`).
-    /// The thread that reads the network follows `low` (`download::Watched`).
     fn pace_thread(&self, mode: Mode, working: bool, low: &AtomicBool) {
         let want = match mode {
             Mode::Urgent => false,
@@ -1155,7 +1007,6 @@ impl Job {
         }
     }
 
-    /// `pace_thread` for the job's mode now, while it downloads, unpacks or checks.
     fn keep_pace(&self, low: &AtomicBool) {
         if let Some(mode) = self.ctl.mode() {
             self.pace_thread(mode, true, low);
@@ -1163,31 +1014,21 @@ impl Job {
     }
 }
 
-/// How long a quiet job waits before its next try after `fault`; `None` when it stops for this
-/// run (a page that opens tries again itself, and shows why if it fails too).
 fn retry_after(fault: &Fault, attempts: u32, mode: Mode) -> Option<Duration> {
     let backoff = Duration::from_secs(15 << attempts.min(6)).min(Duration::from_secs(15 * 60));
     let more = attempts < MAX_ATTEMPTS;
     match fault {
-        // Out of reach, or cut short: another try costs nothing (a cut download resumes), so a
-        // launch's fetch waits for the network as long as it takes. A development build's
-        // loopback stand-in that isn't running is left alone after a few tries.
         Fault::Unreachable { .. } | Fault::Interrupted { .. } => (more || (mode == Mode::Launch && !source::local())).then_some(backoff),
         Fault::Server { .. } | Fault::Blocked { .. } | Fault::Unexpected { .. } => more.then_some(backoff),
-        // Bytes that didn't check out are gone: one more download, then it's a page's to try.
         Fault::Corrupt | Fault::Untrusted(_) => (attempts < 2).then_some(backoff),
-        // No room, no memory, a folder that can't be written, nothing published: another try
-        // changes nothing.
         _ => None,
     }
 }
 
-/// Whether `fault` is the network's, so a change of network is worth a try at once.
 fn network_fault(fault: &Fault) -> bool {
     matches!(fault, Fault::Unreachable { .. } | Fault::Interrupted { .. } | Fault::Server { .. } | Fault::Blocked { .. } | Fault::Unexpected { .. })
 }
 
-/// Whether no app holds the partial file's lock (or the file is gone).
 fn unlocked(partial: &Path) -> bool {
     match std::fs::OpenOptions::new().read(true).write(true).open(partial) {
         Ok(file) => file.try_lock().is_ok(),
@@ -1195,14 +1036,12 @@ fn unlocked(partial: &Path) -> bool {
     }
 }
 
-/// macOS's bundle zip, with its links and attributes (`ditto`), into `staging`.
 #[cfg(target_os = "macos")]
 fn unzip(archive: &Path, staging: &Path) -> Result<(), Cut> {
     let ok = std::process::Command::new("/usr/bin/ditto").args(["-x", "-k"]).arg(archive).arg(staging).status().is_ok_and(|s| s.success());
     if ok { Ok(()) } else { Err(Cut::Rejected(Fault::Corrupt)) }
 }
 
-/// Steps `shared` with `event`; its window's waker when the step asks for a wake.
 fn tell(shared: &Mutex<SharedEngine>, waker: Option<&Waker>, event: EngineEvent) -> Option<Waker> {
     matches!(shared.lock().unwrap_or_else(PoisonError::into_inner).step(event), EngineEffect::Wake).then(|| waker.cloned()).flatten()
 }

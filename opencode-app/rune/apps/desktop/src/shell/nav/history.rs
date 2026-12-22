@@ -1,9 +1,3 @@
-//! ⌘[ and ⌘] go back and forward through where you've been: Desktop's titlebar history
-//! (`shell/titlebar/history.ts`). Every move to another page is an entry (a session, a subagent,
-//! Home, a new draft, Settings); a new move drops what was ahead. Back and forward open the
-//! entry at once, with no animation. Closing a tab or deleting a session drops its entries.
-//! Settings is one entry whose page follows the page shown (Desktop navigates between its pages
-//! with `replace`), so going back into Settings reopens the page it was left on.
 
 use crate::pickers::PickerHost as _;
 use rune::{KeyEvent, MenuItem, Tx};
@@ -14,7 +8,6 @@ use crate::{App, Route};
 
 const MAX: usize = 100;
 
-/// One entry: the page, and the Settings page over it, if any.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Place {
     pub route: Route,
@@ -22,7 +15,6 @@ pub struct Place {
 }
 
 impl Place {
-    /// The same entry, whichever Settings page it shows.
     fn same(&self, other: &Place) -> bool {
         self.settings.is_some() && other.settings.is_some() || (self.route == other.route && self.settings == other.settings)
     }
@@ -34,8 +26,6 @@ pub struct History {
     cursor: Cursor,
 }
 
-/// `shell/titlebar/history-machine.ts` at e85035a36c. While traversing, repeated
-/// Back/Forward steps from the target; a failed navigation stays at the source.
 enum Cursor { Idle(usize), Traversing { source: usize, target: usize } }
 
 impl Default for Cursor { fn default() -> Self { Self::Idle(0) } }
@@ -51,12 +41,10 @@ impl History {
         match self.cursor { Cursor::Idle(i) => i, Cursor::Traversing { target, .. } => target }
     }
 
-    /// Whether `observe` would leave the history as it is: the app is where the current entry says.
     fn holds(&self, route: &Route, settings: &Option<Page>) -> bool {
         matches!(self.cursor, Cursor::Idle(i) if self.stack.get(i).is_some_and(|cur| cur.route == *route && cur.settings == *settings))
     }
 
-    /// Where the app is now. The first call starts the stack with Home behind it.
     fn observe(&mut self, now: Place) {
         if let Cursor::Traversing { source, target } = self.cursor {
             self.cursor = Cursor::Idle(if self.stack[target].same(&now) { target } else { source });
@@ -99,7 +87,6 @@ impl History {
         Some(to)
     }
 
-    /// Drops the entries `gone` picks, and the repeats that leaves side by side.
     pub fn forget(&mut self, gone: impl Fn(&Place) -> bool) {
         let mut kept: Vec<Place> = Vec::new();
         let mut index = 0;
@@ -119,12 +106,7 @@ impl History {
     }
 }
 
-/// `forward` for ⌘], `false` for ⌘[. Desktop reads `{` and `}` as the brackets, and a layout
-/// that types no ASCII there falls back to the physical key via `Bind::matches_tx`
-/// (`packages/app/src/shell/commands/keymap.ts`, `opencode#66179`).
 pub fn bracket(ev: &KeyEvent, tx: &Tx) -> Option<bool> {
-    // Desktop's mod+[ has no Shift, and ⇧⌘[ is the side panel's previous tab: the keybind's
-    // match lets Shift through on punctuation, so Back must say no to it itself.
     if ev.mods.shift {
         return None;
     }
@@ -135,17 +117,14 @@ pub fn bracket(ev: &KeyEvent, tx: &Tx) -> Option<bool> {
 }
 
 impl App {
-    /// Notes where the app is, so a move made since the last look joins the history.
     pub fn sync_history(&mut self) {
         let page = self.settings_open().then(|| self.kernel.slots.get(&crate::settings::SETTINGS_PAGES).page.clone());
-        // Every poll comes here: the history is written only when the app moved.
         if !self.nav.holds(&self.route, &page) && (self.opening.is_none() || matches!(self.nav.cursor, Cursor::Idle(_))) {
             let now = Place { route: (*self.route).clone(), settings: page };
             self.nav.step(Event::Location(now));
         }
     }
 
-    /// Opens the entry before (or after) this one. False when there's nowhere to go.
     pub fn navigate(&mut self, forward: bool, tx: &mut Tx) -> bool {
         self.sync_history();
         let dest = (self.settings_open() && self.project_navigation()).then(|| Place { route: self.restore_project_tab().map_or(Route::Home, |tab| tab.route()), settings: None });
@@ -170,7 +149,6 @@ impl App {
             (None, false) => {}
         }
         session_view::jump::settle(self, tx);
-        // The persistent titlebar trigger didn't leave when the route changed.
         if keep_home {
             self.composer.focused = false;
             tx.focus("home", tx.focus_visible());
@@ -178,7 +156,6 @@ impl App {
         true
     }
 
-    /// A tab is closed or sessions are deleted: their pages leave the history.
     pub fn forget_history(&mut self, gone: impl Fn(&App, &str) -> bool) {
         self.sync_history();
         let ids: Vec<String> = self
@@ -194,8 +171,6 @@ impl App {
     }
 }
 
-/// The Go menu's Back and Forward (`keys_first`, so focused fields, modals and `on_key` see
-/// ⌘[ and ⌘] before the menu item).
 pub fn menu_items() -> Vec<MenuItem<App>> {
     use crate::menubar::keyed;
     vec![

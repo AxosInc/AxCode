@@ -1,14 +1,3 @@
-//! Desktop-side MV3 browser extension lifecycle, verified startup spec sync, and monotonic
-//! [`InstallMachine`] state stored in an `opencode_kernel::Slot` (zero `struct App` fields).
-//!
-//! Security invariants (`notes/review-rd274.md` & `notes/review-rd280.md`):
-//! - Always constructs [`ExtensionManager`] via [`ExtensionManager::in_user_data`] anchored at the
-//!   per-user app data directory (`crate::dirs::data()`), never `ExtensionManager::new`.
-//! - Never writes profile files during unattended runs without `RUNE_DIRS_ROOT`.
-//! - Drives install/review/swap transitions strictly through [`InstallMachine::step`] with a
-//!   monotonic [`Instant`]-derived millisecond clock (never wall-clock `SystemTime`).
-//! - Persisted [`StoredExtension`] records live in `opencode-storage` (`plugin.browser/extensions`),
-//!   updated ONLY after disk swap + verification succeed.
 
 #![forbid(unsafe_code)]
 
@@ -31,11 +20,8 @@ use rune::time::Instant;
 
 use crate::App;
 
-/// Chrome version token advertised when requesting CRX3 updates from the Chrome Web Store / Edge Add-ons.
 pub const CHROME_STORE_VERSION: &str = "156.0.0.0";
 
-/// How long a worker-verified extension list snapshot stays fresh before the next Settings visit
-/// triggers a non-blocking background directory-stamp check.
 const EXT_VERIFY_FRESH: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -124,7 +110,6 @@ struct ExtCacheInner {
     pending_apply: Option<PendingApply>,
 }
 
-/// Synchronized install/review state shared safely between the UI thread and blocking worker threads.
 pub struct ExtInstallCore {
     started_at: Instant,
     pub machine: InstallMachine,
@@ -144,7 +129,6 @@ impl Default for ExtInstallCore {
 }
 
 impl ExtInstallCore {
-    /// Monotonic milliseconds elapsed since this runtime started (safe against wall-clock rollback).
     pub fn now_ms(&self) -> u64 {
         u64::try_from(self.started_at.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
@@ -161,7 +145,6 @@ impl ExtInstallCore {
     }
 }
 
-/// Per-window runtime state for browser extension staging, review approval, and integrity alerts.
 #[derive(Default)]
 pub struct BrowserExtensionsRuntime {
     pub core: Arc<Mutex<ExtInstallCore>>,
@@ -171,8 +154,6 @@ pub struct BrowserExtensionsRuntime {
 
 pub static BROWSER_EXTENSIONS: Slot<BrowserExtensionsRuntime> = Slot::new();
 
-/// Resolves the production [`ExtensionManager`] anchored inside the per-user app data directory.
-/// Refuses unattended non-rooted runs so fixtures/tests never touch real user profile data.
 pub fn manager() -> Result<ExtensionManager, String> {
     if !crate::attended() && !crate::dirs::rooted() {
         return Err("Browser extensions are unavailable in unattended fixture runs.".into());
@@ -186,7 +167,6 @@ pub fn manager() -> Result<ExtensionManager, String> {
     ExtensionManager::in_user_data(&user_data)
 }
 
-/// Platform directories for explicit user-triggered "From your browsers" Chromium extension discovery.
 pub fn platform_dirs() -> PlatformDirs {
     #[allow(clippy::disallowed_methods)]
     let env_path = |key: &str| std::env::var_os(key).filter(|v| !v.is_empty()).map(PathBuf::from);
@@ -227,8 +207,6 @@ fn fallback_profile(rec: &StoredExtension, changed: bool) -> ProfileExtension {
     }
 }
 
-/// Marks the in-memory extension UI cache dirty so the next read or sync triggers a fresh
-/// background worker pass. Never touches disk on the UI thread.
 pub fn invalidate_cache(app: &App) {
     let cache = &app.kernel.slots.get(&BROWSER_EXTENSIONS).cache;
     let mut inner = cache.lock().unwrap_or_else(PoisonError::into_inner);
@@ -236,13 +214,6 @@ pub fn invalidate_cache(app: &App) {
     inner.dirty_gen = inner.dirty_gen.wrapping_add(1);
 }
 
-/// Non-blocking UI-thread read for `Browser:ExtList` and `Browser:ExtActions` inside `render()`.
-///
-/// Security invariant: this cache is strictly for Settings/toolbar display and non-blocking spec
-/// preparation. The real integrity gate always runs inside `opencode-browser-engine` before every
-/// `Extensions.loadUnpacked` (both startup in `extensions/integrity.rs` and runtime reload in
-/// `extensions/mod.rs::reload_extension`), which independently re-hashes every file against the
-/// approved SHA-256 and reports `EngineMsg::ExtensionIntegrityFailed` on mismatch.
 pub fn cached_ext_list(app: &App, stored: &[StoredExtension]) -> Vec<ProfileExtension> {
     let rt = app.kernel.slots.get(&BROWSER_EXTENSIONS);
     let fp = stored_fingerprint(stored);
@@ -282,14 +253,10 @@ pub fn cached_ext_list(app: &App, stored: &[StoredExtension]) -> Vec<ProfileExte
     if should_spawn {
         schedule_startup_sync(app, stored.to_vec(), false, false);
     }
-    // Keep stable sort even if fallback names matched IDs.
     out.sort_by_key(|e| e.name.to_ascii_lowercase());
     out
 }
 
-/// Schedules off-thread SHA-256 verification + manifest/icon description for `stored`.
-/// Never performs filesystem hashing on the UI thread and serializes at most one worker thread per
-/// window; the worker wakes the UI via `app.waker` only when verified specs or rows change.
 pub fn schedule_startup_sync(
     app: &App,
     stored: Vec<StoredExtension>,
@@ -453,7 +420,6 @@ fn run_verify_worker(
     }
 }
 
-/// Maps crate [`InstallFailure`] values to stable i18n catalog codes (never raw Rust strings).
 pub fn failure_code_str(reason: InstallFailure) -> &'static str {
     match reason {
         InstallFailure::Manifest => "manifest",
@@ -465,7 +431,6 @@ pub fn failure_code_str(reason: InstallFailure) -> &'static str {
     }
 }
 
-/// Executes non-swap cleanup effects returned by [`InstallMachine::step`].
 pub fn run_cleanup_effects(mgr: &ExtensionManager, effects: &[InstallEffect]) {
     for eff in effects {
         if let InstallEffect::RemoveStagingDir(dir) = eff {
@@ -474,9 +439,6 @@ pub fn run_cleanup_effects(mgr: &ExtensionManager, effects: &[InstallEffect]) {
     }
 }
 
-/// Drains worker verification updates and engine extension events (integrity failures,
-/// extension-opened tabs, focus requests). Returns `true` only when visible state or startup specs
-/// actually changed (no spurious `Dep::Browser` invalidation).
 pub fn poll(app: &mut App) -> bool {
     let mut changed = false;
     let pending = {
@@ -506,8 +468,6 @@ pub fn poll(app: &mut App) -> bool {
         changed |= specs_changed || apply.profiles_changed;
     }
 
-    // Every tick, not only when another extension event arrived: the engine starts with
-    // notifications off until told, and the Settings and engine-down clears can't wait.
     poll_extension_notifications(app);
     if !app.workspace_panes.browser.host.has_extension_events() {
         return changed;
@@ -579,16 +539,12 @@ pub fn poll(app: &mut App) -> bool {
     changed
 }
 
-/// Syncs app notification settings to the browser engine and delivers extension OS notifications
-/// (`chrome.notifications`, `extension-api/notifications.ts:18-92`) via `opencode-feature-notifications`.
 fn poll_extension_notifications(app: &mut App) {
     let allowed = crate::notifications::extension_notifications_allowed(app);
     app.workspace_panes
         .browser
         .host
         .set_extension_notifications_enabled(allowed);
-    // Settings > Notifications off takes this window's extension toasts down; an engine that
-    // idled out or crashed can't hear their clicks, so its toasts go too.
     let host = &app.workspace_panes.browser.host;
     let engine = host.engine_extensions() && matches!(host.status(), browser_pane::EngineStatus::Ready);
     if !allowed || !engine {
@@ -607,7 +563,6 @@ fn poll_extension_notifications(app: &mut App) {
         .collect();
     for op in ops {
         match op {
-            // A toast from an engine that is no longer up couldn't hear its click.
             browser_pane::extensions::ExtensionNotificationOp::Show { .. } if !engine => {}
             browser_pane::extensions::ExtensionNotificationOp::Show {
                 ext_id,
@@ -616,8 +571,6 @@ fn poll_extension_notifications(app: &mut App) {
                 body,
             } => {
                 let os_id = format!("ext-{ext_id}-{notif_id}");
-                // A web page's own (`page:<tab>`, the engine's notification gate) reads as the
-                // page wrote it, as official's Electron shows it; its site is the body's last line.
                 let title = if ext_id.starts_with("page:") {
                     ext_name
                 } else {
@@ -639,8 +592,6 @@ fn poll_extension_notifications(app: &mut App) {
     }
 }
 
-/// Focuses a newly opened extension popup immediately, keeps popup focus state synced with Rune's
-/// real focus target, and restores focus to the page on close.
 pub fn poll_popup_focus(app: &mut App, tx: &mut rune::Tx) -> bool {
     if app.workspace_panes.browser.host.take_popup_needs_focus() {
         tx.focus("browser-ext-popup", false);

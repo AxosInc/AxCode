@@ -1,16 +1,3 @@
-//! Per-session `BrowserTab` ownership enforcement for the plugin `Browser` service and
-//! `BrowserTab` methods (`notes/review-browser-policy.md` §4, `notes/for-dax.md` §0).
-//!
-//! - Inside any MCP tool coroutine (`current_tool_scope` reports `Some(caller)`), every read,
-//!   mutation, lookup (`Browser:Get`/`Tabs`/`Active`/`Selected`), URL normalization, and tab open
-//!   is confined strictly to `caller`.
-//! - Outside MCP tool coroutines, third-party plugins (`!is_builtin_browser`) are confined to the
-//!   tabs of the side panel on the page and blocked whenever an in-flight MCP tool belongs to
-//!   another session (preventing `task.spawn` escapes).
-//! - The built-in `browser` plugin's UI outside tool coroutines may read background tabs (for
-//!   `Browser.Changed` epochs/history) and mutate tabs of the side panel on the page.
-//! - The side panel on the page is the routed session's family's (`App::panel_shows`): a subagent
-//!   draws on its root's strip, so the person acts there on the root's tabs and its subagents'.
 
 use opencode_plugin_runtime::js::HostCtx;
 
@@ -38,8 +25,6 @@ impl TabScope {
         Self { is_builtin_browser, plugin_id, tool_sid, in_flight, tool_caller, in_flight_callers }
     }
 
-    /// Returns the controlling driver when this caller is an MCP tool (`Agent`) or a third-party
-    /// plugin (`Plugin(display_name)`), or `None` for the bundled built-in browser chrome UI.
     pub(super) fn driver(&self, app: &App) -> Option<browser_pane::TabDriver> {
         if self.tool_sid.is_some() {
             return Some(browser_pane::TabDriver::Agent);
@@ -58,7 +43,6 @@ impl TabScope {
         None
     }
 
-    /// Marks `tab_id` controlled when driven by an MCP tool or third-party plugin.
     pub(super) fn mark_tab_driven(&self, app: &mut App, tab_id: u64) {
         if let Some(driver) = self.driver(app) {
             app.workspace_panes.browser.host.set_tab_driver(tab_id, driver);
@@ -78,13 +62,6 @@ impl TabScope {
         )
     }
 
-    /// Central enforcement for plugin access to `Browser.*` / `BrowserTab.*`:
-    /// - Built-in `browser` plugin UI callbacks outside MCP tool calls (`tool_sid.is_none() &&
-    ///   in_flight.is_empty()`) are permitted so the browser pane chrome stays functional.
-    /// - Every third-party plugin (`!self.is_builtin_browser`) — regardless of whether invoked
-    ///   inside an MCP tool, via `task.delay`/`task.defer`/event handler, via another plugin's
-    ///   `Contracts`, or outside MCP — AND every built-in MCP tool call is unconditionally gated
-    ///   on remote-server refusal and `experimental.browser` suppression.
     pub(super) fn check_local_mcp_allowed(&self, app: &App) -> Result<(), String> {
         if self.is_builtin_browser && self.tool_sid.is_none() && self.in_flight.is_empty() {
             return Ok(());
@@ -127,15 +104,11 @@ impl TabScope {
         Ok(())
     }
 
-    /// Whether the caller may access tab `id` (`mutate = true` for actions/CDP/cookies/viewport/
-    /// downloads/navigation/close; `false` for passive metadata reads).
     pub(super) fn check_tab(&self, app: &App, id: u64, mutate: bool) -> Result<(), String> {
         if super::super::embeds::is_embed_tab(app, id) {
             return Err(format!("Browser tab {id} is not accessible via the Browser service."));
         }
         self.check_local_mcp_allowed(app)?;
-        // Third-party plugins may NEVER script, navigate, or attach DevTools to preview/artifact tabs
-        // (`notes/review-rd281.md` PR 2 Blocker #1).
         if mutate
             && !self.is_builtin_browser
             && app.workspace_panes.browser.host.tab(id).is_some_and(|t| t.preview.is_some())
@@ -165,9 +138,6 @@ impl TabScope {
         Ok(())
     }
 
-    /// Resolves which session ID a caller may target for `Browser:Tabs`, `Active`, `Selected`,
-    /// `NormalizeUrl`, `OpenAsync`, or `BrowserTab:Show`. Returns `None` when a scoped caller
-    /// tries to cross into another session.
     pub(super) fn target_session(&self, app: &App, requested: Option<&str>) -> Option<String> {
         if self.check_local_mcp_allowed(app).is_err() {
             return None;
@@ -195,8 +165,6 @@ impl TabScope {
     }
 }
 
-/// Whether a third-party plugin may hear passive signals (`Browser.Changed` / `Browser.Picked`)
-/// about `tab_id`: strictly limited to non-isolated tabs of the side panel on the page.
 pub(super) fn tab_visible_to_third_party(app: &App, tab_id: u64) -> bool {
     app.browser_tab_session(tab_id).is_some_and(|owner| app.panel_shows(owner))
         && app.workspace_panes.browser.host.tab(tab_id).is_some_and(|t| !t.context.is_isolated())

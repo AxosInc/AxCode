@@ -1,68 +1,44 @@
-//! The searches behind an open `@` list, Desktop's `transitionMentionSearch`
-//! (`packages/app/src/composer/editor/mention-search-machine.ts`): the server's file search
-//! for the query, 100 ms after the last keystroke, and its session search for the query's
-//! first word, at once. Each carries the attempt it started with, so an answer to an earlier
-//! query, or one that comes after the list closed, changes nothing; one that never comes
-//! settles empty after 10 s. While the next file search waits or runs, the last one's rows
-//! stay listed, so the list keeps its height, but they can't be highlighted or picked.
-//!
-//! The directory's subagents and skills ([`Catalog`]) are read once per directory, as
-//! Desktop's location data is, and again on an opening after a failed read.
 
 use rune::machine::{Attempt, Effects, Seq};
 
-/// `MENTION_FILE_DEBOUNCE_MS`.
 pub const FILE_DEBOUNCE: f64 = 0.100;
-/// `MENTION_SEARCH_TIMEOUT_MS`.
 pub const TIMEOUT: f64 = 10.0;
 
-/// A file search that answered: its query and paths (none when it failed or timed out).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Found {
     pub query: String,
     pub paths: Vec<String>,
 }
 
-/// `MentionFileSearchState`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Files {
     #[default]
     Idle,
-    /// Waiting out the typing; `last` stays listed meanwhile.
     Debouncing { attempt: Attempt, due: f64, last: Option<Found> },
-    /// Asked, and given up on at `due`.
     Loading { attempt: Attempt, due: f64, last: Option<Found> },
     Settled(Found),
 }
 
-/// `MentionSessionSearchState`: the server narrows sessions by the query's first word.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Sessions {
-    /// No server to ask (the fixture).
     #[default]
     Disabled,
     Loading { attempt: Attempt, word: String, due: f64 },
     Settled { word: String },
 }
 
-/// `MentionSearchState`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Search {
-    /// No list; closing drops every search, so reopening on the same word searches again.
     #[default]
     Closed,
     Active { query: String, files: Files, sessions: Sessions },
 }
 
 pub enum Event<'a> {
-    /// The open list's query (`context.changed`); `server`: there's a server to search.
     Changed { query: &'a str, server: bool, now: f64 },
     Closed,
-    /// A timer came due: a debounce or a timeout.
     Due { now: f64 },
-    /// A file search answered, `None` when it failed.
     Files { attempt: Attempt, paths: Option<Vec<String>> },
-    /// A session search answered (failed or not: the titles known still match).
     Sessions { attempt: Attempt },
 }
 
@@ -73,7 +49,6 @@ pub enum Effect {
     WakeAt(f64),
 }
 
-/// The server narrows sessions by the query's lowercased first word (`mentionSearchWord`).
 pub fn word(query: &str) -> String {
     query.to_lowercase().split(' ').next().unwrap_or_default().to_owned()
 }
@@ -139,8 +114,6 @@ fn changed(seq: &mut Seq, state: &mut Search, query: &str, server: bool, now: f6
     effects
 }
 
-/// Only paths are searched: an empty query lists no files, and a space means prose or a
-/// session title.
 fn next_files(seq: &mut Seq, previous: Files, query: &str, now: f64) -> Files {
     if query.trim().is_empty() || query.chars().any(char::is_whitespace) {
         return Files::Idle;
@@ -176,7 +149,6 @@ fn due(state: &mut Search, now: f64) -> Effects<Effect> {
 }
 
 impl Search {
-    /// The file rows to list: this query's, or the last one's while the next search runs.
     pub fn files(&self) -> &[String] {
         let Search::Active { files, .. } = self else { return &[] };
         match files {
@@ -186,7 +158,6 @@ impl Search {
         }
     }
 
-    /// The query the listed file rows answer.
     pub fn files_query(&self) -> &str {
         let Search::Active { files, .. } = self else { return "" };
         match files {
@@ -196,8 +167,6 @@ impl Search {
         }
     }
 
-    /// Whether the listed file rows answer an earlier query, so the keys can't highlight or
-    /// pick them (`isMentionFileStale`).
     pub fn files_stale(&self, query: &str) -> bool {
         let Search::Active { files, .. } = self else { return true };
         match files {
@@ -207,8 +176,6 @@ impl Search {
         }
     }
 
-    /// Whether the session search for `query` has yet to settle, so the list mustn't close as
-    /// empty yet (`selectMentionSessionsPending`).
     pub fn sessions_pending(&self, query: &str, server: bool) -> bool {
         if !server {
             return false;
@@ -221,7 +188,6 @@ impl Search {
         }
     }
 
-    /// The next timer the search waits on.
     pub fn next_due(&self) -> Option<f64> {
         let Search::Active { files, sessions, .. } = self else { return None };
         let files = match files {
@@ -236,23 +202,18 @@ impl Search {
     }
 }
 
-/// The directory's subagents and skills, read once per directory.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Catalog {
     #[default]
     Unread,
     Reading { directory: String, attempt: Attempt },
     Read { directory: String },
-    /// A read failed: the list's next opening asks again.
     Failed { directory: String },
 }
 
 pub enum CatalogEvent<'a> {
-    /// The list is open over `directory`; `opened`: it just opened.
     Wanted { directory: &'a str, opened: bool },
     Answered { attempt: Attempt, failed: bool },
-    /// `agent.updated` or `skill.updated` arrived for `directory` (`None` = locationless
-    /// deferred plugin registration, `packages/client/src/solid/data.ts:1522-1540`, `opencode#66813`).
     Invalidated { directory: Option<&'a str> },
 }
 

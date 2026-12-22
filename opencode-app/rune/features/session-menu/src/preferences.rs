@@ -1,8 +1,3 @@
-//! Per-session preferences the Recent sidebar sets (`shell/state/session-preferences.ts`):
-//! Hide takes a session out of Recent, Mute stops its notifications and its unread dot. Kept in
-//! `opencode.global.dat`'s `session.preferences` as Desktop keeps it, `{ hidden, muted }`, each a
-//! list of `${server}\u{0}${sessionID}` keys (`recentSessionKey`), so a session hidden or muted in
-//! either app is in the other. Windows share the set; a deleted session's entries go.
 
 use std::cell::RefCell;
 
@@ -16,7 +11,6 @@ pub const KEY: &str = "session.preferences";
 
 const SEP: char = '\u{0}';
 
-/// Encodes `(server, id)` into Desktop's `recentSessionKey` (`${server}\u{0}${sessionID}`).
 pub fn session_key(server: &str, id: &str) -> String {
     format!("{server}{SEP}{id}")
 }
@@ -60,8 +54,6 @@ impl Prefs {
     }
 }
 
-/// Desktop's `persisted(...)` with its `ready` promise, hydrated immediately from the in-memory
-/// boot packet (`opencode.global.dat`) and reconciled once full SQLite storage is ready.
 #[derive(Default)]
 enum State {
     #[default]
@@ -78,7 +70,6 @@ enum Event<'a> {
 }
 
 impl State {
-    /// The value to store when it changed.
     fn step(&mut self, event: Event<'_>) -> Option<Value> {
         match (std::mem::take(self), event) {
             (Self::Waiting, Event::HydrateBoot(prefs)) => {
@@ -151,8 +142,6 @@ fn read_prefs(host: &dyn SessionMenuHost) -> Prefs {
     host.storage_read_json(NAMESPACE, KEY).map(|v| Prefs::from_json(&v)).unwrap_or_default()
 }
 
-/// Hydrates per-session preferences from the boot packet immediately and reconciles once full
-/// storage is ready; `true` when this window has a change to draw.
 pub fn poll(host: &mut dyn SessionMenuHost) -> bool {
     let storage_ready = host.storage_ready();
     let boot_readable = storage_ready || host.storage_boot_readable();
@@ -187,8 +176,6 @@ pub fn muted(server: &ServerKey, id: &str) -> bool {
     PREFS.with_borrow(|state| state.has(Kind::Muted, &session_key(server.as_str(), id)))
 }
 
-/// A fixture can start before persistent storage is hydrated. Seed its in-memory
-/// preference through the normal transitions, without writing to the user's store.
 pub fn scene_muted(server: &ServerKey, id: &str) {
     PREFS.with_borrow_mut(|state| {
         state.step(Event::HydrateReady(Prefs::default()));
@@ -196,8 +183,6 @@ pub fn scene_muted(server: &ServerKey, id: &str) {
     });
 }
 
-/// Notifications skip a session muted itself or through its root (`host-apis.tsx`'s notify,
-/// `notification.tsx`'s requests).
 pub fn silenced(host: &dyn SessionMenuHost, server: &ServerKey, id: &str) -> bool {
     muted(server, id) || muted(server, host.root_of(id))
 }
@@ -212,7 +197,6 @@ pub fn update(host: &mut dyn SessionMenuHost, kind: Kind, server: &ServerKey, id
     }
 }
 
-/// A deleted session's preferences go (`forget`).
 pub fn forget(host: &mut dyn SessionMenuHost, server: &ServerKey, id: &str) {
     update(host, Kind::Hidden, server, id, false);
     update(host, Kind::Muted, server, id, false);

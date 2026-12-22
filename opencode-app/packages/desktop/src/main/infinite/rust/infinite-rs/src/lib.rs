@@ -689,11 +689,11 @@ pub fn agents_md_delete_preset(id: String) -> napi::Result<String> {
     })
 }
 
-/// `agentsMdSelectPreset`.
-#[napi(js_name = "agentsMdSelectPreset")]
-pub fn agents_md_select_preset(id: String) -> napi::Result<String> {
+/// `agentsMdPresetContent`.
+#[napi(js_name = "agentsMdPresetContent")]
+pub fn agents_md_preset_content(id: String) -> napi::Result<String> {
     run(move || {
-        let out = port::agents_md_select_preset(id)?;
+        let out = port::agents_md_preset_content(id)?;
         crate::js::to_json(&out)
     })
 }

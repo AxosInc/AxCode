@@ -1,47 +1,27 @@
-//! Flights in the motion log. Each `Tx::launch` the app makes ([`LAUNCHES`]) is followed from
-//! the frame its destination mounts, in the frame its source's words leave, to the frame it
-//! rests, and logged when it starts away from its source (`wrong-start`), starts off the window
-//! (`wrong-side`), heads away from where it lands or overshoots it (`reversal`), ends away from
-//! its rest (`end-snap`) or flies at another size than it rests at (`size`).
-//!
-//! A frame with no flight in the air costs a check of two empty lists. A flight's frames go in
-//! a buffer taken from a pool, so following one allocates nothing per frame.
 
 use serde_json::{Value, json};
 
 use super::{Events, Sample, iso};
 use rune::motion_gate::short;
 
-/// The app's `Tx::launch` pairs for local sends: a destination selector with `{q}`
-/// for the prompt's id, and the sources it may leave from, the first one seen winning.
 const LAUNCHES: &[(&str, &[&str])] = &[
     ("u-{q}/bubble", &["prompt"]),
     ("queued-{q}", &["prompt"]),
 ];
-/// Destinations mounted but not yet drawn, and flights in the air, at most.
 const PENDING: usize = 8;
 const LIVE: usize = 8;
-/// Frames a destination may take to show before it's forgotten.
 const WAIT: u32 = 4;
-/// Frames a flight keeps, 4 s at 120 Hz; one still moving after that is dropped, never logged.
 const LONGEST: usize = 480;
-/// How far outside its source's box a flight may start, in points at zoom 1.
 pub const NEAR: f32 = 48.0;
-/// How far its last flying frame may be from where it rests, in points.
 pub const SNAP: f32 = 1.0;
-/// How far it may move away from where it lands, in points.
 pub const AWAY: f32 = 2.0;
-/// How far past where it lands it may swing: this many points, or this share of its travel.
 pub const OVERSHOOT: (f32, f32) = (4.0, 0.15);
-/// How much its flying size may differ from its resting size.
 pub const SIZE: f32 = 0.01;
 
-/// The window a frame was drawn in.
 #[derive(Clone, Copy, Debug)]
 pub struct Window {
     pub size: (f32, f32),
     pub zoom: f32,
-    /// The open session's timeline shows its end.
     pub at_end: bool,
 }
 
@@ -58,9 +38,7 @@ struct Flight {
     path: String,
     key: String,
     source: Option<(String, [f32; 4])>,
-    /// Each frame's rect and wall-clock milliseconds.
     frames: Vec<([f32; 4], f64)>,
-    /// Frames since its rect last changed.
     still: usize,
     input: bool,
     scrolled: bool,
@@ -72,13 +50,10 @@ pub struct Flights {
     pending: Vec<Pending>,
     live: Vec<Flight>,
     pool: Vec<Vec<([f32; 4], f64)>>,
-    /// Flights followed to rest, logged or not.
     pub landed: u64,
 }
 
 impl Flights {
-    /// An element seen for the first time: if it's a launch destination, it's watched for the
-    /// next few frames.
     pub fn mount(&mut self, path: &str, key: Option<&str>) {
         let Some(key) = key else { return };
         if self.pending.len() >= PENDING { return; }
@@ -91,8 +66,6 @@ impl Flights {
         }
     }
 
-    /// The latest frame is the ring's last. Returns a line for each rule a flight that came to
-    /// rest in it broke.
     pub fn step(&mut self, ring: &std::collections::VecDeque<Sample>, window: Window, events: &Events) -> Vec<Value> {
         if self.pending.is_empty() && self.live.is_empty() { return Vec::new(); }
         let Some(cur) = ring.back() else { return Vec::new() };
@@ -106,7 +79,6 @@ impl Flights {
                 continue;
             };
             let p = self.pending.swap_remove(k);
-            // A launch: its source showed words in the frame before, and they left in this one.
             let source = prev.and_then(|prev| p.sources.iter().find_map(|sel| {
                 let s = prev.els.iter().find(|s| selects(sel, &s.path, s.key.as_deref()) && s.text.is_some())?;
                 let left = cur.get(&s.path).is_none_or(|now| now.exiting || now.text != s.text);
@@ -135,7 +107,6 @@ impl Flights {
             if f.frames.len() > 1 { f.input |= cur.input; }
             f.scrolled |= e.scrolling;
             let Some(&(last, _)) = f.frames.last() else { self.drop_at(k); continue };
-            // A spring creeps in steps far under a point before it settles exactly.
             f.still = if (0..4).all(|a| (e.rect[a] - last[a]).abs() < 1e-4) { f.still + 1 } else { 0 };
             f.frames.push((e.rect, cur.ms));
             if f.still >= 2 {
@@ -160,7 +131,6 @@ impl Flights {
 }
 
 impl Flight {
-    /// Each rule it broke, with the detail in numbers.
     fn verdicts(&self, window: Window) -> Vec<(&'static str, String)> {
         let r: Vec<[f32; 4]> = self.frames.iter().map(|f| f.0).collect();
         let rest_at = r.len() - 1 - self.still;
@@ -266,8 +236,6 @@ impl Flight {
     }
 }
 
-/// The `{q}` a destination selector captures for an element, if it names it. A selector names an
-/// element by its key, scoped by its keyed ancestors from the nearest up, as Rune's flights do.
 fn capture(selector: &str, path: &str, key: &str) -> Option<String> {
     let above = path.strip_suffix(key)?;
     let above = above.strip_suffix('/').unwrap_or(above);
@@ -288,7 +256,6 @@ fn capture(selector: &str, path: &str, key: &str) -> Option<String> {
     q
 }
 
-/// Rune's `flight::selects`: `selector` names the element at `path` keyed `key`.
 fn selects(selector: &str, path: &str, key: Option<&str>) -> bool {
     let Some(key) = key else { return false };
     if selector == key { return true; }

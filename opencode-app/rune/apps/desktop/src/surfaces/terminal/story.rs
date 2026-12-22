@@ -1,5 +1,3 @@
-//! Storybook stage (`⌘⇧D`) for `"Terminal/Pane"` with recorded streams (`Build output`, `htop`,
-//! `Colors & Unicode`, and `Scrollback`).
 
 use rune::{El, Play, col, el};
 use rune_knobs::Group;
@@ -182,15 +180,12 @@ fn scroll_bottom(s: &mut App, _play: &mut Play<'_, App>) {
     }
 }
 
-/// A three-line script pasted into the story's shell, which hasn't asked for bracketed paste:
-/// the terminal asks before it runs (`paste.rs`).
 fn paste_script(s: &mut App, play: &mut Play<'_, App>) {
     let Some(tab) = s.kernel.slots.get(&super::TERMINAL).workspaces.get(STORY_WS).and_then(|ws| ws.active.clone()) else { return };
     let script = "git fetch origin\r\ngit reset --hard origin/main\r\ncargo build --release\r\n".to_owned();
     s.paste_into_terminal(STORY_WS, &tab, script, play);
 }
 
-/// A mismatched OSC 8 hyperlink clicked in the terminal (`osc8.rs`).
 fn spoofed_osc8_link(s: &mut App, play: &mut Play<'_, App>) {
     opencode_feature_terminal_surface::osc8::ask(
         s,

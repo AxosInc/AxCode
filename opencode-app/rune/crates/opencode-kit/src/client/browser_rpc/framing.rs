@@ -1,5 +1,3 @@
-//! Strict bounded HTTP/1.1 request-head parser, anti-smuggling validator, `CONNECT` authority
-//! parser, and forwarded-header sanitizer for [`super::tunnel_proxy::TunnelProxy`].
 
 use std::io::{BufReader, ErrorKind, Read, Write};
 use std::net::TcpStream;
@@ -42,10 +40,6 @@ pub(super) enum HeadReadErr {
     Status(&'static str),
 }
 
-/// Reads an HTTP/1.x request head strictly bounded to `MAX_HEADER_BYTES` and `deadline` (total
-/// wall-clock budget, preventing slowloris 1-byte/9s slot exhaustion), enforcing exact CRLF
-/// (`\r\n`) endings, RFC 9110 token syntax, and rejecting bare `\r`/`\n`, control bytes, and
-/// obs-fold.
 pub(super) fn read_http_head(
     reader: &mut BufReader<TcpStream>,
     deadline: Instant,
@@ -146,8 +140,6 @@ pub(super) fn parse_content_length(req: &ParsedHead, reject_body: bool) -> Resul
         if !k.eq_ignore_ascii_case("content-length") {
             continue;
         }
-        // Reject ANY Content-Length on CONNECT / WebSocket Upgrade, any duplicate Content-Length
-        // header (even identical), and any non-digit value.
         if reject_body || found.is_some() || v.is_empty() || !v.bytes().all(|b| b.is_ascii_digit()) {
             return Err("400 Bad Request");
         }
@@ -157,7 +149,6 @@ pub(super) fn parse_content_length(req: &ParsedHead, reject_body: bool) -> Resul
     Ok(found.unwrap_or(0))
 }
 
-/// Parses a strict `CONNECT` authority (`host:port` or `[ipv6]:port`, explicit port `1..=65535`).
 pub(super) fn parse_connect_authority(target: &str) -> Option<ProxyUrl> {
     if target.is_empty()
         || target.contains(['/', '?', '#', '@'])
@@ -319,7 +310,6 @@ pub(super) fn build_forwarded_head(
     out
 }
 
-/// Returns `true` iff `head` (up to `\r\n\r\n`) begins with an HTTP/1.x `101` status line.
 pub(super) fn is_http_101_response(head: &[u8]) -> bool {
     let end = head.windows(2).position(|w| w == b"\r\n").unwrap_or(head.len());
     let Ok(line) = std::str::from_utf8(&head[..end]) else {

@@ -1,12 +1,3 @@
-//! Fair, bounded background worker pool for host-side `EngineMsg::PreviewFetch` streaming
-//! (`notes/review-rd281.md` PR 2 Blocker #3 & 2nd read #3):
-//! - Fixed `FETCH_WORKERS = 8` worker threads + `FETCH_QUEUE_CAP = 64` global queued tasks.
-//! - Per-tab active worker cap `MAX_ACTIVE_PER_TAB = 3` (`< FETCH_WORKERS`) and per-server active
-//!   worker cap `MAX_ACTIVE_PER_SERVER = 4` (`< FETCH_WORKERS`), plus `MAX_QUEUED_PER_TAB = 16`
-//!   so neither a single hostile tab nor a stalling server can ever starve other preview tabs or
-//!   servers, while multi-asset pages load all their subresources cleanly without spurious 429s.
-//! - `revoke_tab(tab_id)` immediately purges queued tasks for closed/revoked tabs, and
-//!   `std::panic::catch_unwind` isolation ensures a panic never kills a worker or leaks a permit.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};

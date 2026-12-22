@@ -1,6 +1,3 @@
-//! Settings › Worktrees' confirmations (`workspaces.tsx`): `DialogDeleteWorkspace`, which
-//! checks the worktree before Delete, and `DialogDeleteWorkspaces` for Delete all and Delete
-//! without sessions. Both are Desktop's `<Dialog fit>` over its scrim.
 
 use opencode_i18n::t;
 use opencode_kit::path;
@@ -14,9 +11,7 @@ use super::delete::{Event, Phase, Scope};
 use super::{dispatch, messages};
 use crate::host::SettingsHost;
 
-/// `dialog-title`: 15 on 20 at 530, -0.13 tracking.
 const TITLE: TextStyle = TextStyle::new(15.0, 530.0).lh(20.0).tracking(-0.13);
-/// The folder: `font-mono font-medium leading-4` at the description's 13.
 const FOLDER: TextStyle = TextStyle::new(13.0, 530.0).lh(16.0).mono();
 
 fn cancel_confirm(s: &mut dyn SettingsHost, attempt: u64, tx: &mut Tx) {
@@ -34,7 +29,6 @@ fn accept_confirm(s: &mut dyn SettingsHost, attempt: u64, tx: &mut Tx) {
     dispatch(s, Event::ConfirmAccepted { attempt });
 }
 
-/// The confirmation open now, if any.
 pub fn dialog<H: SettingsHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> Vec<El> {
     let machine = &s.settings_pages().worktrees.delete;
     let (attempt, title, lines, retry, can_delete, label) = match &machine.phase {

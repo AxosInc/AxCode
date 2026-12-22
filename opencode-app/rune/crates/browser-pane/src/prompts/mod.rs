@@ -1,12 +1,3 @@
-//! Explicit state machines for a browser tab's in-pane prompts, permissions, HTTP auth, and
-//! pop-up blocking, matching upstream `#63002` (`packages/gui-plugins/src/browser/{dialog-machine,
-//! prompt-machine,activation-delay,site-permissions,site-auth}.ts`).
-//!
-//! Every interactive button waits [`ACTIVATION_DELAY_MS`] (500 ms) after appearing or changing
-//! before accepting presses (`InputGuard::Guarded` -> `InputGuard::Live`), so clicks or held keys
-//! already in flight cannot accidentally accept a dialog, grant a permission, or open a pop-up.
-//! Queued permission and auth gates coalesce concurrent requests by key so every held CEF callback
-//! settles exactly once.
 
 mod host;
 mod store;
@@ -28,7 +19,6 @@ pub use store::{
 
 use crate::protocol::{AuthChallenge, DialogKind, PageDialog, PermissionKind, PermissionPrompt};
 
-/// A tab's JavaScript dialog state (`dialog-machine.ts`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DialogGate {
     Idle { stopped: bool, closed_at: Option<Instant> },
@@ -104,8 +94,6 @@ impl DialogGate {
         }
     }
 
-    /// Answers the active dialog, returning the engine reply plus any auto-dismissed queued dialogs
-    /// if the user chose to stop further scripted dialogs from this document.
     pub fn answer(
         &mut self,
         id: u64,
@@ -143,7 +131,6 @@ impl DialogGate {
         replies
     }
 
-    /// A new document committed in the main frame: allow dialogs again (`dialog-machine.ts:182`).
     pub fn on_document_committed(&mut self) {
         if let Self::Idle { stopped, closed_at } = self {
             *stopped = false;
@@ -169,20 +156,15 @@ impl DialogGate {
     }
 }
 
-/// How the user answered a permission prompt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PermissionDecision {
     AllowOnce,
     AllowAlways,
     BlockOnce,
     BlockAlways,
-    /// Dismissed via "Not now" (`x`) or Escape: denies this request without recording anything in
-    /// visit or kept decisions so the site can ask again (`prompts.tsx:468`, `page-prompts.ts:498`).
     Dismiss,
 }
 
-/// One queued site permission prompt; concurrent requests with the same `(origin, kinds, agent)`
-/// coalesce into `extra_ids` so every held CEF callback settles when answered.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QueuedPermission {
     pub key: String,
@@ -203,7 +185,6 @@ impl QueuedPermission {
     }
 }
 
-/// A tab's queued site permission prompt state (`site-permissions.ts`, `prompt-machine.ts`).
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub enum PermissionGate {
     #[default]
@@ -255,8 +236,6 @@ impl PermissionGate {
             .min()
     }
 
-    /// Evaluates an incoming permission request against scope-partitioned kept + visit decisions.
-    /// Returns `Some((allow, dismiss, persist))` to answer immediately without showing a bar, else enqueues.
     pub fn evaluate(
         &mut self,
         request: PermissionPrompt,
@@ -288,7 +267,6 @@ impl PermissionGate {
                 all_kept = false;
             }
             let allowed = if agent_driven {
-                // Agent tabs never inherit kept user permissions (`site-permissions.ts`).
                 false
             } else {
                 kept_val == Some(SiteSetting::Allow) || visit_val == Some(SiteSetting::Allow)
@@ -318,8 +296,6 @@ impl PermissionGate {
             }
             Self::Prompting { queue } => {
                 if let Some((_, item)) = queue.iter_mut().enumerate().find(|(_, q)| q.key == key) {
-                    // Coalesce duplicate requests without resetting `InputGuard` so a spamming page
-                    // cannot keep buttons permanently locked or flicker an active prompt.
                     item.extra_ids.push(request.id);
                     item.asked = item.asked.saturating_add(1);
                 } else {
@@ -433,8 +409,6 @@ impl PermissionGate {
     }
 }
 
-/// One queued HTTP auth challenge; concurrent challenges for the same `(origin, scheme)` coalesce
-/// into `extra_ids` so every held CEF `AuthCallback` settles when answered.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QueuedAuth {
     pub key: String,
@@ -454,7 +428,6 @@ impl QueuedAuth {
     }
 }
 
-/// A tab's queued HTTP authentication prompt state (`site-auth.ts`, `prompt-machine.ts`).
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub enum AuthGate {
     #[default]
@@ -561,7 +534,6 @@ impl AuthGate {
     }
 }
 
-/// A tab's blocked pop-up banner state (`activation-delay.ts`).
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub enum PopupGate {
     #[default]
@@ -616,12 +588,9 @@ impl PopupGate {
     }
 }
 
-/// Who is driving a controlled browser tab (for honest UI copy in permission and notice bars).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum TabDriver {
-    /// An AI agent (native MCP browser RPC or built-in browser MCP tools).
     Agent,
-    /// A third-party plugin, carrying its sanitized display name.
     Plugin(String),
 }
 
@@ -636,21 +605,13 @@ impl TabDriver {
     }
 }
 
-/// Why a controlled-tab or passkey notice bar is currently shown on a tab.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum BlockedGuardReason {
-    /// Sign-in prompt or file picker was suppressed while a driver controls the tab.
     Action,
-    /// Controlled actions were refused because the top-level origin holds clipboard, location, or
-    /// notification access in the default profile; carries the refused URL for "Open in new tab".
     InheritedPermission { url: Option<String> },
-    /// A site asked for a passkey or security key and the tab refused it (`webauthn-gate.ts`).
-    /// `native == true` on Windows controlled tabs (offers "Open in new tab"); `native == false`
-    /// on macOS/Linux (offers "Import sign-in" -> Settings > Browser).
     Passkey { native: bool, url: Option<String> },
 }
 
-/// Official agent interruption message when a site requests a passkey (`webauthn-gate.ts:111-113`).
 pub fn agent_passkey_refusal_message(site: Option<&str>) -> String {
     let who = site.map(str::trim).filter(|s| !s.is_empty()).unwrap_or("The page");
     format!(
@@ -658,45 +619,27 @@ pub fn agent_passkey_refusal_message(site: Option<&str>) -> String {
     )
 }
 
-/// All prompt, permission, auth, and pop-up states owned by one `BrowserTab`.
 #[derive(Clone, Debug, Default)]
 pub struct TabPromptState {
     pub agent_driven: bool,
-    /// Honest attribution for why this tab is controlled (`Agent` vs third-party `Plugin(name)`).
     pub driver: Option<TabDriver>,
     pub dialog: DialogGate,
     pub permission: PermissionGate,
     pub auth: AuthGate,
     pub popup: PopupGate,
-    /// Per-visit temporary permission choices (cleared on top-level origin change or reset).
     pub visit_permissions: HashMap<(String, PermissionKind), SiteSetting>,
-    /// Per-visit HTTP auth attempt counts keyed by `origin\nscheme` (`site-auth.ts`).
     pub auth_attempts: HashMap<String, u8>,
-    /// Per-visit dismissed HTTP auth sites keyed by `origin\nscheme`.
     pub auth_dismissed: HashSet<String>,
-    /// Last origin where an agent tab hit an HTTP auth challenge (`sign_in_required`).
     pub agent_auth_required: Option<String>,
-    /// One-shot pending agent interruption for a refused WebAuthn/passkey request on this page.
     pub agent_passkey_refused: Option<String>,
-    /// Once-per-document flags matching official `chromium.ts:807,892-893`.
     pub passkey_noticed: bool,
     pub passkey_interrupted: bool,
-    /// Count of blocked native file choosers on agent-driven tabs.
     pub file_chooser_blocked: u64,
-    /// One-shot pending agent interruption for a blocked native file picker (`file-choosers.ts:10`).
     pub agent_file_chooser_blocked: bool,
-    /// Active dismissible controlled-tab notice reason on this document.
     pub blocked_guard_notice: Option<BlockedGuardReason>,
-    /// 500 ms activation delay for `"Open in new tab"` on `blocked_guard_notice`.
     pub blocked_guard_input: Option<InputGuard>,
-    /// Last seen main-frame `on_load_start` counter (`TabSnapshot::document`), immune to
-    /// `history.replaceState` / `pushState` / hash changes.
     pub document: u64,
-    /// True once the host has forwarded real user pointer/key input to the current document
-    /// (cleared on navigation/reload/context switch; matches official `chromium.ts:377,399,424,871,887,907`).
     pub document_input: bool,
-    /// Bumped on every input or navigation the person sends this tab, on any tab, driven or not.
-    /// A plugin's close right ends at the first one (official `pane.ts:846,1245`: `userInput`).
     pub user_takeovers: u64,
 }
 
@@ -724,8 +667,6 @@ impl TabPromptState {
         self.blocked_guard_input.is_none_or(InputGuard::is_live)
     }
 
-    /// Re-arms every open prompt/banner `InputGuard` when a tab is revealed or focused so prompts
-    /// that opened while hidden never accept a click within 500 ms of becoming visible.
     pub fn rearm_visible(&mut self, now: Instant) {
         self.dialog.rearm(now);
         self.permission.rearm(now);
@@ -736,8 +677,6 @@ impl TabPromptState {
         }
     }
 
-    /// Resets "stop further dialogs" strictly when the engine reports a new main-frame document
-    /// load (`on_load_start`), never on `history.replaceState` / `pushState` / hash changes.
     pub fn on_snapshot_document(&mut self, snap_doc: u64) {
         if snap_doc > 0 && snap_doc != self.document {
             if self.document > 0 {
@@ -756,8 +695,6 @@ impl TabPromptState {
         self.dialog.open().is_some() || self.auth.active().is_some()
     }
 
-    /// The tab waits on the user: a page dialog, a permission request or a sign-in (official
-    /// `PromptView`, `packages/gui-plugins/src/browser/ipc.ts:97-145`). A blocked pop-up is not one.
     pub fn waiting_on_user(&self) -> bool {
         self.has_blocking_modal() || self.permission.active().is_some()
     }
@@ -788,8 +725,6 @@ impl TabPromptState {
         self.passkey_interrupted = false;
     }
 
-    /// Context switched (`reopen_tab_as_preview` / `reopen_tab_as_web`): clears visit-scoped
-    /// permissions, auth state, and notices while keeping `agent_driven` and `driver`.
     pub fn reset_for_context_switch(&mut self) {
         self.visit_permissions.clear();
         self.auth_attempts.clear();
@@ -803,7 +738,6 @@ impl TabPromptState {
         self.reset_for_engine();
     }
 
-    /// User started a navigation/reload/back/forward: dismissed auth sites ask again (`prompt-machine.ts:182`).
     pub fn on_user_nav(&mut self) {
         self.user_takeovers = self.user_takeovers.wrapping_add(1);
         self.auth_attempts.clear();
@@ -812,11 +746,6 @@ impl TabPromptState {
         self.document_input = false;
     }
 
-    /// Top-level URL changed: allow scripted dialogs again only on a new document (`new_document`:
-    /// the change came with a load, not `history.replaceState`/`pushState` or a hash change, which
-    /// a page could use to undo "stop dialogs"), clear visit permissions and auth/permission
-    /// prompts on origin change (`prompt-machine.ts:189`, `dialog-machine.ts:182`).
-    /// Returns `(cancel_permission_ids, cancel_auth_ids)` to settle in the engine.
     pub fn on_document_committed(
         &mut self,
         old_url: &str,
@@ -861,7 +790,6 @@ impl TabPromptState {
         None
     }
 
-    /// Zero-allocation state hash for `Dep::Browser` invalidation (`ours.md` §3.2).
     pub fn hash_state(&self, h: &mut impl Hasher) {
         self.agent_driven.hash(h);
         self.driver.hash(h);
@@ -895,7 +823,6 @@ impl TabPromptState {
     }
 }
 
-/// A managed pop-up requested by a user-activated `window.open` / `target="_blank"` link.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PopupRequest {
     pub opener_tab_id: u64,

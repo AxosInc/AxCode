@@ -1,9 +1,3 @@
-//! Background jobs (`packages/schema/src/job.ts`, `packages/protocol/src/groups/job.ts`,
-//! `packages/app/src/session/requests/{background.ts,model.ts}`): tolerant parsing for every job
-//! kind (`shell`, `subagent`, `image`, `video`, `codemode`, and future unknown kinds), the
-//! `merge_job_list` race merge (anomalyco/opencode#64966), and the explicit [`JobTracker`] state
-//! machine that tracks live jobs across `/api/experimental/job` loads, `experimental.job.updated`
-//! events, and older servers that do not expose the endpoint.
 
 use std::collections::BTreeMap;
 
@@ -11,14 +5,12 @@ use serde_json::Value;
 
 use super::{Outcome, i, s};
 
-/// Lifecycle state of a background job (`Job.Status` in `packages/schema/src/job.ts`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum JobStatus {
     Running,
     Completed,
     Error,
     Cancelled,
-    /// Future status from a newer server; treated as non-running.
     Unknown(String),
 }
 
@@ -47,7 +39,6 @@ impl JobStatus {
         matches!(self, Self::Running)
     }
 
-    /// Terminal outcome for timeline notices (`None` while running or unknown).
     pub fn to_outcome(&self) -> Option<Outcome> {
         match self {
             Self::Completed => Some(Outcome::Completed),
@@ -58,15 +49,12 @@ impl JobStatus {
     }
 }
 
-/// Start and optional completion timestamps in Unix epoch milliseconds (`Job.Time`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct JobTime {
     pub started: i64,
     pub completed: Option<i64>,
 }
 
-/// Kind-specific fields of a background job (`Job.Info` tagged union in
-/// `packages/schema/src/job.ts`, including `codemode` from #64343 and `video` from #63666).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum JobKind {
     Shell { shell_id: String, command: String },
@@ -74,7 +62,6 @@ pub enum JobKind {
     Image { path: String, model: String },
     Video { path: String },
     CodeMode,
-    /// Future job kind from a newer server; tolerated without dropping the job record.
     Unknown { kind: String },
 }
 
@@ -91,7 +78,6 @@ impl JobKind {
     }
 }
 
-/// Filter value for the `kind` query parameter on `GET /api/experimental/job`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JobKindFilter {
     Shell,
@@ -113,7 +99,6 @@ impl JobKindFilter {
     }
 }
 
-/// Query parameters for `GET /api/experimental/job` (`Job.ListQuery`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct JobListQuery {
     pub session_id: Option<String>,
@@ -123,7 +108,6 @@ pub struct JobListQuery {
 }
 
 impl JobListQuery {
-    /// Running jobs owned by `session_id` or any descendant subagent session.
     pub fn running_tree(session_id: impl Into<String>) -> Self {
         Self {
             session_id: Some(session_id.into()),
@@ -134,7 +118,6 @@ impl JobListQuery {
     }
 }
 
-/// One background job reported by `GET /api/experimental/job` or `experimental.job.updated`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JobInfo {
     pub id: String,
@@ -146,8 +129,6 @@ pub struct JobInfo {
 }
 
 impl JobInfo {
-    /// The session whose tree owns this job: for a subagent job its child session, otherwise the
-    /// session that started it (`requests/background.ts` #64790).
     pub fn owner(&self) -> &str {
         match &self.kind {
             JobKind::Subagent { child_session_id, .. } if !child_session_id.is_empty() => child_session_id,
@@ -164,12 +145,10 @@ impl JobInfo {
     }
 }
 
-/// Whether SSE event type `ty` is a background job update.
 pub fn is_job_event(ty: &str) -> bool {
     ty == "experimental.job.updated"
 }
 
-/// Leniently parses one `Job.Info` JSON object; returns `None` only when `id` is missing or empty.
 pub fn parse_job(v: &Value) -> Option<JobInfo> {
     let id = v["id"].as_str().filter(|id| !id.is_empty())?.to_owned();
     let session_id = s(&v["sessionID"]);
@@ -194,7 +173,6 @@ pub fn parse_job(v: &Value) -> Option<JobInfo> {
     Some(JobInfo { id, session_id, status, title, time, kind })
 }
 
-/// Parses the array returned by `GET /api/experimental/job` (`{ data: [...] }` or `[...]`).
 pub fn parse_jobs(v: &Value) -> Vec<JobInfo> {
     v["data"]
         .as_array()
@@ -205,7 +183,6 @@ pub fn parse_jobs(v: &Value) -> Vec<JobInfo> {
         .collect()
 }
 
-/// Parses an `experimental.job.updated` event's `data` payload (`{ info: Job.Info }`).
 pub fn parse_job_updated(data: &Value) -> Option<JobInfo> {
     let info = data.get("info").filter(|v| v.is_object()).unwrap_or(data);
     parse_job(info)
@@ -215,9 +192,6 @@ fn opt_i(v: &Value) -> Option<i64> {
     v.as_i64().or_else(|| v.as_f64().map(|f| f as i64))
 }
 
-/// Applies `experimental.job.updated` events that arrived while `GET /api/experimental/job` was
-/// in flight on top of its response, which may predate them (`mergeJobList` in
-/// `packages/app/src/session/requests/background.ts`, anomalyco/opencode#64966).
 pub fn merge_job_list(
     listed: impl IntoIterator<Item = JobInfo>,
     updates: &BTreeMap<String, JobInfo>,
@@ -237,26 +211,18 @@ pub fn merge_job_list(
     jobs
 }
 
-/// Request phase for [`JobTracker`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum JobLoadPhase {
     #[default]
     Idle,
-    /// A `GET /api/experimental/job` call is in flight; `updates` buffers every
-    /// `experimental.job.updated` event seen since it started so a stale HTTP snapshot cannot
-    /// resurrect a job that already settled (`anomalyco/opencode#64966`).
     Loading {
         attempt: u64,
         session: String,
         updates: BTreeMap<String, JobInfo>,
     },
-    /// This server answered 404/405/501 to `/api/experimental/job` on this connection; skip
-    /// further list requests until [`JobTrackerEvent::Reset`] (reconnect or server switch).
     Unsupported,
 }
 
-/// Explicit state machine tracking running background jobs across HTTP list loads and live SSE
-/// `experimental.job.updated` events (`packages/app/src/session/requests/model.ts`, #64966).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct JobTracker {
     running: BTreeMap<String, JobInfo>,
@@ -266,17 +232,11 @@ pub struct JobTracker {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum JobTrackerEvent {
-    /// A session opened, or the stream reconnected while it was open.
     Opened { session: String },
-    /// Live `experimental.job.updated` event.
     Updated(JobInfo),
-    /// `GET /api/experimental/job` answered with jobs for `attempt`.
     Listed { attempt: u64, jobs: Vec<JobInfo> },
-    /// `GET /api/experimental/job` answered 404/405/501 (older server without job endpoints).
     Unsupported { attempt: u64 },
-    /// `GET /api/experimental/job` failed transiently (network error, timeout, missing session).
     ListFailed { attempt: u64 },
-    /// Connection reconnected or active server changed: clear cached jobs and probe again.
     Reset,
 }
 
@@ -310,8 +270,6 @@ impl JobTracker {
         matches!(self.phase, JobLoadPhase::Unsupported)
     }
 
-    /// Whether applying `info` would mutate running state, buffer an in-flight update, or exit
-    /// `Unsupported`. Lets callers avoid dirtying tracked slots on duplicate no-op events.
     pub fn would_change(&self, info: &JobInfo) -> bool {
         if !matches!(self.phase, JobLoadPhase::Idle) {
             return true;

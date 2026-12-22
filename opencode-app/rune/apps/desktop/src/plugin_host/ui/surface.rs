@@ -1,6 +1,3 @@
-//! `ui.surface`: interactive GPU media/framebuffer surface for live `Images:UpdateRgba` streams
-//! (iOS Simulator, VNC, screen capture, custom renderers) with exact logical + content-rect
-//! normalized `[0..1]` pointer, scroll, and keyboard events.
 
 use rune::{
     Drag, El, Key, KeyEvent, MediaKey, Modifier, Mods, Phase, PointerButton, PointerEvent, SurfaceFit, Transition, Tx,
@@ -20,7 +17,6 @@ enum FitMode {
     Fill,
 }
 
-/// Computes `(nx, ny, inside)` against the fitted image content rect inside a `[w, h]` box.
 fn map_content_coords(x: f32, y: f32, w: f32, h: f32, image_size: Option<[u32; 2]>, fit: FitMode) -> (f64, f64, bool) {
     if w <= 0.0 || h <= 0.0 || !x.is_finite() || !y.is_finite() {
         return (0.0, 0.0, false);
@@ -171,8 +167,6 @@ fn key_name_and_text(ev: &KeyEvent) -> (String, Option<String>) {
     }
 }
 
-/// Keys that must keep propagating to the host shell (focus traversal, dialog dismiss, and
-/// platform shortcuts like Cmd/Ctrl+W/Q/K) so a focused surface never traps keyboard navigation.
 fn should_pass_through(ev: &KeyEvent) -> bool {
     matches!(ev.key, Key::Tab | Key::Escape | Key::Command(_)) || ev.mods.cmd
 }
@@ -194,8 +188,6 @@ fn key_fields(kind: &'static str, ev: &KeyEvent) -> Vec<(&'static str, Data)> {
     fields
 }
 
-/// `ui.surface(props, fallback?)`: renders an `Images` handle (including live `UpdateRgba`
-/// surfaces) or `src` with interactive pointer, wheel scroll, and keyboard callbacks.
 pub fn node(a: &mut NodeArgs) -> Result<El, String> {
     cx::with_app(|app| {
         let plugin = cx::rendering().ok_or("ui.surface draws only while a plugin renders")?;
@@ -310,7 +302,6 @@ pub fn node(a: &mut NodeArgs) -> Result<El, String> {
 
         if let Some(hover_move) = on_move {
             out = out.on_pointer_move_local(move |app: &mut App, ev: PointerEvent, tx: &mut Tx| {
-                // While dragging, `on_drag` already delivers the move with exact button state.
                 if has_drag && ev.pressing {
                     tx.live_only();
                     return;

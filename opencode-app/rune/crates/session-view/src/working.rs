@@ -1,17 +1,3 @@
-//! The Working row under a running turn: Desktop's label, with a smooth sweep
-//! of light across the words, tuned by the Working knobs (⌘⇧K, Working).
-//!
-//! The sweep is loops the renderer runs by itself, so nothing lays out again per frame. Its
-//! rhythm is keyed to the run rather than to when a node mounted: [`sync`] notes when each
-//! session's run started, and a loop that mounts mid-run waits for its place (a slide's
-//! `delay`). A new label keeps the same nodes, so their loops carry on at the same phase
-//! (`LoopTrack::retime`).
-//!
-//! The active session's last lane fades Working and Interrupted on [`Fade`] tracks: what the
-//! server brings lands in a commit no input caused, which mounts and unmounts at once. Its
-//! words change in one slot ([`WordMorph`]), and "Waiting for shell" or Thinking holds a moment
-//! when the run drops back to Working ([`Hold`]), so calls and thoughts back to back don't flap
-//! the line.
 
 use std::collections::HashMap;
 
@@ -32,74 +18,44 @@ use crate::knobs::{
 use crate::palette::Pal;
 use crate::style::UI;
 
-/// Explicit turn-end handoff state machine synchronizing `Working -> Copy` with the streaming
-/// reply row's `GrowTrack` visual landing (`El::on_growth_settled`), capped at 280 ms.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Handoff {
     #[default]
     Idle,
-    /// Turn is actively running or Adaptive Drip is still draining buffered bytes.
     Active { session: String, run_key: String, saw_reply: bool },
-    /// Server & Drip finished; waiting for `El::on_growth_settled` (max 280 ms safety cap) so
-    /// `Working -> Copy` runs on a completely still frame.
     Settling { session: String, run_key: String, deadline: f64 },
-    /// Visual ink landed (or unpinned / Esc / Reduced Motion / tool-only bypassed settling).
     Settled { session: String, run_key: String },
 }
 
-/// Hard upper bound (seconds) waiting for `El::on_growth_settled` before releasing `Copy`.
 const SETTLE_CAP: f64 = 0.28;
 
 #[derive(Default)]
 pub struct Working {
-    /// When each session's current run started, on the app clock: a session listed is live.
     since: HashMap<String, f64>,
-    /// A label in place of "Working" (the storybook's L).
     label: Option<&'static str>,
-    /// The sweep across a change of label.
     relabeled: Relabel,
-    /// The active session's status words while it runs, as [`sync`] last saw them: when they
-    /// change mid-run ("Working" to "Waiting for shell"), the sweep's pass finishes over them.
     shown: Option<(String, &'static str)>,
-    /// Working's words and Interrupted fading on the active session's last lane.
     pub fades: Fades,
-    /// "Waiting for shell" holding after its call returned.
     hold: Hold,
-    /// Synchronized turn-end handoff state for the active session's last lane.
     handoff: Handoff,
-    /// Last live activity seen on the active session while settling, so `Handoff::Settling`
-    /// never flashes `"Working"` during the 280 ms settle window.
     last_activity: Option<(String, LiveActivity)>,
 }
 
-/// How long "Waiting for shell" or Thinking holds once the run drops back to plain Working:
-/// the next call or thought usually follows within a few hundred milliseconds, and Working
-/// shown for less than this only flickers between them. Anything else the run moves on to
-/// (Thinking, a shell, a wait on the user, a retry, the turn ending) shows at once.
 const HOLD: f64 = 0.45;
 
-/// The active session's status words held over a short gap between calls.
 #[derive(Clone, Debug, Default, PartialEq)]
 enum Hold {
     #[default]
     Steady,
-    /// `session`'s call returned: `words` show until `until` on the app clock, unless the run
-    /// moves on to something other than Working first.
     Holding { session: String, words: &'static str, until: f64 },
 }
 
-/// What [`sync`] saw for the active session: the words its run reads as now (`raw`), and the
-/// words the line showed (`shown`), each with its session, at `now`.
 struct HoldSeen<'a> {
     raw: Option<(&'a str, &'static str)>,
     shown: Option<(&'a str, &'static str)>,
     now: f64,
 }
 
-/// The hold after `seen`, and the words the line shows: a drop from Waiting for shell back to
-/// Working holds the old words for [`HOLD`], so shells back to back read as one steady state
-/// rather than flashing Working between them. Thinking has its own live row, so it never holds
-/// in the status lane.
 fn hold_step(hold: &Hold, seen: HoldSeen) -> (Hold, Option<&'static str>) {
     let working = opencode_i18n::t!("session.timeline.status.working");
     let held = [opencode_i18n::t!("session.timeline.status.waitingShell")];
@@ -114,30 +70,19 @@ fn hold_step(hold: &Hold, seen: HoldSeen) -> (Hold, Option<&'static str>) {
     }
 }
 
-/// The sweep across a change of the label's words (Kit's design: Desktop's `TextShimmer` starts
-/// a new text's sweep afresh, `text-shimmer/machine.ts` has no such phase).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum Relabel {
     #[default]
     Steady,
-    /// The words changed from `old` at `at` on the app clock: the sweep's pass then under way
-    /// carries on from where it was ([`finish_pass`]) until it ends.
     Finishing { old: &'static str, at: f64 },
 }
 
-/// What a working session waits on the user for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Waiting {
     Approval,
     Answer,
 }
 
-/// The status line's words under a working turn (`timeline-next/status.ts`'s `timelineStatus`,
-/// [`LiveActivity::words`]): the active session's held words while they hold, else Working
-/// unless the turn waits on the user, on a shell command or on its subagents. The subagent wait
-/// is this app's own: official's status line goes with its session's own run, and here a session
-/// whose subagents still run stays live under it (`TimelineHost::is_session_live`), where Working
-/// read as the model thinking while nothing in the session itself ran.
 pub fn status<S: TimelineHost>(s: &S, session: &str, run: SessionRunState) -> &'static str {
     if !run.is_running() {
         return words_of(s, run);
@@ -148,8 +93,6 @@ pub fn status<S: TimelineHost>(s: &S, session: &str, run: SessionRunState) -> &'
     }
 }
 
-/// The run's own words, with no hold: the host's while it starts the session, then the
-/// storybook's label (its L), then the activity's.
 fn words_of<S: TimelineHost>(s: &S, run: SessionRunState) -> &'static str {
     match run.activity() {
         Some(LiveActivity::Preparing(words)) => words,
@@ -157,12 +100,6 @@ fn words_of<S: TimelineHost>(s: &S, run: SessionRunState) -> &'static str {
     }
 }
 
-/// Whether the running turn ends in thoughts (`message-timeline.tsx:495-500` `liveThought`): the
-/// thought the model is writing, or the finished thoughts the turn ends on while nothing else
-/// shows after them (`turns::fold_with`, anomalyco/opencode#66349). Where thoughts group, the
-/// tail's status line reads Thinking; where they stand apart, their row stands in for it. For a
-/// session that is busy: read from the turn's last parts, never a fold of the turn, as each poll
-/// asks.
 pub fn thinking<S: TimelineHost>(s: &S, session: &str) -> bool {
     let detail = s.timeline_detail();
     if detail.placement(crate::detail::Category::Thinking) == crate::detail::Placement::Hidden {
@@ -172,8 +109,6 @@ pub fn thinking<S: TimelineHost>(s: &S, session: &str) -> bool {
     s.with_transcript(session, |t| crate::turns::ends_in_thought(&t.messages[..t.visible_len(revert)])) == Some(true)
 }
 
-/// Latest completed reasoning heading for the active live thinking turn, shown beside `Thinking`
-/// inside the unified status lane (`tail::status_row`).
 pub fn live_thought_heading<S: TimelineHost>(s: &S, session: &str) -> Option<(String, String)> {
     let detail = s.timeline_detail();
     if detail.placement(crate::detail::Category::Thinking) != crate::detail::Placement::Grouped {
@@ -209,30 +144,23 @@ impl Working {
     pub fn label(&self) -> &'static str {
         self.label.unwrap_or(opencode_i18n::t!("session.timeline.status.working"))
     }
-    /// When `session`'s run started, while the host counts it live; the sweep keeps its rhythm
-    /// from then.
     pub fn since(&self, session: &str) -> Option<f64> {
         self.since.get(session).copied()
     }
-    /// Shows `label` from `now` on (app clock).
     pub fn relabel(&mut self, label: &'static str, now: f64) {
         if self.relabeled == Relabel::Steady {
             self.relabeled = Relabel::Finishing { old: self.label(), at: now };
         }
         self.label = Some(label);
     }
-    /// True while `(session, run_key)` is waiting on `El::on_growth_settled` after stream end.
     pub fn is_settling(&self, session: &str, run_key: &str) -> bool {
         matches!(&self.handoff, Handoff::Settling { session: s, run_key: r, .. } if s == session && r == run_key)
     }
-    /// Last live activity seen for `session`, preserved across `Handoff::Settling`.
     pub fn settling_activity(&self, session: &str) -> Option<LiveActivity> {
         self.last_activity.as_ref().and_then(|(s, a)| (s == session).then_some(*a))
     }
 }
 
-/// Called from `El::on_growth_settled_tx` on the exact frame a streaming reply row's `GrowTrack`
-/// finishes landing and its bottom feather reaches 0. Releases `Handoff::Settling -> Settled`.
 pub fn on_growth_settled<S: TimelineHost>(s: &mut S, tx: &mut rune::Tx) {
     let should_release = matches!(s.working_state().handoff, Handoff::Settling { .. });
     if !should_release {
@@ -245,7 +173,6 @@ pub fn on_growth_settled<S: TimelineHost>(s: &mut S, tx: &mut rune::Tx) {
     }
 }
 
-/// Active turn's `(run_key, reply_id, has_prose)` for synchronizing `Handoff` in `working::sync`.
 fn active_turn_info<S: TimelineHost>(s: &S, session: &str) -> Option<(String, Option<String>, bool)> {
     let revert = s.session_revert(session);
     s.with_transcript(session, |t| {
@@ -271,14 +198,7 @@ fn active_turn_info<S: TimelineHost>(s: &S, session: &str) -> Option<(String, Op
     .flatten()
 }
 
-/// After the frame's events: starts the clock of each run that began and drops those that
-/// ended, and ends a pass a new label interrupted once it's over. True when what's drawn
-/// changed. It asks `tx` to wake when a fade finishes leaving, a finishing pass ends, or a
-/// status hold expires, so none waits on input that never comes.
 pub fn sync<S: TimelineHost>(s: &mut S, tx: &mut rune::Tx) -> bool {
-    // Every poll comes here: with every live session counted, none ended, the active one's
-    // words as they were, no finishing pass over and no fade out, nothing below changes, so
-    // the state isn't written (a write marks it changed for every view that reads it).
     let clock = s.clock();
     let active_sid = s.active_session_id().map(str::to_owned);
     let turn_info = active_sid.as_deref().and_then(|id| active_turn_info(s, id));
@@ -292,7 +212,6 @@ pub fn sync<S: TimelineHost>(s: &mut S, tx: &mut rune::Tx) -> bool {
     });
     let w = s.working_state();
     let (mut hold, mut held) = hold_step(&w.hold, HoldSeen { raw, shown: w.shown.as_ref().map(|(id, x)| (id.as_str(), *x)), now: clock });
-    // Clear "Waiting for shell" hold immediately once prose streams or the run stops.
     if active_has_prose && matches!(hold, Hold::Holding { .. }) && raw.is_some_and(|(_, w)| w == opencode_i18n::t!("session.timeline.status.working")) {
         hold = Hold::Steady;
         held = raw.map(|(_, w)| w);
@@ -344,8 +263,6 @@ pub fn sync<S: TimelineHost>(s: &mut S, tx: &mut rune::Tx) -> bool {
         arm(s, clock, tx);
         return false;
     }
-    // New words on the same run: the pass under way carries on from where it was rather than
-    // the sweep starting afresh (`Relabel::Finishing`), so its light never jumps.
     let relabel = match (&w.shown, words) {
         (Some((a, old)), Some((b, new))) if a == b && old != &new && w.relabeled == Relabel::Steady => Some(*old),
         _ => None,
@@ -364,8 +281,6 @@ pub fn sync<S: TimelineHost>(s: &mut S, tx: &mut rune::Tx) -> bool {
     working.shown = shown;
     working.hold = hold;
     working.handoff = next_handoff;
-    // Advance fades in background when a turn settles while scrolled offscreen so scrolling back
-    // never replays a stale Working -> Copy transition.
     if handoff_changed
         && let Handoff::Settled { ref session, ref run_key } = working.handoff
         && !s.ends().at_end(session)
@@ -387,8 +302,6 @@ pub fn sync<S: TimelineHost>(s: &mut S, tx: &mut rune::Tx) -> bool {
         }
     });
     if pass_end(s, &working).is_some_and(|end| clock >= end) {
-        // The new words' passes run from the end of the one they interrupted, where the
-        // band is out of sight: a row that mounts again picks up the same rhythm.
         if let (Some(id), Some(end)) = (s.active_session_id(), pass_end(s, &working).filter(|end| end.is_finite())) {
             working.since.insert(id.to_owned(), end);
         }
@@ -397,16 +310,12 @@ pub fn sync<S: TimelineHost>(s: &mut S, tx: &mut rune::Tx) -> bool {
     }
     *s.working_state_mut() = working;
     if changed {
-        // The lane this builds may start a fade out (`Fade::show`) or a change of words
-        // (`WordMorph::show`): the poll after the soonest could end asks for its end.
         tx.wake_after(std::time::Duration::from_secs_f64(f64::from(fade::FADE)));
     }
     arm(s, clock, tx);
     changed
 }
 
-/// When the pass a new label interrupted ends, on the app clock, while one is finishing:
-/// at once (`NEG_INFINITY`) when the active session has no run to count it from.
 fn pass_end<S: TimelineHost>(s: &S, w: &Working) -> Option<f64> {
     let Relabel::Finishing { old, at } = w.relabeled else { return None };
     let Some(since) = s.active_session_id().and_then(|id| w.since.get(id).copied()) else { return Some(f64::NEG_INFINITY) };
@@ -414,8 +323,6 @@ fn pass_end<S: TimelineHost>(s: &S, w: &Working) -> Option<f64> {
     Some(since + (((at - since) / period).floor() + 1.0) * period)
 }
 
-/// Asks `tx` to wake when the next fade finishes leaving, the finishing pass ends, or the status
-/// hold expires.
 fn arm<S: TimelineHost>(s: &S, clock: f64, tx: &mut rune::Tx) {
     let w = s.working_state();
     let hold = match w.hold {
@@ -432,9 +339,6 @@ fn arm<S: TimelineHost>(s: &S, clock: f64, tx: &mut rune::Tx) {
     }
 }
 
-/// The label alone, as wide as its `words`, as Desktop's Working is. Hidden, it is drawn still:
-/// its loops would keep waking frames. On the active session's last lane (`morph`) new words
-/// take its one slot once the old are out ([`WordMorph`]), so it changes width only out of sight.
 pub fn row<S: TimelineHost>(s: &S, p: &Pal, session: &str, live: bool, words: &'static str, drum_key: Option<&str>) -> El {
     let reduced = s.reduced_motion();
     let on = live && !reduced;
@@ -447,27 +351,17 @@ pub fn row<S: TimelineHost>(s: &S, p: &Pal, session: &str, live: bool, words: &'
         .build()
 }
 
-/// Desktop's Working lane under a turn (`h-9 pt-3`): its row is the bottom 24 of 36.
-/// Official's `StatusLane` (`timeline-next.css:523-541`) lays the 16 pt label flush at its top
-/// gap without the extra 4 pt centering of a 24 pt box (`LANE_TEXT_TOP`).
 pub const LANE_PAD: f32 = 12.0;
 pub const LANE_TEXT_TOP: f32 = 11.0;
 pub const H: f32 = 24.0;
 pub const LANE: f32 = LANE_PAD + H;
-/// The status line's height (`--line-height-compact`).
 pub const LINE: f32 = 16.0;
-/// The lane's row (`timeline-status-lane`: flex, centred, 8 apart): the status line and what
-/// sits beside it, the background hint's 24 pt button centred on the line and reaching 4 past it.
 pub const ROW_TOP: f32 = LANE_TEXT_TOP - (H - LINE) / 2.0;
 
-/// Desktop's reply Copy in that lane (`text-part-copy-wrapper`): a 20 pt square holding a 14 pt
-/// glyph in its middle, 8 pt under the reply's last line, pulled 2 pt toward the text edge when
-/// it leads the footer (`message-part.css:607-609`, `margin-inline-start: -2px`).
 pub const COPY: f32 = 20.0;
 pub const COPY_GLYPH: f32 = 14.0;
 pub const COPY_AT: (f32, f32) = (-2.0, 8.0);
 
-/// A label's width at the row's 13 px Inter.
 pub fn width(label: &str) -> f32 {
     rune::text::measure(label, &[], UI, None).0
 }
@@ -489,9 +383,6 @@ fn label_str<S: TimelineHost>(s: &S, p: &Pal, session: &str, on: bool, words: &s
     let w = width(words);
     let waiting = words == opencode_i18n::t!("session.timeline.status.waitingShell");
     let mut b = band_for(s, w, if waiting { 190.0 } else { s.knobs().get(&WORKING_SPEED) });
-    // The sweep's finishing pass is the active session's (`sync`): another session drawn
-    // beside it keeps its own rhythm. The pass carries on over the words the slot shows now,
-    // never the words it showed before.
     let relabeled = if s.active_session_id() == Some(session) { s.working_state().relabeled } else { Relabel::Steady };
     if let Relabel::Finishing { old, at } = relabeled {
         let was = band(s, width(old));
@@ -502,10 +393,6 @@ fn label_str<S: TimelineHost>(s: &S, p: &Pal, session: &str, on: bool, words: &s
     base.child(sheen(run, words, UI, lit, b))
 }
 
-/// Another running label in the Working label's light (Desktop's `TextShimmer`, as a running
-/// tool's title has it), its rhythm counted from `since` on the app clock. Still when motion
-/// is reduced, in the label's own ink, as Desktop's `data-motion="reduce"` shows the text it
-/// shimmers (`text-shimmer.css`: the base layer whole, the shimmer layer `color: inherit`).
 pub fn shimmer<S: TimelineHost>(s: &S, p: &Pal, words: &str, font: TextStyle, since: f64) -> El {
     let (weak, strong) = colors(p);
     if s.reduced_motion() {
@@ -517,7 +404,6 @@ pub fn shimmer<S: TimelineHost>(s: &S, p: &Pal, words: &str, font: TextStyle, si
     sweep(Run { since, now: s.clock() }, words, font, base, lit, band(s, w))
 }
 
-/// Where a run is: when it started and the app clock now.
 #[derive(Clone, Copy)]
 pub struct Run {
     pub since: f64,
@@ -525,27 +411,21 @@ pub struct Run {
 }
 
 impl Run {
-    /// The delay that starts a loop mounting now in step with the run. A loop that mounts
-    /// mid-pass waits for the next.
     pub fn delay(self, period: f64) -> f64 {
         let d = (-(self.now - self.since) / period).rem_euclid(1.0) * period;
         if d > period - 1e-6 { 0.0 } else { d }
     }
 }
 
-/// A sweep: a band `width` wide whose left edge goes from `x0` to `x1` once a `period`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Band {
     pub width: f32,
-    /// The soft part of each edge.
     pub soft: f32,
     pub x0: f32,
     pub x1: f32,
     pub period: f64,
 }
 
-/// The sweep over a label `w` wide. The band leaves the label entirely before it comes round;
-/// a pause is more travel past the end, out of sight.
 pub fn band<S: TimelineHost>(s: &S, w: f32) -> Band {
     band_for(s, w, s.knobs().get(&WORKING_SPEED))
 }
@@ -563,10 +443,6 @@ fn band_for<S: TimelineHost>(s: &S, w: f32, speed: f32) -> Band {
     Band { width, soft, x0, x1, period }
 }
 
-/// The rest of a pass a new label `w` wide interrupted `at` of the way through: the band
-/// carries on from where it was, at its old size, speed and period. Only if that wouldn't
-/// clear the new words before the pass ends does it speed up, just enough to: it never jumps,
-/// and the next pass is the new label's, in the run's rhythm.
 fn finish_pass(was: Band, w: f32, at: f32) -> Band {
     let here = was.x0 + at * (was.x1 - was.x0);
     let speed = was.x1 - was.x0;
@@ -575,13 +451,10 @@ fn finish_pass(was: Band, w: f32, at: f32) -> Band {
     Band { x0: here - at * slope, x1: here + (1.0 - at) * slope, ..was }
 }
 
-/// A soft-edged window of the lit `words` sliding over the weak label: the window travels, and
-/// the lit copy inside it slides back so it stays on the label.
 fn sweep(run: Run, words: &str, font: TextStyle, base: El, lit: Color, b: Band) -> El {
     rune::row().child(base).child(sheen(run, words, font, lit, b))
 }
 
-/// The sweep's window over a label laid out at its parent's start.
 fn sheen(run: Run, words: &str, font: TextStyle, lit: Color, b: Band) -> El {
     let w = b.width;
     let delay = run.delay(b.period);
@@ -591,8 +464,6 @@ fn sheen(run: Run, words: &str, font: TextStyle, lit: Color, b: Band) -> El {
     el().key("sheen").absolute(0.0, 0.0).w(w).h_full().clip_fade(b.soft, 0.0, b.soft, 0.0).looping(spec(b.x0 / w, b.x1 / w)).child(copy)
 }
 
-/// Desktop's `--text-weak` and `--text-strong` (white at 42.2% and 93.6% on dark), each solved
-/// to the opaque colour a browser blends over the page in sRGB.
 pub fn colors(p: &Pal) -> (Color, Color) {
     if p.theme > 0 {
         return (p.muted, p.text);

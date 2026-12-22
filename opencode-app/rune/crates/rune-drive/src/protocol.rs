@@ -1,14 +1,8 @@
-//! JSON-RPC 2.0 requests of the simulation protocol's frontend portion, and its handshake: the core
-//! protocol (`packages/protocol/src/simulation.ts`) and the image surface
-//! (`packages/protocol/src/simulation/image.ts`), decoded as `packages/cli-rs/crates/drive` does.
 
 use serde_json::{Value, json};
 
-/// The surface this endpoint declares: it draws pixels, so coordinates and sizes are logical points
-/// and its frame is `ui.captureImage`. It serves none of the terminal surface (`ui.capture`, recording).
 pub(crate) const SURFACE: &str = "image";
 
-/// What this endpoint offers: the core capabilities, then the image surface's, in protocol order.
 pub(crate) const CAPABILITIES: &[&str] = &[
     "ui.type",
     "ui.press",
@@ -29,7 +23,6 @@ pub(crate) const CAPABILITIES: &[&str] = &[
 pub(crate) struct Modifiers {
     pub(crate) ctrl: bool,
     pub(crate) shift: bool,
-    /// The protocol's `meta`, as a terminal's Meta is Alt.
     pub(crate) alt: bool,
     pub(crate) logo: bool,
 }
@@ -62,7 +55,6 @@ pub(crate) struct Mouse {
     pub(crate) action: MouseAction,
     pub(crate) x: f32,
     pub(crate) y: f32,
-    /// Held while the event happens (`modifiers.shift`, `.alt`, `.ctrl`).
     pub(crate) modifiers: Modifiers,
 }
 
@@ -83,7 +75,6 @@ pub(crate) enum Request {
     CaptureImage,
 }
 
-/// A request and its id; `None` for a notification, which is answered only when it fails.
 pub(crate) struct Envelope {
     pub(crate) id: Option<Value>,
     pub(crate) request: Request,
@@ -185,7 +176,6 @@ pub(crate) fn failure(id: Option<Value>, message: &str) -> Value {
     json!({ "jsonrpc": "2.0", "id": id.unwrap_or(Value::Null), "error": { "code": -32000, "message": message } })
 }
 
-/// `Handshake.dispatch` for the `ui` role.
 pub(crate) fn handshake(params: &Value, version: &str) -> Result<Value, String> {
     let client = &params["client"];
     if client["name"].as_str().is_none_or(str::is_empty) || client["version"].as_str().is_none_or(str::is_empty) {

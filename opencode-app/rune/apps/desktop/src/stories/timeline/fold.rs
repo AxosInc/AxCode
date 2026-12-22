@@ -1,7 +1,3 @@
-//! The storybook's Long prompt story (Timeline › Long prompt): a pasted call transcript sent
-//! from the composer flies up and lands folded to its first 8 lines behind Read more (`session_view::fold`).
-//! O opens or closes it, S sends another, R replays. The Expanded variant opens it once it lands; Fold off
-//! turns the setting off; Steer and Queued send it while a run works.
 
 use rune::{Play, TextEdit, Tx};
 
@@ -15,15 +11,12 @@ pub const KEYS: &[Trigger] = &[
 ];
 pub const VARIANTS: &[(&str, usize)] = &[("Folded", 0), ("Expanded", 1), ("Fold off", 2), ("Steer", 3), ("Queued", 4), ("Long link", 5)];
 
-/// A prompt that is only a Slack link: its second line is one long word, which breaks inside itself.
 pub const LINK: &str = "https://acme.slack.com/archives/C0000000001/p1793485494761169?thread_ts=1793300250.459359&channel=C0000000001&message_ts=1793485494.761169";
 
-/// What the story sends: the long call notes, or just the link in the Long link variant.
 fn prompt(s: &App) -> &'static str {
     if s.fixture_run.variant == 5 { LINK } else { LONG }
 }
 
-/// A long prompt: a call's notes pasted whole, 26 lines.
 pub const LONG: &str = "Notes from the call about the reconnect work, pasted as they came:
 - the socket drops when the laptop sleeps and the client waits the full 30 s before retrying
 - on a hotel network the first retry often fails too, so the backoff doubles straight away
@@ -56,7 +49,6 @@ fn open(s: &mut App, tx: &mut Play<App>) {
     s.settings.fold_user = s.fixture_run.variant != 2;
     *s.composer = TextEdit::new(prompt(s));
     if s.fixture_run.variant == 3 || s.fixture_run.variant == 4 {
-        // While a run works the prompt waits: as a Pending steer, or in the queue.
         let id = sid(s);        s.running.insert(id);
     }
     tx.after(0.6, |s, tx| send(s, tx));
@@ -70,7 +62,6 @@ fn send(s: &mut App, tx: &mut Tx) {
     s.submit(s.fixture_run.variant == 4, tx);
 }
 
-/// Opens or closes the last long prompt.
 fn flip(s: &mut App, tx: &mut Tx) {
     let Some(t) = s.transcripts.get(&sid(s)) else { return };
     let last = t.messages.iter().rev().find_map(|m| match m {

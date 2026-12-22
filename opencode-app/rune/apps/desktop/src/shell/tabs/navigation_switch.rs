@@ -1,9 +1,3 @@
-//! Consolidated navigation's switch between Tabs and List
-//! (`packages/app/src/shell/tabs/navigation-switch.ts`, #64668).
-//!
-//! List still opens sessions as tabs, so switching to List snapshots the tabs that were open.
-//! Switching back to Tabs restores any snapshotted session tabs that closed and closes tabs opened
-//! during List, while always keeping the currently viewed session.
 
 use std::collections::HashSet;
 
@@ -70,8 +64,6 @@ fn save(s: &App, snap: &ListSnapshot) {
     }
 }
 
-/// Restores any saved `navigation.list-snapshot` at window launch. Restarting while still in List
-/// preserves the snapshot taken when List was first enabled.
 pub fn restore(s: &mut App) {
     let snapshot = crate::storage::json(GLOBAL, KEY).map(|v| ListSnapshot::from_json(&v)).unwrap_or_default();
     let mode = s.settings.navigation();
@@ -80,7 +72,6 @@ pub fn restore(s: &mut App) {
     st.last = Some(mode);
 }
 
-/// Reconciles `navigation.list-snapshot` whenever `Settings::navigation()` transitions.
 pub fn sync(s: &mut App, tx: &mut Tx) {
     let next = s.settings.navigation();
     let prev = s.kernel.slots.untracked(&NAV_SWITCH).last;
@@ -89,7 +80,6 @@ pub fn sync(s: &mut App, tx: &mut Tx) {
     }
     s.kernel.slots.get_mut(&NAV_SWITCH).last = Some(next);
     if next == Navigation::List {
-        // Already holding a saved snapshot across restart: keep it intact.
         if prev.is_none() && !s.kernel.slots.untracked(&NAV_SWITCH).snapshot.keys.is_empty() {
             return;
         }

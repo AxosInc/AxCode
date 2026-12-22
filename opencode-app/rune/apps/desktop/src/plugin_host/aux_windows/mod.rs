@@ -1,6 +1,3 @@
-//! `ctx:AddWindow` contribution and `Windows` service: floating / auxiliary Rune windows
-//! owned by individual plugins (enabling Dynamic Island, floating status HUDs, and
-//! mini-windows such as `opencode-island`).
 
 mod dispatch;
 mod host;
@@ -30,7 +27,6 @@ use crate::plugin_host::services::{lazy_signals, with_app};
 use crate::plugin_host::surfaces;
 use crate::plugin_host::vm::Vmx;
 
-/// Mutation actions queued via `cx::Request::Window`.
 pub enum WindowAction {
     Open { id: String, opts: spec::WindowOpenOptions },
     Close { id: String },
@@ -40,7 +36,6 @@ pub enum WindowAction {
     Withdraw { id: String, on_close: Option<JsFn> },
 }
 
-/// Runtime record for one plugin-contributed auxiliary window owned by a parent window.
 pub struct AuxEntry {
     pub vm_id: Option<u64>,
     pub phase: AuxWindowPhase,
@@ -48,24 +43,17 @@ pub struct AuxEntry {
     pub last_render_stamp: u64,
     pub os_handle: Option<WindowHandle>,
     pub app_handle: Option<AppHandle<App>>,
-    /// Captured `onClose` callback when `Contribution.Withdraw()` removed the contribution
-    /// before the OS window finished closing.
     pub pending_on_close: Option<JsFn>,
-    /// True when withdrawn via `Contribution.Withdraw()` so the entry is removed once closed.
     pub withdrawn: bool,
 }
 
-/// Kernel slot on the parent window managing all open/tracked auxiliary plugin windows
-/// (zero fields added to `struct App`).
 #[derive(Default)]
 pub struct AuxWindowManager {
     pub entries: BTreeMap<(Rc<str>, String), AuxEntry>,
 }
 
-/// Per-parent-window kernel state slot for auxiliary plugin windows.
 pub static AUX_MANAGER: opencode_kernel::Slot<AuxWindowManager> = opencode_kernel::Slot::new();
 
-/// Builds the `Windows` JS service object for VM `vmx`.
 pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     let plugin = vmx.half.id.clone();
     let p = plugin.clone();
@@ -129,7 +117,6 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     lazy_signals(ctx, vmx, obj, "Windows", &["Changed"])
 }
 
-/// Whether plugin `plugin`'s auxiliary window `id` is currently open in `app`.
 pub fn is_open_in(app: &App, plugin: &str, id: &str) -> bool {
     let key = (Rc::<str>::from(plugin), id.to_owned());
     app.kernel
@@ -139,7 +126,6 @@ pub fn is_open_in(app: &App, plugin: &str, id: &str) -> bool {
         .is_some_and(|e| e.phase.is_open())
 }
 
-/// Applies a queued `WindowAction` from plugin `plugin` onto the owning parent `app`.
 pub fn apply_action(app: &mut App, plugin: &Rc<str>, action: WindowAction, tx: &mut Tx) {
     match action {
         WindowAction::Open { id, opts } => open_window(app, plugin, &id, opts, tx),
@@ -219,7 +205,6 @@ fn open_window(app: &mut App, plugin: &Rc<str>, id: &str, opts: spec::WindowOpen
     handle_event(app, plugin, id, AuxWindowEvent::Open(req), tx);
 }
 
-/// Steps one auxiliary window's explicit state machine and executes emitted effects.
 pub(super) fn handle_event(app: &mut App, plugin: &str, id: &str, event: AuxWindowEvent, tx: &mut Tx) {
     let key = (Rc::<str>::from(plugin), id.to_owned());
     let effects = {
@@ -420,7 +405,6 @@ fn spawn_for_entry(
         if !crate::headless()
             && let Some(parent_handle) = app.app_handle()
         {
-            // Render initial content before opening so frame 0 paints immediately.
             render_entry(app, plugin, id, true);
             let generation = app
                 .kernel
@@ -453,7 +437,6 @@ fn spawn_for_entry(
                 entry.os_handle = Some(os_h);
                 entry.app_handle = Some(app_h);
             }
-            // Attach the aux window waker to any ui.embed rendered during frame 0.
             attach_embed_aux_wakers(app, plugin, id);
             return;
         }
@@ -518,7 +501,6 @@ fn effective_dark(app: &App) -> bool {
     }
 }
 
-/// Re-renders one open auxiliary window when `force` is true or its render inputs changed.
 fn render_entry(app: &mut App, plugin: &str, id: &str, force: bool) -> bool {
     let Some((i, Some(vm_id), spec)) = find_window_spec(app, plugin, id) else {
         return false;
@@ -631,7 +613,6 @@ fn render_entry(app: &mut App, plugin: &str, id: &str, force: bool) -> bool {
     true
 }
 
-/// Forces a fresh render for one open auxiliary window when `mailbox_key` matches.
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn force_rerender(app: &mut App, plugin: &str, id: &str, mailbox_key: u64, _tx: &mut Tx) {
     let key = (Rc::<str>::from(plugin), id.to_owned());
@@ -647,7 +628,6 @@ pub(super) fn force_rerender(app: &mut App, plugin: &str, id: &str, mailbox_key:
     }
 }
 
-/// Re-renders every open auxiliary window whose plugin state, theme, or props moved.
 pub fn sync_renders(app: &mut App, _tx: &mut Tx) -> bool {
     let open_keys: Vec<(Rc<str>, String)> = app
         .kernel
@@ -668,7 +648,6 @@ pub fn sync_renders(app: &mut App, _tx: &mut Tx) -> bool {
     changed
 }
 
-/// Hides every open auxiliary window when the parent window hides on macOS (`CloseWindow::Hide`).
 pub fn hide_all(app: &App) {
     for entry in app.kernel.slots.get(&AUX_MANAGER).entries.values() {
         if entry.phase.is_open()
@@ -679,7 +658,6 @@ pub fn hide_all(app: &App) {
     }
 }
 
-/// Restores every open auxiliary window when the parent window reveals on macOS.
 pub fn show_all(app: &App) {
     for entry in app.kernel.slots.get(&AUX_MANAGER).entries.values() {
         if entry.phase.is_open()
@@ -690,7 +668,6 @@ pub fn show_all(app: &App) {
     }
 }
 
-/// Closes every auxiliary window owned by `plugin_id` whose VM differs from `keep_vm` (or all when `None`).
 pub fn reap_plugin(app: &mut App, plugin_id: &str, keep_vm: Option<u64>) {
     let gone: Vec<(Rc<str>, String)> = app
         .kernel
@@ -721,7 +698,6 @@ pub fn reap_plugin(app: &mut App, plugin_id: &str, keep_vm: Option<u64>) {
     crate::plugin_host::bump();
 }
 
-/// Closes every auxiliary window spawned by this parent window (on parent close/quit).
 pub fn close_all(app: &mut App) {
     let entries = std::mem::take(&mut app.kernel.slots.get_mut(&AUX_MANAGER).entries);
     for ((plugin, id), mut entry) in entries {
@@ -738,7 +714,6 @@ pub fn close_all(app: &mut App) {
     }
 }
 
-/// Version hash for `Dep::AuxWindow(plugin, id)`.
 pub fn version(app: &App, plugin: &str, id: &str) -> u64 {
     let key = (Rc::<str>::from(plugin), id.to_owned());
     app.kernel
@@ -749,7 +724,6 @@ pub fn version(app: &App, plugin: &str, id: &str) -> u64 {
         .map_or(0, |e| e.phase.version_hash())
 }
 
-/// Version hash for `Dep::AuxWindows(plugin)` (`Windows:List`).
 pub fn list_version(app: &App, plugin: &str) -> u64 {
     let mut h = std::hash::DefaultHasher::new();
     let mgr = app.kernel.slots.get(&AUX_MANAGER);
@@ -764,7 +738,6 @@ pub fn list_version(app: &App, plugin: &str) -> u64 {
     h.finish()
 }
 
-/// Per-plugin auxiliary window state hashes for `Windows.Changed`.
 pub fn changes(app: &App, plugin: &str) -> Vec<(String, u64)> {
     let mgr = app.kernel.slots.get(&AUX_MANAGER);
     let Some(half) = app.plugins.half(plugin) else {

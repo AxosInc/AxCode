@@ -1,14 +1,3 @@
-//! Deterministic sorted tree SHA-256 digest, safe directory copy, and manifest key pinning.
-//!
-//! Produces byte-for-byte identical digests to `apps/browser-engine/src/extensions/integrity.rs`
-//! and upstream `packages/gui-plugins/src/browser/profile/integrity.ts`:
-//! - Strips `_metadata` (Chromium's compiled DNR rules cache) before hashing, refusing if
-//!   `_metadata` is a symlink.
-//! - Walks recursively (`depth <= 64`, `<= 10,000` entries, `<= 64 MiB` per file, `<= 256 MiB`
-//!   total), rejecting symlinks and non-regular files, opening handles with `O_NOFOLLOW` +
-//!   `(dev, ino)` verification on Unix and bounded `Read::take`, and failing closed if any worker
-//!   thread fails to join.
-//! - Hashes files in parallel with hardware-accelerated `sha2::Sha256`.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read as _, Write as _};
@@ -34,8 +23,6 @@ struct FileJob {
     is_root_manifest: bool,
 }
 
-/// Returns `true` if `meta` refers to a symlink (all platforms) or any Windows reparse point
-/// (symlinks, NTFS junctions, mount points, `AppExecLink`).
 pub(crate) fn is_reparse_or_symlink(meta: &std::fs::Metadata) -> bool {
     if meta.file_type().is_symlink() {
         return true;
@@ -50,14 +37,10 @@ pub(crate) fn is_reparse_or_symlink(meta: &std::fs::Metadata) -> bool {
     false
 }
 
-/// Returns `true` if `path` exists as a regular directory and is NOT a symlink or reparse point.
 pub(crate) fn is_real_dir(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir() && !is_reparse_or_symlink(&m))
 }
 
-/// Opens a regular non-symlink file for reading (`O_NOFOLLOW` + `lstat`/`fstat` `(dev, ino)` match
-/// on Unix; `FILE_FLAG_OPEN_REPARSE_POINT` + post-open `FILE_ATTRIBUTE_REPARSE_POINT` rejection on
-/// Windows), returning the handle and its observed byte size.
 pub(crate) fn open_regular_no_follow(path: &Path) -> Option<(File, u64)> {
     let lmeta = std::fs::symlink_metadata(path).ok()?;
     if !lmeta.is_file() || is_reparse_or_symlink(&lmeta) {
@@ -73,7 +56,6 @@ pub(crate) fn open_regular_no_follow(path: &Path) -> Option<(File, u64)> {
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt as _;
-        // FILE_FLAG_OPEN_REPARSE_POINT (0x0020_0000): opens the link itself rather than following.
         opts.custom_flags(0x0020_0000);
     }
     let file = opts.open(path).ok()?;
@@ -91,8 +73,6 @@ pub(crate) fn open_regular_no_follow(path: &Path) -> Option<(File, u64)> {
     Some((file, fmeta.len()))
 }
 
-/// Reads a regular non-symlink file with a hard byte cap (`Read::take(max_bytes + 1)`), eliminating
-/// `stat`-then-`read` TOCTOU races.
 pub(crate) fn read_regular_file_bounded(path: &Path, max_bytes: u64) -> Option<Vec<u8>> {
     let (file, size) = open_regular_no_follow(path)?;
     if size > max_bytes {
@@ -106,7 +86,6 @@ pub(crate) fn read_regular_file_bounded(path: &Path, max_bytes: u64) -> Option<V
     Some(buf)
 }
 
-/// Creates a brand-new directory with user-only (`0o700` on Unix) permissions.
 pub(crate) fn create_dir_user_only(path: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
@@ -119,9 +98,6 @@ pub(crate) fn create_dir_user_only(path: &Path) -> io::Result<()> {
     }
 }
 
-/// Ensures `dir` exists as a regular non-symlink/non-reparse directory with user-only permissions
-/// on Unix (created atomically with `0o700`, and tightened via `fchmod` on an `O_NOFOLLOW |
-/// O_DIRECTORY` handle so `chmod` never follows a symlink).
 pub(crate) fn ensure_dir_no_symlink_user_only(dir: &Path) -> Result<(), String> {
     match std::fs::symlink_metadata(dir) {
         Ok(meta) => {
@@ -164,7 +140,6 @@ pub(crate) fn ensure_dir_no_symlink_user_only(dir: &Path) -> Result<(), String> 
     Ok(())
 }
 
-/// Removes Chromium's `_metadata` cache directory if present (refusing symlinks/reparse points).
 pub fn strip_metadata_dir(dir: &Path) -> bool {
     let metadata_dir = dir.join("_metadata");
     match std::fs::symlink_metadata(&metadata_dir) {
@@ -179,13 +154,10 @@ pub fn strip_metadata_dir(dir: &Path) -> bool {
     }
 }
 
-/// Computes the deterministic sorted tree SHA-256 digest of `root`.
 pub fn extension_tree_digest(root: &Path) -> Option<String> {
     extension_tree_digest_and_manifest(root).map(|(digest, _)| digest)
 }
 
-/// Verifies `dir` against `expected_id` (derived from the exact hashed `manifest.json` `key`) and
-/// `expected_sha256`, stripping `_metadata` first.
 pub fn verify_extension_dir(dir: &Path, expected_id: &str, expected_sha256: &str) -> bool {
     if !is_valid_ext_id(expected_id) || !is_hex_sha256(expected_sha256) {
         return false;
@@ -205,9 +177,6 @@ pub fn verify_extension_dir(dir: &Path, expected_id: &str, expected_sha256: &str
     derive_id_from_manifest_bytes(&manifest_bytes).as_deref() == Some(expected_id)
 }
 
-/// Computes `(digest_hex, root_manifest_bytes)` using parallel hardware-accelerated SHA-256.
-/// Fails closed if any entry is a symlink/non-regular file, exceeds caps, changes mid-read, or
-/// if any worker thread panics.
 pub fn extension_tree_digest_and_manifest(root: &Path) -> Option<(String, Option<Vec<u8>>)> {
     let mut dir_records: Vec<String> = Vec::new();
     let mut file_jobs: Vec<FileJob> = Vec::new();
@@ -392,16 +361,12 @@ fn hash_file_job(job: &FileJob, chunk: &mut [u8]) -> Option<(String, Option<Vec<
     Some((serde_json::json!([job.rel, to_hex(&hasher.finalize())]).to_string(), captured))
 }
 
-/// Copies a local or browser extension directory into `dst`, skipping `_metadata` and all symlinks
-/// while enforcing entry, depth, and byte caps through opened non-symlink file handles
-/// (`Read::take` + `create_new`, zero `std::fs::copy` symlink/size TOCTOU).
 pub fn copy_dir_safe(src: &Path, dst: &Path) -> Result<(), String> {
     let src_meta = std::fs::symlink_metadata(src).map_err(|e| format!("Could not inspect source folder: {e}"))?;
     if !src_meta.is_dir() || is_reparse_or_symlink(&src_meta) {
         return Err("Extension source is not a directory.".into());
     }
     ensure_dir_no_symlink_user_only(dst)?;
-    // Refuse copying an ancestor of `dst` into `dst` (prevents recursive self-copy).
     if let (Ok(canon_src), Ok(canon_dst)) = (std::fs::canonicalize(src), std::fs::canonicalize(dst))
         && (canon_dst == canon_src || canon_dst.starts_with(&canon_src))
     {
@@ -499,7 +464,6 @@ pub fn copy_dir_safe(src: &Path, dst: &Path) -> Result<(), String> {
     walk_copy(src, dst, 0, &mut count, &mut total_bytes)
 }
 
-/// Pins the base64-encoded SPKI public key into `dir/manifest.json` (`extensions.ts:481-491`).
 pub fn pin_manifest_key(dir: &Path, spki_der: &[u8]) -> Result<(), String> {
     let file = dir.join("manifest.json");
     let raw = read_regular_file_bounded(&file, MAX_MANIFEST_BYTES)
@@ -526,7 +490,6 @@ pub fn pin_manifest_key(dir: &Path, spki_der: &[u8]) -> Result<(), String> {
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt as _;
-        // FILE_FLAG_OPEN_REPARSE_POINT (0x0020_0000): opens the link itself without following.
         opts.custom_flags(0x0020_0000);
     }
     let mut out = opts.open(&file).map_err(|e| format!("Could not open manifest.json: {e}"))?;

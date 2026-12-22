@@ -1,12 +1,4 @@
 #![cfg(not(target_arch = "wasm32"))]
-//! Bounded diagnostic logs for the browser engine sidecar, kept beside Chromium's `debug.log`
-//! inside the engine profile directory:
-//! - `engine-host.log` (rotated to `engine-host.prev.log` at 256 KiB): host-side lifecycle,
-//!   startup timing, timeouts, exit codes, and fault transitions.
-//! - `engine-stderr.log` (rotated to `engine-stderr.prev.log` on each spawn, capped at 256 KiB
-//!   per run): drained by a host thread from a pipe so sandboxed CEF subprocesses never inherit a
-//!   writable file handle and cannot exhaust disk space; also keeps a 1 KiB in-memory tail ring
-//!   for immediate fault annotations without disk reads or Windows file-sharing races.
 
 use std::collections::VecDeque;
 use std::fs::{File, OpenOptions};
@@ -25,13 +17,11 @@ const STDERR_LOG: &str = "engine-stderr.log";
 const STDERR_LOG_PREV: &str = "engine-stderr.prev.log";
 const MAX_LOG_BYTES: u64 = 256 * 1024;
 const STDERR_TAIL_BYTES: usize = 1024;
-/// How much of the tail a fault's message carries: its last lines, cut to this many characters.
 const BRIEF_LINES: usize = 4;
 const BRIEF_CHARS: usize = 500;
 
 static LOG_LOCK: Mutex<()> = Mutex::new(());
 
-/// Bounded in-memory ring holding the last `STDERR_TAIL_BYTES` bytes of one spawned engine's stderr.
 #[derive(Clone, Default)]
 pub(crate) struct StderrTail(Arc<Mutex<VecDeque<u8>>>);
 
@@ -49,7 +39,6 @@ impl StderrTail {
         ring.extend(tail);
     }
 
-    /// Returns the buffered stderr tail as a compact single line (no disk I/O).
     pub(crate) fn snapshot(&self) -> Option<String> {
         let bytes: Vec<u8> = {
             let ring = self.0.lock().unwrap_or_else(PoisonError::into_inner);
@@ -68,8 +57,6 @@ impl StderrTail {
         (!compact.is_empty()).then_some(compact)
     }
 
-    /// The last `BRIEF_LINES` lines of the tail, at most `BRIEF_CHARS` characters, for the
-    /// message a fault shows the user and the agent.
     pub(crate) fn brief(&self) -> Option<String> {
         let text = self.snapshot()?;
         let mut lines: Vec<&str> = text.rsplit(" | ").take(BRIEF_LINES).collect();
@@ -123,8 +110,6 @@ fn rotate_if_plain(src: &Path, dst: &Path) {
     }
 }
 
-/// Appends one timestamped line to `<profile>/engine-host.log`, rotating at `MAX_LOG_BYTES`.
-/// Never panics and ignores I/O failures so logging can never disrupt engine startup.
 pub(crate) fn log(profile: Option<&Path>, message: &str) {
     let Some(dir) = profile else { return };
     let _guard = LOG_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
@@ -138,7 +123,6 @@ pub(crate) fn log(profile: Option<&Path>, message: &str) {
     let Some(mut file) = open_safe_log(&path, true) else {
         return;
     };
-    // Wall-clock timestamp for correlating host events with CEF's `debug.log` (native-only module).
     #[allow(clippy::disallowed_methods)]
     let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
     writeln!(
@@ -151,9 +135,6 @@ pub(crate) fn log(profile: Option<&Path>, message: &str) {
     .ok();
 }
 
-/// Returns `Stdio::inherit()` when `OPENCODE_BROWSER_ENGINE_TRACE` is set, else `Stdio::piped()`
-/// so the host drains stderr into a bounded file + in-memory ring without leaking a file handle
-/// into sandboxed Chromium subprocesses.
 pub(crate) fn stderr_stdio() -> Stdio {
     if std::env::var_os("OPENCODE_BROWSER_ENGINE_TRACE").is_some() {
         Stdio::inherit()
@@ -162,8 +143,6 @@ pub(crate) fn stderr_stdio() -> Stdio {
     }
 }
 
-/// Spawns a host thread to drain `stderr` to EOF, keeping a 1 KiB in-memory tail and writing up
-/// to `MAX_LOG_BYTES` to `<profile>/engine-stderr.log` (rotating any prior log first).
 pub(crate) fn capture_stderr(mut stderr: ChildStderr, profile: PathBuf) -> StderrTail {
     let tail = StderrTail::default();
     let writer_tail = tail.clone();
@@ -198,8 +177,6 @@ pub(crate) fn capture_stderr(mut stderr: ChildStderr, profile: PathBuf) -> Stder
                                     file = None;
                                 }
                             } else {
-                                // Stop writing past the cap, but keep draining the pipe to EOF
-                                // so the engine can never block on stderr writes.
                                 file = None;
                             }
                         }

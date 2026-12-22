@@ -1,18 +1,6 @@
-//! When a tab's load wait is over (`nav::step_wait_load`), as a pure function of what the wait
-//! sees. It depends on `std` only, so a table program outside the repo can include it by path.
-//!
-//! Covers:
-//! - Back/forward commit settling (BFCache + CDP main-frame events + same-document).
-//! - `navigationProgressDeadline` (`packages/gui-plugins/src/browser/navigation-deadline.ts`,
-//!   opencode#66217): distinguishes a committed document still streaming subresources at the 15 s
-//!   deadline (`DeadlineOutcome::StillLoading`) from a true no-progress stall (`TimedOut`).
-//! - `replacementNavigation` (`packages/gui-plugins/src/browser/navigation-turn.ts`,
-//!   opencode#66217): distinguishes a client redirect / superseding navigation (`ERR_ABORTED`)
-//!   that commits a replacement document from a genuine no-commit abort (stop/download/204).
 
 use std::time::Duration;
 
-/// Baseline captured when a navigation starts so we can prove whether a new document committed.
 #[derive(Clone, Debug)]
 pub(crate) struct CommitBaseline {
     pub document: u64,
@@ -21,8 +9,6 @@ pub(crate) struct CommitBaseline {
     pub is_new_tab: bool,
 }
 
-/// Where a back/forward started: the tab's address and the frame tracker's counts of the main
-/// frame's commits then (`TabFrameState`).
 pub(crate) struct HistoryFrom {
     pub url: String,
     pub contexts_cleared: u64,
@@ -30,7 +16,6 @@ pub(crate) struct HistoryFrom {
     pub same_document: u64,
 }
 
-/// The tab now.
 #[derive(Clone, Copy)]
 pub(crate) struct TabNow<'a> {
     pub url: &'a str,
@@ -38,13 +23,11 @@ pub(crate) struct TabNow<'a> {
     pub document: u64,
 }
 
-/// The frame tracker's main-frame counts now (`TabFrameState`).
 #[derive(Clone, Copy)]
 pub(crate) struct FramesNow {
     pub contexts_cleared: u64,
     pub frame_navigations: u64,
     pub same_document: u64,
-    /// The main frame has an execution context.
     pub main_context: bool,
 }
 
@@ -52,32 +35,23 @@ pub(crate) struct FramesNow {
 pub(crate) enum Settle {
     Wait,
     Done,
-    /// The tab closed while the wait ran.
     Closed,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum DeadlineOutcome {
-    /// Main document already committed while subresources keep loading (`navigationProgressDeadline`).
     StillLoading,
-    /// No document committed before the 15 s navigation deadline (`NavigationDeadlineError`).
     TimedOut,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum LoadErrorDisposition {
-    /// Client redirect / replacement navigation is still loading after an `ERR_ABORTED` hop.
     WaitReplacement,
-    /// A replacement document already committed despite an earlier `ERR_ABORTED` hop.
     CommittedOk,
-    /// Aborted with no committed document (stop, cancelled, download, or 204).
     AbortedNoCommit,
-    /// Concrete network/navigation error.
     Failed,
 }
 
-/// The wait: its history start (back/forward only), whether it saw the tab loading, how long it
-/// has run and when it gives up.
 pub(crate) struct Waiting<'a> {
     pub history: Option<&'a HistoryFrom>,
     pub saw_loading: bool,
@@ -157,8 +131,6 @@ pub(crate) fn settle(w: &Waiting, tab: Option<TabNow>, frames: Option<FramesNow>
 
 fn committed(from: &HistoryFrom, f: &FramesNow, extensions_active: bool) -> bool {
     f.contexts_cleared > from.contexts_cleared
-        // A tab whose main-frame navigations have reached the app before gets this one too,
-        // whatever the app believes about extensions.
         && ((extensions_active && from.frame_navigations == 0) || f.frame_navigations > from.frame_navigations)
         && f.main_context
 }

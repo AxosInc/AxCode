@@ -1,5 +1,3 @@
-//! Transparent agent `experimental.browser` v4 auto-wake state machine for hibernated tabs,
-//! plus RPC busy/hibernation hooks for desktop Tier 3 residency.
 
 use std::time::Duration;
 
@@ -12,29 +10,18 @@ use super::super::session::SessionAttachment;
 use super::{ExecPhase, StepOutcome, engine_failure_outcome};
 use crate::App;
 
-/// Maximum time to wait for a hibernated tab to confirm and settle its initial load.
 const WAKE_TIMEOUT: Duration = Duration::from_secs(15);
-/// Brief post-confirm grace before accepting `!tab.loading` so we do not complete before
-/// `loading` flips true.
 const WAKE_COMMIT_GRACE: Duration = Duration::from_millis(1_200);
-/// Maximum post-load wait for the main frame's default execution context (so empty/error pages
-/// never hang forever).
 const WAKE_EVAL_CONTEXT_GRACE: Duration = Duration::from_secs(2);
 
-/// How an `experimental.browser` command interacts with a hibernated or waking tab.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum WakePolicy {
-    /// Reads desktop-retained state or closes/stops without waking the renderer.
     NoWake,
-    /// Requires element refs that were cleared on hibernate; let normal lookup fail `STALE_REF`.
     ImmediateStaleRef,
-    /// Navigates or reloads directly to its target URL without double-loading the old URL.
     DirectTarget,
-    /// Must wake the tab and settle its document before inspecting or executing.
     WakeBeforeDispatch,
 }
 
-/// Classifies `cmd` into its explicit [`WakePolicy`].
 pub(super) fn classify_command(cmd: &Command) -> WakePolicy {
     let Some(ty) = cmd.action_type() else {
         return WakePolicy::NoWake;
@@ -92,7 +79,6 @@ pub(super) fn classify_command(cmd: &Command) -> WakePolicy {
     }
 }
 
-/// Whether `cmd` requires the main frame's default JS execution context after load settles.
 pub(super) fn needs_eval_context(cmd: &Command) -> bool {
     match cmd.action_type() {
         Some("evaluate") => true,
@@ -104,14 +90,10 @@ pub(super) fn needs_eval_context(cmd: &Command) -> bool {
     }
 }
 
-/// Explicit stage of a pending tab wake.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum WakeStage {
-    /// Awaiting `has_engine_tab && engine_confirmed` from the sidecar.
     Confirm,
-    /// Confirmed by engine at `confirmed_at`; awaiting initial load completion.
     Load { saw_loading: bool, confirmed_at: Instant },
-    /// Load settled; awaiting main-frame `Runtime.executionContextCreated` (bounded by grace).
     EvalContext { settled_at: Instant },
 }
 
@@ -178,7 +160,6 @@ fn step_stage(stage: &mut WakeStage, ev: WakeEvent) -> StageStep {
     }
 }
 
-/// Non-blocking state while waking a hibernated tab before inspecting or dispatching `cmd`.
 pub(super) struct WakeState {
     pub host_id: u64,
     pub cmd: Command,
@@ -210,7 +191,6 @@ impl WakeState {
 
     pub fn next_wake(&self) -> Instant {
         match self.stage {
-            // Engine snapshots wake the poll immediately on confirmation; never spin during cold start.
             WakeStage::Confirm | WakeStage::Load { saw_loading: true, .. } => self.deadline,
             WakeStage::Load { saw_loading: false, confirmed_at } => {
                 (confirmed_at + WAKE_COMMIT_GRACE).min(self.deadline)
@@ -242,7 +222,6 @@ impl WakeState {
     }
 }
 
-/// Begins waking a hibernated (or already-waking) tab for a `WakeBeforeDispatch` command.
 pub(super) fn begin_wake(
     att: &mut SessionAttachment,
     app: &mut App,
@@ -276,7 +255,6 @@ pub(super) fn begin_wake(
     StepOutcome::Pending(ExecPhase::Wake(WakeState::new(host_id, cmd, now)))
 }
 
-/// Advances a pending [`WakeState`] by one poll tick.
 pub(super) fn step_wake(
     att: &mut SessionAttachment,
     app: &mut App,
@@ -356,8 +334,6 @@ pub(super) fn step_wake(
     }
 }
 
-/// Returns `true` when `host_id` is hibernated or waking so `WaitLoad` treats the navigation
-/// as a fresh engine tab load rather than settling on a prior wake's commit.
 pub(super) fn is_fresh_residency(app: &App, host_id: u64) -> bool {
     app.workspace_panes
         .browser
@@ -366,8 +342,6 @@ pub(super) fn is_fresh_residency(app: &App, host_id: u64) -> bool {
         .is_some_and(|t| t.residency().is_hibernated() || t.residency().is_waking())
 }
 
-/// Reloads `host_id`, waking a hibernated tab at its saved URL (and avoiding a duplicate reload
-/// if the tab is already waking).
 pub(super) fn reload_or_wake(app: &mut App, host_id: u64, ignore_cache: bool) -> Result<(), Outcome> {
     let residency = app.workspace_panes.browser.host.tab(host_id).map(|t| t.residency());
     if matches!(residency, Some(browser_pane::TabResidency::Hibernated { .. })) {
@@ -394,8 +368,6 @@ pub(super) fn reload_or_wake(app: &mut App, host_id: u64, ignore_cache: bool) ->
     Ok(())
 }
 
-/// Returns `true` if `tab_id` or its owning session currently has active agent RPC work,
-/// live trace/CPU/heap profiling, or a busy agent turn.
 pub fn is_tab_or_session_busy(app: &App, tab_id: u64) -> bool {
     if let Some(sid) = app.browser_tab_session(tab_id)
         && (app.session_busy(sid) || app.subtree_busy(sid))
@@ -422,11 +394,6 @@ pub fn is_tab_or_session_busy(app: &App, tab_id: u64) -> bool {
     })
 }
 
-/// Clears renderer-scoped RPC state (`frames`, `refs`, `cdp_bootstrapped`, `bootstrap_frame_reqs`)
-/// and bumps `generation` ON HIBERNATE so pre-hibernation authorizations are invalidated
-/// immediately, while wire tab IDs, diagnostics, captures, and downloads stay intact. Subsequent
-/// `inspect: true` calls wake the tab before computing `target`/`generation`, and direct
-/// authorized commands against a hibernated/waking tab fail `DOCUMENT_CHANGED` for re-inspection.
 pub fn on_tab_hibernated(app: &mut App, host_id: u64) {
     let st = app.kernel.slots.get_mut(&super::super::BROWSER_RPC);
     for att in st.sessions.values_mut() {

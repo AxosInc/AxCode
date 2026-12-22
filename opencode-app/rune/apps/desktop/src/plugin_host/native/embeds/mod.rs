@@ -1,10 +1,3 @@
-//! `Embeds` service and `ui.embed` host node: isolated per-plugin live web surfaces
-//! (parity with Desktop's `ctx.embeds.View`).
-//!
-//! Every embed runs in an ephemeral `ContextKind::Private` browser context scoped strictly to
-//! its creating plugin (`plugin_id`), with zero access to user cookies, history, extensions, or
-//! `file://` URLs. All embeds owned by a plugin are closed automatically on plugin dispose,
-//! reload, or window close.
 
 mod bridge;
 pub mod machine;
@@ -42,12 +35,9 @@ const EVAL_TIMEOUT: Duration = Duration::from_secs(10);
 const UNAVAILABLE_MSG: &str = "Embedded web surfaces are not available on this build.";
 
 thread_local! {
-    /// Buffered `ui.embed` `tab_id`s rendered while executing a plugin surface render.
     static RENDERING_EMBEDS: RefCell<Option<Vec<u64>>> = const { RefCell::new(None) };
 }
 
-/// RAII guard recording which embed `tab_id`s a plugin surface rendered (only committed when the
-/// render script actually ran, preserving cached surfaces on memo hits).
 pub struct EmbedSurfaceGuard {
     prev: Option<Option<Vec<u64>>>,
 }
@@ -85,7 +75,6 @@ impl Drop for EmbedSurfaceGuard {
     }
 }
 
-/// Begins buffering `ui.embed` tab IDs drawn during a plugin surface render.
 pub fn begin_surface_render() -> EmbedSurfaceGuard {
     let prev = RENDERING_EMBEDS.with(|slot| slot.borrow_mut().replace(Vec::new()));
     EmbedSurfaceGuard { prev: Some(prev) }
@@ -102,7 +91,6 @@ pub(super) fn note_embed_drawn(tab_id: u64) {
     });
 }
 
-/// Mutation actions queued via `cx::Request::Embed`.
 pub enum EmbedAction {
     Navigate { id: String, url: String },
     Reload { id: String },
@@ -114,7 +102,6 @@ pub enum EmbedAction {
     PostMessage { id: String, payload_json: String },
 }
 
-/// Builds the `Embeds` JS service object for VM `vmx`.
 pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     let plugin = vmx.half.id.clone();
     method(ctx, obj, "Available", |_, _| {
@@ -309,7 +296,6 @@ fn create_in_app(
     background_color: Option<opencode_plugin_spec::ColorSpec>,
     initial_css: Option<String>,
 ) -> Result<String, String> {
-    // Reject if the plugin was stopped or reloaded while CreateAsync was queued.
     let still_live = s.plugins.list.iter().any(|pl| {
         pl.half.id == plugin_id && pl.running() && pl.script().and_then(|sc| sc.vm_id()) == vm_id
     });
@@ -502,7 +488,6 @@ fn new_entry(
     }
 }
 
-/// Applies a queued `EmbedAction` from plugin `plugin` onto `app` (strictly plugin-scoped).
 pub fn apply_action(app: &mut App, plugin: &Rc<str>, action: EmbedAction, tx: &mut Tx) {
     match action {
         EmbedAction::InsertCss { id, key, css } => {
@@ -745,4 +730,3 @@ pub(super) fn cancel_pending_for_tab(app: &mut App, tab_id: u64, reason: &str) {
     #[cfg(target_arch = "wasm32")]
     let _ = cancelled_capture;
 }
-

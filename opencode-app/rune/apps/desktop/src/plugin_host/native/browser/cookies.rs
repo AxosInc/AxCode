@@ -1,6 +1,3 @@
-//! Native JS bindings for Settings > Browser's sign-in controls over `#286`'s profile cookie
-//! store (`browser_pane::cookies::host`). Only the bundled browser plugin's own settings page may
-//! call them: never a third-party plugin, and never from an MCP tool's task.
 
 use opencode_plugin_runtime::js::{
     Completer, HostCtx, JsError, JsResult, Val, arg_bool, arg_str, arg_str_vec, arg_val,
@@ -19,9 +16,6 @@ fn require_settings_caller(ctx: &HostCtx<'_>, what: &str) -> JsResult<()> {
 }
 
 pub(super) fn service_methods(ctx: &mut HostCtx<'_>, obj: Val) -> JsResult<()> {
-    // `settings.tsx:208-209`: the switch shows the profile's state, and is disabled while it is
-    // unknown (an engine without the `#286` cookie store). While the engine is idle, the persisted
-    // preference stays live and `BrowserHost` sends `SetShareSignIns` on `Ready { cookies: true }`.
     method(ctx, obj, "ShareSignIns", |ctx, _| {
         require_settings_caller(ctx, "Browser.ShareSignIns")?;
         cx::read(Dep::Browser);
@@ -31,8 +25,6 @@ pub(super) fn service_methods(ctx: &mut HostCtx<'_>, obj: Val) -> JsResult<()> {
         })?;
         Ok(state.map_or(Val::NULL, Val::bool))
     });
-    // `profile/index.ts:657-661`: turning it off stops every mirror and removes the shared cookies
-    // from the remote partitions; the engine does both (`#286` `SetShareSignIns`).
     method(ctx, obj, "SetShareSignIns", |ctx, args| {
         require_settings_caller(ctx, "Browser.SetShareSignIns")?;
         let enabled = arg_bool(args, 0)?;
@@ -44,24 +36,16 @@ pub(super) fn service_methods(ctx: &mut HostCtx<'_>, obj: Val) -> JsResult<()> {
         })?;
         Ok(Val::UNDEFINED)
     });
-    // `settings.tsx:266` `settings.cookies.count`: the profile's cookies while the engine runs, else null
-    // (`cookie_import` reads them again once the count is a few seconds old or the store changed).
     method(ctx, obj, "CookieCount", |ctx, _| {
         require_settings_caller(ctx, "Browser.CookieCount")?;
         cx::read(Dep::Browser);
         let count = with_app("Browser.CookieCount", |app| Ok(app.browser_cookie_count()))?;
         Ok(count.map_or(Val::NULL, |n| Val::num(n as f64)))
     });
-    // `Browser.ClearProfileDataAsync()`: every cookie and the open sites' stored data (`cookie_import`).
     async_method(ctx, obj, "ClearProfileDataAsync", clear_profile_data)?;
-    // `Browser.ImportCookieFileAsync(title)`: the app shows the picker itself (`cookie_import`).
     async_method(ctx, obj, "ImportCookieFileAsync", import_cookie_file)?;
-    // `Browser.ImportSignInsAsync(source, profile, sites?)`: another browser's sign-ins (`cookie_import`).
     async_method(ctx, obj, "ImportSignInsAsync", import_sign_ins)?;
-    // `Browser.ListSourceSitesAsync(source, profile)`: the sites the import dialog's "Choose sites" lists.
     async_method(ctx, obj, "ListSourceSitesAsync", list_source_sites)?;
-    // `Browser.EndPasskeyNotice(tabId)`: the import a page's passkey notice opened brought cookies,
-    // so the notice goes (`panel.tsx:611-614` `answerNotice(..., true)`).
     method(ctx, obj, "EndPasskeyNotice", |ctx, args| {
         require_settings_caller(ctx, "Browser.EndPasskeyNotice")?;
         let id = arg_str(ctx, args, 0)?;

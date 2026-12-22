@@ -3706,6 +3706,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
+name = "opencode-ambience"
+version = "0.0.1"
+dependencies = [
+ "opencode-platform",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "opencode-code-view"
 version = "0.0.1"
 dependencies = [
@@ -3738,7 +3747,9 @@ dependencies = [
  "libc",
  "mimalloc",
  "net-trust",
+ "opencode-ambience",
  "opencode-code-view",
+ "opencode-feature-ambience",
  "opencode-feature-annotations",
  "opencode-feature-composer-input",
  "opencode-feature-connect",
@@ -3756,6 +3767,7 @@ dependencies = [
  "opencode-feature-office",
  "opencode-feature-open-in",
  "opencode-feature-panels",
+ "opencode-feature-pets",
  "opencode-feature-projects",
  "opencode-feature-restore",
  "opencode-feature-review",
@@ -3768,6 +3780,7 @@ dependencies = [
  "opencode-feature-timeline-extras",
  "opencode-feature-tips",
  "opencode-feature-updater",
+ "opencode-feature-wall",
  "opencode-feature-workspace-tools",
  "opencode-i18n",
  "opencode-kernel",
@@ -3823,6 +3836,16 @@ name = "opencode-desktop-thin"
 version = "0.0.1"
 dependencies = [
  "win-install",
+]
+
+[[package]]
+name = "opencode-feature-ambience"
+version = "0.0.1"
+dependencies = [
+ "opencode-ambience",
+ "opencode-kernel",
+ "opencode-ui",
+ "rune",
 ]
 
 [[package]]
@@ -4102,6 +4125,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "opencode-feature-pets"
+version = "0.0.1"
+dependencies = [
+ "opencode-ambience",
+ "opencode-i18n",
+ "rune",
+]
+
+[[package]]
 name = "opencode-feature-projects"
 version = "0.0.1"
 dependencies = [
@@ -4170,6 +4202,7 @@ name = "opencode-feature-settings"
 version = "0.0.1"
 dependencies = [
  "harness-log",
+ "opencode-ambience",
  "opencode-i18n",
  "opencode-kernel",
  "opencode-kit",
@@ -4288,6 +4321,14 @@ dependencies = [
  "win-install",
  "windows-registry",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "opencode-feature-wall"
+version = "0.0.1"
+dependencies = [
+ "opencode-ambience",
+ "rune",
 ]
 
 [[package]]

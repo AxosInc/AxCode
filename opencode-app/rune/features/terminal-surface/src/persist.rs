@@ -1,9 +1,3 @@
-//! Per-workspace terminal persistence, one row per workspace in the app's database (`plugin.terminal`),
-//! matching OpenCode Desktop's `packages/gui-extensions/src/terminal/state.ts` & `model.ts`:
-//! `active`, `all` tabs (`id`, `title`, `titleNumber`, `customTitle`, `cols`, `rows`, `scrollY`,
-//! `cursor`, and 2,000-row serialized VT `buffer`), lazy workspace hydration, and saves captured and
-//! written on a thread of their own, a second after the first change. The UI thread reads and writes
-//! nothing.
 
 use std::cell::Cell;
 use std::collections::HashSet;
@@ -17,11 +11,8 @@ use crate::{
     ops, workspace_key,
 };
 
-/// The storage namespace the workspaces live in (Desktop's terminal plugin's), one row each.
 pub const NAMESPACE: &str = "plugin.terminal";
 
-/// Background-thread callback that replaces every row of `namespace` starting with `prefix`:
-/// keys omitted from `rows` are deleted (evicted workspaces), `Some(v)` sets, and `None` deletes.
 pub type StorageBatchWriter = fn(namespace: &'static str, prefix: String, rows: Vec<(String, Option<String>)>);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -150,8 +141,6 @@ pub fn number_from_title(title: &str) -> Option<usize> {
     (1..=MAX_TERMINAL_WORKSPACES).contains(&n).then_some(n)
 }
 
-/// A workspace's row, `workspace:<server>:<base64url(directory)>`, as the importer keyed the
-/// old `terminals.json`'s.
 fn row_key(server_base: &str, dir: &str) -> String {
     format!("workspace:{server_base}:{}", base64url_encode(dir.as_bytes()))
 }
@@ -265,8 +254,6 @@ fn capture_workspace(ws: &PendingWorkspaceCapture, timeout: Duration) -> StoredW
     StoredWorkspace { active, all }
 }
 
-/// One server's workspaces as a save found them: the ones not opened this run as they were
-/// read, the open ones to capture from their terminals, and the folders whose last tab closed.
 struct Snapshot {
     server: String,
     unhydrated: Vec<(String, StoredWorkspace)>,
@@ -276,8 +263,6 @@ struct Snapshot {
 }
 
 impl Snapshot {
-    /// Captures the open terminals and writes each workspace's row; a row of this server no
-    /// workspace holds any more goes. An unchanged row writes nothing (the storage compares).
     fn write(self) {
         let mut rows: Vec<(String, Option<String>)> = self
             .unhydrated
@@ -301,8 +286,6 @@ impl Snapshot {
 }
 
 const SAVE_DELAY: Duration = Duration::from_millis(1000);
-/// Delay and minimum gap for passive OSC title-only saves so shells/spinners updating their
-/// window title repeatedly do not re-capture and rewrite 2,000-row VT buffers every second.
 const TITLE_SAVE_DELAY: Duration = Duration::from_secs(30);
 const TITLE_SAVE_COOLDOWN: Duration = Duration::from_secs(60);
 
@@ -332,10 +315,7 @@ impl PendingSaves {
     }
 }
 
-/// The newest snapshot of each server waiting to be written, and its debounce schedule. Structural
-/// changes wait 1 s; passive OSC title updates coalesce over 30–60 s (close/quit flushes at once).
 static PENDING: std::sync::Mutex<PendingSaves> = std::sync::Mutex::new(PendingSaves::new());
-/// Held across a take and its writes, so an older capture never lands after a newer one.
 static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn pending() -> std::sync::MutexGuard<'static, PendingSaves> {
@@ -361,7 +341,6 @@ fn save(snapshot: Snapshot, urgency: SaveUrgency) {
     let generation = p.next_gen;
     p.timer = SaveTimer::Armed { urgency, generation };
     drop(p);
-    // No task thread: the next save tries again, and a flush writes it.
     if rune::task::spawn_after("terminal-saves", delay, move || write_pending(Some(generation))).is_err() {
         let mut p = pending();
         if matches!(p.timer, SaveTimer::Armed { generation: cur, .. } if cur == generation) {
@@ -389,8 +368,6 @@ fn write_pending(expected: Option<u64>) {
     waiting.into_iter().for_each(Snapshot::write);
 }
 
-/// A window closes or the app quits: the saves waiting land in the storage now (up to a second
-/// for the terminals' captures), before the storage's own flush. Nothing waiting: returns at once.
 pub fn flush() {
     if pending().snapshots.is_empty() {
         return;
@@ -410,19 +387,14 @@ pub fn flush() {
     }
 }
 
-/// Whether the stored workspaces have been taken in (`plugin.terminal` loads after the first frame).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Saved {
-    /// A run that keeps nothing.
     #[default]
     Off,
-    /// Server `server`'s rows are wanted; they come in when the dock first needs a workspace.
     Waiting { server: String },
     Taken,
 }
 
-/// Asks for the saved terminal workspaces of `server_base`: their rows load on the storage
-/// thread after the first frame, and come in when a dock first needs one. Nothing is read here.
 pub fn load_persisted_terminals(host: &mut dyn TerminalSurfaceHost, server_base: &str) {
     if !host.persists() {
         return;
@@ -431,7 +403,6 @@ pub fn load_persisted_terminals(host: &mut dyn TerminalSurfaceHost, server_base:
     host.load_storage_namespace(NAMESPACE);
 }
 
-/// The stored workspaces, once their rows are in memory.
 fn take_stored_terminals(host: &mut dyn TerminalSurfaceHost) {
     let Saved::Waiting { server } = &host.terminal().saved else { return };
     let Some(rows) = host.storage_items(NAMESPACE) else { return };
@@ -454,14 +425,10 @@ fn take_stored_terminals(host: &mut dyn TerminalSurfaceHost) {
     }
 }
 
-/// Hands what the window's terminals hold for its server to the saver thread, which captures
-/// the open ones (their 2,000-row buffers) and writes their rows a second later.
 pub fn queue_terminal_save(host: &mut dyn TerminalSurfaceHost) {
     queue_terminal_save_with(host, SaveUrgency::Normal);
 }
 
-/// Passive OSC title updates coalesce over a longer cooldown so animated terminal titles never
-/// rewrite every open workspace's 2,000-row VT buffers every second.
 pub fn queue_terminal_title_save(host: &mut dyn TerminalSurfaceHost) {
     queue_terminal_save_with(host, SaveUrgency::Title);
 }
@@ -514,9 +481,6 @@ fn queue_terminal_save_with(host: &mut dyn TerminalSurfaceHost, urgency: SaveUrg
     save(Snapshot { server: server_base, unhydrated, live, empty, writer }, urgency);
 }
 
-/// Loads a workspace on first dock access: on a live server, the session's running
-/// terminals in the order this window last kept them (others the server has join at the
-/// end, as in Desktop's strip); elsewhere, the stored recordings.
 pub fn ensure_terminal_workspace_hydrated(host: &mut dyn TerminalSurfaceHost, ws_key: &str) -> bool {
     if host.terminal().workspaces.contains_key(ws_key) {
         return false;
@@ -588,7 +552,6 @@ fn hydrate_from_server(host: &mut dyn TerminalSurfaceHost, ws_key: &str) -> bool
     let stored = host.terminal_mut().stored.remove(ws_key).unwrap_or_default();
     let (session_id, directory) = ops::terminal_session_dir(host, ws_key);
     host.terminal_mut().touch_lru(ws_key);
-    // The server lists them off this thread (`calls::listed` takes the answer): none shows yet.
     let ws = TerminalWorkspace { directory, call: calls::Call::Listing, ..TerminalWorkspace::default() };
     host.terminal_mut().workspaces.insert(ws_key.to_owned(), ws);
     calls::list(host, ws_key, session_id, stored);

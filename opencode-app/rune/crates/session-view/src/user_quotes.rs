@@ -1,9 +1,3 @@
-//! A sent prompt's quotes and comments inline in its bubble, after its words
-//! (`packages/session-ui/src/message/user-message-quotes.tsx`, `message-part.css`'s
-//! `user-message-quotes`; opencode#65897): each quote behind a bar, at most three lines until a
-//! press opens it, with its comment under it; a file or a note as one line behind the bar.
-//! Desktop ships this to local and dev builds first (`inline-quotes.ts`); the others keep the
-//! comment cards (`user_parts::quotes_on_message`).
 
 use opencode_kit::model::{FileComment, NoteComment, PromptComment, Quote};
 use rune::{El, Span, Tx, col, el, icon, rich, row, text};
@@ -12,15 +6,11 @@ use crate::TimelineHost;
 use crate::palette::Pal;
 use crate::style::{BUBBLE, readable};
 
-/// `-webkit-line-clamp: 3`.
 const CLAMP: usize = 3;
 
-/// A source's icon before the quoted words and the room after it (`message-part.css:2058-2068`:
-/// a 14 px glyph, `margin-inline-end: 6px`).
 const ICON: f32 = 14.0;
 const ICON_GAP: f32 = 6.0;
 
-/// The bar and the room after it (`border-inline-start: 2px`, `padding-inline-start: 8px`).
 const BAR: f32 = 2.0;
 const BAR_GAP: f32 = 8.0;
 
@@ -28,14 +18,11 @@ fn open_key(id: &str, i: usize) -> String {
     format!("quote-open:{id}:{i}")
 }
 
-/// Prompt `id`'s quotes and comments as the bubble holds them, when it has any. `pending`: a
-/// steer the server hasn't delivered, which reads fainter.
 pub fn view<S: TimelineHost>(s: &S, p: &Pal, id: &str, pending: bool) -> Option<El> {
     let comments = opencode_kit::model::user_comments(id);
     if comments.is_empty() {
         return None;
     }
-    // What a quote's text wraps at: the bubble's words' width, less the bar.
     let width = crate::fold::text_width(crate::fold::viewport_width(), false) - BAR - BAR_GAP;
     let mut out = col().key("quotes").gap(8.0).min_w(0.0);
     for (i, c) in comments.iter().enumerate() {
@@ -50,42 +37,26 @@ pub fn view<S: TimelineHost>(s: &S, p: &Pal, id: &str, pending: bool) -> Option<
     Some(out)
 }
 
-/// `user-message-quote`: `inner` behind the 2 pt `border-strong` bar (`border-base` while pending).
-/// A quote of one line (`single`) has its bar run 1 past the line (`[data-single-line]`:
-/// `padding-bottom: 1px`, opencode#66149): Inter centres capitals on the line, so lowercase
-/// reads about 1 low against the bar, and this puts the text half a point above the bar's
-/// middle, between the two. A wrapped quote sits evenly between the bar's ends already.
 fn behind_bar(p: &Pal, pending: bool, inner: El, single: bool) -> El {
     let bar = el().key("bar").w(BAR).self_stretch().fill(if pending { p.border } else { p.q.border_strong });
     let inner = if single { el().key("line").min_w(0.0).shrink().pb(1.0).child(inner) } else { inner };
     row().key("quote").gap(BAR_GAP).min_w(0.0).child(bar).child(inner)
 }
 
-/// `user-message-quote-text`: the quoted words, muted, clamped to three lines until a press
-/// opens them; only a quote that runs past the clamp is a button. Blank lines around a selection
-/// carry nothing, and a quote of only whitespace shows just its comment.
 fn quote<S: TimelineHost>(s: &S, p: &Pal, id: &str, i: usize, q: &Quote, pending: bool, width: f32) -> Option<El> {
     let quoted = q.text.trim();
     if quoted.is_empty() {
         return None;
     }
     let key = open_key(id, i);
-    // Shutting, the words clamp at once: the row's height drops on the press frame so its fold
-    // spring starts then, and the words stay painted under the row's clip.
     let shutting = crate::disclosure::is_shutting(s, &key);
     let open = s.expanded().contains(&key);
-    // A source's icon leads the quote, inline, so wrapped lines return to the bar
-    // (`user-message-quotes.tsx:76`, `message-part.css:2058` `user-message-quote-icon`: 14 px in
-    // icon-muted, 6 before the words). The clamp counts the lines with the icon's room taken.
     let glyph = crate::user_parts::source_glyph(q);
     let lines = laid_out_lines(quoted, width, glyph.is_some());
-    // Shutting, it stays a button under the pointer so a press mid-fold springs it back open.
     let expandable = open || shutting || lines > CLAMP;
     let ink = if pending { p.faint } else { p.muted };
     let mut words = text(quoted.to_owned()).key("text").font(BUBBLE).color(ink).wrap_anywhere();
     if let Some(glyph) = glyph {
-        // The icon carries its source's name, for assistive technology and as its tooltip
-        // (`user-message-quotes.tsx:76`: `title` and `aria-label` on the icon, `role="img"`).
         let mut mark = rune::InlineIcon::glyph(glyph).size(ICON).gap(ICON_GAP).color(p.icon_muted);
         if let Some(name) = q.source_label() {
             mark = mark.label(name).help(name);
@@ -100,7 +71,6 @@ fn quote<S: TimelineHost>(s: &S, p: &Pal, id: &str, i: usize, q: &Quote, pending
     if !expandable {
         return Some(behind_bar(p, pending, words, lines <= 1));
     }
-    // `[data-expandable]:hover, :focus-visible`: the words take the base ink.
     let row_key = format!("u-{id}");
     let button = col()
         .key("quote-text")
@@ -117,8 +87,6 @@ fn quote<S: TimelineHost>(s: &S, p: &Pal, id: &str, i: usize, q: &Quote, pending
         .instant_changes()
         .on_press_tx(move |s: &mut S, tx: &mut Tx| {
             if crate::disclosure::press_fold(s, tx, &key, &row_key, &row_key, 0.0) {
-                // Opening at the timeline's end holds the prompt's top, so the quote grows
-                // below the line the reader pressed.
                 crate::disclosure::anchor_grow(s, tx, true, &row_key, &row_key);
             }
         })
@@ -127,18 +95,9 @@ fn quote<S: TimelineHost>(s: &S, p: &Pal, id: &str, i: usize, q: &Quote, pending
 }
 
 thread_local! {
-    /// How many lines a quote lays out to, by its text and the width it wraps at.
     static LINES: std::cell::RefCell<std::collections::HashMap<(u64, u32), usize>> = std::cell::RefCell::default();
 }
 
-/// How many lines the quote `text` lays out to at `width`. Laid out, not `fold::lines`: that
-/// answers its hard line breaks alone for a text too short to pass the prompt's twelve-line
-/// fold, and a quote of four wrapped lines is one such. The answer is kept by text and width,
-/// so a row built again (a streaming turn builds its rows each commit) lays nothing out: only
-/// a new quote or a new width does, once. A quote past the clamp by its line breaks alone is
-/// never laid out. With `icon`, a source's icon leads the first line: the text is laid out behind
-/// no-break spaces as wide as the icon and its gap (rounded up to a whole space), which stay
-/// with the first word as the icon does.
 fn laid_out_lines(text: &str, width: f32, icon: bool) -> usize {
     use std::hash::{Hash, Hasher};
     let hard = text.split('\n').count();
@@ -163,7 +122,6 @@ fn laid_out_lines(text: &str, width: f32, icon: bool) -> usize {
     let (_, height) = crate::fold::measure(text, width);
     let lines = hard.max((height / BUBBLE.line_px()).round() as usize);
     LINES.with_borrow_mut(|kept| {
-        // A window being resized asks at each width: start over rather than grow without end.
         if kept.len() >= 1024 {
             kept.clear();
         }
@@ -172,8 +130,6 @@ fn laid_out_lines(text: &str, width: f32, icon: bool) -> usize {
     lines
 }
 
-/// `user-message-quote-reference` for a file: its icon, then its name and lines (`:118-124`,
-/// `:42`, nothing for a whole file), left to right.
 fn file(p: &Pal, f: &FileComment) -> El {
     let label = format!("{}{}", crate::user_parts::filename_truncated(&f.path, 40), f.lines_label());
     row()
@@ -185,8 +141,6 @@ fn file(p: &Pal, f: &FileComment) -> El {
         .child(text(label).font(BUBBLE).color(p.muted).dir(rune::Direction::Ltr).truncate())
 }
 
-/// `user-message-quote-reference` for a note (`user-message-quotes.tsx:96-101`, `opencode#67505`):
-/// its icon and its title (selector) or fallback label, without repeating its subtitle.
 fn note(p: &Pal, n: &NoteComment) -> El {
     let glyph = match n.icon.as_deref() {
         Some("select-element") => &rune_theme_opencode::icons::SELECT_ELEMENT,
@@ -202,8 +156,6 @@ fn note(p: &Pal, n: &NoteComment) -> El {
         .child(text(title.to_owned()).font(BUBBLE).color(p.muted).dir(rune::Direction::Ltr).truncate())
 }
 
-/// `user-message-quote-comment`: the comment in the bubble's ink, its `@path` mentions (which
-/// travel with the prompt as attached files) in the accent (`[data-highlight="file"]`).
 fn remark(p: &Pal, pending: bool, comment: &str) -> El {
     let mut spans = Vec::new();
     let mut at = 0;

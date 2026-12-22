@@ -1,7 +1,3 @@
-//! The integrations and providers the connect dialog and Settings read, by location (Desktop's
-//! `useIntegrations` and `useProviders`): `/api/integration` and `/api/provider` per folder, the
-//! server's default one under `""`. A sync reads them again with the model list, which the
-//! composer's pickers take too.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -15,12 +11,10 @@ use serde_json::Value;
 
 use crate::{ConnectHost, ConnectJob, ConnectRequest, PickerList};
 
-/// A provider the server runs (`/api/provider`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProviderInfo {
     pub id: String,
     pub name: String,
-    /// The integration that connects it, where that isn't its own id (Console's providers).
     pub integration: Option<String>,
 }
 
@@ -31,8 +25,6 @@ pub struct Catalogs {
 }
 
 impl Catalogs {
-    /// The integrations at `(server, dir)` (falling back to `server`'s own default slot `""`
-    /// when `dir` is not yet cached, never another server's).
     pub fn integrations(&self, server: &ServerKey, dir: Option<&str>) -> Option<&[Integration]> {
         self.integrations
             .get(&(server.clone(), slot(dir)))
@@ -44,8 +36,6 @@ impl Catalogs {
         self.integrations(server, dir)?.iter().find(|i| i.id == id)
     }
 
-    /// The providers `server` runs at `dir` (falling back to `server`'s own default slot `""`
-    /// when `dir` is not yet cached, never another server's).
     pub fn provider_infos(&self, server: &ServerKey, dir: Option<&str>) -> Option<&[ProviderInfo]> {
         self.providers
             .get(&(server.clone(), slot(dir)))
@@ -53,7 +43,6 @@ impl Catalogs {
             .map(Vec::as_slice)
     }
 
-    /// Puts a scene's integrations and providers in `server`'s default slot, as a sync would.
     pub fn seed(&mut self, server: &ServerKey, integrations: Vec<Integration>, providers: Vec<ProviderInfo>) {
         self.integrations.insert((server.clone(), String::new()), integrations);
         self.providers.insert((server.clone(), String::new()), providers);
@@ -67,20 +56,14 @@ impl Catalogs {
         self.providers.insert((server.clone(), slot(dir)), list);
     }
 
-    /// Updates `server`'s default-slot providers from a server-wide `/api/provider` read without
-    /// clobbering per-directory entries (`packages/client/src/solid/data.ts:1489-1520`).
     pub fn sync_default_providers(&mut self, server: &ServerKey, list: Vec<ProviderInfo>) {
         self.providers.insert((server.clone(), String::new()), list);
     }
 
-    /// Updates `server`'s default-slot integrations from a server-wide `/api/integration` read
-    /// without clobbering per-directory entries.
     pub fn sync_default_integrations(&mut self, server: &ServerKey, list: Vec<Integration>) {
         self.integrations.insert((server.clone(), String::new()), list);
     }
 
-    /// Drops cached integrations and providers for `server` at `dir` (or every slot of `server`
-    /// when `dir` is `None`).
     pub fn invalidate(&mut self, server: &ServerKey, dir: Option<&str>) {
         match dir.filter(|d| !d.is_empty()) {
             Some(d) => {
@@ -96,7 +79,6 @@ impl Catalogs {
     }
 }
 
-/// What one catalog sync read from the server; a part the server didn't answer stays as it was.
 #[derive(Clone, Debug)]
 pub struct CatalogRead {
     pub integrations: Option<Vec<Integration>>,
@@ -105,7 +87,6 @@ pub struct CatalogRead {
     pub agents: Option<Value>,
 }
 
-/// Continuation run on the UI thread after a catalog sync completes.
 #[derive(Clone, Debug)]
 pub enum SyncAfter {
     None,
@@ -144,7 +125,6 @@ pub fn parse_providers(v: &Value) -> Vec<ProviderInfo> {
         .collect()
 }
 
-/// The integrations at `dir` (the active server's default when none), once read.
 pub fn integrations<'a>(host: &'a dyn ConnectHost, dir: Option<&str>) -> Option<&'a [Integration]> {
     let server = host.server_key();
     host.catalogs().integrations(&server, dir)
@@ -155,29 +135,21 @@ pub fn integration_of<'a>(host: &'a dyn ConnectHost, dir: Option<&str>, id: &str
     host.catalogs().integration_of(&server, dir, id)
 }
 
-/// The providers the active server runs at `dir`, once read.
 pub fn provider_infos<'a>(host: &'a dyn ConnectHost, dir: Option<&str>) -> Option<&'a [ProviderInfo]> {
     let server = host.server_key();
     host.catalogs().provider_infos(&server, dir)
 }
 
-/// Puts a scene's integrations and providers in the active server's default slot, as a sync would.
 pub fn seed_catalogs(host: &mut dyn ConnectHost, integrations: Vec<Integration>, providers: Vec<ProviderInfo>) {
     let server = host.server_key();
     host.catalogs_mut().seed(&server, integrations, providers);
 }
 
-/// Drops cached integrations and providers for the active server at `dir` (or all slots when `None`).
 pub fn invalidate_catalogs(host: &mut dyn ConnectHost, dir: Option<&str>) {
     let server = host.server_key();
     host.catalogs_mut().invalidate(&server, dir);
 }
 
-/// Handles SSE `credential.updated`, `credential.switched`, and `integration.updated` events
-/// (`packages/client/src/solid/data.ts:1489-1520, 1572-1588`): preserves cached default/active/open
-/// entries until the debounced refetch lands so Settings and Connect never flash disconnected,
-/// drops only an unaffected non-default directory entry when named, and schedules coalesced
-/// refreshes of integrations, providers, and models.
 pub fn on_credential_or_integration_updated(
     host: &mut dyn ConnectHost,
     loc: Option<&str>,
@@ -210,7 +182,6 @@ pub fn on_credential_or_integration_updated(
     armed
 }
 
-/// Reads `dir`'s integrations, providers, and model list again.
 pub fn sync_catalogs(host: &mut dyn ConnectHost, dir: Option<String>) {
     sync_catalogs_with(host, dir, SyncAfter::None);
 }
@@ -222,9 +193,6 @@ pub(crate) fn sync_catalogs_with(host: &mut dyn ConnectHost, dir: Option<String>
     });
 }
 
-/// Executes the off-thread reads for one catalog sync against `server`.
-/// All four endpoints scope to `dir` via `?location[directory]=…`
-/// (`packages/client/src/solid/data.ts:1067`, `packages/protocol/src/groups/model.ts`).
 pub(crate) fn fetch_read(server: &Server, dir: Option<&str>) -> CatalogRead {
     let q = location_query(dir);
     CatalogRead {
@@ -235,8 +203,6 @@ pub(crate) fn fetch_read(server: &Server, dir: Option<&str>) -> CatalogRead {
     }
 }
 
-/// Applies one completed [`CatalogRead`] to the host's catalogs and pickers, returning whether
-/// every part answered.
 pub(crate) fn apply_read(host: &mut dyn ConnectHost, dir: Option<&str>, read: CatalogRead, tx: &mut Tx) -> bool {
     let server = host.server_key();
     let ok = read.integrations.is_some() && read.providers.is_some() && read.models.is_some();

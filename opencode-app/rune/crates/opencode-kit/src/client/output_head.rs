@@ -1,6 +1,3 @@
-//! A legacy server puts result text inside its JSON page. Only offer a prefix if the JSON
-//! structure identifies it as a tool's text; the page could instead contain a prompt, an
-//! image, or a different message. Never search for a field name inside arbitrary strings.
 
 use serde::{Deserialize, de::IgnoredAny};
 use std::sync::Arc;
@@ -12,16 +9,12 @@ const PATH: &[&str] = &[
     "data", "[]", "content", "[]", "state", "content", "[]", "text",
 ];
 
-/// Look near the beginning of an interrupted page. Use serde for complete tokens (including
-/// escaped object keys). An incomplete sequence inside a string contributes no decoded bytes.
 pub(super) fn partial(bytes: &[u8]) -> Option<WireKind> {
     let start = Cursor {
         bytes: &bytes[..bytes.len().min(64 << 10)],
         pos: 0,
     }
     .locate(PATH)?;
-    // A lower bound need not count the whole discarded range. Check first that the token
-    // actually crosses the cut; reading the first few KiB of a *complete* item isn't proof.
     let mut de = serde_json::Deserializer::from_slice(&bytes[start..]);
     if !IgnoredAny::deserialize(&mut de).is_err_and(|e| e.is_eof()) {
         return None;
@@ -131,7 +124,6 @@ impl Cursor<'_> {
             if self.peek() != Some(b'"') {
                 return None;
             }
-            // Pick only the unfinished field at the end of the bounded search window.
             return serde_json::from_slice::<IgnoredAny>(&self.bytes[self.pos..])
                 .is_err_and(|e| e.is_eof())
                 .then_some(self.pos);

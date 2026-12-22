@@ -1,12 +1,3 @@
-//! `Askpass` (app half only): a loopback endpoint for `SSH_ASKPASS` (Desktop's `askpass.ts`).
-//! `ssh` runs the app's own executable as its askpass helper, which sends each prompt here with
-//! the listener's token and prints the answer the user gave. One prompt at a time, each for up
-//! to 5 minutes; a helper that goes away clears its prompt. The endpoint runs on a thread of its
-//! own until `Close` or its half goes.
-//!
-//! A listener's life on the UI thread is [`Listener`]: listening (with the prompt it shows, if
-//! any) or closed. The thread hands it notes; the app half's poll steps it and fires the
-//! listener's signals.
 
 #![forbid(unsafe_code)]
 
@@ -25,23 +16,19 @@ use rune_psychoscript::{Data, JsError, JsFn, JsResult};
 
 use crate::js::{arg_opt_str, arg_str, map, method, random_id, record};
 
-/// What the endpoint's thread tells the UI thread.
 enum Note {
     Prompt { id: String, text: String, confirm: bool },
     Cleared(String),
 }
 
-/// What the endpoint's thread and the UI thread share.
 #[derive(Default)]
 struct Shared {
     notes: Mutex<Vec<Note>>,
-    /// Answers by prompt id; `None` cancels.
     answers: Mutex<Vec<(String, Option<String>)>>,
     answered: Condvar,
     closed: AtomicBool,
 }
 
-/// A listener as the UI thread steps it.
 #[derive(Debug, PartialEq, Eq)]
 enum Listener {
     Listening { prompt: Option<String> },
@@ -56,11 +43,8 @@ enum Event {
 
 #[derive(Debug, PartialEq, Eq)]
 enum Effect {
-    /// Fire `Prompted` for the prompt the note carries.
     Show,
-    /// Fire `Cleared` with the prompt's id.
     Clear(String),
-    /// Stop the endpoint's thread.
     Stop,
 }
 
@@ -101,8 +85,6 @@ thread_local! {
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
-/// Builds the listener object in JS: its prompts as objects with `Respond`, over the raw
-/// signals the host fires.
 const LISTENER: &str = r#"
 return (function(raw, rawCleared, respond, close, env, newSignal) {
   const listener = {
@@ -130,10 +112,8 @@ return (function(raw, rawCleared, respond, close, env, newSignal) {
 });
 "#;
 
-/// Creates a named host signal in a plugin VM.
 pub type SignalFactory = Box<dyn Fn(&mut HostCtx<'_>, &str) -> JsResult<Val>>;
 
-/// Host callbacks and ownership handles passed into [`build`].
 pub struct Bindings {
     pub owner: Rc<()>,
     pub get_vm: Box<dyn Fn() -> u64>,
@@ -144,7 +124,6 @@ pub struct Bindings {
     pub on_close: Rc<dyn Fn(u64, u64)>,
 }
 
-/// Populates the `Askpass` service object (`Askpass.Listen()`).
 pub fn build(ctx: &mut HostCtx<'_>, obj: Val, b: Bindings) -> JsResult<()> {
     method(ctx, obj, "Listen", move |ctx, _| {
         let vm = (b.get_vm)();
@@ -225,7 +204,6 @@ fn listen(ctx: &mut HostCtx<'_>, b: &Bindings, vm: u64) -> JsResult<Val> {
     )
 }
 
-/// Closes listener `id` (`Close`, or its half went away).
 pub fn close(id: u64) {
     let Some((shared, vm, on_close)) = LISTENERS.with_borrow_mut(|l| {
         let mut e = l.remove(&id)?;
@@ -239,8 +217,6 @@ pub fn close(id: u64) {
     on_close(vm, id);
 }
 
-/// The prompts that came and went for the listeners of `owner`'s VM `vm` since the last poll, as
-/// `(signal name, payload)`. Closed listeners are forgotten.
 pub fn drain(owner: &Rc<()>, vm: u64) -> Vec<(String, Data)> {
     let mut out = Vec::new();
     LISTENERS.with_borrow_mut(|all| {

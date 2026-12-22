@@ -1,6 +1,3 @@
-//! The terminal's context menu (right-click on its output, when the program doesn't read the
-//! mouse): copy, paste, select all, find, quote into the composer, clear the scrollback. Desktop's
-//! terminal has none; every native terminal does.
 
 use opencode_i18n::t;
 use rune::{PointerPress, Tx};
@@ -58,8 +55,6 @@ pub fn open(host: &mut dyn TerminalSurfaceHost, wk: &str, tid: &str, press: Poin
                     host.quote_terminal_selection(&text, None, tx);
                 }
             }
-            // The screen stays; what scrolled off it goes (ED 3), as Windows Terminal's
-            // "Clear buffer" and macOS Terminal's "Clear Scrollback" do.
             Some("clear") => {
                 if let Some(t) = ops::terminal_tab_mut(host, &wk, &tid) {
                     t.session.clear_scrollback();

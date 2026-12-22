@@ -180,6 +180,81 @@ describe("companion line-up", () => {
   })
 })
 
+
+describe("roaming personality", () => {
+  test("each companion walks at its own pace", () => {
+    const fast: Pet = { ...clicked, id: "ghost-bat", mode: "walk", x: 0.5, facing: 1, since: 0, dwell: 10 }
+    const slow: Pet = { ...clicked, id: "turtle", mode: "walk", x: 0.5, facing: 1, since: 0, dwell: 10 }
+    const fastX = transition(fast, { type: "tick", dt: 0.5, roll: 0.2 }, options).x
+    const slowX = transition(slow, { type: "tick", dt: 0.5, roll: 0.2 }, options).x
+    expect(fastX).toBeGreaterThan(slowX)
+    expect(slowX).toBeGreaterThan(0.5)
+  })
+
+  test("a wakeful companion with a high roll picks a favourite special move", () => {
+    const idle: Pet = { ...clicked, id: "pixel-cat", mode: "idle", since: 0 }
+    let pet = idle
+    const seen = new Set<string>()
+    for (let i = 0; i < 6; i += 1) {
+      pet = transition(pet, { type: "tick", dt: 10, roll: 0.99 }, options)
+      seen.add(pet.mode)
+      expect(pet.dwell).toBeGreaterThan(0)
+    }
+    expect([...seen].some((mode) => mode !== "idle")).toBe(true)
+  })
+
+  test("a companion that may not roam keeps every moving move out", () => {
+    const still = { ...options, roaming: false }
+    const moving = new Set(["walk", "dash", "follow", "play"])
+    let pet = clicked
+    for (const roll of [0, 0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 0.95, 0.99])
+      pet = transition(pet, { type: "tick", dt: 10, roll }, still)
+    expect(moving.has(pet.mode)).toBe(false)
+  })
+
+  test("a follower trails its partner along the rail", () => {
+    const follower: Pet = { ...clicked, id: "slime", mode: "follow", x: 0.3, facing: 1, since: 0, dwell: 10, partner: "snow-fox", tempo: 1 }
+    const partner: Pet = { ...clicked, id: "snow-fox", x: 0.8, facing: -1 }
+    const moved = transition(follower, { type: "tick", dt: 0.5, roll: 0.3 }, { ...options, others: [follower, partner] })
+    expect(moved.x).toBeGreaterThan(0.3)
+    expect(moved.facing).toBe(1)
+  })
+})
+
+describe("richer meetings", () => {
+  const near = (id: Pet["id"], mode: Pet["mode"], x: number): Pet => ({ ...clicked, id, mode, x, since: 0.8 })
+
+  test("a mid roll turns a meeting into a chat on both sides", () => {
+    const a = near("slime", "idle", 0.5)
+    const b = near("snow-fox", "idle", 0.52)
+    const next = meet([a, b], 0.82)
+    expect(next.every((pet) => pet.mode === "chat")).toBe(true)
+    expect(next[0]?.partner).toBe("snow-fox")
+    expect(next[1]?.partner).toBe("slime")
+  })
+
+  test("another band starts a game of tag, and a gentler one a cuddle", () => {
+    const play = meet([near("slime", "idle", 0.5), near("snow-fox", "idle", 0.52)], 0.92)
+    expect(play.every((pet) => pet.mode === "play")).toBe(true)
+    const cuddle = meet([near("slime", "idle", 0.5), near("snow-fox", "idle", 0.52)], 0.95)
+    expect(cuddle.every((pet) => pet.mode === "cuddle")).toBe(true)
+  })
+
+  test("a sudden roll startles only the left companion away from the right one", () => {
+    const next = meet([near("slime", "idle", 0.5), near("snow-fox", "idle", 0.52)], 0.98)
+    const left = next.find((pet) => pet.id === "slime")
+    const right = next.find((pet) => pet.id === "snow-fox")
+    expect(left?.mode).toBe("startle")
+    expect(left?.facing).toBe(-1)
+    expect(right?.mode).toBe("idle")
+  })
+
+  test("companions that are mid-move are not interrupted by the rarer greetings", () => {
+    const next = meet([near("slime", "dance", 0.5), near("snow-fox", "dance", 0.52)], 0.82)
+    expect(next.map((pet) => pet.mode)).toEqual(["dance", "dance"])
+  })
+})
+
 describe("pets meeting", () => {
   test("an idle pet hops when a neighbour walks past", () => {
     const idle: Pet = { ...clicked, id: "slime", mode: "idle", x: 0.5 }

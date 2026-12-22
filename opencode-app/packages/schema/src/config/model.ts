@@ -9,7 +9,7 @@ const ProviderID = Provider.ID.check(Schema.isPattern(/^[^/#]+$/u))
 const ModelID = Model.ID.check(Schema.isPattern(/^[^#]+$/u))
 const VariantID = Model.VariantID.check(Schema.isPattern(/^[^#]+$/u))
 
-const Explicit = Schema.Struct({
+const Target = Schema.Struct({
   providerID: ProviderID,
   model: ModelID,
   variant: VariantID.pipe(optional),
@@ -17,6 +17,18 @@ const Explicit = Schema.Struct({
 
 export const Short = Schema.String.check(Schema.isPattern(/^[^/#]+\/[^#]+(?:#[^#]+)?$/u)).annotate({
   identifier: "Config.ModelShort",
+})
+
+const Fallback = Schema.Union([Short, Target])
+
+const Explicit = Schema.Struct({
+  providerID: ProviderID,
+  model: ModelID,
+  variant: VariantID.pipe(optional),
+  fallback: Schema.Array(Fallback).pipe(optional).annotate({
+    description:
+      "Ordered models to try when retries are exhausted by a retryable provider, rate-limit, or transport failure, written as provider/model or a model selection object",
+  }),
 })
 
 export interface Selection extends Schema.Schema.Type<typeof Explicit> {}

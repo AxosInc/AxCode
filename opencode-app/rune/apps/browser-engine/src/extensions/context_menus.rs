@@ -1,6 +1,3 @@
-//! Extension `chrome.contextMenus` item catalog, context matching, and click payload builder,
-//! mirroring official `packages/gui-plugins/src/browser/profile/extension-api/context-menus.ts`
-//! (`cfbf3f71`).
 
 #![forbid(unsafe_code)]
 
@@ -22,7 +19,6 @@ const MAX_MENU_DEPTH: usize = 6;
 const MAX_GROUPS: usize = 32;
 const MAX_TOTAL_ITEMS: usize = 512;
 
-/// What was right-clicked on a page (`context-menus.ts:45-51`).
 #[derive(Clone, Debug, Default)]
 pub struct MenuTarget {
     pub page_url: String,
@@ -63,9 +59,6 @@ impl MenuTarget {
         ctxs
     }
 
-    /// Returns `true` if any target URL is private (`file:`, `oc-preview:`, `artifact:`,
-    /// `workspace:`) or `chrome-extension://` so cross-extension pages/frames/resources never
-    /// leak into another extension's `contextMenus.onClicked` (`review-rd294.md` #447 SF #1).
     pub fn has_private_url(&self) -> bool {
         let excluded = |u: &str| is_private_url(u) || is_extension_scheme(u);
         excluded(&self.page_url)
@@ -91,7 +84,6 @@ struct StoredMenuItem {
     target_url_patterns: Option<Vec<String>>,
 }
 
-/// Persisted archive matching official `context-menus.ts:37-42` (`MenuArchive`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct MenuArchive {
     version: String,
@@ -105,8 +97,6 @@ struct ExtMenus {
     items: Vec<StoredMenuItem>,
 }
 
-/// Shared catalog of registered extension context-menu items across loaded extensions with the
-/// `"contextMenus"` permission, persisted per extension version under `<profile>/opencode-ext-menus/`.
 #[derive(Clone, Debug, Default)]
 pub struct ExtensionContextMenuCatalog {
     by_ext: BTreeMap<String, ExtMenus>,
@@ -118,8 +108,6 @@ impl ExtensionContextMenuCatalog {
         Self { by_ext: BTreeMap::new(), storage_dir: Some(storage_dir) }
     }
 
-    /// Configures `(ext_id, name, version)` and restores persisted menu items when `has_permission`
-    /// is true and the on-disk archive matches `version` (`context-menus.ts:40-42`).
     pub fn configure_extension(
         &mut self,
         ext_id: &str,
@@ -294,9 +282,6 @@ impl ExtensionContextMenuCatalog {
         self.persist_extension(ext_id);
     }
 
-    /// Builds sanitized, context-matched extension menu groups for a right-click on a regular web
-    /// tab (`context-menus.ts:235-268`). Returns empty on `file://` or `chrome-extension://`
-    /// targets and bounds total emitted items to `MAX_TOTAL_ITEMS`.
     pub fn build_groups(&self, target: &MenuTarget) -> Vec<ExtensionMenuGroup> {
         if target.has_private_url() {
             return Vec::new();
@@ -317,8 +302,6 @@ impl ExtensionContextMenuCatalog {
         groups
     }
 
-    /// Records a user click on `(ext_id, item_id)` (updating checkbox/radio state) and constructs
-    /// the `contextMenus.onClicked` `OnClickData` JSON object (`context-menus.ts:206-226`).
     pub fn choose_and_build_click_info(
         &mut self,
         ext_id: &str,

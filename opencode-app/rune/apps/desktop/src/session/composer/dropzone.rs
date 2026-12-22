@@ -1,5 +1,3 @@
-//! Desktop host adapter for `opencode-feature-composer-input::dropzone`
-//! (`features/composer-input`).
 
 pub use opencode_feature_composer_input::dropzone::*;
 
@@ -55,8 +53,6 @@ pub fn drop(s: &mut App, paths: &[PathBuf], tx: &mut Tx) {
         opencode_feature_composer_input::dropzone::hover(s, false, tx);
         return;
     }
-    // A workspace file dragged from the Files/Review tree drops as an inline `@<path>` mention pill
-    // and focuses the composer (`packages/app/src/composer/attachments/attachments.ts:217-223`).
     if paths.len() == 1
         && let Some(rel) = take_dragged_tree_file(s, &paths[0])
     {
@@ -84,7 +80,6 @@ pub fn overlay(s: &App, p: &Pal, size: (f32, f32)) -> El {
 }
 
 impl App {
-    /// What the selected model reads natively besides text.
     pub fn attachment_input(&self) -> AttachmentInput {
         self.composer_ext.pickers.attachment_input(&self.selection().model)
     }

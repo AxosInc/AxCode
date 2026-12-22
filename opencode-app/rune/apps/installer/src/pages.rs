@@ -1,8 +1,3 @@
-//! The setup's window: one task dialog whose pages follow each other, as Windows' own setups
-//! look. Install (with "Create a desktop shortcut"), "is running" when a copy runs from the
-//! install, Installing with a marquee while a thread installs, then Installed (with "Launch")
-//! or what went wrong.
-// Task dialogs are Win32; each block says what it relies on.
 #![allow(unsafe_code)]
 
 use std::path::Path;
@@ -35,7 +30,6 @@ enum Stage {
     Failed,
 }
 
-/// One page: its config, and the strings and buttons it points at.
 struct Page {
     config: TASKDIALOGCONFIG,
     _strings: Vec<Vec<u16>>,
@@ -63,15 +57,12 @@ fn page(p: &Product, text: Text, buttons: &[(i32, &str)], common: i32, flags: i3
     let title = keep(&format!("{} Setup", p.name()));
     let (instruction, content, footer, verification) = (keep(text.instruction), keep(text.content), keep(text.footer), keep(text.verification));
     let buttons: Vec<TASKDIALOG_BUTTON> = buttons.iter().map(|&(id, label)| TASKDIALOG_BUTTON { nButtonID: id, pszButtonText: keep(label) }).collect();
-    // SAFETY: a zeroed config is the documented default for every field not set below.
     let mut config: TASKDIALOGCONFIG = unsafe { std::mem::zeroed() };
     config.cbSize = std::mem::size_of::<TASKDIALOGCONFIG>() as u32;
-    // SAFETY: this executable's module, whose icon resource 1 is the app's icon.
     config.hInstance = unsafe { GetModuleHandleW(std::ptr::null()) };
     config.dwFlags = flags;
     config.dwCommonButtons = common;
     config.pszWindowTitle = title;
-    // MAKEINTRESOURCE(1): the exe's icon.
     config.Anonymous1.pszMainIcon = if error { TD_ERROR_ICON } else { std::ptr::without_provenance(1) };
     config.pszMainInstruction = instruction;
     config.pszContent = content;
@@ -101,12 +92,9 @@ impl Wizard<'_> {
         let me = self as *mut Wizard as isize;
         let Some((_, page)) = self.pages.iter_mut().find(|(s, _)| *s == stage) else { return };
         page.config.lpCallbackData = me;
-        // SAFETY: the page's config, and everything it points at, lives in `self.pages` for the
-        // rest of the dialog.
         unsafe { SendMessageW(hwnd, TDM_NAVIGATE_PAGE as u32, 0, &page.config as *const TASKDIALOGCONFIG as LPARAM) };
     }
 
-    /// Installs on a thread of its own; the page's timer picks up the result.
     fn start(&self) {
         let (p, root, desktop, result) = (self.p.clone(), self.root.to_path_buf(), self.desktop, self.result.clone());
         let log = self.args.log.clone();
@@ -132,7 +120,6 @@ unsafe extern "system" fn callback(hwnd: HWND, msg: u32, wparam: WPARAM, _: LPAR
     if data == 0 {
         return S_OK;
     }
-    // SAFETY: `data` is the `Wizard` `run` passed, alive while its modal dialog runs.
     let w = unsafe { &mut *(data as *mut Wizard) };
     match msg as i32 {
         TDN_CREATED => w.args.log(&format!("window created {} µs after the process started", since_start_us())),
@@ -151,12 +138,10 @@ unsafe extern "system" fn callback(hwnd: HWND, msg: u32, wparam: WPARAM, _: LPAR
                 w.go(hwnd, Stage::Installing);
                 return S_FALSE;
             }
-            // Nothing stops an install halfway.
             (Stage::Installing, _) => return S_FALSE,
             _ => {}
         },
         TDN_NAVIGATED if w.stage == Stage::Installing => {
-            // SAFETY: messages to the dialog that sent this notification.
             unsafe {
                 SendMessageW(hwnd, TDM_SET_PROGRESS_BAR_MARQUEE as u32, 1, 0);
                 SendMessageW(hwnd, TDM_ENABLE_BUTTON as u32, IDCANCEL as WPARAM, 0);
@@ -168,7 +153,6 @@ unsafe extern "system" fn callback(hwnd: HWND, msg: u32, wparam: WPARAM, _: LPAR
             match done {
                 Some(Ok(())) => {
                     w.launch = true;
-                    // Windows' check of the new exe, while the person reads the last page.
                     install::first_start(w.root, &w.args.log);
                     w.go(hwnd, Stage::Done);
                 }
@@ -184,7 +168,6 @@ unsafe extern "system" fn callback(hwnd: HWND, msg: u32, wparam: WPARAM, _: LPAR
     S_OK
 }
 
-/// Runs the pages; the exit code is 0 once installed, 1 when it failed, 2 when cancelled.
 pub fn run(p: &Product, root: &Path, args: &Args) -> i32 {
     let name = p.name();
     let footer = format!("Installs in {}", root.display());
@@ -249,7 +232,6 @@ pub fn run(p: &Product, root: &Path, args: &Args) -> i32 {
     let mut first = wizard.pages[0].1.config;
     first.lpCallbackData = me;
     let mut verified: BOOL = 0;
-    // SAFETY: the config and the wizard it hands the callback outlive the modal call.
     unsafe { TaskDialogIndirect(&first, std::ptr::null_mut(), std::ptr::null_mut(), &mut verified) };
     match wizard.stage {
         Stage::Done if wizard.launch => install::launch(root, args),
@@ -260,14 +242,12 @@ pub fn run(p: &Product, root: &Path, args: &Args) -> i32 {
 }
 
 
-/// Microseconds since this process was created (`GetProcessTimes`), for the log.
 fn since_start_us() -> u64 {
     use windows_sys::Win32::Foundation::FILETIME;
     use windows_sys::Win32::System::SystemInformation::GetSystemTimePreciseAsFileTime;
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
     let ticks = |f: FILETIME| (u64::from(f.dwHighDateTime) << 32) | u64::from(f.dwLowDateTime);
     let (mut created, mut exited, mut kernel, mut user, mut now) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
-    // SAFETY: the pseudo handle needs no closing; every out-pointer is ours.
     unsafe {
         GetProcessTimes(GetCurrentProcess(), &mut created, &mut exited, &mut kernel, &mut user);
         GetSystemTimePreciseAsFileTime(&mut now);

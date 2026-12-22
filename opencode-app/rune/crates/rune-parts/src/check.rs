@@ -1,5 +1,3 @@
-//! Errors an agent can act on before a note posts: unknown parts with a did-you-mean, kids a
-//! part doesn't take, bad indents, and outlines too big for where they draw.
 
 use std::fmt;
 
@@ -7,29 +5,21 @@ use crate::catalog::{CATALOG, Kids, names};
 use crate::note::{Block, parse_note};
 use crate::outline::{Node, indent_of, parse_outline, to_plain};
 
-/// How much an outline may hold where it draws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BudgetProfile {
-    /// Words in the whole note, prose and outlines together (`None`: no limit).
     pub words: Option<usize>,
-    /// Words on one line.
     pub leaf_words: usize,
-    /// Frames nested in frames.
     pub depth: usize,
-    /// Lines in one outline.
     pub nodes: usize,
 }
 
 impl BudgetProfile {
-    /// A compact card: read at a glance.
     pub const CARD: BudgetProfile = BudgetProfile { words: Some(150), leaf_words: 22, depth: 3, nodes: 60 };
-    /// A chat reply in OpenCode (Rune): more room, still one screen.
     pub const CHAT: BudgetProfile = BudgetProfile { words: None, leaf_words: 32, depth: 4, nodes: 120 };
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Issue {
-    /// 1-based line in what was checked.
     pub line: usize,
     pub msg: String,
 }
@@ -40,7 +30,6 @@ impl fmt::Display for Issue {
     }
 }
 
-/// Checks every ```` ```ui ```` outline in a note, with lines counted in the note.
 pub fn check(note: &str, profile: &BudgetProfile) -> Vec<Issue> {
     let mut out = Vec::new();
     let mut words = 0;
@@ -63,7 +52,6 @@ pub fn check(note: &str, profile: &BudgetProfile) -> Vec<Issue> {
     out
 }
 
-/// Checks one outline (a ```` ```ui ```` fence's body), lines counted in the outline.
 pub fn check_outline(src: &str, profile: &BudgetProfile) -> Vec<Issue> {
     let mut out = Vec::new();
     for (i, l) in src.lines().enumerate().filter(|(_, l)| !l.trim().is_empty()) {
@@ -135,7 +123,6 @@ fn list(names: &[&str]) -> String {
     names.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ")
 }
 
-/// `unknown part `buton`; did you mean `button`?`, or the whole list when nothing is close.
 fn unknown(name: &str) -> String {
     let alias = match name {
         "said" | "chat" | "msg" => Some("say"),

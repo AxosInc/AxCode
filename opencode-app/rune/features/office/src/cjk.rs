@@ -1,6 +1,3 @@
-//! The Chinese, Japanese and Korean faces, fetched the first time a file needs them rather than
-//! shipped (27 MB): until they are installed those scripts draw with the Latin faces. Once
-//! installed, every open file lays out again with them in the office-engine sidecar.
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -54,7 +51,6 @@ fn install(fonts: &Path) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-/// The CJK pack's folder, when files open with it now.
 pub fn pack_dir() -> Option<PathBuf> {
     PACK.with_borrow_mut(|pack| {
         if matches!(pack, Pack::Unknown) {
@@ -70,7 +66,6 @@ pub fn pack_dir() -> Option<PathBuf> {
     })
 }
 
-/// A file needs the CJK faces: fetches them unless they are here or on their way.
 pub fn want() {
     let _ = pack_dir();
     PACK.with_borrow_mut(|pack| {
@@ -87,7 +82,6 @@ pub fn want() {
     });
 }
 
-/// Takes the fetch's answer; true when the faces arrived and every file opens again.
 pub fn poll() -> bool {
     let arrived = PACK.with_borrow_mut(|pack| {
         let Pack::Installing(rx) = pack else { return false };

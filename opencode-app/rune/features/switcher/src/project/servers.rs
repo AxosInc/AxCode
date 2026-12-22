@@ -1,8 +1,3 @@
-//! The location dialog across servers (`new-session/project/controller.ts`, `selector.tsx`,
-//! `location/dialog.tsx`): once more than one server is listed, its projects are every ready
-//! server's, used ones first then by recent activity, each tagged with its server unless it's the
-//! app's own; a query also matches a server's name; and Add project first asks which server
-//! (the Servers step). Picking another server's project moves the new session there.
 
 use std::collections::HashMap;
 
@@ -16,28 +11,21 @@ use opencode_ui::palette::Pal;
 use super::{ProjectSwitcherHost, RowKind, StepMode, SwitcherRow, matches_query};
 use crate::folder_name;
 
-/// How a server's row and tag mark it (`PromptServer.kind`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// The app's own: no tag, the monitor.
     Current,
-    /// Added by address: the globe.
     Remote,
-    /// A plugin's (WSL, SSH): the terminal.
     Plugin,
 }
 
-/// A ready server, as the dialog lists it.
 #[derive(Clone, Debug)]
 pub struct Listed {
     pub key: ServerKey,
     pub name: String,
-    /// "This computer" beside the app's own.
     pub hint: Option<String>,
     pub kind: Kind,
     pub used: Vec<Project>,
     pub others: Vec<Project>,
-    /// Each drilled project's worktrees.
     pub worktrees: HashMap<String, Vec<String>>,
     pub checkout_branch: Option<(String, String)>,
 }
@@ -48,8 +36,6 @@ impl Listed {
     }
 }
 
-/// The ready servers that aren't down, read through the host when more than one is listed
-/// (`controller.ts:48-64`); none with one server.
 pub fn read(host: &mut dyn ProjectSwitcherHost) -> Vec<Listed> {
     let drilled = match host.project_switcher().mode() {
         Some(StepMode::Worktrees { project, .. } | StepMode::Branches { project, .. }) => Some(project.clone()),
@@ -58,7 +44,6 @@ pub fn read(host: &mut dyn ProjectSwitcherHost) -> Vec<Listed> {
     host.read_listed_servers(drilled.as_deref())
 }
 
-/// Each poll while the dialog is open: what each server lists now.
 pub fn poll(host: &mut dyn ProjectSwitcherHost) -> bool {
     if host.project_switcher().servers().is_empty() {
         return false;
@@ -75,7 +60,6 @@ pub fn poll(host: &mut dyn ProjectSwitcherHost) -> bool {
     changed
 }
 
-/// The server step's rows (`serverEntries`).
 pub fn server_rows(host: &dyn ProjectSwitcherHost, q: &str) -> Vec<SwitcherRow> {
     host.project_switcher()
         .servers()
@@ -91,14 +75,12 @@ pub fn server_rows(host: &dyn ProjectSwitcherHost, q: &str) -> Vec<SwitcherRow> 
         .collect()
 }
 
-/// The projects step across servers, or the other projects (`projectEntries`).
 pub fn project_rows(host: &dyn ProjectSwitcherHost, q: &str, others: bool) -> Vec<SwitcherRow> {
     let mut all: Vec<(&Listed, &Project, bool)> = Vec::new();
     for l in host.project_switcher().servers() {
         all.extend(l.used.iter().map(|p| (l, p, true)));
         all.extend(l.others.iter().map(|p| (l, p, false)));
     }
-    // Used first, then by recent activity (`selector.tsx:60-66`).
     all.sort_by(|a, b| b.2.cmp(&a.2).then(b.1.active.cmp(&a.1.active)));
     let other_count = all.iter().filter(|(_, _, used)| !used).count();
     let mut out: Vec<SwitcherRow> = all
@@ -141,7 +123,6 @@ pub fn project_rows(host: &dyn ProjectSwitcherHost, q: &str, others: bool) -> Ve
     out
 }
 
-/// A drilled project's checkout, New worktree and worktrees, on its server.
 pub fn worktree_rows(host: &dyn ProjectSwitcherHost, server: &ServerKey, pid: &str) -> Vec<SwitcherRow> {
     let Some(l) = host.project_switcher().servers().iter().find(|l| l.key == *server) else { return Vec::new() };
     let Some(project) = l.project(pid) else { return Vec::new() };
@@ -171,13 +152,10 @@ pub fn worktree_rows(host: &dyn ProjectSwitcherHost, server: &ServerKey, pid: &s
     [main, create].into_iter().chain(worktrees).collect()
 }
 
-/// A project of `server`'s: the dialog's project for the badge and the worktree check.
 pub fn project<'a>(host: &'a dyn ProjectSwitcherHost, server: &ServerKey, id: &str) -> Option<&'a Project> {
     host.project_switcher().servers().iter().find(|l| l.key == *server).and_then(|l| l.project(id))
 }
 
-/// `ServerTag`: a subtle badge with the server's icon and name, for any server but the app's own
-/// (`dialog.tsx:540-552`, `.new-session-location-tag`).
 pub fn tag(host: &dyn ProjectSwitcherHost, p: &Pal, server: &ServerKey) -> Option<El> {
     let l = host.project_switcher().servers().iter().find(|l| l.key == *server).filter(|l| l.kind != Kind::Current)?;
     Some(
@@ -195,7 +173,6 @@ pub fn tag(host: &dyn ProjectSwitcherHost, p: &Pal, server: &ServerKey) -> Optio
     )
 }
 
-/// `serverIcon`.
 pub fn glyph(kind: Kind) -> &'static Icon {
     match kind {
         Kind::Current => &ic::MONITOR,
@@ -204,7 +181,6 @@ pub fn glyph(kind: Kind) -> &'static Icon {
     }
 }
 
-/// The server's kind, for its row's glyph.
 pub fn kind(host: &dyn ProjectSwitcherHost, server: &ServerKey) -> Kind {
     host.project_switcher().servers().iter().find(|l| l.key == *server).map_or(Kind::Current, |l| l.kind)
 }

@@ -1,4 +1,3 @@
-//! `BrowserHost` prompt, permission, HTTP auth, and pop-up coordination methods.
 
 use rune::time::Instant;
 
@@ -11,7 +10,6 @@ use crate::protocol::{EngineMsg, HostMsg, SitePermissionEntry};
 impl crate::BrowserHost {
     pub fn remember_site_permissions(&mut self, store: PermissionStore) {
         let changed = self.site_permissions.reload_profile(store);
-        // Clear any revoked/changed visit cache on Default tabs so revocations take effect immediately.
         if !changed.is_empty() {
             for t in &mut self.tabs {
                 if t.context.is_default() {
@@ -28,8 +26,6 @@ impl crate::BrowserHost {
         self.caps.permission_sync()
     }
 
-    /// Syncs Chromium's `Default` `HostContentSettingsMap` to match Rune's persisted
-    /// `rune.sitePermissions` (`Default` `"Always allow"` / `"Never allow"` decisions).
     pub(crate) fn sync_site_permissions(&mut self) {
         if !self.is_connected() || !self.caps.permission_sync() {
             return;
@@ -78,8 +74,6 @@ impl crate::BrowserHost {
         self.send(HostMsg::SetAgentDriven { tab_id, agent_driven: false });
     }
 
-    /// Marks `tab_id` controlled by `driver` (`Agent` or third-party `Plugin(name)`), notifying
-    /// the engine if `agent_driven` was not yet enabled. `Agent` takes precedence over `Plugin`.
     pub fn set_tab_driver(&mut self, tab_id: u64, driver: TabDriver) {
         let Some(t) = self.tabs.iter_mut().find(|t| t.id == tab_id) else { return };
         t.allow_extension_pages = false;
@@ -141,8 +135,6 @@ impl crate::BrowserHost {
         let origin = item.request.origin;
         let kinds = item.request.kinds;
         if decision == PermissionDecision::Dismiss {
-            // "Not now" (`x`) or Escape keeps nothing in kept/session/visit decisions so the site
-            // can ask again (`prompts.tsx:468`, `page-prompts.ts:498-506`).
             for req_id in ids {
                 self.send(HostMsg::AnswerPermission {
                     tab_id,
@@ -167,9 +159,6 @@ impl crate::BrowserHost {
             && trustworthy;
         let can_keep = can_keep_profile || can_keep_session;
         let permanent_block = matches!(decision, PermissionDecision::BlockAlways) && can_keep_profile;
-        // Agent-driven and preview tabs never persist permissions; remote-server decisions stay in
-        // RAM until app quit (`PermissionScope::Session`); an allow on an agent-driven tab applies
-        // only once (`page-prompts.ts:498-506`).
         if !(item.agent_driven && allow) {
             match decision {
                 PermissionDecision::AllowAlways if can_keep => {
@@ -195,8 +184,6 @@ impl crate::BrowserHost {
                 PermissionDecision::Dismiss => {}
             }
         }
-        // Use `CEF_PERMISSION_RESULT_DISMISS` for non-permanent denies (`BlockOnce`, agent tabs,
-        // visit-only and RAM-only session contexts) so Chromium does not permanently block on disk.
         let dismiss = !allow && !permanent_block;
         let persist = can_keep_profile
             && matches!(decision, PermissionDecision::AllowAlways | PermissionDecision::BlockAlways);
@@ -251,17 +238,14 @@ impl crate::BrowserHost {
         Some(url)
     }
 
-    /// The person's Copy image results (`Ok(png_b64)` or `Err(reason)`), for the app's clipboard.
     pub fn drain_copied_images(&mut self) -> impl Iterator<Item = Result<String, String>> + '_ {
         self.copied_images.drain(..)
     }
 
-    /// Host-bridged text copy/cut results from the engine, for the app's clipboard (#1308).
     pub fn drain_copied_texts(&mut self) -> impl Iterator<Item = String> + '_ {
         self.copied_texts.drain(..)
     }
 
-    /// Tabs whose first navigation became the person's download and has its place.
     pub fn drain_download_only_tabs(&mut self) -> impl Iterator<Item = u64> + '_ {
         self.download_only_tabs.drain(..)
     }
@@ -282,8 +266,6 @@ impl crate::BrowserHost {
         self.app_links.drain(..)
     }
 
-    /// Arms guarded prompt buttons and expires timed-out agent permission prompts.
-    /// Returns `(changed, next_wake_at)` so idle frames wake zero times.
     pub fn tick_prompts(&mut self, now: Instant) -> (bool, Option<Instant>) {
         let mut changed = false;
         let mut expired: Vec<(u64, u64)> = Vec::new();
@@ -318,8 +300,6 @@ impl crate::BrowserHost {
         (changed, next)
     }
 
-    /// Clears open dialogs/permissions/auth/pop-ups across tabs on engine disconnect/crash so
-    /// stale modals and typed auth credentials clear immediately without waiting for reconnect.
     pub(crate) fn clear_prompts_on_disconnect(&mut self) {
         for t in &mut self.tabs {
             t.prompts.reset_for_engine();
@@ -417,8 +397,6 @@ impl crate::BrowserHost {
             EngineMsg::AuthRequest { tab_id, challenge } => {
                 let (cancel_id, ui_changed) = if let Some(t) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
                     if t.prompts.agent_driven {
-                        // Defense in depth against older engines where `OpenTab` doesn't carry
-                        // `agent_driven` yet and a fast 401 on `TID_IO` races `SetAgentDriven`.
                         t.prompts.agent_auth_required = Some(challenge.origin);
                         t.prompts.set_blocked_guard_notice(BlockedGuardReason::Action, now);
                         (Some(challenge.id), true)
@@ -511,7 +489,6 @@ impl crate::BrowserHost {
                 ui_changed
             }
             EngineMsg::CopiedImage { tab_id, png_b64 } => {
-                // Only for a tab this app opened; at most a few waiting (each is one person's click).
                 if self.tabs.iter().any(|t| t.id == tab_id) && self.copied_images.len() < 4 {
                     self.copied_images.push_back(Ok(png_b64));
                 }

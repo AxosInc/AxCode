@@ -1,9 +1,3 @@
-//! Binary delta bundle patching (`ocpatch-v1`: `bidiff`/`bipatch` + Zstd) for OpenCode (Rune)
-//! desktop updates.
-//!
-//! Default features compile only the streaming `apply` path so the desktop app carries no
-//! suffix-array diff generator. Enable feature `diff` for patch generation and `cli` for the
-//! `update-delta` command-line tool used in CI.
 
 #![forbid(unsafe_code)]
 

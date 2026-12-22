@@ -1,10 +1,3 @@
-//! What Home's session list shows, and in what order:
-//! - Sessions an automation made (Flow's `flow: …`) don't get rows of their own: each day group
-//!   ends in one quiet row per automation, "Flow · 12 running · 400 done", that opens to them.
-//!   Search still finds them.
-//! - While the pointer is on the list, its order holds: a session that updates keeps its row and
-//!   its day, and one that's new joins the end of its group. When the pointer leaves, the rows
-//!   move to their new places on the layout spring.
 
 use std::collections::{HashMap, HashSet};
 
@@ -14,13 +7,10 @@ use rune::Tx;
 
 use crate::App;
 
-/// Title prefixes of sessions an automation creates, with the name its fold shows.
 const AUTOMATIONS: &[(&str, &str)] = &[("flow:", "Flow")];
 
-/// An open fold shows at most as many sessions as Home lists of a person's.
 const LIMIT: usize = crate::home_search::HOME_SESSION_LIMIT;
 
-/// The automation that made a session titled `title`, by name.
 pub(crate) fn automation(title: &str) -> Option<&'static str> {
     AUTOMATIONS.iter().find(|(prefix, _)| title.starts_with(prefix)).map(|(_, name)| *name)
 }
@@ -29,26 +19,21 @@ pub(crate) fn is_automation(title: &str) -> bool {
     automation(title).is_some()
 }
 
-/// One automation's sessions in a day group.
 pub(crate) struct Fold<'a> {
     pub name: &'static str,
-    /// Newest first (held while the pointer is on the list), at most `LIMIT`.
     pub sessions: Vec<&'a SessionInfo>,
     pub running: usize,
     pub total: usize,
 }
 
-/// A day group: Today, Yesterday, then the rest.
 pub(crate) struct Group<'a> {
     pub title: &'static str,
-    /// 0 today, 1 yesterday, 2 before.
     pub day: usize,
     pub rows: Vec<&'a SessionInfo>,
     pub folds: Vec<Fold<'a>>,
 }
 
 impl Group<'_> {
-    /// The rows in the order they show, an open fold's after the person's own.
     pub fn shown_ids(&self, open: bool) -> impl Iterator<Item = &str> {
         let folded = self.folds.iter().filter(move |_| open).flat_map(|f| f.sessions.iter());
         self.rows.iter().chain(folded).map(|s| s.id.as_str())
@@ -58,9 +43,6 @@ impl Group<'_> {
 pub(crate) use crate::home_search::HomeHold as Hold;
 
 impl App {
-    /// Home's day groups for `selected` project (`groupSessions`); while Consolidated's inline
-    /// search has text, its matches grouped the same way (`search.ts`'s `groups`), preserving
-    /// Flow automation folding and hover-held order (`ours.md` §5.8).
     pub(crate) fn home_groups(&self, selected: Option<&Project>) -> Vec<Group<'_>> {
         if self.settings.navigation_prototype() && !self.search.text.trim().is_empty() {
             return self.home_groups_in(self.home_search_results(selected));
@@ -136,15 +118,11 @@ impl App {
             .collect()
     }
 
-    /// Roots with something working in their family.
     fn busy_roots(&self) -> HashSet<&str> {
         let inboxes = self.inboxes.iter().filter(|(_, i)| !i.items.is_empty() || i.compaction.is_some()).map(|(id, _)| id);
         self.running.iter().chain(inboxes).map(|id| self.root_of(id)).collect()
     }
 
-    /// The pointer enters or leaves Home's list: entering holds its order, leaving lets it go.
-    /// The rows glide to their places in the next frame's own commit, as the row the pointer left
-    /// commits its hover at once in this one.
     pub(crate) fn hold_home_order(&mut self, inside: bool, tx: &mut Tx) {
         let cur = std::mem::take(&mut self.kernel.slots.get_mut(&crate::home_search::HOME_SEARCH).hold);
         let next = match cur {
@@ -172,7 +150,6 @@ impl App {
         at
     }
 
-    /// Home's folds open or shut, all together.
     pub(crate) fn toggle_home_automations(&mut self) {
         let r = self.kernel.slots.get_mut(&crate::restore::RESTORE);
         r.inbox.home_automations = !r.inbox.home_automations;

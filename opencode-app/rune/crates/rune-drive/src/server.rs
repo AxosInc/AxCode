@@ -1,5 +1,3 @@
-//! The UI endpoint's WebSocket listener: one thread accepts, one thread per connection reads
-//! requests, and the host answers each on the UI thread, in order.
 
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::Arc;
@@ -12,20 +10,16 @@ use tungstenite::handshake::server::{ErrorResponse, Request as Upgrade, Response
 
 use crate::protocol::{self, Envelope, Request};
 
-/// What reaches the host loop: a wake from the app's own threads, or a request.
 pub(crate) enum Msg {
     Wake,
     Call(Call),
 }
 
-/// One request for the UI thread, with where its answer goes.
 pub(crate) struct Call {
     pub(crate) request: Request,
     pub(crate) reply: SyncSender<Result<Value, String>>,
 }
 
-/// The wake the app's threads call; one message stands for any number of wakes until the host
-/// takes it.
 pub(crate) fn waker(tx: Sender<Msg>, pending: Arc<AtomicBool>) -> rune::Waker {
     Arc::new(move || {
         if !pending.swap(true, Ordering::SeqCst) {
@@ -66,8 +60,6 @@ fn serve(stream: TcpStream, tx: &Sender<Msg>, version: &str) {
     }
 }
 
-/// A browser sends `Origin` with every WebSocket upgrade and Drive's client sends none: refusing
-/// it keeps a web page the person has open from driving the app through the loopback port.
 #[allow(clippy::result_large_err)]
 fn no_browsers(request: &Upgrade, response: Response) -> Result<Response, ErrorResponse> {
     if !request.headers().contains_key(tungstenite::http::header::ORIGIN) {

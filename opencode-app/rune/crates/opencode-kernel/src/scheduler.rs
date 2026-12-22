@@ -1,25 +1,17 @@
-//! Explicit four-phase tick scheduler (named [`Stage`]s + `after` dependency DAG) and window
-//! lifecycle hooks (`setup`, `rest`, `visibility`, `close`).
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
 
-/// Ordered execution phases within a single frame poll.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Phase {
-    /// Pull external inputs, worker results, network events, and timers into state.
     Ingest = 0,
-    /// Recompute derived views, indices, and projections from ingested state.
     Derive = 1,
-    /// Trigger follow-up actions, animations, focus shifts, and UI reactions.
     React = 2,
-    /// Flush dirty persistence state, window geometry, and background caches.
     Persist = 3,
 }
 
 impl Phase {
-    /// All four phases in execution order.
     pub const ALL: [Phase; 4] = [Phase::Ingest, Phase::Derive, Phase::React, Phase::Persist];
 
     const fn index(self) -> usize {
@@ -27,11 +19,6 @@ impl Phase {
     }
 }
 
-/// A named execution stage within a [`Phase`].
-///
-/// Hosts declare stages in execution order via [`LifecycleScheduler::add_stage`] /
-/// [`crate::KernelBuilder::add_stages`]. Systems target a `Stage` and may declare explicit
-/// `after` edges instead of numeric slots.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Stage {
     pub phase: Phase,
@@ -39,7 +26,6 @@ pub struct Stage {
 }
 
 impl Stage {
-    /// Creates a stage descriptor for `phase`.
     pub const fn new(phase: Phase, name: &'static str) -> Self {
         Self { phase, name }
     }
@@ -51,8 +37,6 @@ pub type RestFn<S> = fn(&mut S, &dyn Fn(&str) -> bool);
 pub type VisibilityFn<S> = fn(&mut S, bool, &mut rune::Tx);
 pub type CloseFn<S> = fn(&mut S);
 
-/// Declarative per-tick system registration: target [`Stage`], unique name, optional `after`
-/// dependencies, and system callback.
 pub struct System<S> {
     stage: Stage,
     name: &'static str,
@@ -74,57 +58,41 @@ impl<S> Clone for System<S> {
 }
 
 impl<S> System<S> {
-    /// Creates a system targeting `stage` with unique identifier `name`.
     pub fn new(stage: Stage, name: &'static str, run: SystemFn<S>) -> Self {
         Self { stage, name, after: Vec::new(), run, per_server: None }
     }
 
-    /// Declares that this system must execute after system `dep`.
-    ///
-    /// `dep` must exist in the same or an earlier `(Phase, Stage)`; missing targets, later-stage
-    /// targets, and cycles panic when the schedule is finalized via [`LifecycleScheduler::resolve`].
     pub fn after(mut self, dep: &'static str) -> Self {
         self.after.push(dep);
         self
     }
 
-    /// Declares that this system must execute after every system in `deps`.
     pub fn after_all(mut self, deps: &[&'static str]) -> Self {
         self.after.extend_from_slice(deps);
         self
     }
 
-    /// Marks this system as also running during background per-server ticks
-    /// ([`LifecycleScheduler::run_per_server`]) in the resolved global schedule order.
     pub fn per_server(mut self, run: SystemFn<S>) -> Self {
         self.per_server = Some(run);
         self
     }
 }
 
-/// Builder handle for attaching ordering constraints to a just-registered system.
 pub struct Scheduled<'a, S> {
     system: &'a mut System<S>,
 }
 
 impl<S> Scheduled<'_, S> {
-    /// Declares that this system must execute after system `dep`.
-    ///
-    /// `dep` must exist in the same or an earlier `(Phase, Stage)`; missing targets, later-stage
-    /// targets, and cycles panic when the schedule is finalized via [`LifecycleScheduler::resolve`].
     pub fn after(self, dep: &'static str) -> Self {
         self.system.after.push(dep);
         self
     }
 
-    /// Declares that this system must execute after every system in `deps`.
     pub fn after_all(self, deps: &[&'static str]) -> Self {
         self.system.after.extend_from_slice(deps);
         self
     }
 
-    /// Marks this system as also running during background per-server ticks
-    /// ([`LifecycleScheduler::run_per_server`]) in the resolved global schedule order.
     pub fn per_server(self, run: SystemFn<S>) -> Self {
         self.system.per_server = Some(run);
         self
@@ -241,11 +209,6 @@ impl<S> Clone for Schedule<S> {
     }
 }
 
-/// Phase-ordered system scheduler and lifecycle hook registry for host state `S`.
-///
-/// Cloning is O(1) (shared immutable hook lists once built), allowing a host that embeds
-/// [`crate::Kernel<S>`] inside `S` to clone the scheduler handle before passing `&mut S` into
-/// registered systems without borrow conflicts.
 pub struct LifecycleScheduler<S> {
     inner: Option<Arc<Schedule<S>>>,
 }
@@ -263,7 +226,6 @@ impl<S> Default for LifecycleScheduler<S> {
 }
 
 impl<S> LifecycleScheduler<S> {
-    /// Creates an empty scheduler with no registered systems or hooks.
     pub const fn new() -> Self {
         Self { inner: None }
     }
@@ -272,25 +234,18 @@ impl<S> LifecycleScheduler<S> {
         Arc::make_mut(self.inner.get_or_insert_with(|| Arc::new(Schedule::default())))
     }
 
-    /// Declares a named execution stage inside `stage.phase`.
-    ///
-    /// Stages within each phase execute in declaration order. Duplicate stage names panic when
-    /// the schedule is finalized via [`Self::resolve`].
     pub fn add_stage(&mut self, stage: Stage) {
         let sched = self.schedule_mut();
         sched.stages[stage.phase.index()].push(stage.name);
         sched.resolved = false;
     }
 
-    /// Declares multiple execution stages in order.
     pub fn add_stages(&mut self, stages: &[Stage]) {
         for &stage in stages {
             self.add_stage(stage);
         }
     }
 
-    /// Registers a per-tick system in its declared [`Stage`], returning a [`Scheduled`] handle
-    /// for chaining explicit `after` edges.
     pub fn schedule(&mut self, stage: Stage, name: &'static str, run: SystemFn<S>) -> Scheduled<'_, S> {
         let sched = self.schedule_mut();
         let idx = sched.pending.len();
@@ -299,23 +254,12 @@ impl<S> LifecycleScheduler<S> {
         Scheduled { system: &mut sched.pending[idx] }
     }
 
-    /// Registers a pre-built [`System`] in its declared [`Stage`].
     pub fn schedule_system(&mut self, system: System<S>) {
         let sched = self.schedule_mut();
         sched.pending.push(system);
         sched.resolved = false;
     }
 
-    /// Validates all declared stages, system names, and `after` edges, and resolves every phase
-    /// into a deterministic, registration-order-independent execution list.
-    ///
-    /// Panics if:
-    /// - any stage name is declared more than once,
-    /// - any system targets an undeclared stage,
-    /// - any system name is registered more than once,
-    /// - any `after` dependency names an unknown system,
-    /// - any `after` dependency points to a later phase or later stage, or
-    /// - any `after` dependency forms a cycle (including self-dependencies).
     pub fn resolve(&mut self) {
         let Some(inner) = self.inner.as_mut() else { return };
         let sched = Arc::make_mut(inner);
@@ -323,7 +267,6 @@ impl<S> LifecycleScheduler<S> {
             return;
         }
 
-        // 1. Validate unique stage names and assign a monotonic global rank to every stage.
         let mut seen_stages: HashSet<&'static str> = HashSet::new();
         let mut stage_rank: HashMap<(Phase, &'static str), usize> = HashMap::new();
         let mut next_rank = 0usize;
@@ -338,7 +281,6 @@ impl<S> LifecycleScheduler<S> {
             }
         }
 
-        // 2. Validate unique system names and declared stages.
         let mut by_name: HashMap<&'static str, usize> = HashMap::with_capacity(sched.pending.len());
         let mut ranks: Vec<usize> = Vec::with_capacity(sched.pending.len());
         for (idx, sys) in sched.pending.iter().enumerate() {
@@ -356,7 +298,6 @@ impl<S> LifecycleScheduler<S> {
             ranks.push(rank);
         }
 
-        // 3. Validate all `after` edges and build intra-stage DAG adjacency lists.
         let n = sched.pending.len();
         let mut in_degree: Vec<usize> = vec![0; n];
         let mut outgoing: Vec<Vec<usize>> = vec![Vec::new(); n];
@@ -393,7 +334,6 @@ impl<S> LifecycleScheduler<S> {
             }
         }
 
-        // 4. Resolve each `(phase, stage)` via Kahn's algorithm with lexicographical name tie-break.
         let mut stage_buckets: Vec<Vec<usize>> = vec![Vec::new(); next_rank];
         for (idx, &rank) in ranks.iter().enumerate() {
             stage_buckets[rank].push(idx);
@@ -446,27 +386,22 @@ impl<S> LifecycleScheduler<S> {
         sched.resolved = true;
     }
 
-    /// Registers a one-time window setup hook invoked with the window's `Waker`.
     pub fn add_setup(&mut self, name: &'static str, f: SetupFn<S>) {
         self.schedule_mut().setup.push(SetupEntry { name, run: f });
     }
 
-    /// Registers an idle/rest memory-eviction hook receiving a predicate of session IDs to keep.
     pub fn add_rest(&mut self, name: &'static str, f: RestFn<S>) {
         self.schedule_mut().rest.push(RestEntry { name, run: f });
     }
 
-    /// Registers a window visibility-change hook (`shown == true` when visible).
     pub fn add_visibility(&mut self, name: &'static str, f: VisibilityFn<S>) {
         self.schedule_mut().visibility.push(VisibilityEntry { name, run: f });
     }
 
-    /// Registers a window close hook.
     pub fn add_close(&mut self, name: &'static str, f: CloseFn<S>) {
         self.schedule_mut().close.push(CloseEntry { name, run: f });
     }
 
-    /// Runs every system registered in `phase`. Returns `true` if any system reported a change.
     pub fn run_phase(&self, phase: Phase, state: &mut S, now: f64, tx: &mut rune::Tx) -> bool {
         let Some(inner) = self.inner.as_deref() else { return false };
         assert!(
@@ -482,7 +417,6 @@ impl<S> LifecycleScheduler<S> {
         changed
     }
 
-    /// Runs all four phases in order (`Ingest` -> `Derive` -> `React` -> `Persist`).
     pub fn run_all(&self, state: &mut S, now: f64, tx: &mut rune::Tx) -> bool {
         let mut changed = false;
         for phase in Phase::ALL {
@@ -491,8 +425,6 @@ impl<S> LifecycleScheduler<S> {
         changed
     }
 
-    /// Runs every system marked with [`Scheduled::per_server`] in the global resolved schedule
-    /// order across all phases. Returns `true` if any per-server callback reported a change.
     pub fn run_per_server(&self, state: &mut S, now: f64, tx: &mut rune::Tx) -> bool {
         let Some(inner) = self.inner.as_deref() else { return false };
         assert!(
@@ -508,7 +440,6 @@ impl<S> LifecycleScheduler<S> {
         changed
     }
 
-    /// Runs all registered setup hooks in registration order.
     pub fn run_setup(&self, state: &mut S, waker: rune::Waker) {
         let Some(inner) = self.inner.as_deref() else { return };
         for hook in &inner.setup {
@@ -516,7 +447,6 @@ impl<S> LifecycleScheduler<S> {
         }
     }
 
-    /// Runs all registered rest/eviction hooks in registration order.
     pub fn run_rest(&self, state: &mut S, keep_session: &dyn Fn(&str) -> bool) {
         let Some(inner) = self.inner.as_deref() else { return };
         for hook in &inner.rest {
@@ -524,7 +454,6 @@ impl<S> LifecycleScheduler<S> {
         }
     }
 
-    /// Runs all registered visibility hooks in registration order.
     pub fn run_visibility(&self, state: &mut S, shown: bool, tx: &mut rune::Tx) {
         let Some(inner) = self.inner.as_deref() else { return };
         for hook in &inner.visibility {
@@ -532,7 +461,6 @@ impl<S> LifecycleScheduler<S> {
         }
     }
 
-    /// Runs all registered close hooks in registration order.
     pub fn run_close(&self, state: &mut S) {
         let Some(inner) = self.inner.as_deref() else { return };
         for hook in &inner.close {
@@ -540,7 +468,6 @@ impl<S> LifecycleScheduler<S> {
         }
     }
 
-    /// Iterates the resolved names of systems registered in `phase`.
     pub fn system_names(&self, phase: Phase) -> impl Iterator<Item = &'static str> + '_ {
         if let Some(inner) = self.inner.as_deref() {
             assert!(inner.resolved, "LifecycleScheduler: call resolve() before inspecting systems");
@@ -548,7 +475,6 @@ impl<S> LifecycleScheduler<S> {
         self.inner.as_deref().into_iter().flat_map(move |s| s.phases[phase.index()].iter().map(|entry| entry.name))
     }
 
-    /// Iterates the resolved `(stage_name, system_name)` pairs in execution order for `phase`.
     pub fn resolved_systems(&self, phase: Phase) -> impl Iterator<Item = (&'static str, &'static str)> + '_ {
         if let Some(inner) = self.inner.as_deref() {
             assert!(inner.resolved, "LifecycleScheduler: call resolve() before inspecting systems");
@@ -559,8 +485,6 @@ impl<S> LifecycleScheduler<S> {
             .flat_map(move |s| s.phases[phase.index()].iter().map(|entry| (entry.stage, entry.name)))
     }
 
-    /// Iterates the resolved names of systems marked with [`Scheduled::per_server`], in
-    /// execution order.
     pub fn per_server_names(&self) -> impl Iterator<Item = &'static str> + '_ {
         if let Some(inner) = self.inner.as_deref() {
             assert!(inner.resolved, "LifecycleScheduler: call resolve() before inspecting systems");
@@ -568,27 +492,22 @@ impl<S> LifecycleScheduler<S> {
         self.inner.as_deref().into_iter().flat_map(|s| s.per_server.iter().map(|entry| entry.name))
     }
 
-    /// Iterates the names of registered setup hooks.
     pub fn setup_names(&self) -> impl Iterator<Item = &'static str> + '_ {
         self.inner.as_deref().into_iter().flat_map(|s| s.setup.iter().map(|entry| entry.name))
     }
 
-    /// Iterates the names of registered rest hooks.
     pub fn rest_names(&self) -> impl Iterator<Item = &'static str> + '_ {
         self.inner.as_deref().into_iter().flat_map(|s| s.rest.iter().map(|entry| entry.name))
     }
 
-    /// Iterates the names of registered visibility hooks.
     pub fn visibility_names(&self) -> impl Iterator<Item = &'static str> + '_ {
         self.inner.as_deref().into_iter().flat_map(|s| s.visibility.iter().map(|entry| entry.name))
     }
 
-    /// Iterates the names of registered close hooks.
     pub fn close_names(&self) -> impl Iterator<Item = &'static str> + '_ {
         self.inner.as_deref().into_iter().flat_map(|s| s.close.iter().map(|entry| entry.name))
     }
 
-    /// Total number of tick systems across all phases.
     pub fn system_count(&self) -> usize {
         if let Some(inner) = self.inner.as_deref() {
             assert!(inner.resolved, "LifecycleScheduler: call resolve() before inspecting systems");

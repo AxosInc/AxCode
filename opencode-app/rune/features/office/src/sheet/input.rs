@@ -1,5 +1,3 @@
-//! The grid's pointer and keys (`spreadsheet.tsx` `press`, `move`, `release`, `key`, `copy`), and
-//! what the window does once the workbook's thread answered (a copy, a toast, a scroll).
 
 use rune::{Drag, El, KeyEvent, Phase, Tx};
 
@@ -9,10 +7,6 @@ use super::state::{UiEffect, hit};
 use super::{HEADER_H, Labels, track};
 use crate::{OfficeHost, registry};
 
-/// The grid's pointer gesture, on its scroll view (points from its top-left, as on screen): a
-/// press selects a cell, a row, a column or everything (Shift extends), a drag moves the far
-/// corner and scrolls the sheet toward a pointer past the cells' edge, and the press takes the
-/// keyboard.
 pub fn pointer<H: OfficeHost + 'static>(grid: El, id: u64, key: &str) -> El {
     let key = key.to_owned();
     grid.on_drag(move |s: &mut H, d: &mut Drag, tx: &mut Tx| handle_drag(s, id, &key, d, tx))
@@ -23,7 +17,6 @@ fn handle_drag(s: &mut dyn OfficeHost, id: u64, key: &str, d: &mut Drag, tx: &mu
         Phase::Down => {
             tx.focus(key.to_owned(), false);
             let hit = locate(id, d.x, d.y, false).map(|(cell, spot)| hit(cell, spot));
-            // Ctrl or Cmd changes nothing: a click follows a link either way (`press`).
             registry::pointer(id, PointerEvent::Down { shift: tx.mods().shift, hit })
         }
         Phase::Move => {
@@ -42,7 +35,6 @@ fn handle_drag(s: &mut dyn OfficeHost, id: u64, key: &str, d: &mut Drag, tx: &mu
     }
 }
 
-/// The grid's keys: Ctrl+C copies, Excel's keys move the selection.
 pub fn keys<H: OfficeHost + 'static>(grid: El, id: u64, labels: Labels) -> El {
     grid.on_key(move |s: &mut H, k: &KeyEvent, tx: &mut Tx| handle_key(s, id, &labels, k, tx))
 }
@@ -59,9 +51,6 @@ fn handle_key(s: &mut dyn OfficeHost, id: u64, labels: &Labels, k: &KeyEvent, tx
     if let Some(effect) = effect {
         run(s, effect, tx);
     }
-    // Any key on the grid, Shift held for a Shift-click too, shows its keyboard ring, as
-    // Chromium's `:focus-visible` turns on once a key is pressed in an element the pointer
-    // focused. Tab leaves the grid, so it doesn't.
     if !matches!(k.key, rune::Key::Tab) {
         tx.focus(super::scroll_key(id), true);
     }
@@ -71,7 +60,6 @@ fn handle_key(s: &mut dyn OfficeHost, id: u64, labels: &Labels, k: &KeyEvent, tx
     taken
 }
 
-/// Does what a grid asked of the window.
 pub fn run(app: &mut dyn OfficeHost, effect: UiEffect, tx: &mut Tx) {
     match effect {
         UiEffect::Copy { text, html } => tx.copy_rich(rune::ClipboardContent::new(text).with_html(html)),
@@ -91,8 +79,6 @@ pub fn run(app: &mut dyn OfficeHost, effect: UiEffect, tx: &mut Tx) {
     }
 }
 
-/// The cell under a point of the scroll view, and where the point is past the headers
-/// (`locate`). While dragging (`held`), a point past the cells holds to the nearest one.
 fn locate(id: u64, x: f32, y: f32, held: bool) -> Option<(Cell, [f32; 2])> {
     let (frame, view, _) = registry::hit_target(id)?;
     let spot = [x - view.header_w, y - HEADER_H];
@@ -112,8 +98,6 @@ fn locate(id: u64, x: f32, y: f32, held: bool) -> Option<(Cell, [f32; 2])> {
     Some(([track(g.start_row, g.row_indices.as_deref(), row), track(g.start_col, g.col_indices.as_deref(), col)], spot))
 }
 
-/// A drag past the cells' edge scrolls the sheet toward the pointer, by how far past the edge it
-/// is (`chase`); along the headers only along them.
 fn chase(id: u64, x: f32, y: f32, tx: &mut Tx) {
     let Some((_, view, _)) = registry::hit_target(id) else { return };
     let past = |point: f32, start: f32, end: f32| (point - start).min(0.0) + (point - end).max(0.0);

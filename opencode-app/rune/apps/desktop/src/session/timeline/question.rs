@@ -1,5 +1,3 @@
-//! Desktop host adapter for `opencode-feature-timeline-extras::question`
-//! (`features/timeline-extras`).
 
 pub use opencode_feature_timeline_extras::question::*;
 
@@ -116,7 +114,6 @@ rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
         let q = s.fixture_run.fixture["question"].clone();
         s.apply_event("form.created", &q);
     }),
-    // Answered elsewhere at 1.5 s, asked again at 2.5 s: the morph both ways.
     ("question-morph", |s| {
         crate::open_scene(s);
         s.finish_stream();

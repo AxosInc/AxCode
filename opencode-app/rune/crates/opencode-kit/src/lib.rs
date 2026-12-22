@@ -1,7 +1,4 @@
-//! A Rune-side OpenCode client: the server connection and event stream (`client`), and the
-//! sessions and transcripts they describe (`model`).
 
-// A browser's requests speak ureq's API too (ureq-web), so the request code is the same there.
 #[cfg(target_arch = "wasm32")]
 extern crate ureq_web as ureq;
 

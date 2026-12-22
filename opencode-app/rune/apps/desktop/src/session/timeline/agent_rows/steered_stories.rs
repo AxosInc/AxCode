@@ -1,8 +1,3 @@
-//! The storybook's Steered subagent story (Timeline › Steered subagent): the session starts an
-//! agent, then sends it new instructions twice while it works, each a call of its own naming the
-//! same session. Each card keeps its own call's share: the first two stop as Steered where the
-//! next took over, and only the newest runs on and finishes. S steers it again, F finishes it,
-//! R replays.
 
 use opencode_kit::model::{Assistant, Message, Part, SessionInfo, ToolStatus, Transcript};
 use rune::{Play, Tx};
@@ -17,13 +12,10 @@ pub const KEYS: &[Trigger] = &[
     Trigger { key: 'f', label: "Finish it", run: |s, tx| finish(s, tx) },
 ];
 
-/// The agent every call names.
 pub const CHILD: &str = "ses_story_steered";
 
-/// Seconds between the agent's steps.
 const STEP: f64 = 0.9;
 
-/// Each call's task, what the session says before it, and the steps the agent takes for it.
 type Call = (&'static str, &'static str, &'static [(&'static str, &'static str, &'static str)]);
 const CALLS: &[Call] = &[
     ("Extract Rune desktop styles", "", &[("glob", "pattern", "apps/desktop/src/**/*.rs"), ("read", "filePath", "palette.rs"), ("grep", "pattern", "radius(")]),
@@ -33,7 +25,6 @@ const CALLS: &[Call] = &[
 
 const ANSWER: &str = "Lumen keeps a 4pt space scale and two tones per surface; notes in styles.md";
 
-/// Starts the agent, steers it at 2.6 s and 4.9 s, and it finishes at 7.6 s.
 pub fn open(s: &mut App, tx: &mut Play<App>) {
     s.finish_stream();
     for t in [0.3, 2.6, 4.9] {
@@ -47,7 +38,6 @@ pub fn open(s: &mut App, tx: &mut Play<App>) {
     tx.after(7.6, |s, tx| finish(s, tx));
 }
 
-/// The open session's last answer, where its calls go.
 fn last_answer<'a>(s: &'a mut App, parent: &str) -> Option<&'a mut Assistant> {
     s.transcripts.get_mut(parent)?.messages.iter_mut().rev().find_map(|m| match m {
         Message::Assistant(a) => Some(a),
@@ -55,7 +45,6 @@ fn last_answer<'a>(s: &'a mut App, parent: &str) -> Option<&'a mut Assistant> {
     })
 }
 
-/// The calls made so far.
 fn calls(s: &App) -> usize {
     s.transcripts.get(&sid(s)).map_or(0, |t| {
         t.messages.iter().filter_map(|m| match m {
@@ -65,7 +54,6 @@ fn calls(s: &App) -> usize {
     })
 }
 
-/// The session calls the agent: the first call starts it, each later one steers it.
 pub fn call(s: &mut App, tx: &mut Tx) {
     let parent = sid(s);
     let k = calls(s);
@@ -104,7 +92,6 @@ pub fn call(s: &mut App, tx: &mut Tx) {
     }
 }
 
-/// The agent takes the next step of the newest call's work.
 fn advance(s: &mut App, tx: &mut Tx) {
     if !s.running.contains(CHILD) {
         return;
@@ -118,14 +105,12 @@ fn advance(s: &mut App, tx: &mut Tx) {
     emit(s, "session.tool.called", json!({ "sessionID": CHILD, "name": name, "input": input }), tx);
 }
 
-/// Sends it new instructions again, while it works.
 fn steer(s: &mut App, tx: &mut Tx) {
     if s.running.contains(CHILD) {
         call(s, tx);
     }
 }
 
-/// The agent answers and finishes.
 pub fn finish(s: &mut App, tx: &mut Tx) {
     if !s.running.contains(CHILD) {
         return;

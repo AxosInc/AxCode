@@ -273,6 +273,9 @@ export function createComposerModel(adapter: ComposerAdapter, options?: { queue?
       trigger: item.name,
       title: item.name,
       description: item.description,
+      source: item.source ?? ("builtin" as const),
+      plugin: item.plugin,
+      argumentHint: item.argumentHint,
       type: "custom" as const,
     })),
     ...command.options
@@ -283,6 +286,9 @@ export function createComposerModel(adapter: ComposerAdapter, options?: { queue?
         title: item.title,
         description: item.description,
         arguments: item.slashArguments,
+        source: "builtin" as const,
+        plugin: undefined,
+        argumentHint: undefined,
         type: "builtin" as const,
       })),
   ])
@@ -296,6 +302,9 @@ export function createComposerModel(adapter: ComposerAdapter, options?: { queue?
       title: item.title,
       description: item.description,
       keybind: command.keybindParts(item.id),
+      source: item.source,
+      plugin: item.plugin,
+      argumentHint: item.argumentHint,
     })),
   ])
 
@@ -327,6 +336,11 @@ export function createComposerModel(adapter: ComposerAdapter, options?: { queue?
           description: language.t("prompt.toast.modelAgentRequired.description"),
         }),
       unqueueable: () => showToast({ title: language.t("prompt.toast.unqueueable.title") }),
+      unknownCommand: (command) =>
+        showToast({
+          title: language.t("prompt.toast.unknownCommand.title", { command }),
+          description: language.t("prompt.toast.unknownCommand.description"),
+        }),
       failed: (kind, error) =>
         showToast({
           title: language.t(sendFailedTitle[kind]),

@@ -20,6 +20,8 @@ export default {
   "installOnQuit.title": "Install updates on quit",
   "installOnQuit.description": "Automatically install downloaded updates when you quit OpenCode",
   "installOnQuit.pendingMac": "The downloaded update will still install on this quit; future updates will not.",
+  "channel.title": "Dev updates",
+  "channel.description": "Follow the rolling dev build instead of stable releases",
   "check.title": "Check for updates",
   "check.description": "Manually check for updates and install if available",
   "check.unavailable": "This build is updated outside OpenCode, for example by your package manager.",

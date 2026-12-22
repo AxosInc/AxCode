@@ -1,8 +1,3 @@
-//! The storybook's Timeline › Image gallery story: a tool returns six pictures of mixed shapes
-//! (wide, tall, square, a panorama), larger than the window as screenshots are, in the timeline's
-//! bento block. R plays it: the first picture opens in the viewer, → steps through them all and
-//! one past the last, ← steps back, ⌘ + zooms in, and Escape fits it then closes it. O opens the
-//! first, N and P step, Z zooms in, and the variants set the column narrow or wide.
 
 use std::sync::{Arc, OnceLock};
 
@@ -25,7 +20,6 @@ const KEYS: &[Trigger] = &[
     Trigger { key: 'e', label: "Escape", run: |_, tx| tx.press(Key::Escape) },
 ];
 
-/// Made-up pictures: flat gradients of the sizes screenshots come in.
 fn pictures() -> &'static [Attachment] {
     static PICS: OnceLock<Vec<Attachment>> = OnceLock::new();
     PICS.get_or_init(|| {
@@ -46,7 +40,6 @@ fn pictures() -> &'static [Attachment] {
     })
 }
 
-/// A `w`×`h` PNG shading from `a` to `b`, with a light frame so its edges show when clipped.
 fn gradient((w, h): (u32, u32), a: [u8; 3], b: [u8; 3]) -> Vec<u8> {
     let edge = (w.min(h) / 40).max(4);
     let img = image::RgbImage::from_fn(w, h, |x, y| {
@@ -62,7 +55,6 @@ fn gradient((w, h): (u32, u32), a: [u8; 3], b: [u8; 3]) -> Vec<u8> {
     out.into_inner()
 }
 
-/// The session ends on a finished turn whose one tool call returned the pictures.
 fn setup(s: &mut App) {
     crate::stories::scenes::open_scene(s);
     s.finish_stream();
@@ -109,15 +101,11 @@ fn view_first(s: &mut App, tx: &mut Play<App>) {
     crate::attachments::view_image(s, &format!("tool-images-{TOOL}"), pictures(), 0, tx);
 }
 
-/// The timeline in a frame as wide as the variant asks (the column follows it).
 fn view(s: &App, p: &Pal) -> El {
     let w = match *s.fixture_run.variant { 1 => 520.0, 2 => 1100.0, _ => 820.0 };
     frame(p, "story-session").w(w).max_w(w).h_full().max_h(760.0).child(crate::view::story_session(s, p))
 }
 
-/// Headless verification scene: a grouped tool call returning both a loaded PNG and a failed
-/// `media:` ref so the folded group, expanded group (no duplicate strip), and retryable failed
-/// tile can all be inspected directly.
 fn setup_tool_result_images(s: &mut App) {
     crate::stories::scenes::open_scene(s);
     s.finish_stream();

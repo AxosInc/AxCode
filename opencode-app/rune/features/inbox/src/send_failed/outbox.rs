@@ -1,7 +1,3 @@
-//! The outbox's way to the server: idempotent prompt admissions, each kept as a durable row
-//! (`store.rs`) before its write can leave. The writer never sees a new ID until its complete
-//! request and editable draft are committed. One outbox per server, shared by its windows: a
-//! window that closes mid-send leaves its prompts to the others and to the next launch.
 
 use std::time::Duration;
 
@@ -14,8 +10,6 @@ use super::store::{self, Forward, Mail, Store};
 use super::{AfterCheck, Event, Log, Phase, Retry, SendFailedHost, Sent, State, machine};
 
 impl Log {
-    /// Another window's outbox of the same server, joining this one (`windows::peer`): prompts
-    /// this copy doesn't hold yet come in.
     pub fn absorb(&mut self, from: Log) {
         for s in from.sent {
             if !self.sent.iter().any(|x| x.id == s.id) {
@@ -29,8 +23,6 @@ impl Log {
     }
 }
 
-/// The window's server's outbox: its stored prompts are read on the storage thread, after
-/// the first frame, and come in through [`super::poll_sends`].
 pub fn open_outbox(host: &mut dyn SendFailedHost) {
     if !host.live_allow_send() {
         return;
@@ -48,15 +40,12 @@ pub fn open_outbox(host: &mut dyn SendFailedHost) {
     host.unsent_mut().store = Store::Reading { server: base };
 }
 
-/// This window is woken when the storage thread answers its server's outbox.
 pub fn listen_outbox(host: &dyn SendFailedHost) {
     if let Some(server) = host.unsent().store.server() {
         store::listen(server, host.waker());
     }
 }
 
-/// What the storage thread sent back for this server: its stored prompts, a row that couldn't
-/// be saved, a writer that was gone.
 pub(super) fn take_mail(host: &mut dyn SendFailedHost) -> bool {
     let Some(server) = host.unsent().store.server().map(str::to_owned) else { return false };
     store::listen(&server, host.waker());
@@ -79,13 +68,10 @@ pub(super) fn take_mail(host: &mut dyn SendFailedHost) -> bool {
     changed
 }
 
-/// The server's stored prompts are in: each takes its place before the ones sent since
-/// (it's older), a write out when the app quit checks first, and the outbox may pump.
 fn stored_prompts(host: &mut dyn SendFailedHost, server: &str, rows: Result<Vec<Sent>, String>) {
     let rows = match rows {
         Ok(rows) => rows,
         Err(e) => {
-            // Storage that can't keep them: this run's outbox lives in memory.
             eprintln!("opencode-rune: outbox not readable, kept in memory: {e}");
             host.unsent_mut().store = Store::Memory;
             return;
@@ -110,8 +96,6 @@ fn stored_prompts(host: &mut dyn SendFailedHost, server: &str, rows: Result<Vec<
     pump_outbox(host);
 }
 
-/// Each unsent prompt where it waits: a follow-up behind steers already waiting waits with
-/// them, as the server will deliver it after them (t1361); the rest show as their bubble.
 pub fn show_outbox(host: &mut dyn SendFailedHost) {
     let pending: Vec<Sent> = host
         .unsent()
@@ -168,15 +152,10 @@ pub fn show_outbox(host: &mut dyn SendFailedHost) {
     }
 }
 
-/// A new session's first prompt that must wait for its worktree or its folder's MCP servers
-/// (`new_session`): its row is written now, Preparing, so a kill while it waits loses
-/// nothing, and it goes once [`release_prepared`] says so. False when the outbox can't
-/// take it (a read-only window, the storage in memory still takes it for the run).
 pub fn enqueue_prepared(host: &mut dyn SendFailedHost, sent: Sent, write: Write) -> bool {
     enqueue_prompt_as(host, sent, write, true, false)
 }
 
-/// Prompt `id`, Preparing, may go: on to `directory` (its new worktree, made now) when given.
 pub fn release_prepared(host: &mut dyn SendFailedHost, id: &str, directory: Option<String>) {
     if let Some(dir) = directory
         && let Some(s) = host.unsent_mut().sent.iter_mut().find(|s| s.id == id)
@@ -187,23 +166,14 @@ pub fn release_prepared(host: &mut dyn SendFailedHost, id: &str, directory: Opti
     pump_outbox(host);
 }
 
-/// Takes `sent`, to go out as `write`: its row is committed on the storage thread and, when
-/// it's next in line, the write leaves from there once the row is durable. The UI thread
-/// writes nothing. False only for a write the outbox doesn't keep.
 pub fn enqueue_prompt(host: &mut dyn SendFailedHost, sent: Sent, write: Write) -> bool {
     enqueue_prompt_as(host, sent, write, false, false)
 }
 
-/// Like [`enqueue_prompt`], but marks the queued follow-up for Alt+Enter queue-first (`#63109`):
-/// orders it ahead of any queued follow-ups still waiting in the outbox for the same session and
-/// persists queue-first intent so it moves to the front of the server's queue once admitted.
 pub fn enqueue_prompt_first(host: &mut dyn SendFailedHost, sent: Sent, write: Write) -> bool {
     enqueue_prompt_as(host, sent, write, false, true)
 }
 
-/// Computes a durable `seq` strictly before the earliest non-terminal queued follow-up for
-/// `session` (and strictly after any earlier entry such as a steer or another session's prompt).
-/// Returns `(seq, bumped_ids)` where any `bumped_ids` had their `seq` shifted and must be re-put.
 fn seq_before_queued(sent: &mut [Sent], session: &str, exclude: Option<&str>) -> (i64, Vec<String>) {
     let pos = sent.iter().position(|s| {
         exclude != Some(s.id.as_str())
@@ -259,7 +229,6 @@ fn enqueue_prompt_as(host: &mut dyn SendFailedHost, mut sent: Sent, write: Write
         (store::next_seq(), Vec::new())
     };
     sent.seq = seq;
-    // Earlier queue-first entries for the same session stay ordered behind this newer queue-first.
     let updated_after: Vec<String> = if first {
         let mut ids = Vec::new();
         for other in &mut host.unsent_mut().sent {
@@ -280,7 +249,6 @@ fn enqueue_prompt_as(host: &mut dyn SendFailedHost, mut sent: Sent, write: Write
     };
     persist_ids(host, bumped);
     persist_ids(host, updated_after);
-    // Words that leave the composer leave its saved draft in the same transaction as their row.
     if host.is_session_here(&sent.session)
         && !host.composer().text.is_empty()
         && Entry::of(host.composer()) == sent.draft
@@ -300,7 +268,6 @@ fn enqueue_prompt_as(host: &mut dyn SendFailedHost, mut sent: Sent, write: Write
     host.unsent_mut().note(sent);
     opencode_platform::telemetry::send_receipt(&session, &id, "saved", 0);
     pump_outbox(host);
-    // Not its turn (offline, or behind another): its row holds it until it is.
     if host.unsent().state(&id) == Some(State::Waiting)
         && let Some(op) = host.unsent_mut().persist_op(&id, None)
     {
@@ -309,7 +276,6 @@ fn enqueue_prompt_as(host: &mut dyn SendFailedHost, mut sent: Sent, write: Write
     true
 }
 
-/// Remaps queue-first `after` anchors on waiting outbox rows after a server rewrite replaces IDs.
 pub fn remap_first_after(host: &mut dyn SendFailedHost, session: &str, moved: &[(String, String)]) {
     if moved.is_empty() {
         return;
@@ -334,8 +300,6 @@ pub fn remap_first_after(host: &mut dyn SendFailedHost, session: &str, moved: &[
     persist_ids(host, updated);
 }
 
-/// Promotes a queued prompt that is still `Waiting` in the local outbox directly to `Steer`,
-/// ordering it ahead of waiting queued prompts and persisting the updated row durably.
 pub fn steer_waiting_outbox(host: &mut dyn SendFailedHost, session: &str, id: &str) -> bool {
     let Some(at) = host
         .unsent()
@@ -357,7 +321,6 @@ pub fn steer_waiting_outbox(host: &mut dyn SendFailedHost, session: &str, id: &s
         if s.seq > target_seq {
             s.seq = target_seq;
         }
-        // Full upsert so updated `prompt_json`, `seq`, and `operation_json` commit together.
         s.row = store::Row::None;
         unsent.sent.sort_by_key(|x| x.seq);
     }
@@ -381,14 +344,8 @@ pub(super) fn defer_outbox(host: &mut dyn SendFailedHost) {
     unsent.retry = Retry::Backoff { attempts: attempts + 1, until: now + delay };
 }
 
-/// Each frame: marks slow sends past [`super::SLOW_SEND`], pumps the outbox when backoff allows,
-/// and arms the next wakeup timer.
 pub fn tick_outbox(host: &mut dyn SendFailedHost, tx: &mut rune::Tx) -> bool {
-    // A prompt sending past `SLOW_SEND` says so whether or not the link is up: a server that
-    // took the POST and holds it is the case it's for.
     let now = host.clock();
-    // Most polls change nothing: asked first, they leave the outbox unwritten, so the regions
-    // that read it (the timeline's footers) keep.
     let (mut changed, slow_at) = if host.unsent_untracked().slow_writes(now) {
         host.unsent_mut().tell_slow(now)
     } else {
@@ -416,9 +373,6 @@ pub fn tick_outbox(host: &mut dyn SendFailedHost, tx: &mut rune::Tx) -> bool {
     changed
 }
 
-/// Sends each session's oldest eligible prompt. Its Sending row commits before its write
-/// leaves; an in-flight or unconfirmed prompt blocks only its own session, even when a
-/// queue-first prompt was inserted ahead of it. Queue rewrites retain the same session fence.
 pub fn pump_outbox(host: &mut dyn SendFailedHost) -> bool {
     if host.is_reconnect_down() || matches!(host.unsent().store, Store::Reading { .. }) || !host.live_allow_send() {
         return false;
@@ -460,7 +414,6 @@ pub fn pump_outbox(host: &mut dyn SendFailedHost) -> bool {
     changed
 }
 
-/// Puts a prompt that never went back in the composer, when that's empty.
 pub fn restore_draft(host: &mut dyn SendFailedHost, sent: Sent) {
     host.retain_echoes_without(&sent.id);
     host.remove_prompt_history(&sent.draft);
@@ -484,7 +437,6 @@ pub fn restore_draft(host: &mut dyn SendFailedHost, sent: Sent) {
 pub(super) fn restore_rejection(host: &mut dyn SendFailedHost, id: &str) {
     let Some(s) = host.unsent().get(id).cloned() else { return };
     if !host.is_session_here(&s.session) {
-        // Its session's draft takes it back whole, files and quotes too, when that's empty.
         host.remove_prompt_history(&s.draft);
         let quotes = s.prompt.map(|p| p.comments).unwrap_or_default();
         host.restore_inactive_draft(&s.session, s.draft, s.files, s.paths, quotes);
@@ -510,7 +462,6 @@ fn matches_restored(host: &dyn SendFailedHost, s: &Sent) -> bool {
         && s.prompt.as_ref().is_some_and(|p| p.comments == host.composer_quotes())
 }
 
-/// Enter on the untouched restored draft is Retry, not a second independently retryable bubble.
 pub fn retry_restored(host: &mut dyn SendFailedHost) -> bool {
     let picked = host.picked_choice();
     let Some(id) = host
@@ -531,8 +482,6 @@ pub fn retry_restored(host: &mut dyn SendFailedHost) -> bool {
     true
 }
 
-/// An Edit or Delete the machine says to carry out now. An Edit waits while its session
-/// isn't the open one.
 pub(super) fn run_outbox_action(host: &mut dyn SendFailedHost, id: &str, action: AfterCheck) {
     let elsewhere = host.unsent().get(id).is_some_and(|s| !host.is_session_here(&s.session));
     if action == AfterCheck::Edit && elsewhere {
@@ -542,7 +491,6 @@ pub(super) fn run_outbox_action(host: &mut dyn SendFailedHost, id: &str, action:
     remove_from_outbox(host, id, action);
 }
 
-/// The bubble's or its menu's Retry now, Edit in composer or Delete.
 pub fn outbox_action(host: &mut dyn SendFailedHost, id: &str, action: &str) {
     let Some(s) = host.unsent().get(id).filter(|s| s.journaled).cloned() else {
         return;
@@ -568,8 +516,6 @@ pub fn outbox_action(host: &mut dyn SendFailedHost, id: &str, action: &str) {
     super::step_send(host, id, Event::Act(act));
 }
 
-/// Takes prompt `id` out of the outbox and the timeline; an Edit puts its words in the
-/// composer, after anything already there.
 fn remove_from_outbox(host: &mut dyn SendFailedHost, id: &str, action: AfterCheck) {
     let (s, delete_op) = {
         let unsent = host.unsent_mut();
@@ -620,9 +566,6 @@ fn remove_from_outbox(host: &mut dyn SendFailedHost, id: &str, action: AfterChec
     }
 }
 
-/// The write of hand-off `handoff`, waiting for its row: on the lane already, making its request
-/// while the row commits (natively), or to go once it has (a page, whose one thread can't wait).
-/// None when the lane is gone.
 fn hand_over(writer: &std::sync::mpsc::Sender<Write>, write: Write, handoff: u32) -> Option<Forward> {
     #[cfg(not(target_arch = "wasm32"))]
     {

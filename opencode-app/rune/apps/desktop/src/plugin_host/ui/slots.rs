@@ -1,9 +1,3 @@
-//! Plugin shell slots rendered into Desktop chrome: `window.bottom`, `window.overlay`,
-//! `session.header`, `session.location.menu`, `session.panel.*`, `home.main`,
-//! `new-session.composer.after`, `session.message.footer`, `session.message.menu`,
-//! `sidebar.section`, and `sidebar.header`. Every slot goes through
-//! [`surfaces::render_opt`](super::surfaces::render_opt), so idle frames enter zero JS VMs and
-//! `null`/`undefined` returns emit no empty wrappers.
 
 use std::hash::{Hash, Hasher};
 
@@ -17,16 +11,12 @@ use crate::palette::Pal;
 use crate::plugin_host::services::map;
 use crate::route::Route;
 
-/// True when any listed plugin contributes a slot at `at`.
 pub fn has_slot(app: &App, at: SlotName) -> bool {
     app.plugins
         .listed()
         .any(|(_, p)| p.half.contribs.borrow().slots.iter().any(|s| s.spec.at == at))
 }
 
-/// Scoped memo version for `session.message.footer` rows: `0` when no plugin registers that slot
-/// (so finished timeline footers stay cached), otherwise hashes only the contributing plugins,
-/// epoch, reduced-motion state, and any active footer rich tooltip.
 pub fn message_footer_version(app: &App) -> u64 {
     let mut any = false;
     let mut h = std::hash::DefaultHasher::new();
@@ -81,7 +71,6 @@ fn opt_str(v: Option<&str>) -> Data {
     v.filter(|s| !s.is_empty()).map_or(Data::Nil, |s| Data::String(s.to_owned()))
 }
 
-/// Active `(server, directory)` derived directly from the current route.
 fn active_context(app: &App) -> (&str, Option<String>) {
     match &*app.route {
         Route::Session { id, .. } => {
@@ -102,14 +91,10 @@ fn active_context(app: &App) -> (&str, Option<String>) {
     }
 }
 
-/// What plugins put in shell slot `name` (`window.bottom`, `session.header`) for session
-/// `session`.
 pub fn slot(app: &App, p: &Pal, name: &str, session: &str) -> Vec<El> {
     slot_with(app, p, name, session, true, false)
 }
 
-/// [`slot`] as the session header draws it: `active` for the routed session, `compact` in a
-/// narrow header. In `order`.
 pub fn slot_with(app: &App, p: &Pal, name: &str, session: &str, active: bool, compact: bool) -> Vec<El> {
     let directory = app.session(session).map_or("", |s| s.directory.as_str()).to_owned();
     let found = find_slots(app, name);
@@ -123,7 +108,6 @@ pub fn slot_with(app: &App, p: &Pal, name: &str, session: &str, active: bool, co
     render_ordered(app, p, found, |spec| format!("slot:{name}:{}:{session}", spec.id), props, None)
 }
 
-/// What plugins put in a side-panel New tab slot (`session.panel.new`, `session.panel.new.list`).
 pub fn new_tab_slot(
     app: &App,
     p: &Pal,
@@ -147,7 +131,6 @@ pub fn new_tab_slot(
     render_ordered(app, p, found, |spec| format!("slot:{name}:{}:{session}:{pane}", spec.id), props, None)
 }
 
-/// Plugins' `home.main` slot content on the Home view.
 pub fn home_main_slots(app: &App, p: &Pal) -> Vec<El> {
     let found = find_slots(app, SlotName::HomeMain.as_str());
     if found.is_empty() {
@@ -160,7 +143,6 @@ pub fn home_main_slots(app: &App, p: &Pal) -> Vec<El> {
     render_ordered(app, p, found, |spec| format!("slot:home.main:{}", spec.id), props, None)
 }
 
-/// Plugins' `new-session.composer.after` slot content directly below the draft composer.
 pub fn draft_composer_after_slots(app: &App, p: &Pal) -> Vec<El> {
     let found = find_slots(app, SlotName::NewSessionComposerAfter.as_str());
     if found.is_empty() {
@@ -174,7 +156,6 @@ pub fn draft_composer_after_slots(app: &App, p: &Pal) -> Vec<El> {
     render_ordered(app, p, found, |spec| format!("slot:new-session.composer.after:{}", spec.id), props, None)
 }
 
-/// Plugins' `session.message.footer` slot content beneath an assistant turn in the timeline.
 pub fn message_footer_slots(app: &App, p: &Pal, info: &session_view::timeline::MessageFooterInfo<'_>) -> Vec<El> {
     let found = find_slots(app, SlotName::SessionMessageFooter.as_str());
     if found.is_empty() {
@@ -215,7 +196,6 @@ pub fn message_footer_slots(app: &App, p: &Pal, info: &session_view::timeline::M
     render_ordered(app, p, found, |spec| format!("slot:session.message.footer:{}:{sid}:{mid}", spec.id), props, Some(ph.finish()))
 }
 
-/// Plugins' `session.message.menu` slot rows appended to a timeline message's menu.
 pub fn message_menu_slots(app: &App, p: &Pal, session: &str, message: &str, role: &str, text: &str, text_hash: u64) -> Vec<El> {
     let found = find_slots(app, SlotName::SessionMessageMenu.as_str());
     if found.is_empty() {
@@ -232,7 +212,6 @@ pub fn message_menu_slots(app: &App, p: &Pal, session: &str, message: &str, role
     render_ordered(app, p, found, |spec| format!("slot:session.message.menu:{}:{session}:{message}", spec.id), props, Some(ph.finish()))
 }
 
-/// Plugins' `sidebar.section` slot content in the left navigation sidebar.
 pub fn sidebar_section_slots(app: &App, p: &Pal) -> Vec<El> {
     let found = find_slots(app, SlotName::SidebarSection.as_str());
     if found.is_empty() {
@@ -246,7 +225,6 @@ pub fn sidebar_section_slots(app: &App, p: &Pal) -> Vec<El> {
     render_ordered(app, p, found, |spec| format!("slot:sidebar.section:{}", spec.id), props, None)
 }
 
-/// Plugins' `sidebar.header` compact action slot content in the left navigation sidebar header.
 pub fn sidebar_header_slots(app: &App, p: &Pal) -> Vec<El> {
     let found = find_slots(app, SlotName::SidebarHeader.as_str());
     if found.is_empty() {
@@ -260,7 +238,6 @@ pub fn sidebar_header_slots(app: &App, p: &Pal) -> Vec<El> {
     render_ordered(app, p, found, |spec| format!("slot:sidebar.header:{}", spec.id), props, None)
 }
 
-/// Plugins' `window.overlay` full-window overlays drawn in `overlays::layer::PLUGIN_TOP`.
 pub fn window_overlay_slots(app: &App, p: &Pal) -> Vec<El> {
     let found = find_slots(app, SlotName::WindowOverlay.as_str());
     if found.is_empty() {
@@ -277,8 +254,6 @@ pub fn window_overlay_slots(app: &App, p: &Pal) -> Vec<El> {
         .filter_map(|(i, (spec, f))| {
             let built = render_opt(app, p, i, &format!("slot:window.overlay:{}", spec.id), &f?, props.clone())?;
             let plugin_id = app.plugins.list[i].manifest.id.as_str();
-            // Positioned full-window without `.hit()`, so pointer events pass through empty areas
-            // to window chrome underneath unless the plugin's own child takes input.
             let layer = el()
                 .key(format!("plugin-window-overlay-{plugin_id}-{}", spec.id))
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))

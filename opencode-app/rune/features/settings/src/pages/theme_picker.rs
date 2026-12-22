@@ -1,6 +1,3 @@
-//! Redesigned Settings > Appearance > Theme picker with 5-band swatches, search filter, and
-//! live hover/keyboard theme preview (`packages/app/src/settings/appearance/theme-picker-machine.ts`,
-//! `theme-picker.tsx`, `theme-picker.css`, `opencode#67752`).
 
 use opencode_i18n::t;
 use opencode_ui::focus::FocusExt;
@@ -13,16 +10,11 @@ use rune_theme_opencode::icons as ic;
 
 use crate::host::SettingsHost;
 
-/// Overlay stack identifier for the floating theme picker popover.
 pub const OVERLAY_ID: &str = "dialog.settings.theme_picker";
-/// Element key of the trigger button anchored by the floating popover.
 pub const TRIGGER_KEY: &str = "settings-theme-select";
-/// Element key of the popover's search input.
 pub const INPUT_KEY: &str = "settings-theme-picker-input";
 
-/// `HOVER_WARMUP_MS = 180` (`theme-picker-machine.ts:1`).
 const HOVER_WARMUP_SECS: f64 = 0.180;
-/// `HOVER_SETTLE_MS = 35` (`theme-picker-machine.ts:3`).
 const HOVER_SETTLE_SECS: f64 = 0.035;
 
 const TRIGGER_TEXT: TextStyle = TextStyle::new(13.0, 530.0).lh(16.0).tracking(-0.04);
@@ -61,7 +53,6 @@ impl Preview {
     }
 }
 
-/// Explicit state machine matching `ThemePickerState` (`theme-picker-machine.ts:16-24`).
 #[derive(Default)]
 pub enum State {
     #[default]
@@ -101,7 +92,6 @@ impl State {
         matches!(self, Self::Open { .. })
     }
 
-    /// Currently previewed theme id, if hover warmup/settle or keyboard nav activated one.
     pub fn preview_id(&self) -> Option<&str> {
         match self {
             Self::Open { preview: Preview::Active { id, .. }, .. } => Some(id.as_str()),
@@ -288,7 +278,6 @@ fn resolve_nav(dir: NavDir, active_id: &str, ids: &[String]) -> String {
     }
 }
 
-/// Theme ids filtered by case-insensitive substring match on name or id.
 fn filtered_theme_ids(query: &str) -> Vec<String> {
     let trimmed = query.trim().to_lowercase();
     let list = themes::all();
@@ -320,7 +309,6 @@ pub fn dispatch(host: &mut dyn SettingsHost, event: Event, tx: &mut Tx) {
     }
 }
 
-/// Closes the picker without restoring focus (used when leaving Appearance or closing Settings).
 pub fn dispose(host: &mut dyn SettingsHost) {
     if !host.settings_pages().theme_picker.is_open() {
         return;
@@ -329,7 +317,6 @@ pub fn dispose(host: &mut dyn SettingsHost) {
     dispatch(host, Event::Disposed, &mut tx);
 }
 
-/// Advances hover warmup / settle timers so live theme previews apply smoothly.
 pub fn poll(host: &mut dyn SettingsHost, now: f64, tx: &mut Tx) -> bool {
     let before = host.settings_pages().theme_picker.preview_id().map(str::to_owned);
     let has_timer = match &host.settings_pages().theme_picker {
@@ -349,7 +336,6 @@ pub fn poll(host: &mut dyn SettingsHost, now: f64, tx: &mut Tx) -> bool {
     }
 }
 
-/// Handles keyboard navigation while the theme picker popover is open.
 pub fn key(host: &mut dyn SettingsHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let State::Open { query, active_id, .. } = &host.settings_pages().theme_picker else {
         return false;
@@ -395,7 +381,6 @@ pub fn key(host: &mut dyn SettingsHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
 }
 
-/// Compact inline trigger button with 5-band swatch, committed theme name, and chevron.
 pub fn trigger<H: SettingsHost + 'static>(s: &H, p: &Pal, committed_id: &str, committed_name: &str) -> El {
     let open = s.settings_pages().theme_picker.is_open();
     let swatch = theme_swatch::resolve(committed_id, p.dark, p);
@@ -434,7 +419,6 @@ pub fn trigger<H: SettingsHost + 'static>(s: &H, p: &Pal, committed_id: &str, co
         )
 }
 
-/// Floating theme picker overlay rendered on `CHROME_POPUP` while open.
 pub fn overlay<H: SettingsHost + 'static>(s: &H, p: &Pal, _cx: &Cx<H>) -> Vec<El> {
     if !s.settings_open() {
         return Vec::new();

@@ -1,5 +1,3 @@
-//! Retained trace, CPU profile, and V8 heap snapshot analyzers (`trace.analyze`, `cpu.analyze`,
-//! `heap.summary`, `heap.query`, `heap.object`, `heap.compare`).
 
 use std::io::{Read, Write};
 
@@ -180,8 +178,6 @@ fn parse_artifact_cmd(
     Ok((host_id, tab, file_id, limit))
 }
 
-/// Computes the server-authorization target (`resources` + unique recording `key`) for `trace.stop`
-/// and `cpu.stop` (`chromium.ts:2108-2109`, `profiling-machine.ts:413-418`).
 pub(super) fn stop_target(
     att: &SessionAttachment,
     app: &App,

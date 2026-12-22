@@ -1,9 +1,3 @@
-//! Full 4-intent vertical drag state machine for grouped side tabs
-//! (`packages/app/src/shell/titlebar/tab-group-drag-machine.ts`, #64407):
-//! - `MoveGroup`: drag a group header to move the entire group.
-//! - `PlaceTab`: drag a tab within a group, across manual groups, or outdent to ungroup.
-//! - `JoinGroup`: drop a tab onto a manual group header to join it (expanding if collapsed).
-//! - `CombineTabs`: dwell 220 ms over another ungrouped tab to create a new manual group.
 
 mod hit;
 
@@ -12,7 +6,6 @@ use std::time::Duration;
 
 use crate::model::{Color, Doc, ManualGroup, Mode, canonical_order, next_manual_color, next_manual_number, prune_empty};
 
-/// `TAB_COMBINE_DWELL_MS` (`tab-group-drag-machine.ts:12`): 220 ms dwell arms combining two tabs.
 pub const COMBINE_DWELL_SECS: f64 = 0.22;
 
 fn slop(touch: bool) -> f32 {
@@ -125,14 +118,11 @@ pub struct Shifts {
     pub lane_shift: Option<LaneShift>,
 }
 
-/// Explicit combine-tabs dwell state machine (`Idle -> Dwelling -> Armed`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Combine {
     #[default]
     None,
-    /// Hovering over ungrouped tab `target`; arms `CombineTabs` once the clock reaches `due`.
     Dwelling { target: String, due: f64 },
-    /// Dwell elapsed over ungrouped tab `target`; stays locked until the pointer leaves its band.
     Armed(String),
 }
 
@@ -140,7 +130,6 @@ pub enum Combine {
 pub struct Active {
     pub source: Source,
     pub geometry: Geometry,
-    /// `"list"` top at `Event::Down` (view points), so pre-slop and mid-drag scrolls shift `offset_y`.
     pub press_top: f32,
     pub x: f32,
     pub content_y: f32,
@@ -156,9 +145,7 @@ pub enum State {
     #[default]
     Idle,
     Pending { source: Source, touch: bool, press_top: Option<f32> },
-    /// Boxed to keep `State` compact (`clippy::large_enum_variant`).
     Dragging(Box<Active>),
-    /// Trailing click suppression right after a drag ends (`suppress-click`).
     Dropped,
 }
 
@@ -184,8 +171,6 @@ impl State {
         matches!(self, State::Dragging(_))
     }
 
-    /// Whether a pointer move past the drag slop needs fresh list geometry
-    /// (`selectNeedsDragMeasurement`, `tab-group-drag-machine.ts`).
     pub fn needs_geometry(&self, dx: f32, dy: f32) -> bool {
         matches!(self, State::Pending { touch, .. } if dx.hypot(dy) >= slop(*touch))
     }
@@ -424,7 +409,6 @@ pub struct Commit {
     pub manual_assignments: BTreeMap<String, String>,
 }
 
-/// Applies any of the 4 drag intents cleanly (`applyVerticalDragCommit`).
 pub fn commit(
     all: &[String],
     doc: &Doc,

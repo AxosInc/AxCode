@@ -1,7 +1,3 @@
-//! Manual unread is local to a client and scoped to the server and root session. The server's
-//! viewed watermark cannot go backwards (`shell/notifications/notification.tsx`). Windows share
-//! the set; SQLite saves it through the existing state writer and `opencode.global.dat` is part
-//! of the in-memory boot packet, so first-frame context menus hydrate without waiting on stage B.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,13 +15,8 @@ type Marks = BTreeMap<String, BTreeSet<String>>;
 enum State {
     #[default]
     Waiting,
-    /// Hydrated from the in-memory boot packet before full storage finished opening; reconciled
-    /// once `storage_ready()` lands.
     Booted { marks: Marks, generation: u64 },
-    /// Mutated by the user while on the boot packet; writes are already queued to storage, so
-    /// `HydrateReady` promotes directly to `Ready` without clobbering the live edit.
     BootedDirty { marks: Marks, generation: u64 },
-    /// Reconciled with full storage (`storage_ready() == true`).
     Ready { marks: Marks, generation: u64 },
 }
 
@@ -121,8 +112,6 @@ fn read_marks(host: &dyn SessionMenuHost) -> Marks {
         .unwrap_or_default()
 }
 
-/// Hydrates manual unread marks from the boot packet immediately and reconciles once full storage
-/// is ready; returns `true` when this window's observed generation changed.
 pub fn poll(host: &mut dyn SessionMenuHost) -> bool {
     let storage_ready = host.storage_ready();
     let boot_readable = storage_ready || host.storage_boot_readable();
@@ -149,17 +138,14 @@ pub fn poll(host: &mut dyn SessionMenuHost) -> bool {
     true
 }
 
-/// Whether the manual unread marks have loaded (`manualReady`).
 pub fn ready(host: &dyn SessionMenuHost) -> bool {
     host.menus().unread_generation != 0
 }
 
-/// Whether `(server, id)` is manually marked unread.
 pub fn manual(host: &dyn SessionMenuHost, server: &ServerKey, id: &str) -> bool {
     host.menus().unread_generation != 0 && MANUAL.with_borrow(|state| state.has(server.as_str(), id))
 }
 
-/// Sets or clears the local manual-unread mark for `(server, root)`.
 pub fn set(host: &mut dyn SessionMenuHost, server: &ServerKey, root: &str, on: bool) {
     poll(host);
     if let Some(value) = MANUAL.with_borrow_mut(|state| state.step(Event::Set(server.as_str(), root, on))) {
@@ -169,8 +155,6 @@ pub fn set(host: &mut dyn SessionMenuHost, server: &ServerKey, root: &str, on: b
     }
 }
 
-/// Marks `id`'s root session as read on the currently checked-out server (clearing any manual
-/// unread mark and advancing the server's viewed watermark if unread, `markRead`).
 pub fn read(host: &mut dyn SessionMenuHost, id: &str) {
     let root = host.root_of(id).to_owned();
     let server = host.active_server();

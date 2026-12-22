@@ -1,33 +1,16 @@
-//! Binary multiplexed stream frame codec for remote browser traffic
-//! (`packages/plugin-browser/src/stream-wire.ts`, opencode#66217).
-//!
-//! Versioned 10-byte big-endian frame envelope:
-//! `[version: u8][type: u8][stream_id: u32 BE][length: u32 BE][payload: length bytes]`.
-//! Zero base64 encoding; all frame lengths, stream IDs, ports, hostnames, window deltas, and UTF-8
-//! reasons are strictly validated on encode and decode.
 
 use super::types::STREAM_PROTOCOL_VERSION;
 
 pub const FRAME_HEADER_BYTES: usize = 10;
-/// Target payload size for outbound DATA frames: small enough for fair interleaving with HMR/control.
 pub const FRAME_DATA_CHUNK_BYTES: usize = 16 * 1024;
-/// Maximum payload accepted in any single frame.
 pub const MAX_FRAME_PAYLOAD_BYTES: usize = 64 * 1024;
-/// Hard WebSocket maxPayload cap including header overhead.
 pub const MAX_WS_FRAME_BYTES: usize = MAX_FRAME_PAYLOAD_BYTES + FRAME_HEADER_BYTES + 1024;
-/// Default server-side per-stream receive window for uploads (1.5 MiB).
 pub const DEFAULT_STREAM_WINDOW_BYTES: u32 = 1536 * 1024;
-/// Default desktop-side per-stream receive window for downloads (512 KiB; derives a 128 KiB credit batch).
 pub const DEFAULT_CLIENT_STREAM_WINDOW_BYTES: u32 = 512 * 1024;
-/// Hard upper bound on any stream window to prevent credit overflow attacks (4 MiB).
 pub const MAX_STREAM_WINDOW_BYTES: u32 = 4 * 1024 * 1024;
-/// Bound WebSocket write buffer so control/HMR frames are never buried behind a bulk download (256 KiB).
 pub const MAX_WS_BUFFERED_BYTES: usize = 256 * 1024;
-/// Hard cap on total buffered bytes across all streams of one attachment (8 MiB).
 pub const MAX_ATTACHMENT_BUFFERED_BYTES: usize = 8 * 1024 * 1024;
-/// Hard cap on concurrent streams per attachment.
 pub const MAX_STREAMS_PER_ATTACHMENT: usize = 128;
-/// Hard cap on concurrent in-flight TCP connects per attachment.
 pub const MAX_PENDING_CONNECTS_PER_ATTACHMENT: usize = 32;
 
 pub const MAX_HOST_BYTES: usize = 253;

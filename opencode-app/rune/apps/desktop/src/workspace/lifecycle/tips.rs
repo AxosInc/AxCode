@@ -1,4 +1,3 @@
-//! Desktop host adapter for `opencode-feature-tips` (`features/tips`).
 
 pub use opencode_feature_tips::*;
 
@@ -58,7 +57,6 @@ impl TipsHost for App {
     }
 }
 
-/// Kernel feature registration for paced one-time tips.
 pub struct TipsFeature;
 
 impl Feature<App> for TipsFeature {
@@ -68,7 +66,6 @@ impl Feature<App> for TipsFeature {
 
     fn register(&self, builder: &mut KernelBuilder<App>) {
         builder.register_slot(&TIPS);
-        // Known: reads `reconnect::down` via `is_connected()`.
         builder
             .schedule(crate::tick::stage::REACT_STATUS, "tips.poll", |s, _, tx| poll(s, tx))
             .after("reconnect.poll");

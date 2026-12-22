@@ -1,8 +1,3 @@
-//! Settings › About (`settings/about/about.tsx`): the version (pressing it copies it), the
-//! licence, the wordmark, the credits with the count of other contributors, where it was first
-//! published and illustrated, the site, the trademark, the typefaces, the third-party notices,
-//! the tagline, the MIT and globe marks and the copyright over Anomaly's brush mark, centred in
-//! a 560 pt column.
 
 pub mod notices;
 
@@ -16,13 +11,10 @@ use opencode_ui::palette::Pal;
 pub use self::notices::{NoticesState, close as close_notices, dialog as notices_dialog};
 use crate::host::SettingsHost;
 
-/// `.settings-about-content`: 13 on 20 at 440, -0.04 tracking.
 const BODY: TextStyle = TextStyle::new(13.0, 440.0).lh(20.0).tracking(-0.04);
 
-/// `FALLBACK_OTHER_CONTRIBUTORS`, until GitHub answers.
 pub const FALLBACK_OTHERS: u32 = 935;
 
-/// The 16 credited writers on Settings › About (hosts subtract `WRITERS_COUNT` from total contributors).
 pub const WRITERS_COUNT: u32 = WRITERS.len() as u32;
 
 const WRITERS: [&str; 16] = [
@@ -87,7 +79,6 @@ pub fn view<H: SettingsHost + 'static>(s: &H, p: &Pal) -> El {
         .cursor(Cursor::Pointer)
         .hover_group_focus()
         .hover(p.layer2)
-        // The ring follows the hover fill, which reaches past the label (`settings.css`, opencode#65215).
         .focus_default(p)
         .on_press_tx(move |s: &mut H, tx: &mut Tx| copy_version(s, &copy, tx))
         .child(text(label).font(BODY).color(p.muted).group_color(p.text));
@@ -183,11 +174,8 @@ fn build_about_page<H: SettingsHost + 'static>(s: &H, p: &Pal, others: u32, vers
     col().key("settings-about").w_full().px(24.0).items_center().child(content)
 }
 
-/// The wordmark's letters, as `AnimatedWordmark` spells it: o p e n c o d e.
 const TARGET: [u8; 8] = [0, 1, 2, 3, 4, 0, 5, 2];
-/// The letters a scramble draws from: o, p, e, n, c, d.
 const CHOICES: u8 = 6;
-/// Each letter's rects in its 24 by 42 cell (`settings-about-letter-*`), `true` for its shadow.
 type LetterRect = (f32, f32, f32, f32, bool);
 
 const LETTERS: [&[LetterRect]; 6] = [
@@ -198,12 +186,8 @@ const LETTERS: [&[LetterRect]; 6] = [
     &[(0., 6., 24., 6., false), (0., 12., 6., 18., false), (0., 30., 24., 6., false), (6., 18., 18., 12., true)],
     &[(0., 6., 18., 6., false), (18., 0., 6., 36., false), (0., 12., 6., 24., false), (6., 30., 12., 6., false), (6., 18., 12., 12., true)],
 ];
-/// A scramble's step (`tick * 75` ms).
 const TICK: f64 = 0.075;
 
-/// The wordmark's letters while the page shows (`AnimatedWordmark`'s `active`): each opening
-/// starts every letter on a random one, which changes each 75 ms tick until its own settle tick,
-/// 6 to 13, then stays right. Under Reduce Motion it is spelled at once.
 #[derive(Clone, Copy)]
 pub struct Wordmark {
     pub letters: [u8; 8],
@@ -240,7 +224,6 @@ impl Wordmark {
         self.step(Event::Active(active), |_| 0.0);
     }
 
-    /// Formats the current 8 letters as a string (for diagnostic traces).
     pub fn letters_string(&self) -> String {
         const NAMES: [char; 6] = ['o', 'p', 'e', 'n', 'c', 'd'];
         self.letters.iter().map(|&l| NAMES[usize::from(l) % NAMES.len()]).collect()
@@ -313,7 +296,6 @@ fn pick(next_unit: &mut impl FnMut(u64) -> f64, seed: u64, below: u8) -> u8 {
     (next_unit(seed).clamp(0.0, 0.999_999_999_999) * f64::from(below)).floor() as u8
 }
 
-/// Runs the scramble on the app's clock: an opening's first letters, then each tick's.
 pub fn poll(s: &mut dyn SettingsHost, now: f64, tx: &mut Tx) -> bool {
     let reduced = s.reduced_motion();
     let mut w = s.settings_pages().wordmark;
@@ -335,9 +317,6 @@ pub fn poll(s: &mut dyn SettingsHost, now: f64, tx: &mut Tx) -> bool {
     fx.drew
 }
 
-/// The wordmark spelling `letters`, `k` points a unit of its 234 by 42 grid, each letter 30 on.
-/// Matches `.settings-about-wordmark { width: 178px; height: 32px; }` (avoiding `42 * 178/234 = 31.95`
-/// flooring by 1 px at 1.5x scale).
 fn wordmark(letters: &[u8; 8], k: f32, stem: rune::Color, weak: rune::Color) -> El {
     let mut logo = el().size((234.0 * k).round(), (42.0 * k).round()).dir(rune::Direction::Ltr).pixel_snap(false);
     for (i, &letter) in letters.iter().enumerate() {

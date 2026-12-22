@@ -1,5 +1,3 @@
-//! An outline as plain HTML, for share pages and Workers: one element per line, classed by part
-//! (`rp-box`, `rp-item`…) with `data-tone`, so the page's stylesheet draws it.
 
 use crate::catalog::Tone;
 use crate::outline::Node;

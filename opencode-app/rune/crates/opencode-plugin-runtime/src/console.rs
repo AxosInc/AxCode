@@ -1,7 +1,3 @@
-//! The Studio console's lines, as Roblox Studio's Output keeps them: every plugin's `console.log`,
-//! `console.warn`, errors and reloads, newest last; a repeat of the last line counts up. The Debug
-//! plugin draws them (`Console.Lines`) with its command bar (`Console.Eval`), which runs JS in
-//! a plugin's live VM.
 
 #![forbid(unsafe_code)]
 
@@ -17,7 +13,6 @@ pub struct Line {
     pub plugin: String,
     pub level: LogLevel,
     pub message: String,
-    /// `file.js:line` from the message, if it names one.
     pub at: Option<(String, u32)>,
     pub count: u32,
 }
@@ -27,7 +22,6 @@ thread_local! {
     static VERSION: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// Adds a line from plugin `plugin`; a repeat of the last line counts up.
 pub fn push(plugin: &str, level: LogLevel, message: &str) {
     if level != LogLevel::Info {
         crate::tasks::log(format!("plugin {plugin}: {message}"));
@@ -74,7 +68,6 @@ pub fn reloaded(plugin: &str, r: Reload) {
     );
 }
 
-/// Moves with every line written, and with Clear.
 pub fn version() -> u64 {
     VERSION.get()
 }
@@ -84,7 +77,6 @@ pub fn clear() {
     VERSION.set(VERSION.get() + 1);
 }
 
-/// The first `name.js:line` in a message.
 fn location(message: &str) -> Option<(String, u32)> {
     let at = message.find(".js:")?;
     let start = message[..at]
@@ -97,8 +89,6 @@ fn location(message: &str) -> Option<(String, u32)> {
     Some((message[start..at + 3].to_owned(), digits.parse().ok()?))
 }
 
-/// Every line as `ConsoleLine` records, oldest first. `resolve_dir` returns a plugin's folder on
-/// disk when it runs from one, used to build `file://` source links.
 pub fn lines_with<'a>(mut resolve_dir: impl FnMut(&str) -> Option<&'a Path>) -> Data {
     lines_with_href(|plugin, file, line| {
         let path = resolve_dir(plugin)?.join(file);
@@ -106,8 +96,6 @@ pub fn lines_with<'a>(mut resolve_dir: impl FnMut(&str) -> Option<&'a Path>) -> 
     })
 }
 
-/// Every line as `ConsoleLine` records, oldest first, using `source_href(plugin, file, line)` to
-/// build each line's optional `href` link.
 pub fn lines_with_href(mut source_href: impl FnMut(&str, &str, u32) -> Option<String>) -> Data {
     LINES.with_borrow(|lines| {
         Data::List(
@@ -146,8 +134,6 @@ pub fn lines_with_href(mut source_href: impl FnMut(&str, &str, u32) -> Option<St
     })
 }
 
-/// Runs `source` in `script`'s VM under its watchdog: as an expression first (`return (<source>)`),
-/// else as a statement block. Call inside the host's execution context if bindings read host state.
 pub fn eval_script(script: &Script, source: &str) -> Result<String, String> {
     let src = source.to_owned();
     let f = script
@@ -158,7 +144,6 @@ pub fn eval_script(script: &Script, source: &str) -> Result<String, String> {
         .map_err(|e| e.message)
 }
 
-/// [`eval_script`] in the VM asking: the console's own plugin, already running.
 pub fn eval_here(ctx: &mut HostCtx<'_>, source: &str) -> Result<String, String> {
     let f = compile(ctx, source)?;
     let fn_val = f.val(ctx);
@@ -166,7 +151,6 @@ pub fn eval_here(ctx: &mut HostCtx<'_>, source: &str) -> Result<String, String> 
     Ok(show(ctx, val))
 }
 
-/// Compiles `source` as an expression (`return (<source>);`) first, else as statements.
 pub fn compile(ctx: &mut HostCtx<'_>, source: &str) -> Result<JsFn, String> {
     let expr = format!("return (function(require) {{ return (function() {{ return ({source}); }}); }});");
     let block = format!("return (function(require) {{ return (function() {{\n{source}\n}}); }});");
@@ -180,7 +164,6 @@ pub fn compile(ctx: &mut HostCtx<'_>, source: &str) -> Result<JsFn, String> {
     JsFn::pin(ctx, val).ok_or_else(|| "console: compiled snippet was not callable".to_owned())
 }
 
-/// Formats a JS value as the console shows it: plain objects/arrays as JSON, strings quoted.
 pub fn show(ctx: &mut HostCtx<'_>, val: Val) -> String {
     if val.is_undefined() {
         return "undefined".to_owned();

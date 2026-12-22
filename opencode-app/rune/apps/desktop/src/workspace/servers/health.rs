@@ -1,13 +1,3 @@
-//! Every listed server's health, app-wide, as Desktop's health checks run
-//! (`runtime/server/health-machine.ts`, `health.ts`): one `/api/info` probe per server when it is
-//! listed or its endpoint changes, then every 10 s, and a `retry` that probes all of them now.
-//! The machine is MS-1's [`opencode_kit::servers::health`]; this runs its effects: each probe on a
-//! worker thread, its answer back through a channel any window's poll drains, the poll's timer
-//! on the app's clock. A probe that answers 401 tells the server's controller, which stops its
-//! connection until a probe with the same credentials answers again (`machine.ts:203-242`).
-//!
-//! Home's status marks, its Authenticate button, the cross-server searches and the location
-//! dialog read it ([`get`], [`indicator`]).
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -21,17 +11,13 @@ use rune::machine::Attempt;
 
 use crate::App;
 
-/// The poll's timer (`TimerStart` / `TimerStop`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum Timer {
     #[default]
     Stopped,
-    /// The next poll is due at this app clock time.
     Every { due: f64, interval: f64 },
 }
 
-/// Per-window armed wake state so `health::poll` schedules each 10 s deadline once per window
-/// rather than re-pushing a wake deadline on every poll.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) enum HealthWake {
     #[default]
@@ -62,8 +48,6 @@ fn sync_wake(s: &App, want_due: Option<f64>, tx: &mut Tx) {
 
 enum Answer {
     Probe { key: ServerKey, attempt: Attempt, result: ProbeResult, discovered: Option<opencode_kit::client::Server> },
-    /// Its home folder, asked for once it answers (`sync.data.path.home`), after the probe's
-    /// answer: a server that just started takes seconds over it.
     Home { key: ServerKey, home: String },
 }
 
@@ -71,15 +55,11 @@ struct Runtime {
     state: health::State,
     timer: Timer,
     inputs: Vec<Input>,
-    /// The connection each probe uses, by server.
     conns: HashMap<ServerKey, ServerConn>,
-    /// What each server's `/api/info` last called its machine (`store.hostnames`).
     hostnames: HashMap<ServerKey, String>,
-    /// Each server's home folder, inferred from where it runs (`loadPathQuery`), for `~`.
     homes: HashMap<ServerKey, String>,
     answers: (Sender<Answer>, Receiver<Answer>),
     waiters: u64,
-    /// `retry` callers whose every probe answered, until they ask ([`resolved`]).
     resolved: HashSet<u64>,
     version: u64,
 }
@@ -94,40 +74,30 @@ thread_local! {
     static HEALTH: RefCell<Runtime> = RefCell::default();
 }
 
-/// Server `key`'s health; None while nothing is known.
 pub fn get(key: &ServerKey) -> Option<Health> {
     HEALTH.with_borrow(|h| h.state.health(key))
 }
 
-/// The status mark a row shows for server `key` (`selectServerIndicator`).
 pub fn indicator(key: &ServerKey) -> Indicator {
     health::indicator(get(key).as_ref())
 }
 
-/// Whether server `key`'s latest health probe answered HTTP 401 (`isServerUnauthorized`).
 pub fn is_unauthorized(key: &ServerKey) -> bool {
     health::is_unauthorized(get(key).as_ref())
 }
 
-/// The hostname server `key` last reported.
 pub fn hostname(key: &ServerKey) -> Option<String> {
     HEALTH.with_borrow(|h| h.hostnames.get(key).cloned())
 }
 
-/// Server `key`'s home folder, as Desktop infers it from where the server runs
-/// (`inferHomeDirectory(location.directory) || inferHomeDirectory(location.project.directory)`);
-/// None until it has answered, or when it runs outside a home.
 pub fn home(key: &ServerKey) -> Option<String> {
     HEALTH.with_borrow(|h| h.homes.get(key).cloned()).filter(|h| !h.is_empty())
 }
 
-/// Changes whenever any server's health does.
 pub fn version() -> u64 {
     HEALTH.with_borrow(|h| h.version)
 }
 
-/// Probes every server now (`retry`), as Home's and Settings' Retry do; [`resolved`] says when
-/// each answered. None without a server.
 pub fn retry(s: &App, tx: &mut Tx) -> Option<u64> {
     if !s.live() {
         return None;
@@ -141,8 +111,6 @@ pub fn retry(s: &App, tx: &mut Tx) -> Option<u64> {
     Some(id)
 }
 
-/// Probes every server now without registering a waiter ID (for fire-and-forget callers such as
-/// network-change recovery, avoiding leaking unconsumed IDs in `resolved`).
 pub fn retry_quiet(s: &App, tx: &mut Tx) {
     if !s.live() {
         return;
@@ -153,8 +121,6 @@ pub fn retry_quiet(s: &App, tx: &mut Tx) {
     }
 }
 
-/// Probes server `key` now: its event stream dropped or came back, so Home's mark and the
-/// server's tabs follow at once rather than at the next 10 s poll.
 pub fn nudge(s: &App, key: &ServerKey, tx: &mut Tx) {
     if !s.live() {
         return;
@@ -162,8 +128,6 @@ pub fn nudge(s: &App, key: &ServerKey, tx: &mut Tx) {
     dispatch(s, Event::Nudged(key.clone()), tx);
 }
 
-/// Server `key`'s event stream opened (`up`) or dropped: nudges an immediate probe on drop (or
-/// on open while health was not yet Healthy); the 10 s poll keeps running per official `health-machine.ts`.
 pub fn streaming(s: &App, key: &ServerKey, up: bool, tx: &mut Tx) {
     if !s.live() {
         return;
@@ -171,13 +135,10 @@ pub fn streaming(s: &App, key: &ServerKey, up: bool, tx: &mut Tx) {
     dispatch(s, Event::Streaming { key: key.clone(), up }, tx);
 }
 
-/// Whether `retry` caller `id`'s probes have all answered (it's forgotten once asked).
 pub fn resolved(id: u64) -> bool {
     HEALTH.with_borrow_mut(|h| h.resolved.remove(&id))
 }
 
-/// Each poll: the registry's changes reach the machine, answers that came in land, and a due
-/// poll probes again. True when a server's health changed.
 pub fn poll(s: &App, tx: &mut Tx) -> bool {
     if !s.live() {
         return false;
@@ -265,8 +226,6 @@ fn dispatch(s: &App, event: Event, tx: &mut Tx) {
 }
 
 fn run(s: &App, before: Shown, fx: rune::machine::Effects<Effect>, tx: &mut Tx) {
-    // Only what rows show moves the version and asks for a frame: an answer that says what the
-    // last one did (an unreachable server's every 10 s) changes nothing on screen.
     let mut changed = false;
     let mut known = Vec::new();
     for effect in fx {
@@ -308,19 +267,14 @@ fn run(s: &App, before: Shown, fx: rune::machine::Effects<Effect>, tx: &mut Tx) 
     }
 }
 
-/// What rows show of every server's health.
 fn shown(h: &Runtime) -> Shown {
     h.state.entries.iter().map(|(k, slot)| (k.clone(), slot.health(), h.hostnames.get(k).cloned())).collect()
 }
 
-/// `checkServerHealth` (`packages/app/src/runtime/server/health.ts:26-143`): 30 s timeout, 2
-/// transport retries (100 ms, 200 ms), 401 -> Unauthorized, validated `ServerInfo` JSON.
 fn probe_http(server: &opencode_kit::client::Server, conn: &ServerConn) -> ProbeResult {
     if let Some(http) = conn.http().filter(|_| !conn.builtin()) {
         return opencode_kit::servers::probe::probe(http);
     }
-    // Sidecar carries its resolved Basic auth header on `server`, so probe with the same
-    // 2-retry / 100 ms linear backoff policy on transport errors as `checkServerHealth`.
     let deadline = rune::time::Instant::now() + opencode_kit::servers::probe::PROBE_TIMEOUT;
     let mut count = 0u32;
     loop {
@@ -352,8 +306,6 @@ fn probe_http(server: &opencode_kit::client::Server, conn: &ServerConn) -> Probe
     }
 }
 
-/// Runs `checkServerHealth` on a worker thread and fetches `/api/location` once on first healthy
-/// answer to infer the server's home folder (`loadPathQuery`).
 fn probe(s: &App, key: &ServerKey, attempt: Attempt) -> Option<ProbeResult> {
     let conn = HEALTH.with_borrow(|h| h.conns.get(key).cloned())?;
     let server = super::registry::server_for(&conn)?;

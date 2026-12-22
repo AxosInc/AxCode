@@ -1,14 +1,8 @@
-//! A grid's pointer gesture (`sheet-pointer-machine.ts`): a press on a cell, a whole row or column
-//! header, or the corner that selects all; a drag moves the selection's far corner, along the
-//! headers only along them. Rune's drag already belongs to the pointer that started it, so the
-//! machine has no pointer ids, and its release always arrives (`Phase::Up`, cancelled or not).
 
 use super::select::Cell;
 
-/// What a drag moves the selection's far corner along.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Axis {
-    /// `pressed`: the cell a plain press went down on, cleared once the drag leaves it.
     Cells { pressed: Option<Cell> },
     Rows,
     Columns,
@@ -21,7 +15,6 @@ pub enum Pointer {
     Dragging(Axis),
 }
 
-/// Where a pointer went down.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hit {
     All,
@@ -32,8 +25,6 @@ pub enum Hit {
 
 pub enum PointerEvent {
     Down { shift: bool, hit: Option<Hit> },
-    /// A move during a drag: the cell under the pointer (held to the nearest one) and the
-    /// selection's far corner now.
     Moved { cell: Option<Cell>, focus: Cell },
     Up { cell: Option<Cell> },
     Cancelled,
@@ -46,7 +37,6 @@ pub enum PointerEffect {
     SelectRow { row: u32, extend: bool },
     SelectCell { cell: Cell, extend: bool },
     Extend(Cell),
-    /// A release on the cell a plain press went down on: a link there opens.
     FollowLink(Cell),
 }
 
@@ -79,7 +69,6 @@ impl Pointer {
 
 fn down(shift: bool, hit: Hit) -> (Pointer, Vec<PointerEffect>) {
     match hit {
-        // Selecting everything is not a drag.
         Hit::All => (Pointer::Idle, vec![PointerEffect::SelectAll]),
         Hit::Column(cell) => (Pointer::Dragging(Axis::Columns), vec![PointerEffect::SelectColumn { col: cell[1], extend: shift }]),
         Hit::Row(cell) => (Pointer::Dragging(Axis::Rows), vec![PointerEffect::SelectRow { row: cell[0], extend: shift }]),

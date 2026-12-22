@@ -1,7 +1,3 @@
-//! Desktop-side multiplexed binary WebSocket stream client with fair round-robin scheduling,
-//! bounded per-stream and per-attachment credit flow control, half-close FIN, immediate RESET
-//! cancellation, heartbeats, and clean detach teardown
-//! (`packages/plugin-browser/src/stream-mux.ts`, opencode#66217).
 
 mod stream;
 mod worker;
@@ -259,7 +255,6 @@ impl MuxState {
     }
 }
 
-/// Client-side binary WebSocket multiplexer owning one prewarmed connection.
 pub struct ClientMux {
     pub(super) state: Mutex<MuxState>,
     pub(super) cv: Condvar,
@@ -267,7 +262,6 @@ pub struct ClientMux {
 }
 
 impl ClientMux {
-    /// Spawns the dedicated `browser-stream-mux` I/O worker thread for `ws`.
     pub fn spawn(
         ws: WebSocket<MaybeTlsStream<TcpStream>>,
         cfg: MuxConfig,
@@ -330,8 +324,6 @@ impl ClientMux {
         let _ = self.poller.notify();
     }
 
-    /// Requests clean detach closure: sends best-effort `GOAWAY` + WS close, settles every
-    /// pending opener / reader / credit-starved writer with a cancellation error.
     pub fn close(&self, code: u16, reason: &str) {
         let mut g = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         if !g.closed && g.pending_close.is_none() {
@@ -341,7 +333,6 @@ impl ClientMux {
         let _ = self.poller.notify();
     }
 
-    /// Opens one multiplexed TCP stream to `target` on the remote server.
     pub fn open_stream(
         self: &Arc<Self>,
         target: &TunnelTarget,

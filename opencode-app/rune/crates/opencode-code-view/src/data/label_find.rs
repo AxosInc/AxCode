@@ -1,6 +1,3 @@
-//! Adapts displayed cell identities to the shared file Find (`DocFind` and SEARCH's `SlabFind`).
-//! The one ordered result set drives count, marks and reveal. It cannot be applied to a
-//! different read of a file, even if both reads have exactly the same path and dimensions.
 
 use std::{rc::Rc, sync::Arc};
 
@@ -11,11 +8,6 @@ use opencode_ui::palette::Pal;
 use super::delimited::{self, Table};
 use crate::file::state::{DocFind, DocFindEvent};
 
-/// A searchable document whose visible labels map to `SlabFind` rows.
-///
-/// Implement this on the inner document type (`Table`, HTML `Page`, Mermaid `Diagram`);
-/// blanket [`Document`] impls for `Arc<T>` and `Rc<T>` supply pointer-identity comparison
-/// (`Arc::ptr_eq` / `Rc::ptr_eq`) so downstream crates avoid Rust's orphan rules.
 pub trait LabelDoc {
     type Key;
     fn scan(&self, query: &str) -> Vec<SlabMatch>;

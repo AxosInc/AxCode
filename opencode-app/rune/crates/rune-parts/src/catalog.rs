@@ -1,26 +1,17 @@
-//! The catalog: every part an outline may use, what it takes, and one example. The parser, the
-//! checker, CLI help and the stories all read it, so a part added here works everywhere.
 
-/// What may sit indented under a part.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kids {
-    /// A leaf.
     None,
-    /// Any part (a container).
     Any,
-    /// Only these parts.
     Only(&'static [&'static str]),
 }
 
 #[derive(Debug)]
 pub struct PartSpec {
     pub name: &'static str,
-    /// How a line is written, after the indent.
     pub syntax: &'static str,
-    /// What it draws, in ten words or fewer.
     pub about: &'static str,
     pub kids: Kids,
-    /// One outline using it, checked by the tests and drawn by the stories.
     pub example: &'static str,
 }
 
@@ -30,9 +21,7 @@ impl PartSpec {
     }
 }
 
-/// Parts that lay others out; they count towards an outline's depth.
 const C: Kids = Kids::Any;
-/// A leaf.
 const L: Kids = Kids::None;
 
 pub static CATALOG: &[PartSpec] = &[
@@ -60,7 +49,6 @@ pub fn spec(name: &str) -> Option<&'static PartSpec> {
     CATALOG.iter().find(|s| s.name == name)
 }
 
-/// The colour a `{word}` asks for. Every surface maps these to its own palette.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
     Done,
@@ -72,10 +60,8 @@ pub enum Tone {
 }
 
 impl Tone {
-    /// Done things green, risks red, proposals amber, work in flight the working colour.
     pub fn of(word: &str) -> Tone {
         let w = word.trim().to_lowercase();
-        // Short words match whole (`on`, not `one`); longer ones by prefix (`fixed`, `fixes`).
         let any = |xs: &[&str]| xs.iter().any(|x| if x.len() < 4 { w == *x } else { w.starts_with(x) });
         if any(&["done", "ship", "merged", "after", "works", "pass", "fixed", "live", "landed", "built", "ok", "yes", "on"]) {
             Tone::Done
@@ -93,7 +79,6 @@ impl Tone {
     }
 }
 
-/// What an agent reads before writing an outline: the grammar, then each part (or one part).
 pub fn docs(part: Option<&str>) -> Result<String, String> {
     let list: Vec<&PartSpec> = match part {
         Some(name) => vec![spec(name).ok_or_else(|| format!("no part `{name}`; parts: {}", names()))?],

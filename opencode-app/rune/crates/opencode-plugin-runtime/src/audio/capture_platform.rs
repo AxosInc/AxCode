@@ -1,5 +1,3 @@
-//! Platform microphone capture backends: native `cpal` (CoreAudio on macOS, WASAPI on Windows)
-//! and supervised stdout PCM pipe capture (`pw-record --raw`/`parec`/`arecord`) on Linux.
 
 #![forbid(unsafe_code)]
 
@@ -10,7 +8,6 @@ use rune::Waker;
 
 use super::{ActiveCapture, CaptureConfig, CaptureDeviceInfo, CaptureSink};
 
-/// Lists available microphone input devices on macOS (CoreAudio) and Windows (WASAPI).
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(in crate::audio) fn list_input_devices() -> Vec<CaptureDeviceInfo> {
     use cpal::traits::{DeviceTrait as _, HostTrait as _};
@@ -30,8 +27,6 @@ pub(in crate::audio) fn list_input_devices() -> Vec<CaptureDeviceInfo> {
     out
 }
 
-/// Opens a native `cpal` microphone capture stream on macOS (CoreAudio) or Windows (WASAPI)
-/// on a dedicated OS thread (never tying up Rune's bounded task pool for long recordings).
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(in crate::audio) fn start_platform_capture(
     opts: CaptureConfig,
@@ -107,8 +102,6 @@ pub(in crate::audio) fn start_platform_capture(
             let err_stop = w_stop_flag.clone();
             let err_waker = w_waker.clone();
             let err_fn = move |err: cpal::Error| {
-                // Only terminate recording on fatal stream/device errors; transient Xrun,
-                // DeviceChanged (reroute), and RealtimeDenied leave the stream active.
                 let fatal = !matches!(
                     err.kind(),
                     cpal::ErrorKind::Xrun | cpal::ErrorKind::DeviceChanged | cpal::ErrorKind::RealtimeDenied
@@ -162,7 +155,6 @@ pub(in crate::audio) fn start_platform_capture(
                 return;
             }
             ready_tx.send(Ok(())).ok();
-            // Keep the stream alive on its creating thread until stop_flag or stop_rx signals exit.
             while !w_stop_flag.load(Ordering::Acquire) {
                 if stop_rx.recv_timeout(Duration::from_millis(50)).is_ok() {
                     break;
@@ -192,7 +184,6 @@ pub(in crate::audio) fn start_platform_capture(
     }
 }
 
-/// Lists Linux audio input devices via `pactl` or `arecord -L`, without linking `libasound`.
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub(in crate::audio) fn list_input_devices() -> Vec<CaptureDeviceInfo> {
     use std::process::Command;
@@ -242,7 +233,6 @@ pub(in crate::audio) fn list_input_devices() -> Vec<CaptureDeviceInfo> {
     Vec::new()
 }
 
-/// Captures microphone PCM16 audio on Linux via `pw-record --raw`, `parec`, or `arecord` stdout pipes.
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub(in crate::audio) fn start_platform_capture(
     opts: CaptureConfig,
@@ -263,7 +253,6 @@ pub(in crate::audio) fn start_platform_capture(
     let ch = opts.channels.to_string();
     let dev = opts.device_id.as_deref();
     let mut candidates: Vec<(&str, Vec<String>)> = Vec::new();
-    // `--raw` forces raw little-endian s16 PCM instead of PipeWire's default AU container.
     let mut pw = vec![
         "--raw".into(),
         "--format".into(),
@@ -393,7 +382,6 @@ pub(in crate::audio) fn start_platform_capture(
                     c.kill().ok();
                     c.wait().ok();
                 }
-                // If this backend produced audio or was explicitly stopped, do not fall through.
                 if total_bytes > 0 || w_stop_flag.load(Ordering::Acquire) {
                     break;
                 }
@@ -415,7 +403,6 @@ pub(in crate::audio) fn start_platform_capture(
         Ok(Ok(())) => Ok(ActiveCapture {
             stop_flag,
             on_stop: Mutex::new(Some(Box::new(move || {
-                // Reap the subprocess off the UI thread so stopping never stalls 120 Hz frames.
                 std::thread::Builder::new()
                     .name("plugin-audio-capture-stop".into())
                     .spawn(move || {

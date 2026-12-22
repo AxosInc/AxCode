@@ -1,12 +1,3 @@
-//! Always-on frame diagnostics for live windowed runs, through Rune's `rune-perf`: one writer
-//! thread keeps `perf.json` (a two-second snapshot), capped logs and incident files in
-//! `<data dir>/rune-opencode/perf/`. The UI thread only sends a fixed-size record per frame
-//! report; it never formats, writes or asks for a frame, so an idle window still draws nothing.
-//!
-//! Timing is Rune's own (`FrameEncoded::update_ms`, `encode_ms`), so no compositor is attached
-//! and the window keeps skipping unchanged timer frames. Input latency runs from the newest input
-//! the window dispatched since the last drawn frame (`rune::last_input`) to this frame's encode:
-//! a lower bound when several inputs land between frames.
 
 #[cfg(target_arch = "wasm32")]
 mod web {
@@ -14,8 +5,6 @@ mod web {
 
     use crate::App;
 
-    /// Frame diagnostics are native-only (`rune-perf` writes to local log files); on `wasm32`
-    /// this handle is a zero-sized no-op.
     #[derive(Clone, Default)]
     pub struct Diagnostics;
 
@@ -38,7 +27,6 @@ mod native {
 
     use crate::App;
 
-    /// Shared by the window's encoded and drawn hooks, and by `main` to shut the writer down.
     #[derive(Clone, Default)]
     pub struct Diagnostics(Rc<RefCell<State>>);
 
@@ -46,7 +34,6 @@ mod native {
     enum State {
         #[default]
         Unstarted,
-        /// Recording could not start (unavailable or failed), or has been shut down.
         Inactive,
         Recording {
             recorder: Recorder,
@@ -119,8 +106,6 @@ mod native {
     }
 
     impl Diagnostics {
-        /// `App::on_frame_drawn`: starts recording on the first drawn frame of a live session, never
-        /// for a fixture, a test or a headless run.
         pub fn drawn(&self, rt: &Runtime<App>) {
             let should_start = {
                 let mut s = self.0.borrow_mut();
@@ -132,7 +117,6 @@ mod native {
             }
         }
 
-        /// `App::on_frame_encoded`.
         pub fn encoded(&self, f: &FrameEncoded) {
             self.record(f.seq(), f.outcome(), f.at(), f.update_ms(), f.encode_ms());
         }
@@ -158,7 +142,6 @@ mod native {
             }
         }
 
-        /// After `run`: drains what's queued. The window is gone, so nothing waits on it.
         pub fn shutdown(&self) {
             let effect = step(&mut self.0.borrow_mut(), Event::Shutdown);
             if let Some(Effect::Shutdown(r)) = effect {
@@ -172,7 +155,6 @@ mod native {
         let config = Config::new(dir, "OpenCode (Rune)").build(env!("CARGO_PKG_VERSION"));
         match Recorder::start(config) {
             Ok(r) => {
-                // The first call only sets this thread's baseline.
                 rune_perf::take_allocated_bytes();
                 Some(r)
             }

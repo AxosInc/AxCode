@@ -1,8 +1,3 @@
-//! `+` and New session's right-click: Desktop's "Recently closed" menu
-//! (`recently-closed-tabs-menu.tsx`), 224 pt wide, under its "Search recently closed" field. Up
-//! to ten closed tabs that had a prompt, newest first, reopen at the end of the strip; recent
-//! sessions without a tab fill the rest of ten and open as a new tab. Each row leads with its
-//! project's avatar, and the field narrows both lists by title.
 
 use rune::{PopupAnchor, Tx};
 
@@ -10,14 +5,10 @@ use crate::App;
 use crate::popup::{self, Item, Menu};
 use crate::tabs::tab_title;
 
-/// How many entries the menu lists in all.
 const LIMIT: usize = 10;
 
-/// The menu's width (`w-56`). Its two titles and ten rows fit without scrolling, as in
-/// Desktop's two-thirds-of-the-window cap.
 const WIDTH: f32 = 224.0;
 
-/// Opens the menu at `at`, drawn on every platform for its search field, as Desktop draws it.
 pub fn open(s: &mut App, at: impl Into<PopupAnchor>, tx: &mut Tx) {
     tx.instant();
     popup::open_searchable(
@@ -38,7 +29,6 @@ pub fn open(s: &mut App, at: impl Into<PopupAnchor>, tx: &mut Tx) {
     );
 }
 
-/// The rows whose titles hold `query`, ignoring case.
 fn menu(s: &App, query: &str) -> Menu {
     let query = query.trim().to_lowercase();
     let matches = |title: &str| query.is_empty() || tab_title(title).to_lowercase().contains(&query);
@@ -70,7 +60,6 @@ fn menu(s: &App, query: &str) -> Menu {
             .filter(|i| i.parent.is_none() && !s.tabs.iter().any(|t| t.id == i.id) && !entries.iter().any(|e| e.tab.id == i.id) && matches(&i.title))
             .collect()
     };
-    // Newest first (`compareSessionTime`), using clamped recency (`recent_page.active_ms`).
     recent.sort_by(|a, b| s.recent_page.active_ms(b).cmp(&s.recent_page.active_ms(a)).then_with(|| a.id.cmp(&b.id)));
     let recent: Vec<Item> = recent.into_iter().take(LIMIT - closed.len()).map(|i| row("recent", &i.id, &i.title, &i.directory)).collect();
     let none = closed.is_empty() && recent.is_empty();

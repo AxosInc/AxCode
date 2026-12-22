@@ -1,6 +1,3 @@
-//! Desktop host for `opencode-feature-tab-groups` (`packages/app/src/shell/titlebar/tab-groups-ui.tsx`,
-//! #64407): window-scoped `tabs.groups` persistence, 4-intent vertical drag execution (with 220 ms
-//! dwell combine and horizontal tear-out handoff), immediate canonical ordering, and inline rename.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -18,8 +15,6 @@ use crate::tabs::Tab;
 
 pub static TAB_GROUPS: Slot<TabGroupsState> = Slot::new();
 
-/// Transient layout geometry and active horizontal tear-out state, kept outside tracked view state
-/// so layout callbacks never dirty or trigger view rebuilds (`ours.md` §3.2).
 #[derive(Default)]
 pub struct GroupLayout {
     pub rects: RefCell<HashMap<String, [f32; 4]>>,
@@ -29,7 +24,6 @@ pub struct GroupLayout {
 pub static LAYOUT: Slot<GroupLayout> = Slot::new();
 
 const ROW: &str = "tabs.groups";
-/// Horizontal tear-out threshold out of a vertical strip (`tab_strip.rs:105`: 48 pt).
 const TEAR_DX: f32 = 48.0;
 
 pub struct TabGroupsFeature;
@@ -58,8 +52,6 @@ pub fn torn_out(s: &App) -> bool {
     s.kernel.slots.untracked(&LAYOUT).tearing.get()
 }
 
-/// Clears any stale horizontal tear-out flag (and restores a torn-out preview window) when a
-/// fresh press begins or the window loses focus.
 pub fn cancel_tab_tear(s: &mut App) {
     if torn_out(s) {
         s.kernel.slots.untracked(&LAYOUT).tearing.set(false);
@@ -67,7 +59,6 @@ pub fn cancel_tab_tear(s: &mut App) {
     }
 }
 
-/// Whether grouped side tabs are active (`isGroupedSidebarList`, `titlebar.tsx:638`).
 pub fn on(s: &App) -> bool {
     !s.narrow()
         && s.settings.tab_groups()
@@ -83,7 +74,6 @@ pub fn effective_mode(s: &App) -> Mode {
     model::effective_mode(state(s).doc.mode, servers(s))
 }
 
-/// Reads the window's `tabs.groups` row (from boot packet during launch).
 pub fn restore(s: &mut App) {
     let ns = opencode_storage::window_namespace(&s.window.id);
     let doc = crate::storage::json(&ns, ROW).map(|v| Doc::from_json(&v)).unwrap_or_default();
@@ -153,7 +143,6 @@ pub fn groups(s: &App, items: &[Meta]) -> Option<Vec<Group>> {
     Some(built)
 }
 
-/// Visible tab UIDs from already-computed `list` in exact visual grouped order.
 pub fn visible_uids_from(s: &App, list: &[Group]) -> Vec<String> {
     let mut out = Vec::new();
     for g in list {
@@ -166,7 +155,6 @@ pub fn visible_uids_from(s: &App, list: &[Group]) -> Vec<String> {
     out
 }
 
-/// Visible tab UIDs in exact visual grouped order (for `nav_order()`, ⌘1–9, and `#63089` hints).
 pub fn visible_uids(s: &App) -> Option<Vec<String>> {
     if !on(s) {
         return None;
@@ -176,9 +164,6 @@ pub fn visible_uids(s: &App) -> Option<Vec<String>> {
     Some(visible_uids_from(s, &list))
 }
 
-/// Next visible tab UID when closing `uid` while grouped side tabs are active (`closeTab`,
-/// `tab-groups-ui.tsx:396-415`, #65165). Keeps collapsed groups closed instead of stepping into a
-/// hidden tab-order neighbour and auto-expanding its group.
 pub fn next_visible_after_closing(s: &App, uid: &str) -> Option<String> {
     let visible = visible_uids(s)?;
     let at = visible.iter().position(|u| u == uid)?;
@@ -216,8 +201,6 @@ fn has_unremembered_auto_group(s: &App) -> bool {
     }
 }
 
-/// Records the position and default color of any newly visible automatic group (`rememberAutoGroups`,
-/// #65165), using an allocation-free fast check so steady-state frames do no work.
 pub fn remember_auto(s: &mut App) -> bool {
     if !on(s) || !has_unremembered_auto_group(s) {
         return false;
@@ -242,8 +225,6 @@ pub fn reorder(s: &mut App, keys: &[String]) {
     }
 }
 
-/// Immediately keeps manual group tabs contiguous in `s.tabs` so visual order and `Mod+1..9` /
-/// `Close tabs below` never diverge after `assign`, `create`, or switching to `Mode::None`.
 fn canonicalize_now(s: &mut App) {
     if effective_mode(s) != Mode::None {
         return;
@@ -260,13 +241,11 @@ fn canonicalize_now(s: &mut App) {
 }
 
 fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
-    // When experimental tab groups is disabled, never reorder tabs, prune saved state, or dirty frames.
     if !s.settings.tab_groups() {
         return false;
     }
     let mut changed = false;
 
-    // 220 ms combine-tabs dwell timer.
     if let Some(due) = s.kernel.slots.untracked(&TAB_GROUPS).drag.dwell_due() {
         if now >= due {
             drag_step(s, drag::Event::Tick { now }, tx);
@@ -434,8 +413,6 @@ pub fn drag_step(s: &mut App, event: drag::Event, tx: &mut Tx) {
     }
 }
 
-/// Handles horizontal tear-out during a grouped tab drag so tearing a tab out of a grouped
-/// sidebar works identically to an ungrouped vertical strip (`TEAR_DX = 48 pt`).
 pub fn handle_tab_tear(s: &mut App, uid: &str, tab_index: usize, d: &rune::Drag, tx: &mut Tx) -> bool {
     if !s.can_tear() {
         return false;

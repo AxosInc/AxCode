@@ -10,8 +10,6 @@ pub struct SlabMatch {
     pub bytes: Range<usize>,
 }
 
-/// One contiguous scan over the loaded document. ASCII rows need no offset map;
-/// keep a source copy for non-ASCII rows only, for a query with explicit accents.
 #[derive(Default)]
 pub struct SlabFind {
     text: String,
@@ -41,7 +39,6 @@ impl SlabFind {
             return;
         }
         let finder = Finder::new(needle.as_bytes());
-        // A strict query is not necessarily present in the loose projection.
         if mode != SearchFold::default() {
             for (row, source, _) in &self.mapped {
                 let text = mode.fold_with_map(source);
@@ -69,7 +66,7 @@ impl SlabFind {
             }
             if p + needle.len() >= self.ends[row] {
                 continue;
-            } // no cross-row matches
+            }
             let from = p - self.ends.get(row.wrapping_sub(1)).copied().unwrap_or(0);
             let range = from..from + needle.len();
             mapped += self.mapped[mapped..].partition_point(|r| r.0 < row);

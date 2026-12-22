@@ -1,13 +1,7 @@
-//! Bounds-checked Safari `Cookies.binarycookies` parser (`profile/safari.ts`).
-//!
-//! Every count and offset is checked against `data.len()` so damaged or hostile files cost no more
-//! than O(size) and never allocate unboundedly. With `read_values == false`, every cookie value is
-//! left empty for the Choose-sites list.
 
 use super::CookieRead;
 use crate::protocol::{CookieSameSite, WireCookie};
 
-/// Seconds between 1970-01-01 and 2001-01-01 (Apple/Cocoa reference epoch).
 const MAC_EPOCH_OFFSET: f64 = 978_307_200.0;
 
 pub fn parse_binary_cookies(data: &[u8], read_values: bool) -> Option<CookieRead> {

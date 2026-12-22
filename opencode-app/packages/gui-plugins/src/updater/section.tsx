@@ -46,36 +46,63 @@ export default function UpdatesSection(props: {
 
       <Show when={preferences}>
         {(client) => (
-          <ui.SettingsRow
-            id="settings-install-on-quit"
-            title={ctx.t("installOnQuit.title")}
-            description={ctx.t(
-              !props.updaterDisabled?.() &&
-                !client().state()?.installOnQuit &&
-                client().state()?.pendingQuitInstall
-                ? "installOnQuit.pendingMac"
-                : "installOnQuit.description",
-            )}
-          >
-            <ui.Switch
-              label={ctx.t("installOnQuit.title")}
-              hideLabel
-              disabled={client().state() === undefined || Boolean(props.updaterDisabled?.())}
-              checked={props.updaterDisabled?.() ? false : (client().state()?.installOnQuit ?? false)}
-              onChange={(checked) =>
-                void client()
-                  .setInstallOnQuit(checked)
-                  .catch((cause: unknown) => {
-                    if (ctx.signal.aborted) return
+          <>
+            <ui.SettingsRow
+              id="settings-install-on-quit"
+              title={ctx.t("installOnQuit.title")}
+              description={ctx.t(
+                !props.updaterDisabled?.() &&
+                  !client().state()?.installOnQuit &&
+                  client().state()?.pendingQuitInstall
+                  ? "installOnQuit.pendingMac"
+                  : "installOnQuit.description",
+              )}
+            >
+              <ui.Switch
+                label={ctx.t("installOnQuit.title")}
+                hideLabel
+                disabled={client().state() === undefined || Boolean(props.updaterDisabled?.())}
+                checked={props.updaterDisabled?.() ? false : (client().state()?.installOnQuit ?? false)}
+                onChange={(checked) =>
+                  void client()
+                    .setInstallOnQuit(checked)
+                    .catch((cause: unknown) => {
+                      if (ctx.signal.aborted) return
 
-                    showToast({
-                      title: ctx.t("common.requestFailed"),
-                      description: cause instanceof Error && cause.message ? cause.message : undefined,
+                      showToast({
+                        title: ctx.t("common.requestFailed"),
+                        description: cause instanceof Error && cause.message ? cause.message : undefined,
+                      })
                     })
-                  })
-              }
-            />
-          </ui.SettingsRow>
+                }
+              />
+            </ui.SettingsRow>
+
+            <ui.SettingsRow
+              id="settings-dev-updates"
+              title={ctx.t("channel.title")}
+              description={ctx.t("channel.description")}
+            >
+              <ui.Switch
+                label={ctx.t("channel.title")}
+                hideLabel
+                disabled={client().state() === undefined || Boolean(props.updaterDisabled?.())}
+                checked={client().state()?.channel === "dev"}
+                onChange={(checked) =>
+                  void client()
+                    .setChannel(checked ? "dev" : "stable")
+                    .catch((cause: unknown) => {
+                      if (ctx.signal.aborted) return
+
+                      showToast({
+                        title: ctx.t("common.requestFailed"),
+                        description: cause instanceof Error && cause.message ? cause.message : undefined,
+                      })
+                    })
+                }
+              />
+            </ui.SettingsRow>
+          </>
         )}
       </Show>
 

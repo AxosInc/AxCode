@@ -1,11 +1,3 @@
-//! Standalone `OpenCode Browser Engine` CEF 156 sidecar daemon.
-//!
-//! Listens on a private Unix domain socket (AF_UNIX on Windows too), streams GPU frames (2x
-//! Retina `IOSurface`s over Mach ports on macOS, D3D11 shared textures on Windows), survives UI
-//! hot-reloads (15s reconnect grace window), and exits cleanly after 60s with 0 tabs.
-//!
-//! The main thread sleeps until something happens: a message from the app, a connection, or
-//! the time CEF asked to do its work at (`external_message_pump`). Nothing polls.
 
 mod context;
 #[cfg(windows)]
@@ -63,23 +55,14 @@ use uds_windows::{UnixListener, UnixStream};
 use crate::engine::{CefRuntime, EngineManager};
 use crate::wire::HostMsg;
 
-/// How long the engine waits for its app to come back after it disconnected without a Shutdown.
 const RECONNECT_GRACE: Duration = Duration::from_secs(15);
-/// How long the engine stays up with no tab open, so a page opened again soon starts at once.
 const EMPTY_GRACE: Duration = Duration::from_secs(60);
-/// The longest the loop sleeps between CEF's work calls while it's idle, in case a scheduling
-/// call is missed.
 #[cfg(not(target_os = "macos"))]
 const MAX_PUMP_DELAY: Duration = Duration::from_secs(1);
-/// ...and for `BUSY_FOR` after the app asks for something: Chromium doesn't announce all of a new
-/// page's work (cefclient pumps every 33 ms for that reason, always), and with only the 1 s cap
-/// a new tab's first frame came 1.3-2.4 s after it opened instead of ~0.4 s.
 #[cfg(not(target_os = "macos"))]
 const BUSY_PUMP_DELAY: Duration = Duration::from_millis(16);
 #[cfg(not(target_os = "macos"))]
 const BUSY_FOR: Duration = Duration::from_secs(3);
-/// macOS pumps the AppKit run loop every 4 ms while a tab is awake, relaxing to 50 ms when idle
-/// (0 tabs or all tabs hidden) to avoid 250 Hz idle wakeups.
 #[cfg(target_os = "macos")]
 const MAX_PUMP_DELAY: Duration = Duration::from_millis(4);
 #[cfg(target_os = "macos")]
@@ -88,21 +71,14 @@ const IDLE_PUMP_DELAY: Duration = Duration::from_millis(50);
 const BUSY_PUMP_DELAY: Duration = MAX_PUMP_DELAY;
 #[cfg(target_os = "macos")]
 const BUSY_FOR: Duration = Duration::ZERO;
-/// Windows: while a tab waits for the app to free a frame texture, how often it looks (Linux
-/// repaints when the app's read arrives).
 const FRAME_RETRY: Duration = Duration::from_millis(2);
 
-/// What wakes the main thread.
 pub enum Event {
-    /// Connection `id`, and the half the engine writes to; its messages follow as `Host`.
     Connected { id: u64, writer: UnixStream },
     Disconnected { id: u64 },
     Host(Box<HostMsg>),
-    /// CEF wants `cef::do_message_loop_work` in this many milliseconds (now when 0 or less).
     Pump(i64),
-    /// Background parallel SHA-256 tree verification finished for startup `--extension` specs.
     ExtensionsVerified(extensions::integrity::StartupExtensions),
-    /// Main-frame metadata update for a non-isolated tab (feeds extension `tabs`/`webNavigation`).
     TabMeta {
         tab_id: u64,
         url: Option<String>,
@@ -110,14 +86,11 @@ pub enum Event {
         loading: Option<bool>,
         audible: Option<bool>,
     },
-    /// Frame-level navigation signal for `chrome.webNavigation` (main frame + subframes).
     WebNav(extensions::web_nav::WebNavSignal),
-    /// Linux: a tab's frames can't come the way they do.
     #[cfg(target_os = "linux")]
     FramesFailed(dmabuf_frames::Failure),
 }
 
-/// Whether something the engine waits for is there, and since when it isn't.
 #[derive(Clone, Copy)]
 enum Presence {
     Present,
@@ -141,10 +114,6 @@ impl Presence {
     }
 }
 
-/// Windows CEF bootstrap entry point (`include/cef_sandbox_win.h::RunWinMain`): invoked by
-/// CEF's `bootstrap.exe` (renamed to `opencode-browser-engine.exe`) for both the browser process
-/// and every sandboxed subprocess (renderer, GPU, utility). Subprocesses MUST execute and return
-/// from `cef::execute_process` immediately without touching files, sockets, pipes, or D3D11.
 #[cfg(windows)]
 #[allow(unsafe_code, non_snake_case)]
 #[unsafe(no_mangle)]
@@ -184,8 +153,6 @@ pub fn run_browser(
         }
         return 0;
     }
-    // Debug builds only: which profile and cookie key a start would use, without starting CEF (so
-    // a proof never reaches the Keychain).
     #[cfg(target_os = "macos")]
     if cfg!(debug_assertions) && args.iter().any(|a| a == "--print-profile-decision") {
         let profile = profile::Profile::open();
@@ -198,8 +165,6 @@ pub fn run_browser(
         return 0;
     }
     let arg = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1));
-    // `--trace-startup` (or OPENCODE_BROWSER_ENGINE_TRACE in the environment, which reaches an
-    // engine the app starts): each start step's µs since main and its wall time, on stderr.
     let entered = Instant::now();
     let trace = args.iter().any(|a| a == "--trace-startup") || std::env::var_os("OPENCODE_BROWSER_ENGINE_TRACE").is_some();
     let step = |name: &str| {
@@ -219,8 +184,6 @@ pub fn run_browser(
         .filter(|w| w[0] == "--extension")
         .map(|w| w[1].clone())
         .collect();
-    // Unix: reserve FDs 3 and 4 BEFORE `UnixListener::bind` so the IPC socket lands on FD >= 5
-    // and is never clobbered when `CdpPipe::create` places Chromium's pipe ends on FDs 3 and 4.
     if !ext_specs.is_empty() {
         extensions::pipe::reserve_unix_fds();
     }
@@ -235,8 +198,6 @@ pub fn run_browser(
     }
     let _ = std::fs::remove_file(&sock_path);
     let listener = UnixListener::bind(&sock_path).expect("bind browser-engine unix socket");
-    // The app waits for this line instead of retrying its connect: from here it connects at once,
-    // and its first messages wait in the socket while CEF starts.
     {
         let mut out = std::io::stdout();
         let _ = out.write_all(b"listening\n");
@@ -244,25 +205,17 @@ pub fn run_browser(
     }
     step("listening");
 
-    // Lossless unbounded control event channel (`TabMeta`, `Pump`, `FramesFailed`, `Host` control
-    // messages are never dropped and never wait behind preview stream bytes).
     let (events, rx) = mpsc::channel::<Event>();
     let previews = preview::PreviewRegistry::new();
     let profile = profile::Profile::open();
-    // Chromium's temporary files (and its helpers', which inherit this) go in the profile, not
-    // the user's temp folder: everything the engine writes is under the root the app gave it.
     let temp = profile.root.join("Temp");
     let _ = std::fs::remove_dir_all(&temp);
     let _ = std::fs::create_dir_all(&temp);
-    // SAFETY: still single-threaded before any worker or CEF thread is spawned.
     unsafe {
         std::env::set_var("TMP", &temp);
         std::env::set_var("TEMP", &temp);
     }
 
-    // Fast (<1 ms) pre-CEF preparation: validate only MV3 manifest + key->id and write 100-byte
-    // inert exemption stubs (0 perms, 0 scripts, 0 DNR) so `--disable-extensions-except` locks
-    // Chromium's exemption set without adding ~1.7 s to `cef::initialize()`.
     let prepared = extensions::integrity::prepare_startup_stubs(&ext_specs, &profile.root);
     let mut pre_rejected = prepared.pre_rejected_ids;
     let mut stub_root = prepared.stub_root;
@@ -271,9 +224,6 @@ pub fn run_browser(
     let mut stub_dirs_by_id = prepared.stub_dirs_by_id;
     let mut candidates = prepared.candidates;
 
-    // Create the private in-process anonymous CDP pipe BEFORE spawning any threads or
-    // `cef::initialize` (single-threaded on Unix so `dup2` + `FD_CLOEXEC` has zero fork race).
-    // Fail closed to `--disable-extensions` if pipe creation fails (`review-rd274.md` §7).
     let ext_pipe_bundle = if !stub_dirs.is_empty() {
         let created = extensions::pipe::CdpPipe::create(events.clone());
         if created.is_none() {
@@ -299,8 +249,6 @@ pub fn run_browser(
         .as_ref()
         .and_then(|(p, _, _)| p.io_pipes_switch().map(str::to_owned));
 
-    // Full parallel hardware-accelerated SHA-256 tree verification runs concurrently with
-    // `cef::initialize()` (~35-60 ms hidden completely behind CEF's ~135 ms init).
     if !candidates.is_empty() {
         let verify_tx = events.clone();
         let verify_stub_root = stub_root.clone();
@@ -317,21 +265,16 @@ pub fn run_browser(
     let client_writer: Arc<Mutex<Option<(u64, Arc<UnixStream>)>>> = Arc::default();
     accept_connections(listener, events.clone(), Arc::clone(&previews));
 
-    // The app's GPU (`HIGH,LOW` LUID halves): Chromium renders on it, so its frames open there.
     let adapter_luid = arg("--adapter-luid")
         .and_then(|v| v.split_once(','))
         .and_then(|(high, low)| Some((high.parse::<i32>().ok()?, low.parse::<u32>().ok()?)));
-    // The app's language as Chromium names it (`de`, `zh-CN`): page strings and Accept-Language.
     let locale = arg("--lang").cloned();
     let _cpu_frames = args.iter().any(|a| a == "--cpu-frames");
-    // Windows: the D3D11 device frames are copied on (tens of ms) is made beside CEF's start.
     #[cfg(windows)]
     let gpu = std::thread::Builder::new()
         .name("engine-gpu".into())
         .spawn(move || (!_cpu_frames).then(|| d3d_frames::Gpu::new(adapter_luid)).flatten())
         .expect("spawn engine-gpu");
-    // Linux: the app's render node when it imports dmabufs; the EGL context frames are copied
-    // with is made beside CEF's start too.
     #[cfg(target_os = "linux")]
     let gpu = {
         let node = linux_gpu::plan(arg("--dmabuf-device").cloned());
@@ -433,10 +376,8 @@ pub fn run_browser(
     let (mut client, mut tabs) = (Presence::AbsentSince(start), Presence::AbsentSince(start));
     let mut pump_at = Some(start);
     let mut last_pump = start;
-    // Until when the app's last request keeps CEF's work calls close together.
     let mut busy_until = start + BUSY_FOR;
 
-    // One event: false when the engine should stop.
     macro_rules! dispatch {
         ($event:expr) => {
             match $event {
@@ -508,8 +449,6 @@ pub fn run_browser(
     }
 
     'run: loop {
-        // What already waits goes before CEF's work, so the app's first messages (Hello, the tab
-        // it opens) don't queue behind it; at most a turn's worth, so CEF's work keeps its turn.
         for _ in 0..64 {
             match rx.try_recv() {
                 Ok(event) => {
@@ -540,8 +479,6 @@ pub fn run_browser(
             last_pump = now;
             #[cfg(not(windows))]
             cef::do_message_loop_work();
-            // A person's print dialog keeps this call until it closes: meanwhile its loop runs
-            // the engine's turn (`modal_pump`), so the app's messages and the other tabs go on.
             #[cfg(windows)]
             {
                 let mut stop = false;
@@ -602,8 +539,6 @@ pub fn run_browser(
     0
 }
 
-/// Accepts the app's connections on a thread of its own (the last one is the app) and starts
-/// reading each at once, so its first messages wait in the queue while CEF starts.
 fn accept_connections(
     listener: UnixListener,
     events: Sender<Event>,
@@ -624,9 +559,6 @@ fn accept_connections(
         .expect("spawn engine-sock-accept");
 }
 
-/// Reads connection `id`'s messages on a thread of its own until it closes.
-/// Routes preview data frames (`PreviewResponse{Head,Chunk,End}`) directly into `previews` so
-/// streaming preview bytes NEVER enter the lossless control `events` channel.
 fn read_messages(
     id: u64,
     stream: UnixStream,
@@ -634,8 +566,6 @@ fn read_messages(
     previews: Arc<preview::PreviewRegistry>,
 ) {
     let _ = std::thread::Builder::new().name("engine-sock-rx".into()).spawn(move || {
-        // Hard cap on one NDJSON command line from the host (32 MiB accommodates large cookie
-        // import batches and base64 preview chunks while stopping unbounded allocation).
         const MAX_WIRE_LINE_BYTES: usize = 32 * 1024 * 1024;
         let mut reader = BufReader::new(stream);
         let mut buf: Vec<u8> = Vec::new();
@@ -697,9 +627,6 @@ fn read_messages(
     });
 }
 
-/// Puts the engine in a job that ends every process in it when the engine's last handle to it
-/// goes, that is when the engine exits however it exits: CEF's renderers, GPU and utility
-/// processes never outlive it.
 #[cfg(windows)]
 #[allow(unsafe_code)]
 fn end_children_with_engine() {
@@ -708,8 +635,6 @@ fn end_children_with_engine() {
         JobObjectExtendedLimitInformation, SetInformationJobObject,
     };
     use windows::Win32::System::Threading::GetCurrentProcess;
-    // SAFETY: plain Win32 calls on a job this process owns; the handle is kept open on purpose
-    // (closing it is what ends the job's processes), so it's never closed here.
     unsafe {
         let Ok(job) = CreateJobObjectW(None, windows::core::PCWSTR::null()) else { return };
         let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
@@ -735,10 +660,6 @@ fn default_socket_path() -> PathBuf {
         .join(format!("browser-{uid}.sock"))
 }
 
-/// Explicit state machine scoping Windows' 1 ms timer period (`timeBeginPeriod(1)`) to active
-/// interaction, frame retries, and short pump intervals so idle tabs / laptops do not burn 1 kHz
-/// timer interrupts. On startup it opts this windowless sidecar out of Windows 11's
-/// `PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION` so active 1 ms requests are honored.
 #[cfg(windows)]
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum HighResTimerState {
@@ -788,7 +709,6 @@ impl HighResTimer {
             ControlMask: PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION,
             StateMask: 0,
         };
-        // SAFETY: plain Win32 call on this process handle and an owned `state` struct.
         unsafe {
             let _ = SetProcessInformation(
                 GetCurrentProcess(),
@@ -803,13 +723,11 @@ impl HighResTimer {
     fn sync(&mut self, want_active: bool) {
         match self.0.step(want_active) {
             Some(HighResTimerEffect::Begin) => {
-                // SAFETY: paired with `timeEndPeriod(1)` on transition to `Inactive` or `Drop`.
                 if unsafe { windows::Win32::Media::timeBeginPeriod(1) } != 0 {
                     self.0 = HighResTimerState::Inactive;
                 }
             }
             Some(HighResTimerEffect::End) => {
-                // SAFETY: paired with the prior `timeBeginPeriod(1)` that entered `Active`.
                 unsafe {
                     let _ = windows::Win32::Media::timeEndPeriod(1);
                 }
@@ -827,7 +745,6 @@ impl Drop for HighResTimer {
     }
 }
 
-/// The app always passes `--socket`; this is for running the engine by hand.
 #[cfg(windows)]
 fn default_socket_path() -> PathBuf {
     std::env::temp_dir().join("co.anomaly.opencode").join("browser.sock")

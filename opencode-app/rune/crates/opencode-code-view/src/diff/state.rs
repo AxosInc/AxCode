@@ -1,4 +1,3 @@
-//! State and layout indexing for [`DiffViewer`](super::DiffViewer).
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -49,7 +48,6 @@ pub(crate) struct GapSpan {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct FileUi {
     pub(crate) collapsed: bool,
-    /// Each unchanged range's fold, by range (before each hunk, then after the last).
     pub(crate) folds: Vec<Fold>,
 }
 
@@ -82,7 +80,6 @@ fn compute_gaps(file: &FileDiff, full: Option<&SourceLines>) -> Vec<GapSpan> {
     out
 }
 
-/// Reusable diff state for both the Review panel and inline tool-step diffs.
 pub struct DiffDocState {
     pub(crate) files: Vec<FileDiff>,
     pub(crate) sole_sides: Vec<Option<Side>>,
@@ -92,9 +89,7 @@ pub struct DiffDocState {
     pub(crate) expand_mode: ExpandMode,
     pub(crate) wrap: bool,
     pub(crate) hide_file_headers: bool,
-    /// Draws only this file's rows: Review's single-file preview.
     pub(crate) only: Option<usize>,
-    /// The selected lines and the gesture on the line numbers making them (rune-kit's shared machine).
     pub(crate) lines: LineSelection<DiffLine>,
     pub(crate) copy_side: Side,
     pub(crate) chunks: RefCell<ChunkMap<(u32, Side, u32)>>,
@@ -111,15 +106,11 @@ pub struct DiffDocState {
     pub(crate) keys_rev: u64,
     pub(crate) visible_rows: Range<usize>,
     pub(crate) view_w: Cell<f32>,
-    /// The rows' laid-out heights by key: a drag down the numbers walks them.
     pub(crate) heights: RowHeights,
     pub(crate) visible: usize,
     pub(crate) reported: Option<usize>,
     pub(crate) nav: Option<u32>,
-    /// The line row the keyboard's line cursor is on: the diff's one Tab stop, which Up and Down
-    /// move (a roving tab index). None: the first line row.
     pub(crate) cursor: Option<u32>,
-    /// Find in the diff: Pierre's file find over the rows it shows (`super::find`).
     pub find: super::find::DiffFind,
 }
 
@@ -148,8 +139,6 @@ impl DiffDocState {
             ui: Vec::new(),
             mode: DiffMode::Unified,
             expand_mode: ExpandMode::Collapse,
-            // Desktop's review wraps long lines (`overflow={props.overflow ?? "wrap"}`,
-            // session-ui `session-review.tsx:691`); only the narrow review lets them scroll.
             wrap: true,
             hide_file_headers: false,
             only: None,
@@ -180,7 +169,6 @@ impl DiffDocState {
         s
     }
 
-    /// Inline single-file diff (e.g. for an `edit` tool step in the session timeline) without file header rows.
     pub fn inline(file: FileDiff) -> Self {
         let mut s = Self::new(vec![file]);
         s.hide_file_headers = true;
@@ -192,9 +180,6 @@ impl DiffDocState {
         Self::inline(file).into_prepared()
     }
 
-    /// Builds a review [`PreparedDiffDoc`] off the UI thread: sets `mode`, `expand_mode` and the
-    /// previewed `active_path` before building rows once, searches `find_query` when Find is
-    /// open, and colours the chunks visible at the top of the preview.
     pub fn prepared(
         files: Vec<FileDiff>,
         mode: DiffMode,
@@ -247,7 +232,6 @@ impl DiffDocState {
         PreparedDiffDoc::from_state(self)
     }
 
-    /// Draws only file `file`'s rows (`None`: every file's, one under another).
     pub fn show_only(&mut self, file: Option<usize>) {
         let file = file.filter(|&f| f < self.files.len());
         if self.only != file {
@@ -260,7 +244,6 @@ impl DiffDocState {
         }
     }
 
-    /// The file whose rows alone show, if one.
     pub fn only(&self) -> Option<usize> {
         self.only
     }
@@ -272,8 +255,6 @@ impl DiffDocState {
         }
     }
 
-    /// Transfer the patches when extending a listing. The caller installs the new set in the
-    /// same transition, without cloning the text of every previously loaded hunk.
     pub fn take_files(&mut self) -> Vec<FileDiff> {
         std::mem::take(&mut self.files)
     }
@@ -303,8 +284,6 @@ impl DiffDocState {
                     .collect()
             })
             .collect();
-        // A folded full-context diff carries its whole new text, so its unchanged ranges expand
-        // without a fetch, and a stale text from an earlier load gives way to it.
         for f in &files {
             if let Some(text) = f.text(Side::New) {
                 self.full_texts.insert(f.path().to_owned(), SourceLines::new(text));
@@ -388,7 +367,6 @@ impl DiffDocState {
         self.columns = hunk_cols.max(full_cols);
     }
 
-    /// What range `gap` of file `f`'s transitions read.
     fn gap_facts(&self, f: usize, gap: usize) -> GapFacts {
         GapFacts {
             len: self.gaps[f][gap].len,
@@ -398,19 +376,15 @@ impl DiffDocState {
         }
     }
 
-    /// Steps every range of file `only` (every file's when `None`) with `event`.
     fn step_file_folds(&mut self, only: Option<usize>, event: FoldEvent) {
         for f in (0..self.files.len()).filter(|&f| only.is_none_or(|o| o == f)) {
             for gap in 0..self.gaps[f].len() {
                 let facts = self.gap_facts(f, gap);
-                // Only a range's own reveal asks for text; these events never do.
                 self.ui[f].folds[gap] = self.ui[f].folds[gap].step(event, facts).0;
             }
         }
     }
 
-    /// Attaches full file contents for `path`: every range of that file waiting on it opens as
-    /// it was asked to, and under "Show all lines" the rest open too.
     pub fn attach_file_text(&mut self, path: &str, text: &str) -> bool {
         let src = SourceLines::new(text);
         self.full_texts.insert(path.to_owned(), src);
@@ -427,7 +401,6 @@ impl DiffDocState {
         true
     }
 
-    /// The text of `path` can't be had: ranges waiting on it fold again.
     pub fn text_failed(&mut self, path: &str) {
         let of_path: Vec<usize> = (0..self.files.len()).filter(|&f| self.files[f].path() == path).collect();
         for f in of_path {
@@ -446,8 +419,6 @@ impl DiffDocState {
         &self.files
     }
 
-    /// The rows' height one under another, unwrapped: a diff shown whole inside another scroll.
-    /// A row laid out with comments under it counts as tall as it came out.
     pub fn rows_height(&self) -> f32 {
         (0..self.rows.len()).map(|r| self.estimate(r)).sum()
     }
@@ -499,8 +470,6 @@ impl DiffDocState {
         self.wrap || self.mode == DiffMode::Split
     }
 
-    /// In split mode, the one side `file` shows across the whole width, as Desktop's review
-    /// draws an added or deleted file: one column, no empty half.
     pub(crate) fn single_column(&self, file: usize) -> Option<Side> {
         if self.mode != DiffMode::Split {
             return None;
@@ -524,14 +493,10 @@ impl DiffDocState {
         self.ui[file].folds[gap].hidden(g.len)
     }
 
-    /// Range `gap` of `file`'s fold.
     pub fn fold(&self, file: usize, gap: usize) -> Option<Fold> {
         self.ui.get(file)?.folds.get(gap).copied()
     }
 
-    /// Opens range `gap` of `file` as a separator does. Asks the app to load the file's text
-    /// (`FetchText`) when it has to wait for it; the range shows as expanding until
-    /// [`Self::attach_file_text`] or [`Self::text_failed`].
     pub fn reveal(&mut self, file: usize, gap: usize, how: Reveal) -> Option<FoldEffect> {
         let fold = self.fold(file, gap)?;
         let (next, effect) = fold.step(FoldEvent::Reveal(how), self.gap_facts(file, gap));
@@ -542,7 +507,6 @@ impl DiffDocState {
         effect
     }
 
-    /// Opens `gap` of `file` by `how`, when the file's text is loaded.
     pub fn expand(&mut self, file: usize, gap: usize, how: Expand) -> bool {
         self.has_full_text(file) && self.reveal(file, gap, Reveal::Step(how)).is_none()
     }
@@ -609,8 +573,6 @@ impl DiffDocState {
         (self.visible_rows.start > header).then_some(f)
     }
 
-    /// Row `r`'s height: as laid out, else its kind's (a wrapped line, or one with comments
-    /// under it, is taller than a line).
     pub(super) fn estimate(&self, r: usize) -> f32 {
         if let Some(h) = self.keys.get(r).and_then(|k| self.heights.get(k)) {
             return h;
@@ -723,8 +685,6 @@ impl DiffDocState {
                 let Some(h) = file.hunks.get(gap) else { break };
                 self.hunk_rows.push(first_row);
                 let hu = gap as u32;
-                // Split rows pair lines as Pierre does, by similarity in an uneven run
-                // (`realignChangeContent.js`), from rune-kit's `Line::pair`.
                 match self.mode {
                     DiffMode::Split => rows.extend(h.split_rows().map(|r| match r {
                         SplitRow::Pair { del, add } => DiffRow::Pair { f: fu, h: hu, del: del as u32, add: add as u32 },

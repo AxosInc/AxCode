@@ -1,4 +1,3 @@
-//! The lodger's timed moves, frame by frame (`wordmark.tsx` `dragOut` through `hop`).
 
 use super::super::sound::Cue;
 use super::super::wordmark::{Event, Phase, State};
@@ -9,7 +8,6 @@ const SLOT_PACK: [f64; 2] = [0.95, 1.14];
 
 use super::super::ease::due;
 
-/// Runs each cue whose time has come, from the first not yet run, and returns how many have run.
 fn run_cues(at: &[f64], from: u8, t: f64, mut run: impl FnMut(usize)) -> u8 {
     let mut cue = usize::from(from);
     while cue < at.len() && due(t, at[cue]) {
@@ -94,7 +92,6 @@ impl Lodger {
         self.look();
     }
 
-    /// The machine has popped the pin board out: `Show`, or `Idle` with reduced motion.
     pub(super) fn pop(&mut self, state: State, s: &mut Sender) {
         self.c.t0 = self.now;
         self.c.from_x = self.c.x;
@@ -108,8 +105,6 @@ impl Lodger {
         self.wake(now);
     }
 
-    /// Pulling one pin out of the "e" sets off an elastic 3D pull-wave that pops every pin out
-    /// toward the viewer from right to left; then the lodger hops up to slot its starter pin back in.
     pub(super) fn show(&mut self, t: f64, cue: u8, s: &mut Sender) {
         let mut land = [false; 5];
         let reached = run_cues(&SLOT_SHOW, cue, t, |i| land[i] = true);
@@ -195,7 +190,6 @@ impl Lodger {
         self.render();
     }
 
-    /// Carrying the lodger from its perch: it dangles under the pointer and looks toward the "e" hole.
     pub(super) fn drag_carry(&mut self, dt: f64, was_over: bool, s: &mut Sender) {
         let dx = self.pointer.x - self.pointer.down_x;
         let dy = self.pointer.y - self.pointer.down_y;
@@ -229,7 +223,6 @@ impl Lodger {
         c.pin_y = PIN_SLOT[1];
         c.pin_rot = 0.0;
         c.pin_scale = 1.0 + magnet * 0.25;
-        // Over the composer it curls up and peers down at it, and the composer sinks a little under it.
         let (px, py) = (self.pointer.x, self.pointer.y);
         let over = self.play && self.drop.is_some_and(|[l, t, r, b]| px > l && px < r && py > t && py < b);
         if over != was_over {
@@ -264,7 +257,6 @@ impl Lodger {
         self.settle_idle(s);
     }
 
-    /// The machine has sent the lodger back into the hole: `Pack`, or `Hidden` with reduced motion.
     pub(super) fn start_pack(&mut self, state: State, s: &mut Sender) {
         self.reset_poses(0.0);
         self.c.t0 = self.now;
@@ -278,8 +270,6 @@ impl Lodger {
         self.wake(now);
     }
 
-    /// The reverse: the lodger hops into the "e" hole, grabs the corner pin, and reels all 800
-    /// pins from the "o" back into the "e" before tucking itself back inside.
     pub(super) fn pack(&mut self, t: f64, cue: u8, s: &mut Sender) {
         let mut ran = [false; 2];
         let reached = run_cues(&SLOT_PACK, cue, t, |i| ran[i] = true);
@@ -303,8 +293,6 @@ impl Lodger {
             p.y = 0.0;
         }
         let c = &mut self.c;
-        // Hops from the pointer into the "e" counter and grabs the corner starter pin while any
-        // loose pins fly home.
         if t < 0.3 {
             let u = t / 0.3;
             c.x = lerp(c.from_x, REST[0], ease_out(u));
@@ -323,7 +311,6 @@ impl Lodger {
             c.pin_scale = 1.3;
             return;
         }
-        // Reels the wave in from "o" to "e" while holding the corner pin.
         if t < 0.9 {
             let u = seg(t, 0.3, 0.9);
             let tug = (u * std::f64::consts::PI * 3.0).sin();
@@ -343,7 +330,6 @@ impl Lodger {
             c.pin_scale = lerp(1.3, 1.0, u);
             return;
         }
-        // Slots the corner pin flush and sinks back into the "e" hole.
         let u = seg(t, 0.9, 1.14);
         c.x = REST[0];
         c.y = lerp(REST[1] - 1.0, REST[1], ease_out(u));

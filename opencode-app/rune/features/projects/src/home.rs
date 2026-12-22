@@ -1,15 +1,3 @@
-//! Home across servers (`home/model.ts`, `home/projects/controller.tsx`,
-//! `home/sessions/load-machine.ts`):
-//! - **Selection:** which server Home focuses and which of its used projects is selected, run by
-//!   MS-1's [`opencode_kit::servers::home`] machine against the servers Home lists. The window
-//!   works against the selected server while Home shows (`servers::runtime::desired`).
-//! - **Servers:** each listed server's name, badge, health and used projects, read once a poll
-//!   ([`Home::servers`]) for the projects column, and each one's collapse state and whether it's
-//!   hidden from Home, kept for every window in the app's database (Desktop's global `home.servers`
-//!   and `server.hidden`), as is the selection (`layout.home.selection`).
-//! - **Session list:** the focused server's list phase, run by the [`home_load`] machine: its
-//!   placeholder rows while the server connects, its Unreachable, Signed out and Incompatible
-//!   states, and a list already shown staying while its server is away.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,19 +17,14 @@ use serde_json::{Map, Value, json};
 use crate::host::{ListedServer, ProjectsHost, on_server, storage_update_host};
 use crate::{open_project_dir, organized_projects, project_for_session, remote_picker, unique_projects, used_projects};
 
-/// One server as Home's projects column shows it.
 #[derive(Clone, Debug)]
 pub struct ServerView {
     pub key: ServerKey,
     pub conn: ServerConn,
-    /// `servers.label`.
     pub label: String,
     pub health: Option<Health>,
-    /// Its used projects, most recently active first.
     pub projects: Vec<Project>,
-    /// Visible remote project rows, read on their own checkout.
     pub sessions: BTreeMap<String, Vec<(String, String)>>,
-    /// Its first reads landed.
     pub loaded: bool,
 }
 
@@ -58,7 +41,6 @@ impl ServerView {
         server_health::is_incompatible(self.health.as_ref())
     }
 
-    /// Its plugin asks for a sign-in, or an added server rejects its saved one (`signInRequired`).
     pub fn sign_in_required(&self) -> bool {
         match &self.conn {
             ServerConn::Plugin { status, .. } => status.http().is_none() && self.health == Some(Health::Auth),
@@ -67,13 +49,11 @@ impl ServerView {
         }
     }
 
-    /// Its plugin is starting it (`connecting`).
     pub fn connecting(&self) -> bool {
         matches!(&self.conn, ServerConn::Plugin { .. }) && self.health == Some(Health::Starting)
     }
 }
 
-/// Project-navigation browser modal state (`home/projects/{landing,start,browse-view}.tsx`).
 #[derive(Default)]
 pub enum Browser {
     #[default]
@@ -95,7 +75,6 @@ pub enum Browser {
     },
 }
 
-/// An armed `home_load` timer and the event it steps when it fires.
 #[derive(Clone, Debug, Default, PartialEq)]
 enum Armed {
     #[default]
@@ -103,8 +82,6 @@ enum Armed {
     At { due: f64, event: home_load::Event },
 }
 
-/// The project add Home asked a server for, until its project shows among the server's used ones
-/// (`project.add` → `project.added`).
 #[derive(Clone, Debug, Default, PartialEq)]
 enum Adding {
     #[default]
@@ -112,8 +89,6 @@ enum Adding {
     Waiting { attempt: Attempt, server: ServerKey, directory: String },
 }
 
-/// `home/projects/landing.tsx` restores once per visit. A slow or failed session open
-/// must not enqueue the same navigation on every poll.
 #[derive(Default, PartialEq)]
 enum Landing {
     #[default]
@@ -126,7 +101,6 @@ enum Visit {
     Arrived(Option<String>),
 }
 
-/// A window's Home.
 #[derive(Default)]
 pub struct Home {
     pub last_project: Option<(ServerKey, String)>,
@@ -136,15 +110,11 @@ pub struct Home {
     load: home_load::State,
     timers: [Armed; 3],
     adding: Adding,
-    /// The servers Home lists, as of the last poll.
     pub servers: Vec<ServerView>,
-    /// The store's version the machine last read.
     seen: u64,
-    /// Stamp of every host and store input as of the last [`sync`]; `None` before the first sync.
     sync_stamp: Option<u64>,
 }
 
-/// What every window shares, saved in Desktop's global keys.
 #[derive(Default)]
 struct Store {
     hydrated: bool,
@@ -158,7 +128,6 @@ thread_local! {
     static STORE: RefCell<Store> = RefCell::new(Store::default());
 }
 
-/// Desktop's global keys: `layout.home.selection`, `home.servers.collapsed` and `server.hidden`.
 pub const GLOBAL: &str = "opencode.global.dat";
 
 fn parse_store(read: impl Fn(&str, &str) -> Option<Value>) -> Store {
@@ -213,7 +182,6 @@ fn ensure_hydrated_host(host: &dyn ProjectsHost) {
     });
 }
 
-/// Clears the hydration flag so the next read re-loads Home's global store from storage.
 pub fn reload_store() {
     STORE.with_borrow_mut(|st| {
         st.hydrated = false;
@@ -233,7 +201,6 @@ fn serialize_parts(store: &Store) -> SerializedStore {
     (selection, collapsed, hidden)
 }
 
-/// Each part goes to its own key; a part that didn't change writes nothing.
 fn save_ops((selection, collapsed, hidden): SerializedStore) {
     if !storage::attended() {
         return;
@@ -290,7 +257,6 @@ fn write_host(host: &mut dyn ProjectsHost, f: impl FnOnce(&mut Store)) {
     save_host(host, parts);
 }
 
-/// The servers hidden from Home ("Hide from project list").
 pub fn hidden() -> BTreeSet<ServerKey> {
     ensure_hydrated_ops();
     STORE.with_borrow(|s| s.hidden.clone())
@@ -306,8 +272,6 @@ pub fn set_hidden(key: &ServerKey, hide: bool) {
     });
 }
 
-/// Same as [`set_hidden`], persisting through `host` directly even when
-/// [`opencode_platform::storage::configure`] was not called.
 pub fn set_hidden_on(host: &mut dyn ProjectsHost, key: &ServerKey, hide: bool) {
     write_host(host, |s| {
         if hide {
@@ -318,13 +282,11 @@ pub fn set_hidden_on(host: &mut dyn ProjectsHost, key: &ServerKey, hide: bool) {
     });
 }
 
-/// Server `key`'s projects are collapsed on Home (`home.servers.collapsed`).
 pub fn collapsed(key: &ServerKey) -> bool {
     ensure_hydrated_ops();
     STORE.with_borrow(|s| s.collapsed.get(key).copied().unwrap_or(false))
 }
 
-/// The collapse chevron: only a healthy server with projects toggles.
 pub fn toggle_collapsed(key: &ServerKey, tx: &mut Tx) {
     tx.instant();
     write_ops(|s| {
@@ -333,7 +295,6 @@ pub fn toggle_collapsed(key: &ServerKey, tx: &mut Tx) {
     });
 }
 
-/// Same as [`toggle_collapsed`], persisting through `host` directly.
 pub fn toggle_collapsed_on(host: &mut dyn ProjectsHost, key: &ServerKey, tx: &mut Tx) {
     tx.instant();
     write_host(host, |s| {
@@ -342,8 +303,6 @@ pub fn toggle_collapsed_on(host: &mut dyn ProjectsHost, key: &ServerKey, tx: &mu
     });
 }
 
-/// The servers Home lists: those not hidden from it, and when every one is, the app's own anyway
-/// (`resolveVisibleServers`).
 pub fn visible_servers(host: &dyn ProjectsHost) -> Vec<ListedServer> {
     ensure_hydrated_host(host);
     let all = host.listed_servers();
@@ -355,12 +314,10 @@ pub fn visible_servers(host: &dyn ProjectsHost) -> Vec<ListedServer> {
     all.into_iter().take(1).collect()
 }
 
-/// What Home shows as selected (`selectHomeSelection`).
 pub fn selection(host: &dyn ProjectsHost) -> Selection {
     host.home_state().machine.selection()
 }
 
-/// The server Home shows: the selection's, else the app's own.
 pub fn server(host: &dyn ProjectsHost) -> ServerKey {
     if host.project_navigation()
         && let Some((key, _)) = &host.home_state().last_project
@@ -371,12 +328,6 @@ pub fn server(host: &dyn ProjectsHost) -> ServerKey {
     selection(host).server.unwrap_or_else(ServerKey::sidecar)
 }
 
-/// Home's selected project, on the server the window works against.
-///
-/// Intentional divergence from `packages/app/src/home/model.ts:132-135`: checks `used_projects`
-/// first and falls back to all server projects (`unique_projects`) so a selected project outside
-/// this client's `usedProjectIDs` resolves instead of returning `None` and redirecting New
-/// session to the last used folder.
 pub fn selected(host: &dyn ProjectsHost) -> Option<&Project> {
     let sel = selection(host);
     if sel.server.as_ref() != Some(&host.active_server()) {
@@ -389,38 +340,29 @@ pub fn selected(host: &dyn ProjectsHost) -> Option<&Project> {
         .or_else(|| unique_projects(host).into_iter().find(|p| machine::same_directory_key(&p.directory) == dir))
 }
 
-/// Its id.
 pub fn selected_id(host: &dyn ProjectsHost) -> Option<String> {
     selected(host).map(|p| p.id.clone())
 }
 
-/// Home focuses server `key`, all of its projects (`focusServer`).
 pub fn focus(host: &mut dyn ProjectsHost, key: &ServerKey) {
     send(host, machine::Event::ServerFocused(key.clone()));
 }
 
-/// A project row toggles its project on `server` (`project.toggled`).
 pub fn toggle(host: &mut dyn ProjectsHost, server: &ServerKey, directory: &str) {
     send(host, machine::Event::ProjectToggled { server: server.clone(), directory: directory.to_owned() });
 }
 
-/// Another part of the app selects `directory` on `server` (a session's "Show in Home"): Home
-/// takes it as an outside write.
 pub fn show(host: &mut dyn ProjectsHost, server: &ServerKey, directory: Option<&str>) {
     let sel = Selection::new(Some(server.clone()), directory.map(str::to_owned));
     write_host(host, |st| st.selection = sel);
     sync(host);
 }
 
-/// Adds `directories` on `server` as projects; the first one's project is selected once it shows
-/// (`home.project.add`).
 pub fn add(host: &mut dyn ProjectsHost, server: &ServerKey, directories: Vec<String>, tx: &mut Tx) {
     let fx = step(host, machine::Event::ProjectAdd { server: server.clone(), directories });
     run(host, fx, tx);
 }
 
-/// Steps `event` after the servers' latest state, as Desktop's `send` does: a user action can
-/// follow a server change in the same update.
 fn send(host: &mut dyn ProjectsHost, event: machine::Event) {
     sync(host);
     let fx = step(host, event);
@@ -433,8 +375,6 @@ fn step(host: &mut dyn ProjectsHost, event: machine::Event) -> Effects<machine::
     fx
 }
 
-/// Keep the window checkout aligned with Home's focused server (`server(host)`, matching
-/// `servers::runtime::desired`) while Home shows.
 fn follow(host: &mut dyn ProjectsHost) {
     if !host.is_home_route() || host.settings_open() {
         return;
@@ -445,7 +385,6 @@ fn follow(host: &mut dyn ProjectsHost) {
     }
 }
 
-/// Stamp of every host and Home-store input that [`sync`] reads.
 fn sync_stamp(host: &dyn ProjectsHost) -> u64 {
     let mut h = DefaultHasher::new();
     host.home_sync_stamp().hash(&mut h);
@@ -457,7 +396,6 @@ fn sync_stamp(host: &dyn ProjectsHost) -> u64 {
     h.finish()
 }
 
-/// The servers Home lists, read from each (`env`), and the machine told.
 fn sync(host: &mut dyn ProjectsHost) {
     ensure_hydrated_host(host);
     let entries = visible_servers(host);
@@ -530,7 +468,6 @@ fn sync(host: &mut dyn ProjectsHost) {
     host.home_state_mut().sync_stamp = Some(stamp);
 }
 
-/// The server's first reads landed (or there's no server to read: a fixture).
 fn loaded(host: &dyn ProjectsHost, key: &ServerKey) -> bool {
     !host.is_live() || host.is_server_connected(key)
 }
@@ -561,7 +498,6 @@ fn run(host: &mut dyn ProjectsHost, fx: Effects<machine::Effect>, tx: &mut Tx) {
     }
 }
 
-/// A project add Home waits for landed: its project is selected.
 fn added(host: &mut dyn ProjectsHost) {
     let Adding::Waiting { attempt, server, directory } = host.home_state().adding.clone() else { return };
     let dir = machine::same_directory_key(&directory);
@@ -580,8 +516,6 @@ fn added(host: &mut dyn ProjectsHost) {
     run(host, fx, &mut Tx::default());
 }
 
-/// Each poll: the servers' latest state reaches the selection whenever any Home input moved, and
-/// while Home shows, its list's phase follows the focused server. True when what Home shows changed.
 pub fn poll(host: &mut dyn ProjectsHost, tx: &mut Tx) -> bool {
     let landed = landing(host, tx);
     let snapshot = |h: &dyn ProjectsHost| {
@@ -602,8 +536,6 @@ pub fn poll(host: &mut dyn ProjectsHost, tx: &mut Tx) -> bool {
     }
     let shown = host.is_home_route() && !host.settings_open();
     let next_target = shown.then(|| target(host));
-    // Every poll comes here: off Home with the load at rest, and with no timer due, the home
-    // state isn't written.
     if next_target.is_some() || !matches!(host.home_state().load, home_load::State::Idle { .. }) {
         let fx = home_load::step(&mut host.home_state_mut().load, home_load::Event::ContextChanged(next_target));
         run_load(host, fx, tx);
@@ -683,14 +615,11 @@ fn landing(host: &mut dyn ProjectsHost, tx: &mut Tx) -> bool {
     true
 }
 
-/// The focused server as the list sees it (`HomeSessionsTarget`).
 fn target(host: &dyn ProjectsHost) -> Target {
     let key = server(host);
     let view = host.home_state().servers.iter().find(|v| v.key == key);
     let health = view.and_then(|v| v.health.clone());
     let offline = host.is_live() && host.is_offline();
-    // A list kept from the last run counts as the server's cached one: it shows at once, as a
-    // list already shown stays while its server is away, and the launch's own reads replace it.
     let cached = (view.is_some_and(|v| v.loaded) || host.lists_saved_sessions(&key)) && !offline;
     let connection = match health {
         Some(Health::Probe(ProbeResult::Unauthorized) | Health::Auth) => Connection::Unavailable(Unavailable::Auth),
@@ -706,8 +635,6 @@ fn target(host: &dyn ProjectsHost) -> Target {
 fn run_load(host: &mut dyn ProjectsHost, fx: Effects<home_load::Effect>, tx: &mut Tx) {
     for effect in fx {
         match effect {
-            // The window's own launch reads the list (`servers::runtime`): once it's there the
-            // fetch has its answer.
             home_load::Effect::FetchStart { attempt, .. } => {
                 let reduced_motion = host.reduced_motion();
                 let fx = home_load::step(&mut host.home_state_mut().load, home_load::Event::FetchSucceeded { attempt, reduced_motion });
@@ -733,12 +660,10 @@ fn slot(timer: Timer) -> usize {
     }
 }
 
-/// What the session list shows (`selectHomeSessionsListView`).
 pub fn list_view(host: &dyn ProjectsHost) -> home_load::ListView {
     host.home_state().load.list_view(!host.sessions().is_empty())
 }
 
-/// The list's Retry: probe the servers, and read the list again.
 pub fn retry(host: &mut dyn ProjectsHost, tx: &mut Tx) {
     if server(host).is_sidecar() && matches!(host.home_state().load, home_load::State::Unavailable { reason: Unavailable::Auth, .. }) {
         host.retry_servers(tx);

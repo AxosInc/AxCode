@@ -1,6 +1,3 @@
-//! Comments as cards (Desktop's `CommentCard`): in the composer, where a click opens a quote's
-//! comment editor (`quote-comment.tsx`) or reveals a file comment in the view it was written in
-//! (`toggleContext`, `openComment`), and in the user bubble that sent them.
 
 use rune::{El, Tx, el};
 use session_view::composer::attachments::remove_button;
@@ -10,8 +7,6 @@ pub use session_view::user_parts::comment_card as card;
 
 use super::{Pending, QuoteHost};
 
-/// The composer's comment cards, before its files (`editor.tsx`), each with a round remove
-/// button on hover.
 pub fn chips<H: QuoteHost + 'static>(s: &H, p: &Pal) -> Vec<El> {
     s.quotes().items.iter().map(|item| chip::<H>(s, p, item)).collect()
 }
@@ -70,13 +65,10 @@ pub fn chip_key(key: u64) -> String {
     format!("quote-chip-{key}")
 }
 
-/// Opens the quote's comment editor from its card (`quoteComment.set(key)`), with no place in
-/// the timeline.
 pub fn open_editor(host: &mut dyn QuoteHost, key: u64) {
     super::editor::open(host, key, None);
 }
 
-/// Closes the quote's comment editor without focusing the composer.
 pub fn close_editor(host: &mut dyn QuoteHost) {
     super::editor::close(host, false);
 }

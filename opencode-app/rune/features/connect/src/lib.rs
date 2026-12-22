@@ -1,9 +1,3 @@
-//! Connect an integration (Desktop's `DialogConnectProvider`, `providers/connect/*`): the
-//! searchable list of providers and services, then the picked one's sign-in (an API key, a
-//! browser sign-in, a device code, a command or an external login, with the method's form), its
-//! accounts once connected, and the models to start with. `+` beside the model search, `/connect`
-//! and Settings › Providers open it. The steps are [`dialog`] and [`machine`]; [`run`] executes
-//! their effects against the server through [`ConnectHost`].
 
 #![forbid(unsafe_code)]
 
@@ -35,18 +29,11 @@ pub use run::{ConnectJob, ConnectReply, ConnectRequest, apply_reply, execute_req
 
 use dialog::{Accounts, Dialog, Event, Provider, Step};
 
-/// Overlay stack identifier for the Connect provider dialog (`opencode_kernel::OverlayStack`).
 pub const OVERLAY_ID: &str = "dialog.connect";
-/// Overlay stack identifier for the ChatGPT plan welcome dialog (`opencode_kernel::OverlayStack`).
 pub const WELCOME_OVERLAY_ID: &str = "dialog.connect.welcome";
-/// Overlay stack identifier for the ChatGPT usage limit dialog (`opencode_kernel::OverlayStack`).
 pub const USAGE_LIMIT_OVERLAY_ID: &str = "dialog.connect.usage-limit";
-/// Overlay stack identifier for the unpaid free-model picker (`opencode_kernel::OverlayStack`).
 pub const UNPAID_OVERLAY_ID: &str = "dialog.connect.unpaid";
 
-/// `providers/connect/remote.tsx::authServerName`. An HTTP connection on *any* loopback
-/// port counts as local here. A plugin's SSH tunnel remains remote even when it listens on
-/// loopback. Do not use this UI distinction to grant access to local files.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum AuthHost {
     #[default]
@@ -54,30 +41,20 @@ pub enum AuthHost {
     Remote(String),
 }
 
-/// The open dialog and what its inputs hold.
 pub struct Open {
-    /// Server this dialog was opened against; parked-server updates ignore it.
     pub server: ServerKey,
     pub dialog: Dialog,
-    /// Where the credential is stored, not whether this endpoint shares a filesystem.
     pub auth_host: AuthHost,
-    /// The folder the sign-in belongs to; none for the server's default location.
     pub dir: Option<String>,
-    /// The composer whose model Continue sets; none starts a new session with it.
     pub scope: Option<String>,
     pub search: TextEdit,
-    /// The list's lit row, by integration id.
     pub active: Option<String>,
-    /// The API key or the pasted code; a new step starts it empty.
     pub entry: TextEdit,
-    /// A form step's text, or its own answer; a new step starts it on its default.
     pub field: TextEdit,
-    /// The account whose options are open.
     pub menu: Option<String>,
     pub rename: TextEdit,
 }
 
-/// Copy-request status inside the ChatGPT Business workspace usage limit dialog (`#64926`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CopyStatus {
     #[default]
@@ -86,8 +63,6 @@ pub enum CopyStatus {
     Failed,
 }
 
-/// Active modal owned by [`Connect`]: mutually exclusive across Connect, ChatGPT welcome,
-/// ChatGPT usage limit, and unpaid free-model picker.
 #[derive(Default)]
 pub enum Modal {
     #[default]
@@ -99,23 +74,14 @@ pub enum Modal {
 }
 
 pub enum ModalEvent {
-    /// Open (or reopen) the Connect provider dialog, replacing any active modal.
     OpenDialog(Box<Open>),
-    /// Close the Connect provider dialog; shows the ChatGPT plan welcome when `show_welcome` is true.
     CloseDialog { show_welcome: bool },
-    /// Open the ChatGPT plan welcome modal directly when no modal is open.
     OpenWelcome,
-    /// Close the ChatGPT plan welcome modal.
     CloseWelcome,
-    /// Open the ChatGPT usage limit modal (personal or Business workspace) when closed.
     OpenUsageLimit { workspace: bool, seen_at: i64 },
-    /// Record copy-request feedback inside an open workspace usage limit modal.
     UsageLimitCopy(CopyStatus),
-    /// Close the ChatGPT usage limit modal.
     CloseUsageLimit,
-    /// Open the unpaid free-model picker modal, replacing any active modal.
     OpenUnpaid,
-    /// Close the unpaid free-model picker modal.
     CloseUnpaid,
 }
 
@@ -198,7 +164,6 @@ impl Modal {
 #[derive(Default)]
 pub struct Connect {
     pub modal: Modal,
-    /// Fallback editor targets so `on_edit` callbacks never panic if fired after close.
     scratch_search: TextEdit,
     scratch_entry: TextEdit,
     scratch_field: TextEdit,
@@ -206,22 +171,18 @@ pub struct Connect {
 }
 
 impl Connect {
-    /// Whether the Connect provider dialog is open.
     pub fn is_open(&self) -> bool {
         matches!(self.modal, Modal::Dialog(_))
     }
 
-    /// Whether the ChatGPT plan welcome modal is open.
     pub fn is_welcome_open(&self) -> bool {
         matches!(self.modal, Modal::Welcome)
     }
 
-    /// Whether the ChatGPT usage limit modal is open.
     pub fn is_usage_limit_open(&self) -> bool {
         matches!(self.modal, Modal::UsageLimit { .. })
     }
 
-    /// Current `(workspace, copy_status)` when the ChatGPT usage limit modal is open.
     pub fn usage_limit(&self) -> Option<(bool, CopyStatus)> {
         match self.modal {
             Modal::UsageLimit { workspace, copy } => Some((workspace, copy)),
@@ -229,12 +190,10 @@ impl Connect {
         }
     }
 
-    /// Whether the unpaid free-model picker modal is open.
     pub fn is_unpaid_open(&self) -> bool {
         matches!(self.modal, Modal::Unpaid { .. })
     }
 
-    /// Active keyboard index when the unpaid free-model picker is open.
     pub fn unpaid_active(&self) -> Option<Option<usize>> {
         match self.modal {
             Modal::Unpaid { active } => Some(active),
@@ -242,8 +201,6 @@ impl Connect {
         }
     }
 
-    /// Whether any Connect modal (provider dialog, ChatGPT welcome/usage limit, or unpaid picker)
-    /// is open.
     pub fn is_modal_open(&self) -> bool {
         !matches!(self.modal, Modal::Closed)
     }
@@ -291,105 +248,72 @@ impl Connect {
     }
 }
 
-/// Object-safe host boundary for the Connect provider dialog, ChatGPT plan welcome, integration
-/// catalogs, and server-wide picker catalog reads.
 pub trait ConnectHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback + opencode_kernel::AppOverlays {
     fn connect(&self) -> &Connect;
     fn connect_mut(&mut self) -> &mut Connect;
     fn catalogs(&self) -> &Catalogs;
     fn catalogs_mut(&mut self) -> &mut Catalogs;
 
-    /// Active server key that catalog caches belong to.
     fn server_key(&self) -> ServerKey {
         ServerKey::sidecar()
     }
 
-    /// Folder for a composer-launched sign-in (the active session's or draft's directory).
     fn active_directory(&self) -> String;
-    /// Active composer directory for per-location `/api/agent` reads (`None` off a composer page,
-    /// before the open session's directory is known, or when checked out on another server).
     fn agent_directory(&self) -> Option<String> {
         let dir = self.active_directory();
         (!dir.is_empty()).then_some(dir)
     }
-    /// Whether the active live server has finished initial connect so location-scoped reads may run.
     fn server_connected(&self) -> bool {
         self.is_live()
     }
-    /// Picker scope key for the composer that opened the dialog (e.g. session ID or `"draft"`).
     fn picker_scope(&self) -> String {
         "draft".into()
     }
-    /// Whether the active server stores credentials locally or on a named remote server.
     fn auth_host(&self) -> AuthHost {
         AuthHost::Local
     }
-    /// Stable window identifier passed as Console OAuth `return_window`, or empty if none.
     fn window_id(&self) -> &str {
         ""
     }
 
-    /// Whether this window may mutate server state (defaults to [`opencode_kernel::AppEnv::is_live`]).
     fn can_write(&self) -> bool {
         self.is_live()
     }
 
-    /// Whether the ChatGPT plan welcome card has already been shown.
     fn chatgpt_welcome_seen(&self) -> bool {
         false
     }
-    /// Persists that the ChatGPT plan welcome card has been shown.
     fn mark_chatgpt_welcome_seen(&mut self) {}
-    /// Epoch ms when the ChatGPT usage limit dialog was last shown (24 h throttle).
     fn chatgpt_usage_limit_seen_at(&self) -> Option<i64> {
         None
     }
-    /// Persists when the ChatGPT usage limit dialog was last shown.
     fn mark_chatgpt_usage_limit_seen(&mut self, _at_ms: i64) {}
-    /// Currently selected `provider:id` key for marking the active row in the unpaid picker.
     fn current_model_key(&self) -> Option<String> {
         None
     }
-    /// Selects a free model from the unpaid free-model picker.
     fn select_free_model(&mut self, _provider: &str, _id: &str, _tx: &mut Tx) {}
 
-    /// Models currently known to the composer's pickers.
     fn models(&self) -> &[Model];
-    /// Updates the host's picker providers list from `/api/provider`.
     fn load_providers(&mut self, list: &Value);
-    /// Updates the host's picker config from `/api/config`.
     fn load_config(&mut self, list: &Value);
-    /// Updates the host's picker models list from `/api/model`.
     fn load_models(&mut self, list: &Value);
-    /// Updates the host's picker agents list from `/api/agent`.
     fn load_agents(&mut self, list: &Value);
-    /// Marks newly unlocked model keys visible in model preferences.
     fn reveal_models(&mut self, keys: &[String]);
-    /// Applies the model picked on the final Models step (into `scope`, or starts a new session
-    /// when `scope` is `None`).
     fn apply_connected_model(&mut self, key: &str, variant: Option<&str>, scope: Option<&str>, tx: &mut Tx);
-    /// Notified after catalog/model data changes (optional hook for host picker/UI refreshes).
     fn on_models_changed(&mut self, tx: &mut Tx) {
         let _ = tx;
     }
 
-    /// Server-scoped generation & debounce state for [`picker_reads`].
     fn picker_reads(&self) -> &PickerReads;
-    /// Mutable server-scoped generation & debounce state for [`picker_reads`].
     fn picker_reads_mut(&mut self) -> &mut PickerReads;
 
-    /// Prepares the shell before opening the Connect dialog (e.g. closes pickers/manage models
-    /// and blurs composer).
     fn before_dialog_open(&mut self) {}
-    /// Restores composer focus after closing the Connect or Welcome dialog when appropriate.
     fn auto_focus_composer(&mut self, tx: &mut Tx) {
         let _ = tx;
     }
-    /// Opens `url` in the system browser; returns `true` when launch succeeded.
     fn open_external(&mut self, url: &str, tx: &mut Tx) -> bool {
         harness_log::open_url(tx, url)
     }
-    /// Schedules an off-thread server request, timer, or next-poll deferred reply.
     fn spawn_job(&mut self, job: ConnectJob);
 }
 
@@ -415,14 +339,10 @@ pub(crate) fn apply_modal(host: &mut dyn ConnectHost, event: ModalEvent, tx: &mu
     }
 }
 
-/// Opens the dialog on its list, or on `provider`'s sign-in. From Settings it signs in at the
-/// server's default location; from the composer, in the composer's folder.
 pub fn open(host: &mut dyn ConnectHost, provider: Option<&str>, from_settings: bool, tx: &mut Tx) {
     open_with(host, provider, from_settings, false, tx);
 }
 
-/// Opens the dialog directly on `provider`'s accounts step when it has any, as picking it from
-/// the provider list does (`DialogConnectProvider` `accounts: true`, `opencode#66848`).
 pub fn open_accounts(host: &mut dyn ConnectHost, provider: &str, from_settings: bool, tx: &mut Tx) {
     open_with(host, Some(provider), from_settings, true, tx);
 }
@@ -459,15 +379,10 @@ fn open_with(host: &mut dyn ConnectHost, provider: Option<&str>, from_settings: 
     }
 }
 
-/// Activates a stored credential directly from outside the Connect dialog (for example, the
-/// model picker's OpenCode account menu, `opencode#66848`), showing the switched toast and
-/// refreshing catalogs and models for the active composer directory.
 pub fn activate_account(host: &mut dyn ConnectHost, provider_name: &str, account_id: &str, account_label: &str) {
     run::activate_account(host, provider_name, account_id, account_label);
 }
 
-/// Closes the Connect dialog, notifies `OverlayStack`, and opens the ChatGPT plan welcome when
-/// earned or restores composer focus.
 pub fn close(host: &mut dyn ConnectHost, tx: &mut Tx) {
     if !host.connect().is_open() {
         return;
@@ -478,7 +393,6 @@ pub fn close(host: &mut dyn ConnectHost, tx: &mut Tx) {
     apply_modal(host, ModalEvent::CloseDialog { show_welcome }, tx);
 }
 
-/// Opens the Connect dialog directly onto a synthetic `provider` + `step` (for scene previews).
 pub fn preview_step(host: &mut dyn ConnectHost, provider: &str, step: Step) {
     open(host, None, false, &mut Tx::default());
     if let Some(open) = host.connect_mut().dialog_mut() {
@@ -493,13 +407,11 @@ pub fn preview_step(host: &mut dyn ConnectHost, provider: &str, step: Step) {
     }
 }
 
-/// The folder the currently open Connect dialog targets on the active server, if any.
 pub fn connect_dir(host: &dyn ConnectHost) -> Option<&str> {
     let server = host.server_key();
     host.connect().dialog().filter(|o| o.server == server).and_then(|o| o.dir.as_deref())
 }
 
-/// The integration's accounts as the server lists them, the active one first.
 pub fn accounts_of(host: &dyn ConnectHost, id: &str) -> Accounts {
     let Some(i) = catalog::integration_of(host, connect_dir(host), id) else { return Accounts::default() };
     let list = i.accounts();
@@ -510,13 +422,11 @@ pub fn accounts_of(host: &dyn ConnectHost, id: &str) -> Accounts {
     }
 }
 
-/// Runs one event through the dialog and its effects.
 pub fn connect_event(host: &mut dyn ConnectHost, event: Event, tx: &mut Tx) {
     let (effects, moved, scope) = {
         let Some(open) = host.connect_mut().dialog_mut() else { return };
         let scope = open.scope.clone();
         let (next, effects) = dialog::transition(&open.dialog, event);
-        // A transition to another step (or method, or form) starts its inputs afresh.
         let moved = steps::inputs_id(&open.dialog) != steps::inputs_id(&next);
         open.dialog = next;
         (effects, moved, scope)
@@ -535,7 +445,6 @@ pub fn connect_event(host: &mut dyn ConnectHost, event: Event, tx: &mut Tx) {
     }
 }
 
-/// A new step's inputs start empty, its first one taking the keys.
 fn fresh_inputs(host: &mut dyn ConnectHost) {
     let Some(open) = host.connect_mut().dialog_mut() else { return };
     let value = steps::field_default(&open.dialog);
@@ -551,7 +460,6 @@ fn fresh_inputs(host: &mut dyn ConnectHost) {
     open.menu = None;
 }
 
-/// The catalogs changed: the dialog follows the accounts and Claude Agent's login.
 pub fn catalogs_changed(host: &mut dyn ConnectHost, tx: &mut Tx) {
     let server = host.server_key();
     let Some((id, claude)) = host
@@ -571,19 +479,16 @@ pub fn catalogs_changed(host: &mut dyn ConnectHost, tx: &mut Tx) {
     }
 }
 
-/// The models a connection to `id` offers: its providers' (`id` or integrating as `id`).
 pub fn connection_models(host: &dyn ConnectHost, id: &str) -> Vec<Model> {
     let infos = catalog::provider_infos(host, connect_dir(host)).unwrap_or_default();
     let of = |provider: &str| provider == id || infos.iter().any(|p| p.id == provider && p.integration.as_deref() == Some(id));
     host.models().iter().filter(|m| of(&m.provider)).cloned().collect()
 }
 
-/// Whether the connection offers any models to pick from (`controller.ts:hasModels`).
 pub fn has_models(host: &dyn ConnectHost, provider: &str) -> bool {
     !steps::connection_groups(host, provider).is_empty()
 }
 
-/// Display name for integration/provider `id` in the open dialog's location.
 pub fn provider_name(host: &dyn ConnectHost, id: &str) -> String {
     let dir = connect_dir(host);
     catalog::integration_of(host, dir, id)
@@ -592,8 +497,6 @@ pub fn provider_name(host: &dyn ConnectHost, id: &str) -> String {
         .unwrap_or_else(|| id.to_owned())
 }
 
-/// The dialog's keys: Escape closes it (or its open account menu), and the list's arrows and
-/// Enter pick a provider.
 pub fn key(host: &mut dyn ConnectHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if welcome::key(host, ev, tx) || usage_limit::key(host, ev, tx) || unpaid::key(host, ev, tx) {
         return true;

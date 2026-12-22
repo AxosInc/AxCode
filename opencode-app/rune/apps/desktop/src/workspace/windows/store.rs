@@ -1,8 +1,3 @@
-//! What each window keeps across launches, in the rows Desktop keeps it in
-//! (`packages/desktop/src/main/windows`, `storage/state.ts`): the open windows' ids (`windowIds`
-//! in `opencode.settings`), each window's tabs, page, closed tabs and panes (one row per key of
-//! `opencode.window.<id>.dat`), each draft its own document, and the window's frame
-//! (`window_state`). All of it lives in the app's database (`crate::storage`).
 
 use serde_json::Value;
 
@@ -10,8 +5,6 @@ use super::Window;
 
 pub use opencode_storage::WindowFrame as Frame;
 
-/// The window ids saved at the last quit, in the order they opened; none when no list was
-/// ever saved (a fresh profile).
 pub fn saved_ids() -> Option<Vec<String>> {
     crate::storage::window_ids()
 }
@@ -20,23 +13,11 @@ pub fn save_ids(ids: &[String]) {
     crate::storage::save_window_ids(ids);
 }
 
-/// A new window's id (Desktop's `randomUUID`).
 pub fn new_id() -> String {
     let id = opencode_kit::client::session_id();
     id.strip_prefix("ses_").unwrap_or(&id).to_owned()
 }
 
-/// The windows a launch opens, in order, and whether the profile is new (no list was ever
-/// saved): the ids saved at the last quit, else one new id.
-///
-/// A list saved EMPTY is a profile that lost its windows. The builds of 23 to 25 Nov 2026 wrote
-/// it when the last window closed by its close button or Alt+F4 (the quit hook wrote the list
-/// after the close hook had taken the window off it), and every launch after one opened a new
-/// window and left the last one's rows where they were. Such a launch takes back the window
-/// made last that has tabs ([`orphaned`]); the others are kept as closed windows, to reopen
-/// (`reopen::keep_orphans`), so none stays in the boot record. A profile whose list is not empty
-/// may hold lost windows too (its last quit kept the list): `reopen::sweep_lost` takes those
-/// once the first frame is up.
 pub fn launch_ids() -> (Vec<String>, bool) {
     let saved = saved_ids();
     let mut ids = saved.clone().unwrap_or_default();
@@ -59,10 +40,6 @@ pub fn launch_ids() -> (Vec<String>, bool) {
     (ids, saved.is_none())
 }
 
-/// Every window the boot packet has rows for, with how many tabs each holds, the one made last
-/// first: an id of ours starts with its time, newest first ([`new_id`]), and one imported from
-/// Desktop (a UUID) is older than any of ours. Only asked when the saved list is empty, so each
-/// is a window no launch opened again: the one made last is the last run's.
 fn orphaned() -> Vec<(String, usize)> {
     let Some(boot) = crate::storage::boot_packet() else { return Vec::new() };
     let mut names = boot.window_namespaces();
@@ -80,24 +57,18 @@ fn orphaned() -> Vec<(String, usize)> {
     windows
 }
 
-/// Whether this app made window id `id` ([`new_id`]: 12 hex digits of its time, newest first,
-/// then 14 more characters). One imported from Desktop is a UUID.
 pub(super) fn ours(id: &str) -> bool {
     id.len() == 26 && id.as_bytes()[..12].iter().all(u8::is_ascii_hexdigit)
 }
 
-/// Whether window `id` was made before the id `mark` was: ours sort newest first, and an
-/// imported one is older than any of ours.
 pub(super) fn made_before(id: &str, mark: &str) -> bool {
     !ours(id) || id > mark
 }
 
-/// Window `w`'s namespace (`opencode.window.<id>.dat`).
 fn namespace(w: &Window) -> String {
     opencode_storage::window_namespace(&w.id)
 }
 
-/// Sets `key` of window `w`'s namespace (`Null` removes it). An unchanged value writes nothing.
 pub fn save(w: &Window, key: &str, value: &Value) {
     if w.id.is_empty() {
         return;
@@ -108,7 +79,6 @@ pub fn save(w: &Window, key: &str, value: &Value) {
     }
 }
 
-/// Window `id` closed while others stay open: its rows go (Desktop's `registry.closed`).
 pub fn forget(id: &str) {
     crate::storage::forget_window(id);
 }
@@ -118,12 +88,8 @@ pub fn load_frame(id: &str) -> Option<Frame> {
     crate::storage::frame(id)
 }
 
-/// The key of a window's layout reads in its namespace.
 const LAYOUT: &str = "rune.layout";
 
-/// What window `id`'s view last read from layout (`rune::App::layout_seed`): its next launch's
-/// first view is given these rects, so the first frame builds the view once, not twice.
-/// `OPENCODE_RUNE_LAYOUT_SEED=off` gives it none (a bench's arm).
 pub fn load_layout(id: &str) -> Option<rune::LayoutSeed> {
     if id.is_empty() || rune::env::var("OPENCODE_RUNE_LAYOUT_SEED").is_some_and(|v| v == "off") {
         return None;
@@ -146,7 +112,6 @@ pub fn load_layout(id: &str) -> Option<rune::LayoutSeed> {
     Some(rune::LayoutSeed { viewport: [w, h], scale, zoom, rects })
 }
 
-/// Rune hands them over as the window rests, closes or quits, when they changed.
 pub fn save_layout(id: &str, seed: &rune::LayoutSeed) {
     if id.is_empty() {
         return;
@@ -156,7 +121,6 @@ pub fn save_layout(id: &str, seed: &rune::LayoutSeed) {
     crate::storage::set_json(&opencode_storage::window_namespace(id), LAYOUT, &value);
 }
 
-/// Written behind, as the window settles after a move and as it closes.
 pub fn save_frame(id: &str, frame: Frame) {
     crate::storage::set_frame(id, frame);
 }
@@ -164,17 +128,12 @@ pub fn save_frame(id: &str, frame: Frame) {
 #[cfg(target_os = "linux")]
 const APPEARANCE: &str = "rune.appearance";
 
-/// The desktop's light or dark and reduced motion as the last run saw them
-/// (`rune::last_appearance`). Linux asks the desktop portal for them over D-Bus, and a window's
-/// first frame draws with these instead of waiting for its answer (a portal that never
-/// answered held the first frame for 100 ms).
 #[cfg(target_os = "linux")]
 pub fn load_appearance() -> Option<rune::Appearance> {
     let v = crate::storage::json("opencode.global.dat", APPEARANCE)?;
     Some(rune::Appearance { dark: v.get("dark")?.as_bool(), reduced_motion: v.get("reducedMotion")?.as_bool()? })
 }
 
-/// Rune hands over each answer of the portal's that isn't what it last had, on its own thread.
 #[cfg(target_os = "linux")]
 pub fn save_appearance(seen: rune::Appearance) {
     crate::storage::set_json("opencode.global.dat", APPEARANCE, &serde_json::json!({ "dark": seen.dark, "reducedMotion": seen.reduced_motion }));

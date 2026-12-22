@@ -1,15 +1,3 @@
-//! What a screen reader hears of the agent's work without moving focus, through `Tx::announce`.
-//!
-//! The rule: never a reply's tokens, never silence. NVDA and Narrator queue polite UIA
-//! live-region changes and speak each one whole, so every token as it streams would bury the
-//! user; nothing at all would leave them guessing whether the agent heard. For the session on
-//! screen the reader hears that work started, each tool as it starts (at most one every
-//! [`TOOL_GAP`] seconds, never the same twice running), and the end with the reply's first
-//! sentence; the reply itself is read at the user's pace in the timeline. A request that waits on
-//! the user (a permission, a question) interrupts and, when focus was in the prompt it replaces,
-//! takes focus; a failure interrupts; another tab's session finishing or asking is said too.
-//!
-//! None of it runs while no assistive technology reads the window (`Tx::assistive_technology`).
 
 use rune::{LiveRegion, Tx};
 use serde_json::Value;
@@ -17,20 +5,14 @@ use serde_json::Value;
 use crate::App;
 use opencode_kit::model::{Message, Part, Pending};
 
-/// The least time between two tools said for one run, in seconds.
 const TOOL_GAP: f64 = 4.0;
-/// A reply's first sentence is cut here, in characters.
 const SENTENCE_MAX: usize = 160;
 
 
-/// The open session's run, as speech follows it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Turn {
     #[default]
     Idle,
-    /// `said`: the last tool spoken, and when (the app's clock, seconds).
-    /// `tools`: the open run's tool calls by id, and their tools' names (`session.tool.called`
-    /// brings a call's input and `session.tool.input.started` its name).
     Working { session: String, said: Option<(String, f64)>, tools: Vec<(String, String)> },
 }
 
@@ -45,7 +27,6 @@ impl Turn {
     }
 }
 
-/// What the stream said, as speech hears it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Heard {
     Started { session: String },
@@ -54,26 +35,19 @@ pub enum Heard {
     Succeeded { session: String, reply: Option<String> },
     Failed { session: String, error: Option<String> },
     Interrupted { session: String },
-    /// Another tab's session asks for the user, in words.
     AskedElsewhere { words: String },
-    /// Another tab's session's run ended: its title and how.
     Elsewhere { title: String, failed: bool },
 }
 
-/// One thing to say.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Say {
     pub words: String,
     pub how: LiveRegion,
 }
 
-/// The speech machine and what waits to be said on the next poll.
 #[derive(Debug, Default)]
 pub struct Speech {
-    /// A request arrived on the open page: the key that takes focus, when focus is in the prompt
-    /// the dock replaces, or nowhere. A keyboard user's, with or without a screen reader.
     focus_dock: Option<String>,
-    /// Whether an assistive client reads the window, and the speech state kept while it does.
     mode: Mode,
 }
 
@@ -104,19 +78,11 @@ impl Mode {
 struct Listening {
     turn: Turn,
     queued: Vec<Say>,
-    /// Focus was in the prompt, or nowhere, at the last poll: a request that replaces the prompt
-    /// may take it.
     in_prompt: bool,
-    /// The request the open page's dock showed at the last poll.
     dock: Option<String>,
-    /// The focused terminal's output, as speech follows it.
     terminal: Output,
 }
 
-/// A focused terminal's new output: detached while unfocused; attached once focused (output before
-/// the user types is read by moving through it, not said); watching after the first key (tracking
-/// command rows so they are never said back); pending while new lines wait for [`OUTPUT_QUIET`]
-/// seconds of silence before being spoken.
 #[derive(Debug, Default)]
 enum Output {
     #[default]
@@ -127,7 +93,6 @@ enum Output {
     },
     Watching {
         terminal: (String, String),
-        /// The rows the user typed on (their commands), which are never said back.
         input: Vec<u128>,
         seen: Vec<(u128, u64)>,
     },
@@ -195,7 +160,6 @@ impl Output {
                     Self::Watching { terminal, input, seen } if terminal == here => (terminal, input, seen, Vec::new(), None),
                     Self::Pending { terminal, input, seen, lines, at } if terminal == here => (terminal, input, seen, lines, Some(at)),
                     _ => {
-                        // A terminal newly focused: what it shows now is read by moving through it, not said.
                         *self = Self::Attached { terminal: here, seen: all_seen() };
                         return None;
                     }
@@ -207,8 +171,6 @@ impl Output {
                 let cursor = usize::from(snap.cursor.row);
                 let mut any_new = false;
                 for (k, row) in snap.screen_rows.iter().enumerate() {
-                    // A row that holds something new (a blank row filled, a new row scrolled in), once the
-                    // cursor has left it (a program may still be writing it), and not a command the user typed.
                     if k == cursor || input.contains(&row.id) || seen.contains(&(row.id, row.content_hash)) {
                         continue;
                     }
@@ -250,13 +212,10 @@ fn record_input(input: &mut Vec<u128>, cursor_row: Option<u128>) {
     }
 }
 
-/// How long a terminal's output must pause before its new lines are said, in seconds.
 const OUTPUT_QUIET: f64 = 0.4;
-/// More new lines than this are said as how many, and the last.
 const OUTPUT_LINES: usize = 5;
 
 impl Speech {
-    /// Queues `words` for the next poll (a toast's message).
     pub fn say(&mut self, words: String, how: LiveRegion) {
         if let Mode::Listening(l) = &mut self.mode
             && !words.trim().is_empty()
@@ -265,7 +224,6 @@ impl Speech {
         }
     }
 
-    /// The last thing queued interrupts rather than waits (a failure's toast).
     pub fn urgent(&mut self) {
         if let Mode::Listening(l) = &mut self.mode
             && let Some(say) = l.queued.last_mut()
@@ -282,7 +240,6 @@ impl Speech {
     }
 }
 
-/// One step of the machine: the next state and what to say, if anything.
 pub fn step(turn: Turn, heard: Heard) -> (Turn, Option<Say>) {
     let polite = |words: String| Some(Say { words, how: LiveRegion::Polite });
     let assertive = |words: String| Some(Say { words, how: LiveRegion::Assertive });
@@ -322,7 +279,6 @@ pub fn step(turn: Turn, heard: Heard) -> (Turn, Option<Say>) {
     }
 }
 
-/// Feeds one stream event to the machine (from `App::react`).
 pub fn event(app: &mut App, ty: &str, data: &Value, sid: &str) {
     if matches!(ty, "permission.asked" | "form.created") && open_root(app).is_some_and(|r| r == app.root_of(sid)) {
         let key = if ty == "permission.asked" {
@@ -346,24 +302,17 @@ pub fn event(app: &mut App, ty: &str, data: &Value, sid: &str) {
     }
 }
 
-/// Says what waits, and announces and focuses a request the open page's dock started showing
-/// (from `poll`). A poll in one frame says everything queued in it as one announcement, so a
-/// reader hears it all rather than only the last.
 pub fn poll(app: &mut App, tx: &mut Tx) -> bool {
     let was = listening(app);
     poll_inner(app, tx);
     listening(app) != was
 }
 
-/// Whether an assistive client read the window at the last poll.
 pub fn listening(app: &App) -> bool {
     matches!(app.kernel.slots.get(&SPEECH).mode, Mode::Listening(_))
 }
 
 fn poll_inner(app: &mut App, tx: &mut Tx) {
-    // The dock is built with the next commit, or once a covered window builds again; focus
-    // waits for its card however long that or its motion takes, and goes to it only from the
-    // prompt it replaces or from nowhere.
     if app.kernel.slots.untracked(&SPEECH).focus_dock.is_some()
         && let Some(key) = app.kernel.slots.get_mut(&SPEECH).focus_dock.take()
         && matches!(tx.focused(), None | Some("prompt"))
@@ -408,11 +357,6 @@ fn poll_inner(app: &mut App, tx: &mut Tx) {
     }
 }
 
-/// New output in the terminal that has focus, by the rule replies follow: not every byte, not
-/// nothing. The rows a program prints (rows whose text is new, other than the cursor's, which
-/// the user types on) are said once output pauses for [`OUTPUT_QUIET`]: up to
-/// [`OUTPUT_LINES`] lines, else how many and the last. Nothing while a full-screen program draws
-/// (the alternate screen), or while the user reads back up the scrollback.
 fn terminal_output(app: &mut App, tx: &mut Tx) {
     let focused = tx.focused() == Some(crate::terminal::grid::SCREEN_KEY);
     let Some((wk, id)) = app.terminal_focus().filter(|_| focused) else {
@@ -432,8 +376,6 @@ fn terminal_output(app: &mut App, tx: &mut Tx) {
     }
 }
 
-/// A key went to the focused terminal (from `terminal::key_terminal`): the row the cursor is on
-/// is the user's command, and output from here on is said.
 pub fn terminal_key(app: &mut App, wk: &str, id: &str) {
     if !listening(app) {
         return;
@@ -445,8 +387,6 @@ pub fn terminal_key(app: &mut App, wk: &str, id: &str) {
     }
 }
 
-/// The request the open page's dock shows: its id, what a reader hears, and the key of what
-/// takes focus.
 fn dock_request(app: &App) -> Option<(String, String, String)> {
     if let Some(Pending::Permission { id, action, resources, .. }) = session_view::dock::permission::asked(app) {
         return Some((id, permission_words(&action, resources.first().map(String::as_str)), session_view::dock::permission::PERMISSION_FOCUS.to_owned()));
@@ -457,7 +397,6 @@ fn dock_request(app: &App) -> Option<(String, String, String)> {
     Some((form.id.clone(), format!("{}. {ask}", opencode_i18n::t!("notification.question.title")), session_view::dock::question::initial_focus(app)))
 }
 
-/// "Permission required. Run shell commands. git push origin main".
 fn permission_words(action: &str, target: Option<&str>) -> String {
     let what = session_view::dock::permission::description(action).unwrap_or_else(|| crate::turns::tool_title(action));
     [opencode_i18n::t!("notification.permission.title"), what, target.unwrap_or("")].into_iter().filter(|w| !w.is_empty()).collect::<Vec<_>>().join(". ")
@@ -496,7 +435,6 @@ fn hear(app: &App, ty: &str, data: &Value, sid: &str) -> Option<Heard> {
             let title = app.session(sid).filter(|s| s.parent.is_none()).map(|s| s.title.clone())?;
             Heard::Elsewhere { title, failed: ty == "session.execution.failed" }
         }
-        // The open page's own requests are said as its dock shows them (`poll`).
         "permission.asked" if !open && family_eligible() => {
             let target = data["resources"].as_array().and_then(|r| r.first()).and_then(Value::as_str);
             let title = app.session(sid).map(|s| s.title.clone()).unwrap_or_default();
@@ -510,8 +448,6 @@ fn hear(app: &App, ty: &str, data: &Value, sid: &str) -> Option<Heard> {
     })
 }
 
-/// The first sentence of the session's last reply, cut to [`SENTENCE_MAX`], without Markdown's
-/// emphasis marks.
 fn first_sentence(app: &App, sid: &str) -> Option<String> {
     let text = app.transcripts.get(sid)?.messages.iter().rev().find_map(|m| match m {
         Message::Assistant(a) => a.parts.iter().find_map(|p| match p {

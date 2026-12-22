@@ -1,7 +1,3 @@
-//! The base-branch step of `new-session/location/dialog.tsx`. Search the project's server (not
-//! only its first 50 branches). A reply for a previous query, project or opening can't install
-//! its rows under a new search. Picking a branch changes the proposal on the worktrees step;
-//! only picking New worktree copies it to the draft.
 
 use opencode_kit::model::project_git;
 use opencode_kit::servers::ServerKey;
@@ -72,9 +68,6 @@ pub(super) fn checkout<'a>(host: &'a dyn ProjectSwitcherHost, server: Option<&Se
     host.checkout_branch(directory)
 }
 
-/// Filters the worktrees step by query (`new-session/location/dialog.tsx:180-202`). Base branch
-/// selection lives in its own `BaseBranchPicker` popover (`features/workspace-tools/src/new_worktree`)
-/// once New worktree is chosen, rather than as a row inside the worktree picker.
 pub(super) fn worktree_rows(host: &dyn ProjectSwitcherHost, mut rows: Vec<SwitcherRow>, q: &str) -> Vec<SwitcherRow> {
     if !matches!(host.project_switcher().mode(), Some(StepMode::Worktrees { .. })) {
         return rows;
@@ -127,7 +120,6 @@ pub(super) fn search(host: &mut dyn ProjectSwitcherHost, tx: &mut Tx) {
     }
 }
 
-/// Installs an asynchronous branch-search answer for `id` if it matches the active attempt.
 pub fn apply_answer(host: &mut dyn ProjectSwitcherHost, id: Attempt, result: Option<Vec<String>>) {
     if !matches!(host.project_switcher().mode(), Some(StepMode::Branches { .. })) {
         return;

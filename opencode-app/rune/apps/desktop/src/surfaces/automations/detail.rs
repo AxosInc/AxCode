@@ -1,7 +1,3 @@
-//! The inspector beside the list (`packages/app/src/automations/view.tsx:AutomationInspector`,
-//! `opencode#67373`): 15 px title with inline status/schedule/context subtitle and Pause/Delete
-//! actions, calm neutral failure card with Fix in session, stacked Action/Arguments/Last output
-//! sections, and quiet footer metadata.
 
 use opencode_i18n::t;
 use opencode_kit::model::{AutomationAction, AutomationOutcome, AutomationStatus, AutomationTarget, AutomationTrigger};
@@ -21,7 +17,6 @@ use super::parts::{
 };
 use super::source::{self, Entry, MutatePhase, Operation};
 
-/// The card that holds what a run does: its prompt, code or command.
 pub(super) const DO_BODY: &str = "auto-do-body";
 
 pub(super) fn inspector(s: &App, p: &Pal, entry: &Entry, context: &[String]) -> El {

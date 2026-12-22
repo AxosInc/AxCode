@@ -1,14 +1,3 @@
-//! The engine archive as one stream of bytes, read once: first whatever an earlier try left in
-//! the partial file, then the rest from the source (an HTTP `Range` from where it ended), each
-//! new byte written to the partial file as it passes, so a cut-short download resumes. The
-//! reader hashes everything it hands on, so the SHA-256 covers the whole archive however many
-//! tries it took, and the archive unpacks while it downloads.
-//!
-//! A connection that goes silent (no byte and no error: a network that dropped it without
-//! telling, a computer back from sleep) would hold a read for ever, since the HTTP library only
-//! limits a whole body's time. So the source is read on a thread of its own (`Watched`) and the
-//! stream waits for its bytes with a clock: after `STALL` without one the try ends as
-//! `Cut::Stalled`, the partial file keeps what came, and the next try goes on from there.
 
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -24,55 +13,31 @@ use sha2::{Digest, Sha256};
 use crate::installer::{Fault, Net, err_write};
 use crate::source;
 
-/// How long the source may send nothing before its connection counts as gone silent.
 const STALL: Duration = Duration::from_secs(25);
-/// The same for a download nobody waited for when a page begins to wait for it: a silence this
-/// long already is reason enough to connect again at once, rather than have the page watch a
-/// bar that doesn't move for the rest of `STALL`.
 const JOIN_STALL: Duration = Duration::from_secs(3);
-/// How often a wait for the source's next bytes asks the pace again (a page may wait now).
 const STALL_SLICE: Duration = Duration::from_millis(250);
-/// The longest one connection carries the archive. Past it the try ends and the next goes on
-/// from the partial file; it is also when a reader left behind on a silent connection ends.
 const BODY_LIMIT: Duration = Duration::from_secs(60 * 60);
 
-/// How fast the next bytes may come, asked before each read from the source.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Pace {
-    /// A page waits: as fast as they come.
     Full,
-    /// Nobody waits: as fast as they come, quietly.
     Quiet,
-    /// At most this many bytes a second.
     Limit(u64),
-    /// Stop now and keep the partial file for later.
     Stop,
 }
 
-/// Why the stream ended before the archive did.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Cut {
-    /// `pace` said stop; the partial file keeps what came.
     Stopped,
-    /// The source sent nothing for `STALL` (or `JOIN_STALL`, when a page began to wait): its
-    /// connection is dropped. The partial file keeps what came.
     Stalled,
-    /// The network or the disk failed. The bytes so far stay.
     Failed(Fault),
-    /// The bytes don't check out (size, hash, archive, trust rule). The partial file goes, so
-    /// the next try starts over.
     Rejected(Fault),
 }
 
-/// HTTP statuses that mean someone refused the download (a proxy, a filter, the server), not
-/// that it broke.
 pub(crate) fn blocked(code: u16) -> bool {
     matches!(code, 401 | 403 | 407 | 451)
 }
 
-/// The agent every engine request goes through: the system's certificate store (so a network
-/// that inspects TLS with its own root, as companies' do, still works) and the proxy the
-/// environment names.
 pub(crate) fn agent(timeout: Duration) -> ureq::Agent {
     net_trust::agent_config()
         .timeout_connect(Some(timeout))
@@ -84,16 +49,11 @@ pub(crate) fn agent(timeout: Duration) -> ureq::Agent {
 
 pub(crate) struct Body<'a> {
     partial: File,
-    /// Bytes of the partial file not yet handed on.
     replay: u64,
     source: Option<Source>,
-    /// The pace when the source's last bytes came (before any, at the first read): a page that
-    /// waits now and didn't then joined a download that may have gone silent before it came.
     heard_at: Option<Pace>,
     hasher: Sha256,
-    /// Bytes handed on so far (the replayed ones too).
     have: u64,
-    /// Bytes the partial file held when it opened: progress never shows less.
     resumed_at: u64,
     total: u64,
     progress: &'a mut dyn FnMut(u64, u64),
@@ -104,8 +64,6 @@ pub(crate) struct Body<'a> {
 }
 
 impl<'a> Body<'a> {
-    /// Opens `url` (`total` bytes, as the index says) after what `partial` already holds.
-    /// `progress` hears `(downloaded, total)` every 256 KB of new bytes.
     pub(crate) fn open(
         url: &str,
         partial: &Path,
@@ -118,7 +76,6 @@ impl<'a> Body<'a> {
             std::fs::create_dir_all(dir).map_err(|e| err_write(&e))?;
         }
         let mut file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(partial).map_err(|e| err_write(&e))?;
-        // Locked while open, so two apps sharing the engine folder never write it at once.
         file.try_lock().map_err(|_| Fault::Busy)?;
         let mut have = file.metadata().map_or(0, |m| m.len());
         if have > total {
@@ -156,18 +113,14 @@ impl<'a> Body<'a> {
         })
     }
 
-    /// Bytes an earlier try left in the partial file.
     pub(crate) fn resumed_at(&self) -> u64 {
         self.resumed_at
     }
 
-    /// Why the stream stopped early, once a read failed.
     pub(crate) fn cut(&self) -> Option<&Cut> {
         self.cut.as_ref()
     }
 
-    /// Reads whatever the consumer left (an archive's zero padding), checks the size, and
-    /// returns the SHA-256 (lowercase hex).
     pub(crate) fn finish(mut self) -> Result<String, Cut> {
         let mut rest = [0u8; 64 * 1024];
         loop {
@@ -185,7 +138,6 @@ impl<'a> Body<'a> {
         Ok(format!("{:x}", self.hasher.finalize()))
     }
 
-    /// The connection ended part-way: what the partial file keeps for the next try.
     fn interrupted(&self) -> Fault {
         Fault::Interrupted { have: self.have.max(self.resumed_at), total: self.total }
     }
@@ -205,7 +157,6 @@ impl<'a> Body<'a> {
             self.window = (Instant::now(), 0, limit);
         }
         if let Pace::Limit(rate) = limit {
-            // Hold the window's average at `rate`: sleep until its bytes are due.
             let due = Duration::from_secs_f64(self.window.1 as f64 / rate.max(1) as f64);
             if let Some(wait) = due.checked_sub(self.window.0.elapsed()) {
                 std::thread::sleep(wait);
@@ -228,8 +179,6 @@ impl<'a> Body<'a> {
                     let cut = Cut::Failed(self.interrupted());
                     return Err(self.fail(cut));
                 }
-                // Nothing came for a slice: stop if the pace says so, and give the connection up
-                // once it has been silent too long.
                 Next::Silent(silent) => {
                     let now = (self.pace)();
                     if now == Pace::Stop {
@@ -286,41 +235,26 @@ impl Read for Body<'_> {
     }
 }
 
-/// Where the archive's bytes come from.
 enum Source {
-    /// A `file:` source (a development build's package on this disk).
     File(File),
-    /// The network, read on a thread of its own with a clock on its silence.
     Network(Watched),
 }
 
-/// What a wait for the source's next bytes brought.
 enum Next {
-    /// This many bytes are in the buffer (0: the source ended).
     Bytes(usize),
-    /// Nothing for the slice; the source has been silent this long.
     Silent(Duration),
-    /// The connection failed, or its reader is gone.
     Failed,
 }
 
-/// The network's bytes, read by a thread of its own and handed over a short queue, so the
-/// stream can wait for them with a clock (and a slow consumer still holds the sender back, as a
-/// direct read would). Dropped while its thread waits on a silent connection, the thread ends at
-/// that connection's error or at `BODY_LIMIT`, whichever comes first, and its bytes go nowhere.
 struct Watched {
     chunks: Receiver<std::io::Result<Vec<u8>>>,
-    /// Bytes that came and aren't handed on yet.
     held: Vec<u8>,
     at: usize,
-    /// How long nothing has come, in waits that timed out since the last bytes.
     silent: Duration,
-    /// The source ended: every read after it says so again (the reader's thread is gone).
     ended: bool,
 }
 
 impl Watched {
-    /// Reads `reader` on a thread that keeps the download job's priority (`low`).
     fn spawn(mut reader: Box<dyn Read + Send>, low: &Arc<AtomicBool>) -> std::io::Result<Self> {
         let (tx, chunks) = sync_channel(4);
         let low = low.clone();
@@ -351,7 +285,6 @@ impl Watched {
         Ok(Self { chunks, held: Vec::new(), at: 0, silent: Duration::ZERO, ended: false })
     }
 
-    /// The next bytes into `buf`, waiting at most `wait` for them.
     fn next(&mut self, buf: &mut [u8], wait: Duration) -> Next {
         if self.ended {
             return Next::Bytes(0);
@@ -379,9 +312,7 @@ impl Watched {
 }
 
 enum Opened {
-    /// The source answers from the requested offset.
     From(Source),
-    /// The source sends the whole archive again.
     Whole(Source),
 }
 
@@ -399,7 +330,6 @@ fn open_source(url: &str, from: u64, low: &Arc<AtomicBool>) -> Result<Opened, Fa
     match req.call() {
         Ok(resp) => {
             let resumed = from > 0 && resp.status().as_u16() == 206;
-            // `bytes <start>-<end>/<total>`: the rest must start where the partial file ends.
             let start = resp.headers().get("content-range").and_then(|v| v.to_str().ok()).and_then(|r| r.strip_prefix("bytes ")?.split('-').next()?.parse::<u64>().ok());
             if resumed && start != Some(from) {
                 return Err(Fault::Unexpected { host: Fault::host(url) });
@@ -408,7 +338,6 @@ fn open_source(url: &str, from: u64, low: &Arc<AtomicBool>) -> Result<Opened, Fa
             let reader = Source::Network(reader);
             Ok(if resumed || from == 0 { Opened::From(reader) } else { Opened::Whole(reader) })
         }
-        // The server lost track of the partial file: start over.
         Err(ureq::Error::StatusCode(416)) if from > 0 => open_source(url, 0, low).map(|o| match o {
             Opened::From(r) | Opened::Whole(r) => Opened::Whole(r),
         }),
@@ -416,9 +345,7 @@ fn open_source(url: &str, from: u64, low: &Arc<AtomicBool>) -> Result<Opened, Fa
     }
 }
 
-/// A request's failure: refused (`blocked`), an error status, or why the server was out of reach.
 pub(crate) fn request_fault(url: &str, err: ureq::Error) -> Fault {
-    // The transport's own words, for the log a user can send.
     eprintln!("browser engine: {url}: {err}");
     let host = Fault::host(url);
     let why = match err {
@@ -435,10 +362,8 @@ pub(crate) fn request_fault(url: &str, err: ureq::Error) -> Fault {
     Fault::Unreachable { host, why }
 }
 
-/// A socket's failure before any of the archive came.
 pub(crate) fn io_fault(url: &str, err: &std::io::Error) -> Fault {
     use std::io::ErrorKind;
-    // WSAHOST_NOT_FOUND, WSATRY_AGAIN, WSANO_DATA: the name didn't resolve.
     if cfg!(windows) && matches!(err.raw_os_error(), Some(11001 | 11002 | 11004)) {
         return Fault::Unreachable { host: Fault::host(url), why: Net::NotFound };
     }

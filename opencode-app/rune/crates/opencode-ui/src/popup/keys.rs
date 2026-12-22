@@ -1,4 +1,3 @@
-//! A drawn menu's keys, as Kobalte's menus take them from the item that holds focus.
 
 use rune::{Key, KeyEvent, Tx};
 
@@ -6,15 +5,9 @@ use super::menu::{Menu, row_key};
 use super::state::{choose_at, close, focus_lit, notify_highlight, open_sub_at, refresh};
 use super::{PopupHost, focus};
 
-/// The drawn menu's keys: Up/Down/Home/End light a row, a letter lights the next one it starts,
-/// Right or Enter opens a submenu and Left closes it, Enter or Space picks, Esc and Tab dismiss.
-/// It takes every key while it's open.
 pub fn key<S: PopupHost + 'static>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    // A search field takes the keys while the menu is open; an editing field only while it has focus.
     if s.popup().shown.as_ref().is_some_and(|m| m.search.as_ref().is_some_and(|x| x.field.is_none() || s.popup().query.focused)) {
         refresh(s);
-        // Typing and moving in the search field are the field's; the rest move in the menu.
-        // An editing field keeps Return, which a search field gives to the lit row.
         let editing = s.popup().shown.as_ref().is_some_and(|m| m.search.as_ref().is_some_and(|x| x.field.is_some()));
         let field = !matches!(ev.key, Key::Escape | Key::Tab | Key::Up | Key::Down | Key::PageUp | Key::PageDown | Key::Enter) || (editing && ev.key == Key::Enter);
         if field {
@@ -22,12 +15,9 @@ pub fn key<S: PopupHost + 'static>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> boo
         }
     }
     let Some(shown) = s.popup().shown.as_ref() else { return false };
-    // The keys move in the deepest open menu with a lit row.
     let level = shown.key_level();
     let lit = shown.active_at(level);
     let opens_lit = lit.is_some_and(|n| shown.menu_at(level).is_some_and(|m| m.sub_at(n).is_some()));
-    // Submenus open toward the end of the line: to the left in a right-to-left window, where Left
-    // opens one and Right goes back.
     let key = match (&ev.key, opencode_i18n::direction() == opencode_i18n::Direction::Rtl) {
         (Key::Left, true) => Key::Right,
         (Key::Right, true) => Key::Left,
@@ -77,7 +67,6 @@ pub fn key<S: PopupHost + 'static>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> boo
     let Some((next, id)) = next_move else { return true };
     if let Some(shown) = s.popup_mut().shown.as_mut() {
         shown.set_active(level, next);
-        // The keys leave a submenu the pointer opened as they move off its row.
         if shown.subs.get(level).is_some_and(|o| o.at != next) {
             shown.subs.truncate(level);
         }
@@ -93,8 +82,6 @@ pub fn key<S: PopupHost + 'static>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> boo
     true
 }
 
-/// The row `key` lights in `menu`, from row `active`: arrows step and wrap, Home and End go to
-/// the ends, a letter goes to the next row it starts. None for any other key.
 fn step(menu: &Menu, active: Option<usize>, key: &Key) -> Option<usize> {
     let offered = menu.offered();
     let at = active.and_then(|a| offered.iter().position(|&n| n == a));

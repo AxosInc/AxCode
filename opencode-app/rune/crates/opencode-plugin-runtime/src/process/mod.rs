@@ -1,16 +1,3 @@
-//! Processes plugins start (`Process:Spawn`, `Process:RunAsync`), supervised by the host: each
-//! runs with its window hidden, is killed when its plugin stops or reloads, and on Windows sits
-//! in a job object that kills it when the app exits however it does (a crash included).
-//!
-//! The app's thread only queues a spawn: a long-lived supervisor thread starts the process and
-//! the threads that read its output and wait for it, so no thread starts on the app's thread
-//! (on Windows that runs every library's thread-attach code under the loader lock). Output and
-//! the exit go to the sink the JS `Process` service passed, which wakes the window. A process
-//! at rest costs the app's thread nothing.
-//!
-//! Each process's life is one explicit machine ([`Life`]) behind one lock that the app's thread
-//! (a kill), the timeout thread and the supervisor's threads (start, exit) all step.
-// Windows job objects and process handles; each block says what it relies on.
 #![allow(unsafe_code)]
 
 pub mod service;
@@ -21,7 +8,6 @@ use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
-/// What a plugin asked to start.
 pub struct Spec {
     pub program: String,
     pub args: Vec<String>,
@@ -30,16 +16,9 @@ pub struct Spec {
     pub stdin: Vec<u8>,
     pub keep_stdin: bool,
     pub timeout: Option<Duration>,
-    /// How its output is encoded; `None` reads its first chunk to tell.
     pub encoding: Option<Encoding>,
-    /// Stderr goes to a file, read back as it exits (Windows' OpenSSH never exits after writing
-    /// to a stderr pipe once something failed).
     pub stderr_file: bool,
-    /// When true, the child is detached from host job/process-group teardown and survives plugin
-    /// disposal and app quit.
     pub detached: bool,
-    /// When false (detached `Spawn`), stdout/stderr are connected to null so the child never
-    /// receives SIGPIPE after the host exits.
     pub capture_output: bool,
 }
 
@@ -49,23 +28,17 @@ pub enum Encoding {
     Utf16Le,
 }
 
-/// Why a process that ended was stopped, when it was.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum End {
     TimedOut,
     Killed,
 }
 
-/// One process's life. A stop's reason sticks: the first of a timeout and a kill wins.
 enum Life {
-    /// Queued on the supervisor, not started yet.
     Queued,
-    /// Stopped before it started: the supervisor never starts it.
     Cancelled(End),
     Running(Killer),
-    /// Asked to stop; it runs until its waiter sees it go.
     Stopping(End),
-    /// Gone, and why it was stopped if it was. Nothing is left to kill.
     Exited(Option<End>),
 }
 
@@ -75,8 +48,6 @@ enum LifeEvent {
     Exited,
 }
 
-/// What a step asks for, done under the lock so the handle can't be reused meanwhile: kill it
-/// (stopped while running, or started after a stop).
 enum LifeEffect {
     Terminate(Killer),
 }
@@ -107,7 +78,6 @@ impl Life {
     }
 }
 
-/// What the supervisor's threads and the app's thread share about one process.
 struct Ctl {
     life: Mutex<Life>,
     stdin: Mutex<Option<ChildStdin>>,
@@ -119,7 +89,6 @@ impl Default for Ctl {
     }
 }
 
-/// Where a process's output and exit go.
 type Sink = Arc<dyn Fn(Event) + Send + Sync>;
 
 struct Job {
@@ -134,7 +103,6 @@ impl Job {
     }
 }
 
-/// A started process: write to it, kill it, ask whether it runs.
 #[derive(Clone)]
 pub struct Control(Arc<Ctl>);
 
@@ -152,18 +120,15 @@ impl Control {
         self.0.step(LifeEvent::Stop(End::Killed));
     }
 
-    /// It hasn't exited (queued counts: it will run).
     pub fn running(&self) -> bool {
         self.0.life.lock().is_ok_and(|l| l.running())
     }
 
-    /// Why it was stopped, once a kill or its timeout stopped it.
     pub fn end(&self) -> Option<End> {
         self.0.end()
     }
 }
 
-/// What a process sends its sink.
 pub enum Event {
     Output { stream: u8, text: String },
     Exit { code: Option<i64>, error: String },
@@ -200,9 +165,6 @@ impl Drop for DetachedSpawnGuard {
     }
 }
 
-/// Waits up to `timeout` for every queued detached `Process:Spawn` to finish `Command::spawn` on
-/// the supervisor thread, so detached cleanup commands spawned in `App.BeforeQuit` /
-/// `ctx.Disposing` are guaranteed to have launched before fast exit terminates the host.
 pub fn flush_detached(timeout: Duration) {
     let (lock, cv) = pending_detached();
     let deadline = rune::time::Instant::now() + timeout;
@@ -219,8 +181,6 @@ pub fn flush_detached(timeout: Duration) {
     }
 }
 
-/// Starts `spec` on the supervisor, as a plugin's process (window hidden, in the app's job unless
-/// `spec.detached`); `sink` hears its output and exit on the supervisor's threads.
 pub fn launch(spec: Spec, sink: impl Fn(Event) + Send + Sync + 'static) -> Control {
     let ctl = Arc::new(Ctl::default());
     let sink: Sink = Arc::new(sink);
@@ -255,12 +215,6 @@ fn supervisor() -> &'static Mutex<Sender<Job>> {
     })
 }
 
-/// Host-resolved command and base environment for a plugin's [`Spec`].
-///
-/// Returned by the resolver registered via [`set_resolver`]: `program` and `prefix_args` replace
-/// `spec.program` (prefixing `spec.args`, e.g. for multi-token dev CLI commands or `.cmd` shims),
-/// and `base_env`, when `Some`, replaces the inherited process environment before `spec.env`
-/// overrides are applied.
 pub struct Resolved {
     pub program: String,
     pub prefix_args: Vec<String>,
@@ -271,19 +225,14 @@ type Resolver = Box<dyn Fn(&str) -> Option<Resolved> + Send + Sync>;
 
 static RESOLVER: OnceLock<Resolver> = OnceLock::new();
 
-/// Registers the host's process command and environment resolver, called on the supervisor thread
-/// before each plugin process starts (e.g. mapping bare `"opencode"` to the app's bundled/staged
-/// CLI and supplying the user's login-shell environment on Unix GUI launches).
 pub fn set_resolver(resolver: impl Fn(&str) -> Option<Resolved> + Send + Sync + 'static) {
     RESOLVER.set(Box::new(resolver)).ok();
 }
 
-/// Starts the supervisor with the plugins, so the first spawn finds it running.
 pub fn warm() {
     supervisor();
 }
 
-/// On the supervisor: starts `job`'s process and the threads that read and wait for it.
 fn start(job: Job) {
     let mut detached_guard = DetachedSpawnGuard::arm(job.spec.detached);
     let spec = &job.spec;
@@ -293,7 +242,6 @@ fn start(job: Job) {
         return job.send(Event::Exit { code: None, error: String::new() });
     }
     let resolved = RESOLVER.get().and_then(|resolve| resolve(&spec.program));
-    // Re-check cancellation in case the resolver waited (e.g. login-shell probe or CLI staging).
     if job.ctl.life.lock().is_ok_and(|l| matches!(*l, Life::Cancelled(_))) {
         detached_guard.finish();
         job.ctl.step(LifeEvent::Exited);
@@ -386,12 +334,8 @@ fn start(job: Job) {
     let waiter = job.clone();
     let spawned = std::thread::Builder::new().name("plugin-process-wait".into()).spawn(move || {
         let status = child.wait();
-        // Under the life lock: a kill from now on finds it exited, so it never reaches a handle
-        // the system may have handed to another process once `child` drops.
         waiter.ctl.step(LifeEvent::Exited);
         drop(child);
-        // Its output ends with it, unless a process it started holds its pipes open (`wsl.exe`
-        // hands them to its service): then the exit doesn't wait on them.
         for _ in 0..readers {
             if readers_done.recv_timeout(Duration::from_millis(500)).is_err() {
                 break;
@@ -414,8 +358,6 @@ fn start(job: Job) {
     }
 }
 
-/// Where a process with `stderr_file` writes its stderr: a file of its own in the temp folder,
-/// read back and removed as it exits.
 struct StderrFile(std::path::PathBuf, Option<std::fs::File>);
 
 impl StderrFile {
@@ -440,13 +382,11 @@ impl StderrFile {
 
 impl Drop for StderrFile {
     fn drop(&mut self) {
-        // Windows removes no file a handle still holds open.
         drop(self.1.take());
         std::fs::remove_file(&self.0).ok();
     }
 }
 
-/// Reads one pipe to its end, sending decoded chunks.
 fn read(mut pipe: Box<dyn Read + Send>, stream: u8, job: &Job) {
     let mut buf = vec![0u8; 8192];
     let mut decoder = Decoder::new(job.spec.encoding);
@@ -467,16 +407,12 @@ fn read(mut pipe: Box<dyn Read + Send>, stream: u8, job: &Job) {
     }
 }
 
-/// Desktop's output decoder (`runtime.ts`): a stream whose first chunk reads as UTF-16LE (a BOM,
-/// or zero high bytes, as `wsl.exe` writes) stays UTF-16LE; anything else is UTF-8. Bytes split
-/// across chunks carry over.
 struct Decoder {
     utf16: Option<bool>,
     carry: Vec<u8>,
 }
 
 impl Decoder {
-    /// A decoder for `encoding`, or one that tells from the first chunk.
     fn new(encoding: Option<Encoding>) -> Decoder {
         Decoder { utf16: encoding.map(|e| e == Encoding::Utf16Le), carry: Vec::new() }
     }
@@ -521,7 +457,6 @@ fn utf16_like(chunk: &[u8]) -> bool {
 }
 
 impl Ctl {
-    /// Steps the process's life, and kills it under the lock when the step asks.
     fn step(&self, event: LifeEvent) {
         let Ok(mut life) = self.life.lock() else { return };
         let (next, effect) = std::mem::replace(&mut *life, Life::Queued).step(event);
@@ -536,7 +471,6 @@ impl Ctl {
     }
 }
 
-/// Kills a process the waiter thread owns.
 #[derive(Clone, Copy)]
 struct Killer {
     #[cfg(windows)]
@@ -565,14 +499,11 @@ impl Killer {
 
     fn kill(&self) {
         #[cfg(windows)]
-        // SAFETY: the waiter keeps the child, and so its handle, open while this is reachable.
         unsafe {
             windows_sys::Win32::System::Threading::TerminateProcess(self.handle as _, 1);
         }
         #[cfg(unix)]
         if self.pid > 0 {
-            // SAFETY: `self.pid > 0` targets a single process (never 0 or a negative process group)
-            // and `libc::kill` has no memory preconditions.
             unsafe {
                 libc::kill(self.pid, libc::SIGTERM);
             }
@@ -580,7 +511,6 @@ impl Killer {
     }
 }
 
-/// A browser starts no processes: `Command::spawn` fails there, and nothing gets this far.
 #[cfg(target_arch = "wasm32")]
 mod platform {
     pub fn configure(_: &mut std::process::Command, _: bool) {}
@@ -598,9 +528,7 @@ mod platform {
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
     };
 
-    /// No console window for a console program (`windowsHide`).
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    /// Isolate detached processes into their own process group so host console signals don't kill them.
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 
     pub fn configure(cmd: &mut Command, detached: bool) {
@@ -608,12 +536,9 @@ mod platform {
         cmd.creation_flags(flags);
     }
 
-    /// The job every plugin process joins: closing it, as the app's exit does, kills them all.
     fn job() -> Option<isize> {
         static JOB: OnceLock<Option<isize>> = OnceLock::new();
         *JOB.get_or_init(|| {
-            // SAFETY: plain Win32 calls with valid, zeroed arguments; the handle stays open for the
-            // app's life on purpose.
             unsafe {
                 let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
                 if job.is_null() {
@@ -630,8 +555,6 @@ mod platform {
     pub fn adopt(child: &Child) {
         use std::os::windows::io::AsRawHandle;
         if let Some(job) = job() {
-            // SAFETY: both handles are open; a process already in a job that forbids nesting just
-            // stays out of ours.
             unsafe { AssignProcessToJobObject(job as _, child.as_raw_handle() as _) };
         }
     }

@@ -1,37 +1,3 @@
-//! Windows: a per-user install that replaces itself folder by folder.
-//!
-//! The install model, which the Windows installer lays out:
-//!
-//! ```text
-//! %LOCALAPPDATA%\Programs\OpenCode Rune\            the install root: Start menu shortcut,
-//!   opencode-desktop.exe                            taskbar pin, toast activator and
-//!                                                   uninstall entry all point in here
-//! %LOCALAPPDATA%\Programs\.OpenCode Rune.staged\    the next version, verified, beside it
-//! %LOCALAPPDATA%\Programs\.OpenCode Rune.old-<pid>\ the previous one while the swap runs
-//! %LOCALAPPDATA%\rune-opencode\Cache\Updates\       downloads, the helper's copy and its log
-//! %LOCALAPPDATA%\rune-opencode\Cache\Updates\ready  the version staged, so a restart knows it
-//! ```
-//!
-//! Why: a per-user folder needs no administrator to replace, as Hex's and VS Code's user
-//! installs; Windows locks a running program's files, so the swap waits for the app to exit;
-//! renaming a folder is atomic within a volume, and staging beside the root keeps it on the same
-//! volume; the root's path never changes, so nothing that points into it needs updating; and
-//! the previous folder stays until the new one is in place, so a failed swap puts it back.
-//!
-//! A check reads the feed's `windows-x64-zst` (or `windows-arm64-zst`) `.tar.zst` target,
-//! falling back to the legacy `windows-x64` / `windows-arm64` `.zip` target. The download's size
-//! and SHA-256 must match the manifest's, every program and library
-//! in it must carry a trusted Authenticode signature from [`EXPECTED_PUBLISHER`], and it unpacks
-//! beside the root. Clicking Update / Install and restart hard-links the staged version's own
-//! executable into the updates folder (a copy across volumes) and starts it as the helper (`--apply-update`, see
-//! `apply.rs`), which waits for this process to exit, swaps the folders and starts the new
-//! version with the same arguments. Windows never installs on plain quit (`platform.ts:30`).
-//!
-//! Only the setup's install replaces itself: its root carries the setup's receipt
-//! (`install.json`, `win_install::write_receipt`), which the helper's swap carries into each new
-//! version. Any other copy (a zip run in place, a folder this user can't write) keeps checking
-//! and offers the setup's download instead. `DisableUpdates` under
-//! `SOFTWARE\Policies\Anomaly\OpenCode` (machine or user) turns the updater off.
 
 pub(super) mod bundle;
 pub(super) mod receipt;
@@ -49,10 +15,6 @@ use super::protocol::{ArchiveFormat, Target};
 
 pub const EXE: &str = "opencode-desktop.exe";
 
-/// Who signs every program and library of a release: the signing certificate's subject name as
-/// `CertGetNameStringW` reads it (`CERT_NAME_SIMPLE_DISPLAY_TYPE`: the CN), the identity Azure
-/// Artifact Signing gives OpenCode's and Hex's Windows builds too. The release workflow's
-/// `verify-windows` job reads it from here.
 pub const EXPECTED_PUBLISHER: &str = "Anomaly Innovations, Inc https://anoma.ly/";
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -68,16 +30,9 @@ struct Staged {
     dir: PathBuf,
 }
 
-/// Whose builds an update may carry.
 enum Trust {
-    /// Programs and libraries Windows trusts, signed by [`EXPECTED_PUBLISHER`]: the release feed,
-    /// and a debug build's feed anywhere but this machine.
     Publisher,
-    /// Anything, signed or not: a debug build's loopback feed, since local builds aren't signed.
     Anything,
-    /// OpenCode Infinite's release feed: its builds aren't Authenticode-signed, so a file is trusted
-    /// by the SHA-256 the HTTPS feed names for the archive, which the download checks before anything
-    /// is unpacked. A file that is signed must still be the publisher's.
     Feed,
 }
 
@@ -86,24 +41,15 @@ pub struct Windows {
     version: String,
     root: PathBuf,
     trust: Trust,
-    /// The setup's receipt (`install.json`) names this install, so it replaces itself; any other
-    /// copy only links to the setup.
     owned: bool,
     staged: Mutex<Option<Staged>>,
-    /// The arguments to start the new version with.
     args: Vec<std::ffi::OsString>,
 }
 
-/// The updater for the install `exe` runs from: on with the release feed in a build that
-/// [`EXPECTED_PUBLISHER`] signed, or with `OPENCODE_RUNE_UPDATE_FEED` in a debug build. Runs on
-/// the updater's worker thread: it reads the exe's signature and sweeps the install's siblings.
 pub fn platform(exe: &Path, version: &str, build_channel: &str, updates: PathBuf) -> Option<Windows> {
     let (service, trust) = match feed::debug_feed() {
         Some(url) if feed::loopback(&url) => (url, Trust::Anything),
         Some(url) => (url, Trust::Publisher),
-        // OpenCode Infinite: its builds aren't Authenticode-signed, so any release build reads the
-        // fork's feed. A portable copy only gets a link to the release page; a setup's install
-        // swaps in place, trusting the files by the archive's SHA-256 from the feed (`Trust::Feed`).
         None if build_channel != "local" => (feed::WINDOWS_SERVICE_URL.to_owned(), Trust::Feed),
         None => return None,
     };
@@ -124,8 +70,6 @@ pub fn platform(exe: &Path, version: &str, build_channel: &str, updates: PathBuf
     Some(Windows { engine: Engine::new(facts), version: version.to_owned(), root, trust, owned, staged: Mutex::new(None), args })
 }
 
-/// `HKEY_LOCAL_MACHINE` (or `HKEY_CURRENT_USER`) `\SOFTWARE\Policies\Anomaly\OpenCode`, value
-/// `DisableUpdates`: an administrator turned updates off, so this install never checks.
 const POLICY_KEY: &str = r"SOFTWARE\Policies\Anomaly\OpenCode";
 
 fn updates_disabled_by_policy() -> bool {
@@ -134,16 +78,9 @@ fn updates_disabled_by_policy() -> bool {
         .any(|hive| hive.open(POLICY_KEY).and_then(|key| key.get_u32("DisableUpdates")).is_ok_and(|v| v != 0))
 }
 
-/// Written by the portable launcher in the folder it unpacked (its `DONE` file); it launches only a
-/// folder that has it, so an update must carry it into the new version.
 const PORTABLE_MARKER: &str = ".rune-portable-complete";
 
-/// Whether this install is the setup's: its receipt names it, or (a setup from before the
-/// receipt) an Apps & features entry of the app does, and then its receipt is written now. A
-/// debug build testing a local feed counts as one.
 fn owned(root: &Path, trust: &Trust) -> bool {
-    // The one-file portable unpacks into a folder of this user's own, which it marks when complete
-    // (`crates/rune-portable` in opencode-app): nothing else uses it, so updating it in place is safe.
     if matches!(trust, Trust::Anything) || win_install::has_receipt(root) || root.join(PORTABLE_MARKER).is_file() {
         return true;
     }
@@ -169,15 +106,12 @@ impl Platform for Windows {
     }
 
     fn check(&self) -> Result<Option<super::machine::Target>, String> {
-        // A racing launch can own the workspace on the old image. That process must never
-        // replace the newer tree it is no longer running from, even on an offline check.
         if let Some(installed) = receipt::at(&self.root)
             && installed.version != self.version
         {
             return Ok(Some(super::machine::Target::Installed(installed.version)));
         }
         let Some(version) = self.engine.check()? else { return Ok(None) };
-        // Never overwrite an install that isn't the setup's, or one this user can't replace.
         if !self.owned || check_replaceable(&self.root).is_err() {
             let url = super::protocol::release_page(&version).unwrap_or_else(|| self.download_url());
             return Ok(Some(super::machine::Target::External { version, url }));
@@ -230,7 +164,6 @@ impl Platform for Windows {
         self.hand_off(true)
     }
 
-    /// Opt-in install-on-quit (`packages/gui-plugins/src/updater/platform.ts`, `opencode#66501`).
     fn installs_on_quit(&self) -> bool {
         self.owned && super::install_on_quit_enabled()
     }
@@ -278,9 +211,6 @@ impl Windows {
         self.stage_target_archive(version, target, progress)
     }
 
-    /// Attempts to stage `target` by downloading and applying an `ocpatch-v1` binary delta
-    /// directly from the running install directory into a fresh staging directory, followed by
-    /// full Authenticode and reconstructed-version verification.
     fn stage_target_patch(&self, version: &str, target: &Target, progress: &dyn Fn(u64, u64)) -> Option<Result<Staged, String>> {
         let patch = self.engine.matching_patch(target)?;
         let updates = &self.engine.facts.updates;
@@ -319,8 +249,6 @@ impl Windows {
         Some(result)
     }
 
-    /// Confirms the reconstructed binary reports the expected release version (and channel on
-    /// signed release feeds) via `--version`, catching any mismatched or mislabelled patch.
     fn verify_reconstructed_version(&self, app: &Path, expected_version: &str) -> Result<(), String> {
         let mut child = Command::new(app.join(EXE))
             .arg("--version")
@@ -386,9 +314,6 @@ impl Windows {
             }
             let app = locate(&unpack)?;
             self.verify(&app)?;
-            // Always stage into a PID-tagged sibling directory so another profile sharing this
-            // install root sees our live PID in `sweep()` and never retires our active stage, and
-            // an obstructed legacy `.ready-<sha256>` (locked file or reparse point) is never touched.
             let dest = beside(&self.root, &format!("ready-{}-{}-{seq}", target.sha256, std::process::id()));
             if std::fs::symlink_metadata(&dest).is_ok() {
                 return Err(format!("could not stage the update: stage path {} already exists", dest.display()));
@@ -404,14 +329,11 @@ impl Windows {
         result
     }
 
-    /// The channel's setup for this PC (`…/opencode/desktop-rune/dev/windows-x64-setup`).
     fn download_url(&self) -> String {
         let facts = &self.engine.facts;
         format!("{}/{}/{}/{}/{}-setup", facts.service.trim_end_matches('/'), super::protocol::APP_NAME, super::protocol::ARTIFACT_NAME, facts.channel, feed::target_name())
     }
 
-    /// Every program and library in `app` must be signed by the release's publisher (or, from a
-    /// local feed in a debug build, may be unsigned).
     fn verify(&self, app: &Path) -> Result<(), String> {
         if !app.join(EXE).is_file() {
             return Err(format!("the update has no {EXE}"));
@@ -433,17 +355,11 @@ impl Windows {
         Ok(())
     }
 
-    /// Starts the staged version's executable as the helper, which swaps the folders once this
-    /// process exits.
     fn hand_off(&self, relaunch: bool) -> Result<(), String> {
-        // The marks time each step between the click and a started helper, the wait a person
-        // has before the app even starts to quit (310-665 ms in nine real updates of 25 Nov,
-        // no step named): `--launch-trace` writes them with the process's other marks.
         rune::marks::mark("update.handoff.start");
         let staged = self.staged.lock().ok().and_then(|s| s.as_ref().map(|s| (s.version.clone(), s.sha256.clone(), s.dir.clone()))).ok_or_else(|| "No staged update ready to install.".to_owned())?;
         let (version, sha256, dir) = staged;
         if receipt::at(&self.root).is_some_and(|r| r.version == version && r.sha256 == sha256) {
-            // No helper starts: a restart's caller would quit and nothing would relaunch the app.
             if relaunch {
                 return Err(format!("{version} is already installed; quit and reopen OpenCode to use it."));
             }
@@ -451,7 +367,6 @@ impl Windows {
         }
         self.verify_quick(&dir)?;
         rune::marks::mark("update.handoff.verified");
-        // The swap replaces the whole folder, so the setup's receipt goes into the next version.
         if self.root.join(win_install::RECEIPT).is_file() {
             std::fs::copy(self.root.join(win_install::RECEIPT), dir.join(win_install::RECEIPT)).map_err(|e| format!("could not carry the install receipt: {e}"))?;
         }
@@ -461,14 +376,6 @@ impl Windows {
         rune::marks::mark("update.handoff.receipt");
         let updates = &self.engine.facts.updates;
         let helper = updates.join(format!("opencode-update-helper-{}.exe", std::process::id()));
-        // A hard link to the staged executable, not a copy of it: the helper is then the new
-        // version's own file. A copy is 170 MB that Windows flushes to the disk and scans before
-        // the copy's first start: 918,904 us from here to a started helper, against 88,747 us
-        // for a link (medians of 5, dev-475, a folder Windows Defender scans), and the version
-        // the helper starts is then a file Windows has loaded and scanned already (its start:
-        // 23,962 us against 81,811 us). The swap renames folders, which a file running through
-        // another link doesn't hold (the transacted and the plain renames both). A copy when
-        // the updates folder is on another volume, where a link can't be made.
         std::fs::remove_file(&helper).ok();
         std::fs::hard_link(dir.join(EXE), &helper)
             .or_else(|_| std::fs::copy(dir.join(EXE), &helper).map(drop))
@@ -495,9 +402,7 @@ impl Windows {
         if relaunch {
             cmd.arg("--relaunch");
         }
-        // A working folder inside the install would hold it open against the swap.
         cmd.arg("--").args(&self.args).current_dir(updates).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-        // Out of any job the app runs in, so the helper outlives it.
         let flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW;
         let child = cmd.creation_flags(flags | CREATE_BREAKAWAY_FROM_JOB).spawn().or_else(|_| cmd.creation_flags(flags).spawn()).map_err(|e| format!("could not start the update: {e}"))?;
         rune::marks::mark("update.handoff.spawned");
@@ -505,7 +410,6 @@ impl Windows {
         Ok(())
     }
 
-    /// The staged executable, which runs as the helper, is still there and still trusted.
     fn verify_quick(&self, dir: &Path) -> Result<(), String> {
         let exe = dir.join(EXE);
         if !exe.is_file() {
@@ -519,15 +423,6 @@ impl Windows {
     }
 }
 
-/// Has Windows write every program and library of the staged build to the disk, while the update
-/// still shows as downloading.
-///
-/// Windows doesn't map a file as an image while bytes of it are only in its file cache: the
-/// first run of a build `tar` had just unpacked waited 775 to 1,481 ms for that (the 146 MiB
-/// library, n = 8), against 26 to 29 ms once the files were flushed (the setup does the same,
-/// `apps/installer/src/install.rs` `flush`). Without it the first process to load the staged
-/// library pays the wait: `first_start` below, or the update helper at the click (1.1 to 1.7 s
-/// in six real updates whose staging step didn't run the build).
 fn flush(dir: &Path) {
     let started = rune::time::Instant::now();
     let mut files = Vec::new();
@@ -536,23 +431,6 @@ fn flush(dir: &Path) {
     log(&format!("updater: {flushed} of {} staged programs and libraries are on the disk after {} us", files.len(), started.elapsed().as_micros()));
 }
 
-/// Runs the staged build once, with `--version`, where nobody waits for it: so Windows has made
-/// a process from its exe AND has loaded its library before the person clicks.
-///
-/// A packaged build is a thin exe that loads the app from a library beside it
-/// (`apps/desktop-thin`). Two things are slow the first time and not after, and both were paid
-/// between the click and the new window:
-/// - Windows Defender checks a new exe the first time a process is made from it, inside
-///   `CreateProcess` (391-1,654 ms for a thin exe it has not seen; 25-48 ms for one it has). It
-///   keeps the answer for the file, also through a hard link and a renamed folder.
-/// - Windows makes the image of a file that was just written the first time it is loaded: the
-///   146 MiB library's first load took 87-492 ms right after the unpack (60-182 ms when the
-///   file was flushed first), and 1-4 ms once its image had been made.
-///
-/// A suspended process that is ended before it runs (what this did while the app was one exe:
-/// 694,598 -> 2,280 us at the click) pays the first only: the library is loaded by the exe's own
-/// code. `--version` prints and exits before storage, the instance claim or a window
-/// (`launch::print_version_if_asked`). A build that doesn't exit is ended after ten seconds.
 fn first_start(exe: &Path) {
     let started = rune::time::Instant::now();
     let child = Command::new(exe).arg("--version").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW).spawn();
@@ -574,7 +452,6 @@ fn first_start(exe: &Path) {
         Err(e) => log(&format!("updater: the staged {EXE} could not be run ahead: {e}")),
     }
 }
-/// `<root's parent>\.<root's name>.<what>`: beside the install, on its volume.
 pub fn beside(root: &Path, what: &str) -> PathBuf {
     let name = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     root.parent().unwrap_or(root).join(format!(".{name}.{what}"))
@@ -592,10 +469,6 @@ fn check_replaceable(root: &Path) -> Result<(), String> {
         .map_err(|_| format!("{} is not writable, so OpenCode can't update itself there.", parent.display()))
 }
 
-/// Windows' own bsdtar reads zip archives (a GNU tar earlier on PATH doesn't). It reads its
-/// arguments in the ANSI code page, where a path with other characters (a user folder named
-/// `测试`) arrives as `??` and the update fails: so no path goes in an argument. The archive
-/// comes on standard input and the target is the working directory.
 fn unpack_zip(zip: &Path, into: &Path) -> Result<(), String> {
     let system = std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
     let archive = std::fs::File::open(zip).map_err(|e| format!("could not open update archive: {e}"))?;
@@ -612,7 +485,6 @@ fn unpack_zip(zip: &Path, into: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// The unpacked install folder: the archive's root, or its one folder.
 fn locate(unpacked: &Path) -> Result<PathBuf, String> {
     if unpacked.join(EXE).is_file() {
         return Ok(unpacked.to_path_buf());
@@ -624,7 +496,6 @@ fn locate(unpacked: &Path) -> Result<PathBuf, String> {
     }
 }
 
-/// Every `.exe` and `.dll` under `dir`.
 fn binaries(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for e in entries.flatten() {
@@ -637,8 +508,6 @@ fn binaries(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Clears what an earlier update left: the previous version's folder, unfinished unpacks and
-/// downloads, and the helper's links or copies.
 fn sweep(root: &Path, updates: &Path) {
     repair_interrupted(root);
     let mut helper_running = false;
@@ -650,9 +519,6 @@ fn sweep(root: &Path, updates: &Path) {
             {
                 std::fs::remove_dir_all(e.path()).ok();
             } else if let Some(rest) = n.strip_prefix("opencode-update-helper-") {
-                // A helper's copy can't be removed while it runs. A hard-linked helper can (its
-                // file has another name, the staged executable's), so the app it waits on, the
-                // pid in its name, stands for it, and its link stays until that app is gone.
                 let waiting = rest.strip_suffix(".exe").and_then(|pid| pid.parse::<u32>().ok()).is_some_and(|pid| pid != std::process::id() && !bundle::process_gone(pid));
                 if waiting || std::fs::remove_file(e.path()).is_err() {
                     helper_running = true;
@@ -679,8 +545,6 @@ fn sweep(root: &Path, updates: &Path) {
                 && let Some(pid) = n.strip_prefix(&old_prefix).and_then(|pid| pid.parse::<u32>().ok())
                 && bundle::process_gone(pid)
             {
-                // A locked image does not protect the assets beside it. Never remove even one
-                // entry on a refusal; another launch tries again. Stages belong to their helper.
                 bundle::retire(path).ok();
             } else if let Some(pid) = n.strip_prefix(&staging_prefix).and_then(|s| s.split_once('-')).and_then(|(p, _)| p.parse::<u32>().ok())
                 && bundle::process_gone(pid)
@@ -692,9 +556,6 @@ fn sweep(root: &Path, updates: &Path) {
                 && let Some(rest) = n.strip_prefix(&ready_prefix)
                 && keep_ready.as_deref().is_none_or(|k| !k.eq_ignore_ascii_case(n))
             {
-                // Reclaim orphaned `.ready-*` folders from skipped releases (matching official
-                // `installer.nsh:152-215` `removeStagedUpdates`), keeping any stage owned by a
-                // still-living process (including another profile sharing this install root).
                 let live_owner = rest
                     .split_once('-')
                     .and_then(|(_, tail)| tail.split_once('-'))
@@ -708,9 +569,6 @@ fn sweep(root: &Path, updates: &Path) {
     }
 }
 
-/// If a non-transacted helper was killed in the window after moving `root` to `.old-<pid>` and
-/// before placing the verified stage, restore `root` from the verified stage (or `.old-<pid>`)
-/// once that helper PID is gone, before any `.old-*` retirement can run.
 fn repair_interrupted(root: &Path) {
     if root.exists() {
         return;
@@ -745,4 +603,3 @@ fn repair_interrupted(root: &Path) {
 fn log(message: &str) {
     eprintln!("{message}");
 }
-

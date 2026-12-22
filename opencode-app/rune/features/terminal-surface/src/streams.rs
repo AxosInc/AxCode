@@ -1,4 +1,3 @@
-//! Recorded ANSI/VT byte streams for Storybook stages and scrollback previews.
 
 use std::fmt::Write;
 
@@ -38,7 +37,6 @@ pub const HTOP_STREAM: &[u8] = b"\
 47990 dev      41M S   2.1  0:19.02 ghostty-vt  \r\n\
 47812 dev      28M S   0.4  0:04.55 zsh -l      \r\n";
 
-/// Partial screen update on `htop` rows 1 and 7 only (verifies per-row damage leaves rows 2..6 clean).
 pub const HTOP_TICK_STREAM: &[u8] = b"\
 \x1b[1;1H\x1b[1;36mCPU1\x1b[0m [\x1b[32m|||||||||||||\x1b[33m|||\x1b[0m  \x1b[1m71.9%\x1b[0m] \x1b[1;36mTasks:\x1b[0m 149, 4 run\
 \x1b[7;1H\x1b[7m48210 dev     185M R  44.7  2:15.12 opencode    \x1b[0m";
@@ -54,7 +52,6 @@ Box grid  \xe2\x94\x8c\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x
 \x20         \xe2\x94\x82 ok \xe2\x94\x82 0ms\xe2\x94\x82\r\n\
 \x20         \xe2\x94\x94\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\xb4\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x98\r\n";
 
-/// Generates `lines` of realistic colored compiler/build log output.
 pub fn cat_lines_stream(lines: usize) -> Vec<u8> {
     let mut out = String::with_capacity(lines * 96);
     for i in 0..lines {

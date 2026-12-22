@@ -6,6 +6,13 @@ node_modules/
 # AxWarped lives in its own repository: https://github.com/AxosInc/AxWarped
 AxWarped/
 
+# Local agent config and skills, per machine, never part of the tree.
+.axcode/
+.opencode/
+
+# Third-party source dumps kept locally for reading, never part of this tree.
+/features/
+
 # Build output and packaged artifacts live on the build machine, not in the repo.
 release/*.exe
 release/*.zip
@@ -17,3 +24,9 @@ ARCHITECTURE-good.md
 CURRENT_CAPABILITIES.md
 PLAN.md
 PROGRESS.md
+# Build output
+/dist/
+
+# Discord bot - local only, never tracked or pushed.
+discord-bot/
+DC-PLAN.md

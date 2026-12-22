@@ -2,6 +2,7 @@ export * as ModelRetry from "./model-retry.js"
 
 import { AIError, isRetryable } from "@axcode/ai/effect"
 import { Clock, Duration, Effect, Pull, Schedule } from "effect"
+import { WarpPool } from "./warp/index.js"
 
 interface Input {
   readonly cause: AIError
@@ -25,9 +26,12 @@ const retryAfter = (input: Input) => {
 //
 // Builtin WARP turns a retryable failure into a silent IP change, so the budget must outlast the
 // limit rather than give up on it: 120 attempts on a 10s cap is about 20 minutes of rotating before
-// the turn says anything. Non-pool builds keep the original 10.
-const warpPool = process.env.OPENCODE_WARP_POOL === "1"
-const MAX_GENERAL_RETRIES = warpPool ? 120 : 10
+// the turn says anything. The pool can be switched on while the service runs, so the count is
+// decided per attempt in `policy`; the schedule always carries the wider bound.
+const MAX_GENERAL_RETRIES = 120
+const MAX_GENERAL_RETRIES_DIRECT = 10
+const MAX_TIMEOUT_RETRIES_POOL = 20
+const MAX_TIMEOUT_RETRIES_DIRECT = 3
 
 const schedule = Schedule.max([
   Schedule.min([Schedule.exponential("2 seconds"), Schedule.spaced("10 seconds")]),
@@ -70,7 +74,6 @@ const unreachableSchedule = Schedule.max([
 // A timed-out attempt already waited minutes before failing, so the general allowance would let a
 // dead provider hold a call for most of an hour. Cap those attempts well below it. Builtin WARP
 // retries a timeout on a fresh exit, so the cap is wider there.
-const MAX_TIMEOUT_RETRIES = warpPool ? 20 : 3
 
 // A silent lane means the queue slot is stuck, not that the model is dead. Each retry takes a fresh slot. The budget is
 // small because one attempt now costs the full first-output allowance (35 s on DeepAI, sized above the slowest prefill
@@ -113,6 +116,10 @@ export const policy = Effect.gen(function* () {
   return (input: Input) =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis
+      // The pool can be switched on or off while this service runs, so both budgets follow it now.
+      const pooled = WarpPool.enabled()
+      const retries = pooled ? MAX_GENERAL_RETRIES : MAX_GENERAL_RETRIES_DIRECT
+      const timeoutsAllowed = pooled ? MAX_TIMEOUT_RETRIES_POOL : MAX_TIMEOUT_RETRIES_DIRECT
       // Unreachable failures don't spend the general allowance, so a flaky link that also drops streams keeps it.
       // Content filters and silent (stalled) slots each get their own flat, fast gap instead of the general backoff.
       const reason = input.cause.reason
@@ -134,7 +141,8 @@ export const policy = Effect.gen(function* () {
         delay: Math.ceil(Duration.toMillis(duration)),
         retry:
           input.retry &&
-          timeouts <= MAX_TIMEOUT_RETRIES &&
+          attempt <= retries &&
+          timeouts <= timeoutsAllowed &&
           silences <= MAX_SILENCE_RETRIES &&
           contentFilters <= MAX_CONTENT_FILTER_RETRIES,
       }

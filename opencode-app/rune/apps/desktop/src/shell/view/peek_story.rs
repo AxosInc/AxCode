@@ -1,5 +1,3 @@
-//! Sidebar › Peek: the closed sidebar peeking over a session from the window's start edge, then
-//! sliding back. R replays it; P and L peek and leave by hand, and D docks from the peek.
 
 use super::*;
 use crate::layout_state::PeekEvent;
@@ -31,7 +29,6 @@ fn leave(s: &mut App, tx: &mut rune::Play<'_, App>) {
     s.queue_peek(PeekEvent::Corridor { inside: false, held: false }, tx);
 }
 
-/// A window's shell in small: the sidebar, the panel beside it, the peek's zones and the toggle.
 fn view(s: &App, p: &Pal) -> El {
     let page = match &*s.route {
         Route::Session { id, .. } => session_page(s, p, id),

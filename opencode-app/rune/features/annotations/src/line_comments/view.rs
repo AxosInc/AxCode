@@ -1,18 +1,3 @@
-//! A line's comment boxes, as Desktop draws them.
-//!
-//! Files and the wide Changes preview use `LineCommentEditor`'s default layout and the
-//! `LineComment` display card (`ui/src/data-display/line-comment/line-comment.tsx`,
-//! `line-comment.css`), one under another up to 400 wide: `layer-01` on `--v2-elevation-raised`,
-//! 6 round, 12 in. The editor is a four-line field (13 at 440 on 16) over Cancel (ghost) and
-//! Comment, or Save for an edit (contrast); the card is the comment with a `...` menu (Edit,
-//! Delete), and a click on it opens its edit.
-//!
-//! The narrow Changes list uses the older inline ones (`session-ui/src/components/line-comment.tsx`,
-//! `line-comment-styles.ts`): the card says which lines it's on, and the editor is a bordered
-//! three-line field over "Commenting on line N" and its two actions.
-//!
-//! The field is the composer quote editor's (`quote::comment`'s `Field` machine, its keys and
-//! `@` list): Return comments (nothing when empty), Shift+Return breaks the line, Escape cancels.
 
 use std::rc::Rc;
 
@@ -26,25 +11,15 @@ use super::machine::{Draft, Event, GripEvent};
 use super::{CommentMenuPick, LineComment, LineCommentsHost, Range, Spot, Surface, line_comment, line_comment_config, line_comment_field};
 use crate::quote::comment::{self as field, FieldEvent, FieldKey};
 
-/// `line-comment-v2-textarea` and `-text`: 13 at 440 on `--line-height-compact`.
 const V2_TEXT: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0).tracking(-0.04);
-/// `line-comment-text` (v1): `--font-size-base` on `--line-height-x-large`.
 const V1_TEXT: TextStyle = TextStyle::new(14.0, 440.0).lh(25.2);
-/// `line-comment-label`, `-editor-label`, `-action` and `-textarea` (v1): 13 on 19.5.
 const V1_LABEL: TextStyle = TextStyle::new(13.0, 530.0).lh(19.5);
 const V1_FIELD: TextStyle = TextStyle::new(13.0, 440.0).lh(19.5);
 const V1_ACTION: TextStyle = TextStyle::new(13.0, 530.0).lh(24.0);
-/// The v1 field's height: three 19.5 lines, 8 in and a 1 border each way (`rows={3}`).
 const V1_FIELD_H: f32 = 3.0 * 19.5 + 2.0 * (8.0 + 1.0);
 
-/// Chromium's textarea resizer corner (`ScrollableAreaPainter::DrawPlatformResizerImage`), inside
-/// the border.
 const GRIP: f32 = 15.0;
-/// The shortest a dragged field gets: its padding, border and the corner.
 const GRIP_MIN: f32 = 2.0 * (8.0 + 1.0) + GRIP;
-/// The resizer's two diagonals as Chromium draws them, by offset from the inner bottom-right
-/// pixel: its 60% black pixels, then its 60% white ones over them. Sampled from official's light
-/// and dark narrow editors, whose aliased lines fall on different pixels.
 const GRIP_LIGHT_B: &[(i8, i8)] = &[
     (-1, -7), (-2, -6), (-1, -6), (-3, -5), (-2, -5), (-4, -4), (-3, -4), (-5, -3), (-4, -3), (-1, -3),
     (-6, -2), (-5, -2), (-2, -2), (-1, -2), (-7, -1), (-6, -1), (-3, -1), (-2, -1), (-7, 0), (-3, 0),
@@ -58,22 +33,18 @@ const GRIP_DARK_B: &[(i8, i8)] = &[
 ];
 const GRIP_DARK_W: &[(i8, i8)] = &[(-1, -5), (-2, -4), (-3, -3), (-4, -2), (-5, -1), (-6, 0), (-1, -1), (-2, 0)];
 
-/// `LineCommentOverflowIcon`.
 static OVERFLOW: Icon = Icon {
     name: "line-comment-overflow",
     view: 16.0,
     body: r#"<path d="M2.5 7.5H3.5V8.5H2.5V7.5Z" stroke="currentColor"/><path d="M7.5 7.5H8.5V8.5H7.5V7.5Z" stroke="currentColor"/><path d="M12.5 7.5H13.5V8.5H12.5V7.5Z" stroke="currentColor"/>"#,
 };
 
-/// `dot-grid` (`additional-icons.ts`).
 static DOT_GRID: Icon = Icon {
     name: "dot-grid",
     view: 20.0,
     body: r#"<path d="M2.08398 9.16602H3.75065V10.8327H2.08398V9.16602Z" fill="currentColor"/><path d="M10.834 9.16602H9.16732V10.8327H10.834V9.16602Z" fill="currentColor"/><path d="M16.2507 9.16602H17.9173V10.8327H16.2507V9.16602Z" fill="currentColor"/><path d="M2.08398 9.16602H3.75065V10.8327H2.08398V9.16602Z" stroke="currentColor"/><path d="M10.834 9.16602H9.16732V10.8327H10.834V9.16602Z" stroke="currentColor"/><path d="M16.2507 9.16602H17.9173V10.8327H16.2507V9.16602Z" stroke="currentColor"/>"#,
 };
 
-/// Standard [`LineCommentsHost::wrap_comment_menu_button`] implementation for hosts that also
-/// implement [`PopupHost`].
 pub fn popup_menu_button<H: LineCommentsHost + PopupHost + 'static>(
     trigger: El,
     anchor: String,
@@ -90,8 +61,6 @@ pub fn popup_menu_button<H: LineCommentsHost + PopupHost + 'static>(
     })
 }
 
-/// The boxes under line `line` on `side` of `spot`'s file: its saved comments in the order they
-/// were written (one being edited as its editor), then the new comment's editor.
 pub fn annotations<H: LineCommentsHost + 'static>(s: &H, p: &Pal, spot: &Spot, side: rune_kit::diff::Side, line: u32) -> Vec<El> {
     let Some(session) = s.line_comments().session(&spot.session) else {
         return draft_box::<H>(s, p, spot, side, line).into_iter().collect();
@@ -229,14 +198,10 @@ fn field_input_shell(host: &dyn LineCommentsHost, p: &Pal, draft: &Draft, style:
         .caret(p.text, p.selection)
         .selection_style(p.field_selection)
         .spellcheck(host.spellcheck())
-        // `dir="auto"` and `unicode-bidi: plaintext` (`line-comment.tsx`): each line in its own direction.
         .dir(rune::Direction::Auto)
         .dir_by_paragraph()
 }
 
-/// The field both layouts share: the draft bound to the mode at `spot`, its keys stepping the
-/// field's machine, and `@` searching files where the view offers it (Files and the narrow list;
-/// the wide preview doesn't).
 fn field_input<H: LineCommentsHost + 'static>(s: &H, p: &Pal, spot: &Spot, draft: &Draft, style: TextStyle, placeholder: &str) -> El {
     let mention = spot.surface != Surface::Review;
     let (edit, change, key) = (spot.clone(), spot.clone(), spot.clone());
@@ -255,13 +220,11 @@ fn mention_list<H: LineCommentsHost + 'static>(p: &Pal, spot: &Spot, draft: &Dra
     )
 }
 
-/// `button-v2` small: 24 tall, 9 in, 4 round.
 fn small_button<H: 'static>(p: &Pal, key: &str, label: &str, variant: Variant, live: bool, press: impl Fn(&mut H, &mut Tx) + 'static) -> El {
     let b = button(p, key, label, variant, None, live).h(24.0).px(9.0).radius(4.0);
     if live { b.on_press_tx(press) } else { b }
 }
 
-/// `LineCommentEditor`, default layout.
 fn editor_v2<H: LineCommentsHost + 'static>(s: &H, p: &Pal, spot: &Spot, draft: &Draft, submit: &str, editing: Option<&str>) -> El {
     let input = field_input::<H>(s, p, spot, draft, V2_TEXT, opencode_i18n::t!("ui.lineComment.contextPlaceholder")).h(64.0);
     let can = !draft.text.text.trim().is_empty();
@@ -337,8 +300,6 @@ fn card_v2_shell(host: &dyn LineCommentsHost, p: &Pal, spot: &Spot, c: &LineComm
         .child(tools)
 }
 
-/// `LineComment`, display: the comment, and its `...` menu; a click anywhere on it opens its
-/// edit, and the pointer over it lights its lines (`comment.hovered`).
 fn card_v2<H: LineCommentsHost + 'static>(s: &H, p: &Pal, spot: &Spot, c: &LineComment) -> El {
     let (open, hover) = (spot.clone(), spot.clone());
     let range = c.selection;
@@ -348,14 +309,11 @@ fn card_v2<H: LineCommentsHost + 'static>(s: &H, p: &Pal, spot: &Spot, c: &LineC
         .on_press_tx(move |s: &mut H, tx: &mut Tx| on_card_press(s, &open, edit_click.clone(), tx))
 }
 
-/// The card's `...`: Edit and Delete (`FileCommentMenu`, `ReviewCommentMenu`).
 fn menu_button(host: &dyn LineCommentsHost, p: &Pal, spot: &Spot, c: &LineComment, v1: bool) -> El {
     let anchor = format!("line-comment-menu-{}", c.id);
     let (spot, id, range, saved) = (spot.clone(), c.id.clone(), c.selection, c.comment.clone());
     let label = opencode_i18n::t!("common.moreOptions");
     let b = if v1 {
-        // A ghost small IconButton whose glyph `[data-slot=icon-svg] { color: var(--white) }`
-        // whitens (`line-comment-styles.ts:39-41`).
         el().key(anchor.clone()).size(24.0, 24.0).radius(6.0).center().child(icon(&DOT_GRID, 16.0).color(Color::WHITE))
     } else {
         el().key(anchor.clone()).size(20.0, 20.0).padding(2.0).radius(4.0).center().child(icon(&OVERFLOW, 16.0).color(p.icon_muted))
@@ -366,7 +324,6 @@ fn menu_button(host: &dyn LineCommentsHost, p: &Pal, spot: &Spot, c: &LineCommen
         .hover(p.hover)
         .press(p.pressed)
         .hover_motion(INSTANT, INSTANT);
-    // `menu-v2` at its 160 floor, its end under the trigger's.
     let menu = Menu::new(label)
         .min_width(160.0)
         .align(rune::Align::End)
@@ -378,8 +335,6 @@ fn menu_button(host: &dyn LineCommentsHost, p: &Pal, spot: &Spot, c: &LineCommen
     host.wrap_comment_menu_button(trigger, anchor, menu, on_pick)
 }
 
-/// `--surface-raised-stronger-non-alpha` and `--border-weak-base`, the inline boxes' face and
-/// their 0.5 ring (`--shadow-xxs-border`).
 fn v1_face(p: &Pal) -> (Color, Color) {
     if p.dark { (hex("#191919"), hex("#282828")) } else { (Color::WHITE, hex("#dbdbdb")) }
 }
@@ -412,8 +367,6 @@ fn card_v1_shell(host: &dyn LineCommentsHost, p: &Pal, spot: &Spot, c: &LineComm
         .child(text(label).key("label").font(V1_LABEL).color(p.faint).w_full().wrap_anywhere())
 }
 
-/// The inline `LineComment`: the comment, its menu, and "Comment on line N"; a click opens it
-/// (`comment.toggled`), the pointer over it lights its lines.
 fn card_v1<H: LineCommentsHost + 'static>(s: &H, p: &Pal, spot: &Spot, c: &LineComment) -> El {
     let (toggle, hover) = (spot.clone(), spot.clone());
     let (id, range) = (c.id.clone(), c.selection);
@@ -438,8 +391,6 @@ fn v1_action_shell(p: &Pal, border: Color, key: &str, label: &str, primary: bool
     if live { b } else { b.opacity(0.5) }
 }
 
-/// The inline `LineCommentEditor`: a bordered field on `surface-base`, ringed in the focus blue
-/// while it has the keyboard, over "Commenting on line N", Cancel and the submit.
 fn editor_v1<H: LineCommentsHost + 'static>(
     s: &H,
     p: &Pal,
@@ -451,7 +402,6 @@ fn editor_v1<H: LineCommentsHost + 'static>(
 ) -> El {
     let (face, ring) = v1_face(p);
     let focused = draft.text.focused;
-    // `--surface-base` under a 1 px `--v2-border-border-base`.
     let field_bg = if p.dark { hex("#1c1c1c") } else { hex("#f8f8f8") };
     let border = if p.dark { Color::WHITE.alpha(0.1) } else { Color::BLACK.alpha(0.1) };
     let height = draft.height.unwrap_or(V1_FIELD_H);
@@ -462,8 +412,6 @@ fn editor_v1<H: LineCommentsHost + 'static>(
         .padding(8.0)
         .radius(6.0)
         .fill(field_bg)
-        // Focused, the border turns `border-focus` with a 1 px outline of it just outside: an
-        // outline, not a shadow, still marks focus in a contrast theme (opencode#65100).
         .box_shadow(rune::Shadow { spread: 1.0, color: if focused { p.v2.border_focus } else { border }, inset: true, ..rune::Shadow::default() })
         .child(field_input::<H>(s, p, spot, draft, V1_FIELD, opencode_i18n::t!("ui.lineComment.placeholder")).h_full())
         .child(grip::<H>(p, spot, height));
@@ -540,8 +488,6 @@ fn grip_shell(p: &Pal) -> El {
         .children(white.iter().map(|o| px(o, Color::WHITE.alpha(0.6))))
 }
 
-/// The v1 field's `resize: vertical` grip in its bottom-right corner: a drag there sets the
-/// field's height.
 fn grip<H: LineCommentsHost + 'static>(p: &Pal, spot: &Spot, height: f32) -> El {
     let spot = spot.clone();
     grip_shell(p).on_drag(move |s: &mut H, d: &mut Drag, tx: &mut Tx| on_grip_drag(s, &spot, height, d, tx))

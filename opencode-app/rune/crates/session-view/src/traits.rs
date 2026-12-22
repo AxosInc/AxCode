@@ -1,16 +1,3 @@
-//! Composable capability views over [`TimelineHost`].
-//!
-//! Splits the full [`TimelineHost`] contract into four focused, opt-in capability traits so
-//! components and helper modules can depend only on the slice of host functionality they need:
-//!
-//! - [`TimelineClock`] — animation knobs, frame clock, wall-clock time, and motion preferences.
-//! - [`TranscriptSource`] — read-only access to active/tracked sessions, transcripts, and run status.
-//! - [`TimelineStateAccess`] — shared and mutable access to per-window timeline [`ViewState`](crate::ViewState) fields.
-//! - [`TimelineActions`] — user-triggered host actions (links, context menus, files, and saving tool output).
-//!
-//! Every type implementing [`TimelineHost`] automatically implements all four traits via blanket
-//! implementations, keeping existing hosts (`apps/desktop`, embedder apps, `examples/read_only.rs`)
-//! 100% source-compatible.
 
 use std::path::{Path, PathBuf};
 
@@ -20,7 +7,6 @@ use rune_knobs::Knobs;
 
 use crate::{TimelineHost, copied, diagram, disclosure, images, jump, line_reveal, working};
 
-/// Animation knobs, frame clock, wall-clock time, and motion preferences for timeline rendering.
 pub trait TimelineClock {
     fn knobs(&self) -> &Knobs;
     fn clock(&self) -> f64;
@@ -33,7 +19,6 @@ pub trait TimelineClock {
     fn reduced_motion(&self) -> bool {
         false
     }
-    /// Animate a live delivery's Pending label in addition to its row geometry.
     fn smooth_timeline(&self) -> bool {
         false
     }
@@ -65,7 +50,6 @@ impl<T: TimelineHost> TimelineClock for T {
     }
 }
 
-/// Read-only access to session transcripts, change versions, metadata, and run state.
 pub trait TranscriptSource {
     fn active_session_id(&self) -> Option<&str>;
     fn transcript(&self, _session: &str) -> Option<&Transcript> {
@@ -74,13 +58,9 @@ pub trait TranscriptSource {
     fn with_transcript<R>(&self, session: &str, f: impl FnOnce(&Transcript) -> R) -> Option<R> {
         Self::transcript(self, session).map(f)
     }
-    /// A number that moves whenever session `session`'s transcript may have changed (a
-    /// `Tracked` cell's version), so the timeline keeps its projection while it holds.
     fn transcript_version(&self, _session: &str) -> Option<u64> {
         None
     }
-    /// Session `session`'s first message that may have changed since `transcript_version` read
-    /// `since` (past the end when none did).
     fn transcript_changed_from(&self, _session: &str, _since: u64) -> Option<usize> {
         None
     }
@@ -90,7 +70,6 @@ pub trait TranscriptSource {
     fn session_title(&self, _session: &str) -> Option<String> {
         None
     }
-    /// Hosts with a local outbox can exclude undelivered bubbles from run status.
     fn timeline_busy(&self, transcript: &Transcript) -> bool {
         transcript.busy()
     }
@@ -100,11 +79,9 @@ pub trait TranscriptSource {
     fn is_session_stopped(&self, _session: &str) -> bool {
         false
     }
-    /// The words in place of "Working" under a session that is still being started.
     fn working_label_for(&self, _session: &str) -> Option<&'static str> {
         None
     }
-    /// What session `session` waits on the user for (a permission or a question answer).
     fn session_waiting(&self, _session: &str) -> Option<working::Waiting> {
         None
     }
@@ -190,7 +167,6 @@ impl<T: TimelineHost> TranscriptSource for T {
     }
 }
 
-/// Shared and mutable access to per-window timeline UI state (matches [`ViewState`](crate::ViewState)).
 pub trait TimelineStateAccess {
     fn expanded(&self) -> &disclosure::Disclosures;
     fn expanded_mut(&mut self) -> &mut disclosure::Disclosures;
@@ -272,20 +248,15 @@ impl<T: TimelineHost> TimelineStateAccess for T {
     }
 }
 
-/// Interactive host actions invoked from timeline rows, menus, and media viewers.
 pub trait TimelineActions {
     fn open_link(&mut self, _url: &str, _tx: &mut Tx) {}
-    /// A right-click in the timeline on `at`: a message, an image, or an image in a message.
     fn context_menu(&mut self, _at: images::menu::MenuAt, _press: PointerPress, _tx: &mut Tx) {}
-    /// Opens the file at `path` in its default app (an image's Open in Preview).
     fn open_file(&mut self, path: PathBuf) {
         images::menu::open_with_system(&path);
     }
-    /// Shows the file at `path` selected in the file manager; false when it couldn't.
     fn reveal_file(&mut self, path: &Path) -> bool {
         images::menu::reveal_with_system(path)
     }
-    /// Saves a tool call's raw output bytes.
     fn save_tool_output(&mut self, _session: &str, _id: &str, _tx: &mut Tx) {}
 }
 

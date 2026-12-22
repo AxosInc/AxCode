@@ -1,10 +1,3 @@
-//! ChatGPT usage limit dialog (`packages/app/src/providers/connect/chatgpt-usage-limit.tsx`,
-//! `packages/app/src/session/usage-exceeded-dialogs.tsx`, `anomalyco/opencode#64926`).
-//!
-//! Shows when `session.step.failed` reports `provider.chatgpt-limit` (personal limit) or
-//! `provider.chatgpt-workspace-limit` (ChatGPT Business workspace limit, newer servers only —
-//! older servers emit `provider.chatgpt-limit` and fall back to the personal dialog). Throttled
-//! to at most once per 24 hours via `chatgpt_usage_limit_seen_at`.
 
 use opencode_i18n::t;
 use opencode_ui::dialog::DialogSize;
@@ -17,14 +10,10 @@ use rune_theme_opencode::provider_icons;
 use crate::ui::{self, BODY, Fit};
 use crate::{ConnectHost, CopyStatus, Modal, ModalEvent};
 
-/// `text-[20px] font-[530] leading-7 tracking-[-0.3px]`.
 const TITLE: TextStyle = TextStyle::new(20.0, 530.0).lh(28.0).tracking(-0.3);
 const USAGE_URL: &str = "https://chatgpt.com/settings/usage";
-/// `CHATGPT_USAGE_LIMIT_WINDOW` (`usage-exceeded-dialogs.tsx:23`): 24 hours.
 pub const WINDOW_MS: i64 = 86_400_000;
 
-/// Opens the ChatGPT usage limit dialog when not throttled (24 h) and no Connect modal is open.
-/// Returns `true` when opened.
 pub fn open(host: &mut dyn ConnectHost, workspace: bool, tx: &mut Tx) -> bool {
     if host.connect().is_modal_open() {
         return false;
@@ -38,12 +27,10 @@ pub fn open(host: &mut dyn ConnectHost, workspace: bool, tx: &mut Tx) -> bool {
     true
 }
 
-/// Opens the ChatGPT usage limit dialog directly for scenes/previews (bypasses 24 h throttle).
 pub fn preview(host: &mut dyn ConnectHost, workspace: bool, copy: CopyStatus) {
     host.connect_mut().modal = Modal::UsageLimit { workspace, copy };
 }
 
-/// Closes the ChatGPT usage limit dialog, notifies `OverlayStack`, and restores composer focus.
 pub fn close(host: &mut dyn ConnectHost, tx: &mut Tx) {
     if !host.connect().is_usage_limit_open() {
         return;
@@ -63,7 +50,6 @@ fn primary_action(host: &mut dyn ConnectHost, workspace: bool, tx: &mut Tx) {
     close(host, tx);
 }
 
-/// Esc closes; Enter runs the autofocused primary action (Manage usage or Copy request for admin).
 pub fn key(host: &mut dyn ConnectHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Some((workspace, _)) = host.connect().usage_limit() else {
         return false;
@@ -76,7 +62,6 @@ pub fn key(host: &mut dyn ConnectHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-/// The ChatGPT usage limit modal layer (`DialogSize::Normal`, content fit).
 pub fn layer<H: ConnectHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> Vec<El> {
     if !s.connect().is_usage_limit_open() {
         return Vec::new();
@@ -111,7 +96,6 @@ pub fn dialog<H: ConnectHost + 'static>(s: &H, p: &Pal, win: [f32; 2]) -> Vec<El
         .mt(8.0);
     let card = build_card(p, workspace, copy, primary, close_btn)
         .modal(true, |s: &mut H| close(s, &mut Tx::default()));
-    // Uses `DialogSize::Normal` preset (enforced by `scripts/dialog-size.sh`, matching `welcome.rs`).
     ui::sized_modal("chatgpt-usage-limit", p, DialogSize::Normal, Fit::Content, win, card)
 }
 

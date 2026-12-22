@@ -1,18 +1,3 @@
-//! High-level extension staging, atomic swap-with-rollback, startup integrity verification, and
-//! managed-directory lifecycle (`profile/index.ts` + `profile/install.ts`).
-//!
-//! Persisted `StoredExtension` lists are passed in and returned by value so the caller stores them
-//! through `opencode-storage` (never direct UI-thread JSON writes, honoring `holds_profile()`).
-//!
-//! Security invariants:
-//! - Managed root (`<userData>/browser-extensions`) is verified non-symlink and created user-only
-//!   (`0o700` on Unix).
-//! - `stage_common` hashes the staged directory (`extension_tree_digest_and_manifest`) FIRST,
-//!   verifies `derive_id_from_manifest_bytes(&manifest_bytes) == Some(record.id)`, and parses
-//!   `Manifest` strictly from those exact hashed bytes (zero manifest-to-digest TOCTOU).
-//! - `approve_staged` consumes `StagedInstall` by value, verifies the approval token in constant
-//!   time, hard-blocks `ManifestV2`, and re-verifies the staged SHA-256 tree digest before swap.
-//! - `rollback_swap` and `remove_managed_dir` strictly confine deletions to `canonicalize(self.root)/<id>`.
 
 use std::path::{Path, PathBuf};
 
@@ -41,8 +26,6 @@ use crate::{
 
 const STAGING_PREFIX: &str = ".staging-";
 
-/// Move-only staged package prepared for user review; consumed once by value by
-/// [`ExtensionManager::approve_staged`] (intentionally does NOT implement `Clone`).
 #[derive(Debug)]
 pub struct StagedInstall {
     pub token: String,
@@ -51,8 +34,6 @@ pub struct StagedInstall {
     pub review: InstallReview,
 }
 
-/// Handle to a backup directory created during [`ExtensionManager::approve_staged`] so a caller
-/// can finalize or roll back cleanly if engine load fails.
 #[derive(Clone, Debug)]
 pub struct SwappedInstall {
     pub record: StoredExtension,
@@ -60,14 +41,12 @@ pub struct SwappedInstall {
     pub backup_dir: Option<PathBuf>,
 }
 
-/// Result of verifying all enabled [`StoredExtension`] entries before spawning the engine.
 #[derive(Clone, Debug, Default)]
 pub struct StartupVerification {
     pub specs: Vec<VerifiedStartupSpec>,
     pub changed_ids: Vec<String>,
 }
 
-/// Manages unpacked extension directories under `<userData>/browser-extensions`.
 #[derive(Clone, Debug)]
 pub struct ExtensionManager {
     root: PathBuf,
@@ -78,11 +57,6 @@ impl ExtensionManager {
         Self { root }
     }
 
-    /// Production constructor anchored inside the application's per-user `user_data_dir`
-    /// (`%LOCALAPPDATA%/...` on Windows, `~/Library/Application Support/...` on macOS,
-    /// `$XDG_DATA_HOME/...` on Linux). Refuses symlinks/reparse points and shared world-writable
-    /// Windows locations so the managed directory inherits the per-user profile DACL on Windows
-    /// and is enforced `0o700` on Unix.
     pub fn in_user_data(user_data_dir: &Path) -> Result<Self, String> {
         if !is_real_dir(user_data_dir) {
             return Err("Browser user data directory is missing or is a symbolic link.".into());
@@ -109,7 +83,6 @@ impl ExtensionManager {
         &self.root
     }
 
-    /// Removes leftover `.staging-*` directories from earlier crashes (`install.ts:123-131`).
     pub fn sweep_staging(&self) {
         if !is_real_dir(&self.root) {
             return;
@@ -128,8 +101,6 @@ impl ExtensionManager {
         }
     }
 
-    /// Verifies every enabled extension on disk before passing `--extension <id>:<sha256>:<dir>`
-    /// to `opencode-browser-engine` (`profile/index.ts:228-246`).
     pub fn verify_enabled_for_startup(&self, stored: &[StoredExtension]) -> StartupVerification {
         let mut out = StartupVerification::default();
         let canon_root = if is_real_dir(&self.root) {
@@ -170,7 +141,6 @@ impl ExtensionManager {
         out
     }
 
-    /// Describes a stored extension record for `Settings › Browser › Extensions`.
     pub fn describe(&self, record: &StoredExtension, changed: bool, error: Option<String>) -> Option<ProfileExtension> {
         if changed || record.digest.is_none() {
             return Some(ProfileExtension {
@@ -216,8 +186,6 @@ impl ExtensionManager {
         })
     }
 
-    /// Downloads, verifies CRX3 signatures, unpacks into staging, checks downgrade, and builds a
-    /// single-use review token (`profile/index.ts:588-602`).
     pub fn stage_store_install(
         &self,
         url_or_id: &str,
@@ -229,8 +197,6 @@ impl ExtensionManager {
         self.stage_verified_crx(&crx_bytes, &target.id, target.store, stored)
     }
 
-    /// Verifies already-fetched CRX3 bytes, unpacks into staging, checks downgrade, and builds a
-    /// single-use review token.
     pub fn stage_verified_crx(
         &self,
         crx_bytes: &[u8],
@@ -262,8 +228,6 @@ impl ExtensionManager {
         })
     }
 
-    /// Copies an extension from an installed Chromium browser profile into staging with a private
-    /// profile-local ECDSA P-256 key (`profile/index.ts:561-586`).
     pub fn stage_browser_install(
         &self,
         dirs: &PlatformDirs,
@@ -285,8 +249,6 @@ impl ExtensionManager {
         self.stage_local_copy(&version_dir, ExtensionSource::Browser, origin, stored)
     }
 
-    /// Copies a developer unpacked folder into staging with a private profile-local ECDSA P-256
-    /// key (`profile/index.ts:561-586`).
     pub fn stage_folder_install(
         &self,
         folder: &Path,
@@ -370,8 +332,6 @@ impl ExtensionManager {
             cleanup(&staging);
             return Err((err, None));
         }
-        // Hash the staged tree FIRST and parse `manifest.json` from the exact bytes covered by
-        // `digest`, binding `manifest.key -> record.id` with zero manifest-to-digest TOCTOU.
         let Some((digest, Some(manifest_bytes))) = extension_tree_digest_and_manifest(&staging) else {
             cleanup(&staging);
             return Err((InstallFailure::Manifest, None));
@@ -392,8 +352,6 @@ impl ExtensionManager {
             cleanup(&staging);
             return Err((InstallFailure::Manifest, None));
         }
-        // Refuse store version downgrades against an already-installed store extension (falling
-        // back to reading the installed `manifest.json` if `previous.version` was omitted).
         if record.source == ExtensionSource::Store
             && let Some(prev) = previous
         {
@@ -424,7 +382,6 @@ impl ExtensionManager {
         let compatibility = extension_compatibility(&manifest);
         let access_review = review_access(&manifest, previous.and_then(|p| p.grants.as_ref()));
         let icon = extension_icon_data_url(&staging, &manifest);
-        // Confirm the staging tree did not change while resolving `_locales` / icon metadata.
         if extension_tree_digest(&staging).as_deref() != Some(digest.as_str()) {
             cleanup(&staging);
             return Err((InstallFailure::Expired, None));
@@ -457,7 +414,6 @@ impl ExtensionManager {
         Ok(StagedInstall { token, staged_dir: staging, record, review })
     }
 
-    /// Removes a staging directory strictly confined to a direct `.staging-*` child of non-symlink `self.root`.
     pub fn remove_staging_dir(&self, dir: &Path) {
         if !is_real_dir(&self.root) {
             return;
@@ -475,13 +431,6 @@ impl ExtensionManager {
         }
     }
 
-    /// Consumes a move-only [`StagedInstall`] by value, verifies `approval_token` in constant time,
-    /// verifies `staged.staged_dir` is a `.staging-*` direct child of non-symlink `self.root`,
-    /// re-verifies the staged directory's SHA-256 tree digest (detecting any swap between review
-    /// display and user click), and atomically swaps it into `<root>/<id>` with backup/rollback.
-    ///
-    /// On Windows, callers must unload any running copy of `staged.record.id` before calling this
-    /// so open handles inside `<root>/<id>` do not block the rename.
     pub fn approve_staged(
         &self,
         staged: StagedInstall,
@@ -509,7 +458,6 @@ impl ExtensionManager {
             self.remove_staging_dir(&staged.staged_dir);
             return Err(InstallFailure::Manifest);
         }
-        // Verify `staged.staged_dir` is strictly a direct `.staging-*` child of `self.root`.
         let staged_contained = is_real_dir(&staged.staged_dir)
             && std::fs::canonicalize(&self.root)
                 .ok()
@@ -570,15 +518,12 @@ impl ExtensionManager {
         })
     }
 
-    /// Removes the backup created by [`approve_staged`] after the engine successfully loads it.
     pub fn finalize_swap(&self, swap: &SwappedInstall) {
         if let Some(backup) = &swap.backup_dir {
             self.remove_staging_dir(backup);
         }
     }
 
-    /// Rolls back a swapped install if Chromium fails to load it (`profile/index.ts:404-410`).
-    /// Strictly validates `swap.record.id` and non-symlink `self.root` containment before deleting.
     pub fn rollback_swap(&self, swap: &SwappedInstall) {
         if !is_valid_ext_id(&swap.record.id) || !is_real_dir(&self.root) {
             return;
@@ -604,8 +549,6 @@ impl ExtensionManager {
         }
     }
 
-    /// Deletes a managed extension directory strictly inside non-symlink `self.root` (`profile/index.ts:617`).
-    /// Never deletes a user's source folder outside `self.root`.
     pub fn remove_managed_dir(&self, record: &StoredExtension) {
         if !is_valid_ext_id(&record.id) || !is_real_dir(&self.root) {
             return;

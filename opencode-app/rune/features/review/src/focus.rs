@@ -1,11 +1,9 @@
-//! Anchor matching and scrolling to a changed hunk inside a session's review diff.
 
 use rune::Tx;
 use rune_kit::diff::{FileDiff, LineKind, LineRange, LineRef, Side};
 
 use crate::ReviewHost;
 
-/// One line a tool step or navigation target changed: its text on `side`, and its number when known.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Anchor {
     pub side: Side,
@@ -13,8 +11,6 @@ pub struct Anchor {
     pub near: Option<u32>,
 }
 
-/// The change's lines in a file's diff: `start..=end` on `side` to select, and `top`, the line
-/// to scroll to (a few lines of context above).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Located {
     pub side: Side,
@@ -23,8 +19,6 @@ pub struct Located {
     pub top: u32,
 }
 
-/// Finds `anchor` among `fd`'s changed lines: the matching line nearest its number, then the run
-/// of changed lines it starts. With no match, its number alone.
 pub fn locate(fd: &FileDiff, anchor: &Anchor) -> Option<Located> {
     let kind = if anchor.side == Side::New { LineKind::Added } else { LineKind::Removed };
     let side = anchor.side;
@@ -55,7 +49,6 @@ pub fn locate(fd: &FileDiff, anchor: &Anchor) -> Option<Located> {
         .filter_map(|l| l.number(side))
         .last()
         .unwrap_or(start);
-    // Up to three lines above the change, as Files scrolls a line into view.
     let top = lines[..li]
         .iter()
         .rev()
@@ -66,7 +59,6 @@ pub fn locate(fd: &FileDiff, anchor: &Anchor) -> Option<Located> {
     Some(Located { side, start, end, top })
 }
 
-/// Scrolls Changes to `path` and selects its change; returns `false` when Changes doesn't list it.
 pub fn focus_change(host: &mut dyn ReviewHost, sid: &str, path: &str, anchor: Option<&Anchor>, tx: &mut Tx) -> bool {
     let Some(sr) = host.review_mut().sessions.get_mut(sid) else { return false };
     let Some(file) = sr.diffs.file_index(path) else { return false };

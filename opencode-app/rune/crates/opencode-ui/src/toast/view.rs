@@ -1,5 +1,3 @@
-//! Rendering for the toast notification stack (`Toast.Region` / `.toast-v2`), composer/dock
-//! clearance placement, card chrome, and action buttons.
 
 use rune::{Anim, Color, El, Icon, Shadow, Spring, TextStyle, Transition, Tx, col, el, icon, row, spacer, text};
 use rune_kit::{ToastEntry, ToastEvent};
@@ -12,20 +10,12 @@ const INSTANT: Anim = Anim::INSTANT;
 const TITLE: TextStyle = TextStyle::new(13.0, 530.0).lh(20.0).tracking(-0.04);
 const DESC: TextStyle = TextStyle::new(13.0, 440.0).lh(20.0).tracking(-0.04);
 
-/// Sonner's close glyph, which `toast.css` draws at 16 px: two strokes 6 to 18 across 24, 1.5
-/// wide with round caps.
 static CLOSE: Icon = Icon {
     name: "toast-close",
     view: 24.0,
     body: r#"<path d="M18 6L6 18M6 6L18 18" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
 };
 
-/// The stack (Sonner's `ol`): 32 in from the window's right and 48 up from its bottom
-/// (`packages/ui/src/feedback/toast/toast.tsx:48-51`), at 600 pt or narrower 16 in from both
-/// sides (`max-width: calc(100vw - 32px)`, `toast.css:226-233`, `mobileOffset={16}`). Official's
-/// `<Toast.Region />` (`packages/app/src/shell/notifications/toast.tsx:26`) stays at `bottom: 16`
-/// on narrow screens and covers the composer; here [`toast_bottom`] lifts the stack 8 pt above
-/// `"dock"` / `"composer"` whenever the two overlap horizontally (deliberate difference).
 pub fn view<S: ToastHost>(s: &S, p: &Pal) -> Option<El> {
     let entries = s.toast().stack.entries();
     if entries.is_empty() {
@@ -42,8 +32,6 @@ pub fn view<S: ToastHost>(s: &S, p: &Pal) -> Option<El> {
     let narrow = width > 0.0 && width <= 600.0;
     let w = if narrow { (width - 32.0).max(0.0) } else { 320.0 };
     let mut reach = 0.0f32;
-    // Focusable outside the Tab order, so the hotkey can focus it and Escape there reaches it;
-    // a press on a toast focuses it as one on a toast's `li` does.
     let mut stack = el()
         .key(STACK)
         .role("region")
@@ -66,7 +54,6 @@ pub fn view<S: ToastHost>(s: &S, p: &Pal) -> Option<El> {
         }
         let mut card = card.key(key_of(e)).w(w).pin(Some(0.0), None, None, Some(0.0)).paint_order(order as i16);
         if !at.content {
-            // Behind the front one, as tall as it (`--front-toast-height`).
             card = card.h(at.height).clip_soft(0.0);
         }
         let (pulse, scale_motion) = s.toast().pulse.of(e.id).unwrap_or((1.0, MOVE));
@@ -86,7 +73,6 @@ pub fn view<S: ToastHost>(s: &S, p: &Pal) -> Option<El> {
         let was = s.toast().stack.stack();
         step(s, event, Some(tx));
         if s.toast().stack.stack() != was {
-            // Every toast moves and resizes on Sonner's curve (`toast.css`).
             tx.motion_curve(MOVE);
         }
     });
@@ -139,10 +125,6 @@ fn toast_bottom<S: ToastHost>(s: &S, narrow: bool, w: f32, reach: f32) -> f32 {
     base.max(wy + wh - top_y + 8.0)
 }
 
-/// The card (`.toast-v2`): 12 in, its icon's, content's and close button's columns 12 apart,
-/// the actions 12 under the content in its column; a title with one action is a single 40 pt
-/// line instead, the action beside the words. Behind the front toast of a collapsed stack
-/// its contents hide (`[data-expanded="false"][data-front="false"] > *`).
 fn card<S: ToastHost>(s: &S, p: &Pal, entry: &Entry<S::CustomAction>, content_shows: bool) -> El {
     let id = entry.id;
     let close = row()
@@ -160,19 +142,14 @@ fn card<S: ToastHost>(s: &S, p: &Pal, entry: &Entry<S::CustomAction>, content_sh
         .on_press_tx(move |s: &mut S, tx: &mut Tx| {
             tx.instant();
             dismiss_id(s, id);
-            // `ToastOptions.onDismiss`: the person closed it.
             s.on_dismissed(id, tx);
         })
-        // `icon-muted` at rest, `icon-base` under the pointer.
         .child(icon(&CLOSE, 16.0).color(p.icon_muted))
         .child(icon(&CLOSE, 16.0).color(p.icon).absolute(2.0, 2.0).group_opacity(0.0, 1.0));
 
     let action_btn = entry.action.as_ref().map(|action| action_button(s, p, id, action));
     let lead = entry.icon.map(|glyph| el().key("toast-icon").w(16.0).h(20.0).center().child(icon(glyph, 16.0).color(p.icon)));
 
-    // A title and one action ("Removed from queue", Undo) is one line: the button beside the
-    // words rather than under them, so the toast is as short as what it says (deliberate
-    // difference: official stacks every action under the content).
     let one_line = entry.description.is_none() && entry.quote.is_none() && entry.next.is_none() && entry.buttons.is_empty();
     if one_line && action_btn.is_some() {
         let title = text(entry.title.clone()).key("toast-title").font(TITLE).color(p.text).truncate().grow(1.0).shrink().min_w(0.0);
@@ -198,7 +175,6 @@ fn card<S: ToastHost>(s: &S, p: &Pal, entry: &Entry<S::CustomAction>, content_sh
         .gap(4.0)
         .child(text(entry.title.clone()).key("toast-title").font(TITLE).color(p.text).truncate().w_full())
         .children(entry.description.as_ref().map(|desc| text(desc.clone()).key("toast-description").font(DESC).color(p.muted).wrap().w_full()))
-        // The server's words, set apart by a rule as a quotation is, in the text colour: theirs.
         .children(entry.quote.as_ref().map(|q| {
             el().key("toast-quote")
                 .role("note")
@@ -227,10 +203,7 @@ fn card<S: ToastHost>(s: &S, p: &Pal, entry: &Entry<S::CustomAction>, content_sh
     frame::<S>(p, entry, body).padding(12.0)
 }
 
-/// The card's surface around `body`; each layout sets its own padding.
 fn frame<S: ToastHost>(p: &Pal, entry: &Entry<S::CustomAction>, body: El) -> El {
-    // A group named by its title: what it says reaches a reader once, through the announcement
-    // `show` makes, not as a live region that also reads its buttons as part of the message.
     col()
         .role("group")
         .label(entry.title.clone())
@@ -280,7 +253,6 @@ fn action_button<S: ToastHost>(s: &S, p: &Pal, id: u64, action: &ToastAction<S::
         .child(text(label).font(TITLE).color(p.text))
 }
 
-/// A button in a multi-button toast's action row (`button-v2` small, neutral or ghost, 13/530).
 fn extra_button<S: ToastHost>(p: &Pal, id: u64, i: usize, button: &ToastButton<S::CustomAction>) -> El {
     let key = button.key.map(str::to_owned).unwrap_or_else(|| format!("toast-action-{i}"));
     let label = button.label.clone();
@@ -298,14 +270,10 @@ fn extra_button<S: ToastHost>(p: &Pal, id: u64, i: usize, button: &ToastButton<S
         .child(text(label).font(TITLE).color(p.text))
 }
 
-/// `button-v2` neutral at size small (`button.css`). Dark's fill is `alpha-light-6` over the
-/// toast, which the theme's token flattened over `bg-base` isn't.
 fn neutral_fill(p: &Pal) -> Color {
     if p.dark && p.theme == 0 { Color::WHITE.alpha(0.06) } else { p.q.neutral }
 }
 
-/// `--v2-elevation-button-neutral`: a drop and the 0.5px ring outside the button, and in dark the
-/// 0.5px lit top edge (`theme.css`).
 pub fn neutral_lift(p: &Pal) -> [Shadow; 4] {
     let (y, blur) = if p.dark { (1.0, 2.0) } else { (1.0, 1.5) };
     let top = if p.dark { Shadow { y: -0.5, color: Color::WHITE.alpha(0.1), ..Shadow::default() } } else { Shadow::default() };

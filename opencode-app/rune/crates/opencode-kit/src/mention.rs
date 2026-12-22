@@ -1,6 +1,3 @@
-//! Where a user message's `@` mentions sit in its text: the `agents`, `skills` and `files`
-//! the server keeps with each a `mention {start, end, text}` in UTF-16 units, as byte ranges.
-//! Session mentions are `@session:<id>` in the text itself ([`session_tokens`]).
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -15,14 +12,12 @@ pub enum MentionKind {
     Agent,
     Skill,
     File,
-    /// A file mention whose mime is `application/x-directory`.
     Directory,
     Session,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UserMention {
-    /// Bytes of the message's text.
     pub range: Range<usize>,
     pub kind: MentionKind,
 }
@@ -32,19 +27,16 @@ fn store() -> &'static Mutex<HashMap<String, Arc<[UserMention]>>> {
     STORE.get_or_init(Default::default)
 }
 
-/// Keeps only the user messages `keep` says are still held (`model::retain_user_messages`).
 pub(crate) fn retain_user_messages(keep: &dyn Fn(&str) -> bool) {
     store().lock().unwrap_or_else(PoisonError::into_inner).retain(|id, _| keep(id));
     created_store().lock().unwrap_or_else(PoisonError::into_inner).retain(|id, _| keep(id));
     path_store().lock().unwrap_or_else(PoisonError::into_inner).retain(|id, _| keep(id));
 }
 
-/// The mentions on user message `id`, sorted and apart (empty when it has none).
 pub fn user_mentions(id: &str) -> Arc<[UserMention]> {
     store().lock().unwrap_or_else(PoisonError::into_inner).get(id).cloned().unwrap_or_else(|| Arc::from([]))
 }
 
-/// Records the mentions on user message `id`, as a local echo of a sent prompt has them.
 pub fn set_user_mentions(id: &str, mut mentions: Vec<UserMention>) {
     mentions.sort_by_key(|m| m.range.start);
     let mut last = 0;
@@ -63,7 +55,6 @@ pub fn set_user_mentions(id: &str, mut mentions: Vec<UserMention>) {
     }
 }
 
-/// A UTF-16 offset into `text` as a byte offset, if it falls on a char boundary.
 fn byte_at(text: &str, utf16: usize) -> Option<usize> {
     let mut units = 0;
     for (i, c) in text.char_indices() {
@@ -78,8 +69,6 @@ fn byte_at(text: &str, utf16: usize) -> Option<usize> {
     (units == utf16).then_some(text.len())
 }
 
-/// The mentions in a user message's (or inbox payload's) `agents`, `skills` and `files`, over
-/// `text`. A mention whose offsets don't land on its text is dropped.
 pub fn parse(text: &str, m: &Value) -> Vec<UserMention> {
     let list = |k: &str| m[k].as_array().cloned().unwrap_or_default();
     let kinds = [("agents", MentionKind::Agent), ("skills", MentionKind::Skill), ("files", MentionKind::File)];
@@ -104,12 +93,10 @@ fn created_store() -> &'static Mutex<HashMap<String, i64>> {
     STORE.get_or_init(Default::default)
 }
 
-/// When user message `id` was created (`time.created`, in Unix milliseconds), if known.
 pub fn user_created(id: &str) -> Option<i64> {
     created_store().lock().unwrap_or_else(PoisonError::into_inner).get(id).copied()
 }
 
-/// Records when user message `id` was created (`time.created`, in Unix milliseconds).
 pub fn set_user_created(id: &str, created: i64) {
     if created > 0 {
         created_store().lock().unwrap_or_else(PoisonError::into_inner).insert(id.to_owned(), created);
@@ -121,12 +108,10 @@ fn path_store() -> &'static Mutex<HashMap<String, Arc<[PathAttachment]>>> {
     STORE.get_or_init(Default::default)
 }
 
-/// Path-referenced attachments (`metadata.attachments`) on user message `id`.
 pub fn user_path_attachments(id: &str) -> Arc<[PathAttachment]> {
     path_store().lock().unwrap_or_else(PoisonError::into_inner).get(id).cloned().unwrap_or_else(|| Arc::from([]))
 }
 
-/// Records path-referenced attachments (`metadata.attachments`) on user message `id`.
 pub fn set_user_path_attachments(id: &str, items: Vec<PathAttachment>) {
     let mut store = path_store().lock().unwrap_or_else(PoisonError::into_inner);
     if store.get(id).map_or(items.is_empty(), |old| old.as_ref() == items.as_slice()) { return; }
@@ -138,8 +123,6 @@ pub fn set_user_path_attachments(id: &str, items: Vec<PathAttachment>) {
     }
 }
 
-/// Records `m`'s mentions, creation time and path attachments for message `id` when present; a
-/// payload without them leaves what's recorded alone.
 pub fn record(id: &str, text: &str, m: &Value) {
     if ["agents", "skills", "files"].iter().any(|k| m[k].is_array()) {
         set_user_mentions(id, parse(text, m));
@@ -152,8 +135,6 @@ pub fn record(id: &str, text: &str, m: &Value) {
     }
 }
 
-/// The files a prompt's `metadata.attachments` names by path (`PromptAttachmentReference`),
-/// skipping malformed ones; None without the list.
 pub fn path_attachments(metadata: &Value) -> Option<Vec<PathAttachment>> {
     let list = metadata["attachments"].as_array()?;
     Some(
@@ -173,7 +154,6 @@ pub fn path_attachments(metadata: &Value) -> Option<Vec<PathAttachment>> {
     )
 }
 
-/// `@session:<id>` tokens in `text`: each token's bytes and the session id.
 pub fn session_tokens(text: &str) -> Vec<(Range<usize>, &str)> {
     let mut out = Vec::new();
     let mut from = 0;
@@ -191,7 +171,6 @@ pub fn session_tokens(text: &str) -> Vec<(Range<usize>, &str)> {
     out
 }
 
-/// The kind of a composer pill by its id (`agent:`, `skill:`, `file:`, `reference:`, `session:`).
 pub fn mention_kind_of(id: &str) -> Option<MentionKind> {
     Some(match id.split_once(':')?.0 {
         "agent" => MentionKind::Agent,
@@ -203,13 +182,11 @@ pub fn mention_kind_of(id: &str) -> Option<MentionKind> {
     })
 }
 
-/// A session id short enough for a chip: `ses_` and its first eight characters.
 pub fn short_session_id(id: &str) -> &str {
     let end = id.char_indices().nth(12).map_or(id.len(), |(i, _)| i);
     &id[..end]
 }
 
-/// The `on_link` id a session badge reports, and back.
 pub fn session_link(id: &str) -> String {
     format!("session:{id}")
 }
@@ -218,7 +195,6 @@ pub fn session_of_link(link: &str) -> Option<&str> {
     link.strip_prefix("session:")
 }
 
-/// The `on_link` id a plain/unknown session ID reports for its right-click reference menu.
 pub fn session_raw_link(id: &str) -> String {
     format!("session-raw:{id}")
 }
@@ -227,15 +203,11 @@ pub fn session_of_raw_link(link: &str) -> Option<&str> {
     link.strip_prefix("session-raw:")
 }
 
-/// What a session id in a reply stands for, as the host knows it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct SessionRef {
-    /// Its title; empty when the session has none yet.
     pub title: String,
-    /// The title of the session that started it, for a subagent (`Some("")` when that one isn't loaded).
     pub parent: Option<String>,
     pub busy: bool,
-    /// When it last changed, in milliseconds (0: unknown).
     pub updated: i64,
 }
 
@@ -244,21 +216,17 @@ impl SessionRef {
         self.parent.is_some()
     }
 
-    /// The chip's words: its title, or its short id while it has none.
     pub fn label<'a>(&'a self, id: &'a str) -> &'a str {
         if self.title.trim().is_empty() { short_session_id(id) } else { self.title.trim() }
     }
 }
 
-/// How many letters follow `ses_` in a full session id: 26 from a server, fewer in fixtures.
 const ID_BODY: std::ops::RangeInclusive<usize> = 20..=32;
 
-/// Whether `c` may sit right before an id: anything but a word, a path, a URL or a mention.
 fn opens_session_id(c: Option<char>) -> bool {
     c.is_none_or(|c| !(c.is_alphanumeric() || matches!(c, '_' | '/' | ':' | '@' | '-' | '.' | '=' | '#' | '\\')))
 }
 
-/// The full session id starting at byte `at` of `s`, when one does and nothing joins it on.
 fn session_id_at(s: &str, at: usize) -> Option<Range<usize>> {
     let rest = s.get(at..)?.strip_prefix("ses_")?;
     let body = rest.bytes().take_while(u8::is_ascii_alphanumeric).count();
@@ -266,9 +234,6 @@ fn session_id_at(s: &str, at: usize) -> Option<Range<usize>> {
     (ID_BODY.contains(&body) && after.is_none_or(|c| c != '_' && c != '-' && c != '/') && opens_session_id(s[..at].chars().next_back())).then(|| at..at + 4 + body)
 }
 
-/// Every session id in Markdown `src` that becomes a chip: `(bytes to replace, id)`. A bare id
-/// replaces itself; an inline code span holding only an id replaces the span, backticks and all.
-/// Ids in fenced code, in a link's words or address, or joined to a path or a word stay.
 pub fn find_session_ids(src: &str) -> Vec<(Range<usize>, &str)> {
     let mut out = Vec::new();
     if !src.contains("ses_") {
@@ -298,7 +263,6 @@ pub fn find_session_ids(src: &str) -> Vec<(Range<usize>, &str)> {
     out
 }
 
-/// [`find_session_ids`] within one line, `src[from..to]`, skipping code spans other than lone ids and links.
 fn inline_session_ids<'a>(src: &'a str, from: usize, to: usize, out: &mut Vec<(Range<usize>, &'a str)>) {
     let b = src.as_bytes();
     let (mut i, mut brackets) = (from, 0usize);
@@ -327,7 +291,6 @@ fn inline_session_ids<'a>(src: &'a str, from: usize, to: usize, out: &mut Vec<(R
             b']' => {
                 brackets = brackets.saturating_sub(1);
                 i += 1;
-                // A link's address: `](…)` up to its closing parenthesis.
                 if b.get(i) == Some(&b'(') {
                     i = src[i..to].find(')').map_or(to, |c| i + c + 1);
                 }
@@ -345,7 +308,6 @@ fn inline_session_ids<'a>(src: &'a str, from: usize, to: usize, out: &mut Vec<(R
     }
 }
 
-/// Every full session id in plain text `src` (a prompt), by [`find_session_ids`]'s rules for a bare id.
 pub fn plain_session_ids(src: &str) -> Vec<(Range<usize>, &str)> {
     let mut out = Vec::new();
     let mut from = 0;
@@ -362,10 +324,6 @@ pub fn plain_session_ids(src: &str) -> Vec<(Range<usize>, &str)> {
     out
 }
 
-/// The recorded mentions still on an `@` in `body`, minus any over an `@session:` token, and
-/// recorded session mentions once the text has tokens. Those come from a local echo of the
-/// text as typed (a session pill reading `@WORK`), so on the server's copy their offsets can
-/// land inside a token and cut it (p279); the token is the truth.
 pub fn recorded_mentions<'a>(body: &'a str, mentions: &'a [UserMention]) -> impl Iterator<Item = &'a UserMention> + 'a {
     let tokens = session_tokens(body);
     mentions.iter().filter(move |m| {
@@ -375,28 +333,22 @@ pub fn recorded_mentions<'a>(body: &'a str, mentions: &'a [UserMention]) -> impl
     })
 }
 
-/// One badge in a bubble's shown text; `session` is the id a session mention opens.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BubbleMark {
     pub range: Range<usize>,
     pub kind: MentionKind,
     pub session: Option<String>,
-    /// The session's title, when known.
     pub title: Option<String>,
 }
 
 type RawMark<'a> = (Range<usize>, MentionKind, Option<(&'a str, Option<String>)>);
 
-/// A bubble's text and badges: the message's [`recorded_mentions`], and each `@session:<id>`
-/// token as one badge reading the session's title, or its short id when `title` (which names a
-/// session by id) doesn't know it.
 pub fn bubble_marks(body: &str, mentions: &[UserMention], title: impl Fn(&str) -> Option<String>) -> (String, Vec<BubbleMark>) {
     let mut marks: Vec<RawMark<'_>> =
         recorded_mentions(body, mentions).map(|m| (m.range.clone(), m.kind, None)).collect();
     for (r, id) in session_tokens(body) {
         marks.push((r, MentionKind::Session, Some((id, title(id).filter(|t| !t.trim().is_empty())))));
     }
-    // A session id pasted as it is reads as its badge too, once its title is known.
     for (r, id) in plain_session_ids(body) {
         if let Some(t) = title(id).filter(|t| !t.trim().is_empty()) {
             marks.push((r, MentionKind::Session, Some((id, Some(t)))));
@@ -422,9 +374,7 @@ pub fn bubble_marks(body: &str, mentions: &[UserMention], title: impl Fn(&str) -
     (out, ranges)
 }
 
-/// [`bubble_marks`] as the shown text and each badge's bytes and kind.
 pub fn mention_bubble(body: &str, mentions: &[UserMention], title: impl Fn(&str) -> Option<String>) -> (String, Vec<(Range<usize>, MentionKind)>) {
     let (text, marks) = bubble_marks(body, mentions, title);
     (text, marks.into_iter().map(|m| (m.range, m.kind)).collect())
 }
-

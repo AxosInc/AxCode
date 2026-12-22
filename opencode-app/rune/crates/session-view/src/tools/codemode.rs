@@ -1,12 +1,3 @@
-//! Code Mode flattened timeline rows (`packages/session-ui/src/timeline-next/tools/codemode-tools.tsx`
-//! and `packages/session-ui/src/timeline-next/tools/script.tsx`, `opencode#67341`):
-//! - `repeat_badge`: compact mono `×N` count badge for collapsed Code Mode loop calls
-//! - `namespace_chip`: inline mono chip for raw MCP/arbitrary namespaces (`figma`, `agent-canvas`)
-//! - `script_tool`: unflattened `Script` row (0-call pure-JS, streaming, or >10 fan-out loops)
-//! - `mcp_tool`: arbitrary/MCP namespaced tool row with zero-click inline args + expandable params card
-//! - `codemode_search_tool`: `Loaded <ns> tools` / `Searched tools <query>` row
-//! - `codemode_llm_tool`: `Model <label>` row
-//! - `repeated_read_tool`: repeated `Read <file> offset=… limit=… ×N` row
 
 
 
@@ -29,8 +20,6 @@ const CHIP_FONT: TextStyle = TextStyle::new(12.0, 440.0).mono().lh(16.0);
 const BADGE_FONT: TextStyle = TextStyle::new(11.0, 530.0).mono().lh(11.0).tracking(0.05).features("\"tnum\"");
 const PILL_FONT: TextStyle = TextStyle::new(11.0, 440.0).mono().lh(16.0);
 
-/// Compact `×N` count badge for consecutive identical calls collapsed from a Code Mode loop
-/// (`RepeatBadge`, `codemode-tools.tsx:12-22`).
 pub fn repeat_badge(p: &Pal, count: Option<u64>) -> Option<El> {
     let n = count.filter(|&n| n > 1)?;
     let label = opencode_i18n::t!("ui.timeline.codemode.repeatCount", count = n.to_string());
@@ -49,8 +38,6 @@ pub fn repeat_badge(p: &Pal, count: Option<u64>) -> Option<El> {
     )
 }
 
-/// Inline monospace chip showing a raw MCP/arbitrary tool namespace (`NamespaceChip`,
-/// `codemode-tools.tsx:25-27`, `timeline-next.css:713-727`).
 pub fn namespace_chip(p: &Pal, name: &str) -> El {
     row()
         .key(format!("ns-{name}"))
@@ -59,16 +46,11 @@ pub fn namespace_chip(p: &Pal, name: &str) -> El {
         .center_y()
         .radius(5.0)
         .fill(p.layer2)
-        // Multiply existing border alpha by 0.7 (`color-mix(in srgb, border-base 70%, transparent)`),
-        // and lay out the 1 pt border outside the 5 pt horizontal padding (`timeline-next.css:713-726`).
         .border(1.0, p.border.alpha(p.border.a * 0.7))
         .border_layout()
         .child(text(name.to_owned()).font(CHIP_FONT).color(p.text))
 }
 
-/// Unflattened `Script` row (`ScriptTool`, `timeline-next/tools/script.tsx`), used for 0-call
-/// pure-JS scripts, streaming scripts, or >10 fan-out loops. Shows title + concise summary +
-/// optional Failed badge + `</>` view-code button; never renders an inline Output row.
 pub fn script_tool<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, c: &Call) -> El {
     let d = Display::of(s, cx, c, false);
     let summary = script_summary(c.metadata, c.status);
@@ -155,9 +137,6 @@ fn script_summary(metadata: &Value, status: &ToolStatus) -> Option<String> {
     }
 }
 
-/// Whether `mcp_tool` has args that warrant an expandable parameter card (`codemode-tools.tsx:130-143`):
-/// true when args exceed 3 entries, contain multiline/long/nested values, OR when the inline
-/// preview overflows `available_w` horizontally.
 pub fn mcp_expandable_in(input: &Value, tool_name: &str, repeat: Option<u64>, available_w: f32) -> bool {
     let Some(obj) = input.as_object() else { return false };
     if obj.is_empty() {
@@ -187,7 +166,6 @@ pub fn mcp_expandable_in(input: &Value, tool_name: &str, repeat: Option<u64>, av
     }
     inline.push(')');
     let args_w = rune::text::measure(&inline, &[], CHIP_FONT, None).0;
-    // Account for 6 pt gaps, group rail indent (14 pt), and 16 pt chevron + 6 pt gap room.
     called_w + chip_w + 6.0 + args_w + badge_w + 42.0 > available_w
 }
 
@@ -253,9 +231,6 @@ fn is_primitive_array(v: &Value) -> Option<&[Value]> {
     arr.iter().all(|x| matches!(x, Value::String(_) | Value::Number(_) | Value::Bool(_))).then_some(arr.as_slice())
 }
 
-/// Arbitrary / MCP namespaced tool call (`McpTool`, `codemode-tools.tsx:114-224`):
-/// `Called <namespace.method> (k: v, …) [×N]`, expanding into a structured parameter card only
-/// when args overflow or contain nested values.
 pub fn mcp_tool<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, c: &Call) -> El {
     let entries: Vec<(&String, &Value)> = c.input.as_object().map(|m| m.iter().collect()).unwrap_or_default();
     let repeat = repeat_count_of(c.metadata);
@@ -273,9 +248,6 @@ pub fn mcp_tool<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, c: &Call) -> El {
         words = words.child(crate::style::align_baseline(namespace_chip(p, c.name), UI, CHIP_FONT));
     }
     if !entries.is_empty() && !(expandable && d.open()) {
-        // Build the entire `(k1: v1, k2: v2, ...)` preview as one styled text run so earlier
-        // arguments stay intact and truncation/fade occurs only once at the far right edge
-        // (`codemode-tools.tsx:161-177`, `timeline-next.css:760-769`).
         let mut buf = String::from("(");
         let mut spans: Vec<rune::Span> = vec![rune::Span::new(0, 1).color(p.faint)];
         for (idx, (k, v)) in entries.iter().take(3).enumerate() {
@@ -375,8 +347,6 @@ pub fn mcp_tool<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, c: &Call) -> El {
                 }
             })
             .child(crate::copied::glyph_of(s, &copy_id, 14.0, p.text, &rune_theme_opencode::icons::COPY));
-        // Match `grid-template-columns: auto minmax(0, 1fr); gap: 5px 14px;` (`timeline-next.css:811-815`)
-        // by sizing every key cell to the widest measured key in this card.
         let key_w = entries
             .iter()
             .map(|(k, _)| rune::text::measure(k, &[], CHIP_FONT, None).0)
@@ -450,14 +420,10 @@ pub fn mcp_tool<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, c: &Call) -> El {
             .hover_motion(INSTANT, INSTANT)
             .child(grid)
             .child(el().key("copy").pin(None, Some(4.0), Some(4.0), None).child(copy_btn.group_opacity(0.0, 1.0)));
-        // Open nested content starts the small gap below the trigger's 16 pt line (16 - 6 = 10 pt,
-        // `timeline-next.css:479-484`, matching `tools/console.rs:62`).
         body(card, false, crate::timeline::rhythm::S - 6.0)
     })
 }
 
-/// Code Mode `search()` catalog discovery row (`CodeModeSearchTool`, `codemode-tools.tsx:230-285`):
-/// `Loaded <namespace> tools` when filtering by namespace, or `Searched tools <query>`.
 pub fn codemode_search_tool<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, c: &Call) -> El {
     let d = Display::of(s, cx, c, false);
     let repeat = repeat_badge(p, repeat_count_of(c.metadata));
@@ -501,7 +467,6 @@ pub fn codemode_search_tool<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, c: &Call) 
     still(r)
 }
 
-/// Code Mode `llm()` row (`CodeModeLlmTool`, `codemode-tools.tsx:288-323`): `Model <subtitle> [×N]`.
 pub fn codemode_llm_tool<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, c: &Call) -> El {
     let d = Display::of(s, cx, c, false);
     let subtitle = field(c.input, "label")
@@ -532,8 +497,6 @@ pub fn codemode_llm_tool<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, c: &Call) -> 
     still(trigger(s, p, cx, c, d, t, Press::None, None))
 }
 
-/// Repeated `read` call collapsed from a Code Mode loop (`RepeatedReadTool`,
-/// `codemode-tools.tsx:326-358`): `Read app.ts offset=1 limit=2 ×60`.
 pub fn repeated_read_tool<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, c: &Call) -> El {
     let d = Display::of(s, cx, c, false);
     let t = Trigger {

@@ -1,10 +1,3 @@
-//! The `opencode-storage` thread: the only owner of the read-write connection once the first
-//! write starts it. It drives the write-behind buffers (state and window frames at 250 ms,
-//! documents and session previews at 500 ms, caches at 1 s), commits Tier 0 rows at once with
-//! `synchronous = FULL`, keeps the boot record current in the same transaction as what it
-//! summarizes, sweeps blobs, checkpoints the WAL when writes go quiet, and loads lazy rows.
-//!
-//! Every flush lands all buffers in one `BEGIN IMMEDIATE … COMMIT`.
 
 use std::collections::HashMap;
 use std::hash::Hash;
@@ -33,7 +26,6 @@ use reserve::{Reservation, ReserveStep};
 use rows::{apply, cmd_name, note, settled, slow};
 
 pub(crate) enum Msg {
-    /// Commands are in the queue (`super::Queue`).
     Wake,
     Flush { reason: FlushReason, started: Instant, reply: SyncSender<FlushReport> },
     FirstFrame { done: Option<Loaded> },
@@ -42,15 +34,11 @@ pub(crate) enum Msg {
 
 type StateKey = (String, String);
 type Value = Option<Arc<str>>;
-/// A document's text and, for a draft the journal recorded, its revision (0: none).
 type DocValue = (Value, u64);
 type PreviewKey = (String, String);
-/// A preview's `updated_at` and bytes.
 pub(crate) type Preview = (i64, Arc<[u8]>);
-/// A cache entry's version and bytes.
 pub(crate) type CacheEntry = (i64, Arc<[u8]>);
 
-/// A write batch a buffer's machine asked for, tagged with the buffer.
 enum Batch {
     State(Attempt, IndexMap<StateKey, Value>),
     Docs(Attempt, IndexMap<String, DocValue>),
@@ -70,7 +58,6 @@ impl Batch {
         }
     }
 
-    /// Whether it changes what the boot record holds.
     fn touches_boot(&self) -> bool {
         match self {
             Batch::State(_, m) => m.keys().any(|(name, key)| crate::in_boot_record(name, key)),
@@ -87,13 +74,10 @@ const WINDOWS_MS: u64 = 250;
 const PREVIEWS_MS: u64 = 500;
 const CACHES_MS: u64 = 1000;
 
-/// A timer a machine armed: its attempt and when it's due.
 type Armed = Option<(Attempt, Instant)>;
 
 pub(crate) struct Writer {
     conn: Connection,
-    /// The WAL, opened once for `sync_wal` and `wal_unsynced` (`SQLITE_FCNTL_PERSIST_WAL` keeps
-    /// `-wal` on disk across checkpoints, so the handle outlives `Wal::Dirty`).
     wal_file: WalFile,
     cache: Arc<Mutex<Cache>>,
     search: super::search::State,
@@ -108,29 +92,19 @@ pub(crate) struct Writer {
     wal: Wal,
     timers: HashMap<&'static str, Armed>,
     deferred: Deferred,
-    /// When this run last touched each chunk, so an unchanged chunk of a long draft isn't
-    /// rewritten on every save (a blob's touch rewrites its whole record).
     touched: HashMap<String, i64>,
-    /// Rows written since the last flush, for its report.
     written: usize,
     reservation: Reservation,
     origin: super::search::Origin,
     stamp: Stamp,
 }
 
-/// Whether the stored boot record may still carry the header's generation, which is what a raw
-/// read trusts it by (`boot_record::unstamp`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Stamp {
-    /// It may (a rebuild since, or this run hasn't looked): the next commit that changes what
-    /// the record holds moves the generation on in its own transaction.
     Carried,
-    /// The generation moved on since the last rebuild: no raw read trusts the record until the
-    /// next one, and later commits leave the header alone.
     Moved,
 }
 
-/// Steps one buffer's machine: timers and reports are carried out here, write batches returned.
 #[allow(clippy::too_many_arguments)]
 fn step_buffer<K: Hash + Eq + Clone, V: Clone>(seq: &mut Seq, machine: &mut WriteBehindState<K, V>, event: WriteBehindEvent<K, V>, delay: u64, timer: &'static str, timers: &mut HashMap<&'static str, Armed>) -> Vec<(Attempt, IndexMap<K, V>)> {
     let mut out = Vec::new();
@@ -151,9 +125,6 @@ fn step_buffer<K: Hash + Eq + Clone, V: Clone>(seq: &mut Seq, machine: &mut Writ
 }
 
 impl Writer {
-    /// `wal_dirty`: the WAL holds frames to checkpoint; `boot_stale`: the boot record is behind
-    /// the tables (the open reserved the draft journal, whose place the record names); `created`:
-    /// this open made the file, so schema 2 is its own (`search::Origin`).
     pub(crate) fn new(conn: Connection, cache: Arc<Mutex<Cache>>, clock: fn() -> i64, deferred: Deferred, wal_dirty: bool, journal: OpenJournal, created: bool) -> Writer {
         let seq = Seq::default();
         let boot_stale = journal == OpenJournal::Reserved;
@@ -189,7 +160,6 @@ impl Writer {
         writer
     }
 
-    /// The WAL holds frames to checkpoint (quit has work even with nothing queued).
     pub(crate) fn wal_dirty(&self) -> bool {
         !self.wal.is_clean()
     }
@@ -199,8 +169,6 @@ impl Writer {
         self.gc = gc;
         self.gc_effects(effects);
         loop {
-            // Take what's queued, then say whether a buffer's timer will wake this thread: until
-            // it does, coalesced writes are queued without a wake.
             loop {
                 let armed = self.buffer_armed();
                 let cmds = {
@@ -252,7 +220,6 @@ impl Writer {
                     }
                     if matches!(self.search, super::search::State::Ready(super::search::Work::Pending)) {
                         use super::search::index::Step;
-                        // Derived data: unsynced like every commit here (`commit`).
                         self.conn.execute_batch(UNSYNCED).ok();
                         let stepped = super::search::index::step(&mut self.conn, &urgent);
                         self.conn.execute_batch(SYNCED).ok();
@@ -269,8 +236,6 @@ impl Writer {
                             Ok(Step::Empty) => self.search = super::search::State::Ready(super::search::Work::Drained),
                             Err(e) => self.search = super::search::State::Unavailable(e.to_string()),
                         }
-                        // A still-open query whose answer was partial gets a final answer (or
-                        // unavailable) without a timer, another keystroke or one wake per row.
                         if super::lock_queue(&queue).queries.indexing_finished() { continue; }
                     }
                     match self.timers.values().filter_map(|t| t.map(|(_, due)| due)).min() {
@@ -279,7 +244,6 @@ impl Writer {
                     }
                 }
             };
-            // Commands made before the message (a flush, the first frame, a stop) come first.
             let cmds = {
                 let mut q = super::lock_queue(&queue);
                 q.commit_queued = false;
@@ -320,7 +284,6 @@ impl Writer {
         }
     }
 
-    /// The write-behind buffers whose timer is armed (it wakes this thread, which takes the queue).
     fn buffer_armed(&self) -> u8 {
         [("state", crate::BUFFER_STATE), ("docs", crate::BUFFER_DOCS), ("windows", crate::BUFFER_WINDOWS), ("previews", crate::BUFFER_PREVIEWS), ("caches", crate::BUFFER_CACHES)]
             .iter()
@@ -380,8 +343,6 @@ impl Writer {
         self.commit(out.into_iter().map(|(a, m)| Batch::Caches(a, m)).collect());
     }
 
-    /// Writes `batches` in one transaction, the boot record rebuilt in it when they touch it,
-    /// then tells each buffer's machine how its batch went.
     fn commit(&mut self, batches: Vec<Batch>) {
         if batches.is_empty() {
             return;
@@ -398,11 +359,6 @@ impl Writer {
                 _ => Vec::new(),
             })
             .collect();
-        // Every write-behind commit is unsynced, as the kill-safe tier's: at NORMAL the first
-        // commit after a checkpoint syncs the WAL's new header, and on a busy disk that one sync
-        // held the writer (and every commit behind it) for seconds. The synced checkpoint every
-        // 30 s / 16 MB (`bound_unsynced`), when writes go quiet and at quit bounds a power cut's
-        // loss as before.
         let unstamp = boot && self.stamp == Stamp::Carried;
         self.conn.execute_batch(UNSYNCED).ok();
         let result = (|| -> rusqlite::Result<()> {
@@ -452,8 +408,6 @@ impl Writer {
         }
     }
 
-    /// Runs `cmd`; returns `true` when it asks for a kill-safe commit (`Cmd::CommitSoon`) after
-    /// the current batch drains.
     fn handle(&mut self, cmd: Cmd) -> bool {
         match cmd {
             Cmd::CommitSoon => return true,
@@ -503,8 +457,6 @@ impl Writer {
             }
             Cmd::Outbox { op, done } => match outbox::native::prepare(op) {
                 outbox::native::Prepared::Write(w, blobs, clear) => {
-                    // Tier 0: committed and synced (`synchronous = FULL`) before settling the
-                    // draft journal or telling the caller the prompt is saved.
                     let r = self.durable(false, |c, now| outbox::native::write(c, &w, &blobs, &clear, now));
                     if r.is_ok() {
                         outbox::cached(&mut self.cache().outbox, &w);
@@ -521,7 +473,6 @@ impl Writer {
                         Err(e) => Err(StorageError(e.to_string())),
                     };
                     if adopted == Ok(true) {
-                        // Re-read when next asked: the adopted rows moved.
                         self.cache().outbox = OutboxCache::Unloaded;
                     }
                     done(adopted.and_then(|_| outbox::native::read(&self.conn, &server).map_err(|e| StorageError(e.to_string()))));
@@ -542,7 +493,6 @@ impl Writer {
                     }
                     if let Ok(Some(text)) = sql::read_document(&self.conn, &key) {
                         let mut cache = self.cache();
-                        // A write since the request already put the newer text in memory.
                         if matches!(cache.docs.get(&key), Some(Doc::Stored)) {
                             cache.docs.insert(key, Doc::Present(text.into()));
                         }
@@ -587,7 +537,6 @@ impl Writer {
             self.conn.execute_batch(UNSYNCED).ok();
             let initialized = super::search::initialize(&mut self.conn, now, self.origin);
             self.conn.execute_batch(SYNCED).ok();
-            // `initialize` commits a schema-2 migration transaction iff `user_version` advances.
             if matches!(initialized, Ok(true)) && super::schema::user_version(&self.conn).ok() != before {
                 self.wal_unsynced(false);
             }
@@ -600,8 +549,6 @@ impl Writer {
         if !self.deferred.pending() { ran(done); return }
         let seeded = import::after_first_frame(&mut self.conn, &mut self.deferred, now);
         let boot = seeded.iter().any(|(name, key, _)| crate::in_boot_record(name, key));
-        // The import commits on its own (and may rebuild the record): what the record carries
-        // now is unknown, and rows it seeded that the record holds move the generation on at once.
         self.stamp = Stamp::Carried;
         if boot {
             self.conn.execute_batch(UNSYNCED).ok();

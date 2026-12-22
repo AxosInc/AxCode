@@ -1,9 +1,3 @@
-//! A session's background shells, as Desktop's running-work capsule lists them
-//! (`activity-chips.tsx`, `requests/background.ts`): the server's running shells whose
-//! `metadata.sessionID` is the session and that no running call of the session's current turn
-//! holds, from `GET /api/shell` and the `shell.*` events. The list itself is the machine in
-//! `activity.rs`; this runs its effects via [`SubagentJob`] requests on the host and timers on
-//! the host clock.
 
 pub mod follow;
 pub mod tail;
@@ -24,34 +18,21 @@ use crate::shells::follow::Followers;
 use crate::shells::tail::{Page, TailEffect, TailEvent};
 use crate::{SubagentsHost, running_subagents};
 
-/// A running shell the server lists (`ShellInfo`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shell {
     pub id: String,
     pub session: String,
-    /// The call in the transcript that started it (`metadata.callID`): for a script's shell, the
-    /// script's `execute` call. Empty from a server that names none.
     pub call: String,
     pub command: String,
-    /// When it started, epoch ms.
     pub started: i64,
-    /// The location it runs in, which its reads name.
     pub directory: String,
 }
 
-/// A background server request scheduled by the host.
 #[derive(Clone, Debug)]
 pub enum SubagentJob {
-    /// Run `request` against the live [`Server`] via [`execute_request`], then deliver the
-    /// resulting [`SubagentReply`] via [`apply_reply`].
-    ///
-    /// When `sync_if_headless` is `true` and the host is headless (startup snapshot in [`list`]),
-    /// the host executes `request` inline and applies the reply immediately so frame 1 already
-    /// sees the listed shells.
     Server { request: SubagentRequest, sync_if_headless: bool },
 }
 
-/// Off-thread server work executed by [`execute_request`].
 #[derive(Clone, Debug)]
 pub enum SubagentRequest {
     ListShells { directory: String },
@@ -59,31 +40,23 @@ pub enum SubagentRequest {
     ReadFollowOutput { id: String, directory: String, generation: u64, attempt: u64, cursor: u64 },
     LoadEnded { id: String, directory: String, attempt: u64 },
     Stop { attempt: u64, target: StopTarget },
-    /// Running jobs of `session`'s tree (`GET /api/experimental/job`).
     ListJobs { attempt: u64, session: String },
 }
 
-/// What a Stop ends.
 #[derive(Clone, Debug)]
 pub enum StopTarget {
     Shell { id: String, directory: String },
-    /// A subagent stops with everything its tree still runs: its own run while running, plus
-    /// every running job in its tree (`packages/app/src/session/composer/region.tsx`'s `stop`).
     Subagent { session: String, interrupt: bool, jobs: Vec<String> },
     Script { job: String },
 }
 
-/// Outcome of `GET /api/experimental/job` for [`SubagentReply::Jobs`].
 #[derive(Clone, Debug)]
 pub enum JobListReply {
     Supported(Vec<JobInfo>),
-    /// Server answered 404/405/501 (not `SessionNotFoundError`): older server without jobs.
     Unsupported,
-    /// Transient transport error or missing session; does not mark the server unsupported.
     Failed,
 }
 
-/// Result of a [`SubagentRequest`], applied on the UI thread by [`apply_reply`].
 #[derive(Clone, Debug)]
 pub enum SubagentReply {
     Listed { directory: String, shells: Vec<Shell> },
@@ -95,7 +68,6 @@ pub enum SubagentReply {
     None,
 }
 
-/// A timer the list's machine started, due on the host clock (ms).
 #[derive(Clone, Debug)]
 enum Due {
     Machine { attempt: u64, timer: Timer },
@@ -103,8 +75,6 @@ enum Due {
     FollowWait { id: String, generation: u64, attempt: u64 },
 }
 
-/// Per-window memory of the active session's capsule counts, used both to opt live count changes
-/// into `tx.animated()` and to keep initial `0 -> N` mounts free of internal group sub-wipes.
 #[derive(Default)]
 struct CapsuleTrack {
     session: Option<String>,
@@ -117,48 +87,37 @@ pub struct Shells {
     running: Vec<Shell>,
     listed: HashSet<String>,
     pub activity: Activity,
-    /// The timeline consoles' followers.
     pub follow: Followers,
-    /// Per-server running background job trackers (keyed by [`SubagentsHost::server_scope`]).
     pub jobs: BTreeMap<String, JobTracker>,
-    /// The work the machine last heard of, so a change is told to it once.
     work: Work,
     timers: Vec<(i64, Due)>,
     capsule_track: RefCell<CapsuleTrack>,
 }
 
 impl Shells {
-    /// Currently tracked running shells across all locations.
     pub fn running(&self) -> &[Shell] {
         &self.running
     }
 
-    /// Replaces the tracked running shells (useful for fixture or story setup).
     pub fn set_running(&mut self, shells: Vec<Shell>) {
         self.running = shells;
     }
 
-    /// Appends one running shell (useful for fixture or story setup).
     pub fn push_running(&mut self, shell: Shell) {
         self.running.retain(|r| r.id != shell.id);
         self.running.push(shell);
     }
 
-    /// Whether the capsule was already visible for `session` prior to the current commit.
     pub(crate) fn capsule_seen(&self, session: &str) -> bool {
         let t = self.capsule_track.borrow();
         t.session.as_deref() == Some(session) && t.was_visible
     }
 
-    /// Whether the activity list or a shell's panel is currently open.
     pub fn is_open(&self) -> bool {
         self.activity.is_open()
     }
 }
 
-/// The running shells of session `id` in the capsule, oldest first: those no running call of its
-/// current turn holds (by shell id, or by command before the call names one). A foreground
-/// running `execute` script also covers the running shells it started (`requests/background.ts`).
 pub fn running_for<'a>(host: &'a dyn SubagentsHost, id: &str) -> Vec<&'a Shell> {
     let reply = host.transcript(id).and_then(|t| t.open_reply());
     let running = || {
@@ -175,16 +134,12 @@ pub fn running_for<'a>(host: &'a dyn SubagentsHost, id: &str) -> Vec<&'a Shell> 
         .filter(|(_, name, ..)| *name == "execute")
         .map(|(call, _, _, metadata)| (call, opencode_kit::model::tool_ran(metadata).unwrap_or(0), jobs::script_shell_commands(metadata)))
         .collect();
-    // A shell whose call ended while it runs has a running job (`background.ts:196-199`,
-    // anomalyco/opencode#66402): the script no longer holds it.
     let moved: HashSet<&str> = jobs::running(host)
         .filter_map(|j| match &j.kind {
             JobKind::Shell { shell_id, .. } => Some(shell_id.as_str()),
             _ => None,
         })
         .collect();
-    // A script's shell names its `execute` call. A server that names none is matched by the
-    // calls the script lists (`background.ts:208-210`).
     let by_script = |sh: &Shell| {
         scripts.iter().any(|(call, started, commands)| {
             (!sh.call.is_empty() && sh.call == *call && !moved.contains(sh.id.as_str())) || (sh.started >= *started && commands.contains(&sh.command.as_str()))
@@ -204,7 +159,6 @@ pub fn running_for<'a>(host: &'a dyn SubagentsHost, id: &str) -> Vec<&'a Shell> 
     out
 }
 
-/// What runs in the open session's background now, as the machine sees it.
 pub fn work(host: &dyn SubagentsHost) -> Work {
     let Some(id) = host.active_session_id() else { return Work::default() };
     Work {
@@ -215,12 +169,10 @@ pub fn work(host: &dyn SubagentsHost) -> Work {
     }
 }
 
-/// Whether the capsule counts the shown shell as well: one that ended while its panel is open.
 pub fn held(host: &dyn SubagentsHost) -> bool {
     activity::held(&host.shells().activity, &work(host))
 }
 
-/// Tells the list's machine `event` and runs what it asks for.
 pub fn dispatch(host: &mut dyn SubagentsHost, event: Event) {
     let work = work(host);
     let effects = {
@@ -236,12 +188,10 @@ pub fn dispatch(host: &mut dyn SubagentsHost, event: Event) {
     }
 }
 
-/// Opens or shuts the list.
 pub fn set_open(host: &mut dyn SubagentsHost, open: bool) {
     dispatch(host, Event::Toggled(open));
 }
 
-/// Reads the running shells of `directory`, once per location until the stream reconnects.
 pub fn list(host: &mut dyn SubagentsHost, directory: &str) {
     if directory.is_empty() || !host.is_live() || host.shells().listed.contains(directory) {
         return;
@@ -253,21 +203,17 @@ pub fn list(host: &mut dyn SubagentsHost, directory: &str) {
     });
 }
 
-/// After a reconnect every location is read again.
 pub fn forget_lists(host: &mut dyn SubagentsHost) {
     if !host.shells().listed.is_empty() {
         host.shells_mut().listed.clear();
     }
 }
 
-/// `shell.created`, `shell.exited` and `shell.deleted`.
 pub fn event(host: &mut dyn SubagentsHost, ty: &str, data: &Value) -> bool {
     match ty {
         "shell.created" => {
             let info = &data["info"];
             let session = info["metadata"]["sessionID"].as_str().unwrap_or("");
-            // `event_line()` copies top-level `location` into `data["eventLocation"]`
-            // (`crates/opencode-kit/src/client.rs`); fixtures may provide `data["location"]`.
             let directory = data["eventLocation"]["directory"]
                 .as_str()
                 .filter(|d| !d.is_empty())
@@ -293,8 +239,6 @@ pub fn event(host: &mut dyn SubagentsHost, ty: &str, data: &Value) -> bool {
     }
 }
 
-/// Whether `err` means the shell itself is gone (`ShellNotFoundError` on `GET /api/shell/:id/output`,
-/// `packages/server/src/handlers/shell.ts`) rather than a retryable `LocationNotFoundError` or transport error.
 fn is_shell_missing(err: &opencode_kit::wire_error::WireError) -> bool {
     matches!(
         &err.kind,
@@ -303,7 +247,6 @@ fn is_shell_missing(err: &opencode_kit::wire_error::WireError) -> bool {
     )
 }
 
-/// Executes a [`SubagentRequest`] off the UI thread against the live [`Server`].
 pub fn execute_request(srv: &Server, request: SubagentRequest) -> SubagentReply {
     match request {
         SubagentRequest::ListShells { directory } => {
@@ -327,7 +270,6 @@ pub fn execute_request(srv: &Server, request: SubagentRequest) -> SubagentReply 
             let path = format!("/api/shell/{}?{}", encode_component(&id), location(&directory));
             let info = srv.get(&path).ok().map(|v| {
                 let d = v.get("data").unwrap_or(&v);
-                // A shell still running when asked was removed by a Stop.
                 let status = match d["status"].as_str() {
                     Some("exited") => EndStatus::Exited,
                     Some("timeout") => EndStatus::Timeout,
@@ -360,7 +302,6 @@ pub fn execute_request(srv: &Server, request: SubagentRequest) -> SubagentReply 
     }
 }
 
-/// Applies a completed [`SubagentReply`] back onto `host` on the UI thread.
 pub fn apply_reply(host: &mut dyn SubagentsHost, reply: SubagentReply) {
     let now = host.now_ms();
     match reply {
@@ -391,9 +332,6 @@ pub fn apply_reply(host: &mut dyn SubagentsHost, reply: SubagentReply) {
     }
 }
 
-/// Compares the active session's live capsule counts against the previous tick for this window.
-/// Returns `true` iff the same session's visible capsule counts changed (including `0 <-> N`),
-/// letting the host opt the commit into `tx.animated()` across all SSE/poll/held-shell paths.
 pub fn sync_capsule(host: &dyn SubagentsHost, active_session: Option<&str>) -> bool {
     let now_counts = if host.background_activity_enabled() {
         active_session.map_or((0, 0, 0), |id| crate::counts(host, id))
@@ -415,14 +353,10 @@ pub fn sync_capsule(host: &dyn SubagentsHost, active_session: Option<&str>) -> b
     }
 }
 
-/// Fires due timers, tells the machine when the work changed, syncs timeline console followers,
-/// and ticks the run times each second while the list shows them.
 pub fn poll(host: &mut dyn SubagentsHost, tx: &mut Tx) -> bool {
     let before = host.shells().activity.clone();
     let mut changed = false;
     let now = host.now_ms();
-    // Every poll comes here: the shells are written only when a timer is due, the work changed,
-    // a followed shell shows or one stops showing, or the clock passes a second.
     let (due, later): (Vec<_>, Vec<_>) = if host.shells().timers.iter().any(|(at, _)| *at <= now) {
         std::mem::take(&mut host.shells_mut().timers).into_iter().partition(|(at, _)| *at <= now)
     } else {
@@ -453,8 +387,6 @@ pub fn poll(host: &mut dyn SubagentsHost, tx: &mut Tx) -> bool {
     if let Some(next) = host.shells().timers.iter().map(|(at, _)| *at).min() {
         tx.wake_after(Duration::from_millis((next - now).max(0) as u64));
     }
-    // The list's run times tick on whole seconds while it's open over running work. Writing only
-    // the host's dedicated activity-clock slot keeps `SHELLS` (and the timeline) clean (ours.md §3.2).
     let work = &host.shells().work;
     if host.shells().activity.is_open() && (!work.shells.is_empty() || !work.scripts.is_empty() || !work.subagents.is_empty()) {
         let second = now.div_euclid(1000);
@@ -475,8 +407,6 @@ fn assistant_step(m: &Message) -> Option<&Assistant> {
     }
 }
 
-/// The open shell consoles of the open session that read their shell, each
-/// `(shell, directory, running)` (`tools::shell_follow`).
 fn followed(host: &dyn SubagentsHost) -> Vec<(String, String, bool)> {
     let Some(id) = host.active_session_id() else { return Vec::new() };
     let Some(t) = host.transcript(id) else { return Vec::new() };
@@ -492,16 +422,12 @@ fn followed(host: &dyn SubagentsHost) -> Vec<(String, String, bool)> {
             .filter_map(|(mi, pi, p)| match p {
                 Part::Tool { id, name, status, input, metadata, .. } if name == "shell" => {
                     let call = session_view::tools::Call { id, name, status, input, metadata };
-                    // A saved shell has nothing to follow, running or not.
                     session_view::tools::shell_follow(&call, |_| false).map(|_| (mi, pi))
                 }
                 _ => None,
             })
             .collect()
     };
-    // Which calls could follow a shell is the transcript's to say: found once per version of it,
-    // not on every poll of a long session. A streamed reply's writes change only the messages
-    // from the one they name on (`transcript_changed_from`): the calls above it stand.
     let calls = match host.transcripts_version() {
         Some(version) => FOLLOWABLE.with_borrow_mut(|kept| {
             let since = kept.0.as_ref().filter(|(sid, _)| sid == id).map(|(_, v)| *v);
@@ -531,12 +457,9 @@ fn followed(host: &dyn SubagentsHost) -> Vec<(String, String, bool)> {
 type FollowableCache = (Option<(String, u64)>, Vec<(usize, usize)>);
 
 thread_local! {
-    /// The open session's shell calls that can follow their shell, by message and part, and the
-    /// session and transcripts version they were found at.
     static FOLLOWABLE: RefCell<FollowableCache> = const { RefCell::new((None, Vec::new())) };
 }
 
-/// Runs the reads and waits of the timeline consoles' followers.
 fn run_follow(host: &mut dyn SubagentsHost, effects: Vec<follow::Effect>) {
     let now = host.now_ms();
     for e in effects {
@@ -598,7 +521,6 @@ fn location(directory: &str) -> String {
     format!("location%5Bdirectory%5D={}", encode_component(directory))
 }
 
-/// Percent-encodes a URL path segment or query parameter value.
 fn encode_component(s: &str) -> String {
     s.bytes()
         .map(|b| match b {

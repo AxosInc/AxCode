@@ -1,7 +1,3 @@
-//! Automations screen (packages/app/src/automations/, opencode#66393 + #66635 + #66899).
-//!
-//! Shows where automations run (folder, project) and which session they wake, with
-//! pause/resume/delete controls, session links, and New automation draft creation.
 
 #![forbid(unsafe_code)]
 
@@ -29,7 +25,6 @@ use source::{BgResult, MutatePhase, Operation, ServerState};
 
 pub const DELETE_OVERLAY_ID: &str = "automations.delete";
 
-/// clock icon from packages/ui/src/icons/catalog.ts (opencode#66393).
 pub static CLOCK: Icon = Icon {
     name: "clock",
     view: 16.0,
@@ -54,13 +49,10 @@ pub struct State {
     pub query: TextEdit,
     pub selected: Option<String>,
     pub show_done: bool,
-    /// The long prompts, code and outputs the reader opened in the inspector.
     pub folds: fold::Folds,
     pub mutate: MutatePhase,
     pub delete_modal: DeleteModal,
     pub results: Arc<Mutex<Vec<BgResult>>>,
-    /// Armed refresh timer for background/open polling (interior mutability avoids dirtying the
-    /// tracked slot on idle polls).
     pub wake: std::cell::Cell<source::PollWake>,
 }
 
@@ -83,8 +75,6 @@ impl Default for State {
 
 pub(crate) static AUTOMATIONS: Slot<State> = Slot::new();
 
-/// Navigates to /automations or back to the prior tab / Home when already there
-/// (shell/tabs/tabs.tsx:872-892).
 pub fn toggle(s: &mut App, tx: &mut Tx) {
     s.close_settings();
     if *s.route == Route::Automations {
@@ -104,7 +94,6 @@ pub fn toggle(s: &mut App, tx: &mut Tx) {
     tx.instant();
 }
 
-/// Opens /automations directly (used by Home's utility nav, home/route.tsx:44).
 pub fn open(s: &mut App, tx: &mut Tx) {
     s.close_settings();
     if let Some(cur) = s.current_tab() {
@@ -114,7 +103,6 @@ pub fn open(s: &mut App, tx: &mut Tx) {
     tx.instant();
 }
 
-/// Opens the session referenced by an automation (model.ts:openSession).
 pub fn open_session(s: &mut App, server: &ServerKey, session_id: &str, tx: &mut Tx) {
     if *server != *crate::servers::runtime::active(s) {
         crate::servers::runtime::switch(s, server);
@@ -124,9 +112,6 @@ pub fn open_session(s: &mut App, server: &ServerKey, session_id: &str, tx: &mut 
 
 const MAX_FIX_OUTPUT: usize = 2000;
 
-/// Opens a new draft tab placed in the automation target's server & directory, pre-filled with
-/// `/automation <placeholder>` and selecting the placeholder so typing replaces it immediately
-/// (`packages/app/src/automations/model.ts:160-170`, `opencode#67373`).
 pub fn open_new_automation(s: &mut App, prompt: Option<&str>, tx: &mut Tx) {
     let all = source::entries(s);
     let filtered = source::filtered_entries(s, &all);
@@ -149,8 +134,6 @@ pub fn open_new_automation(s: &mut App, prompt: Option<&str>, tx: &mut Tx) {
     tx.focus("prompt", false);
 }
 
-/// Opens a new draft tab in `entry`'s server & directory pre-filled with a prompt to fix the
-/// failing automation (`packages/app/src/automations/model.ts:171-181`, `opencode#67373`).
 pub fn fix_in_session(s: &mut App, entry: &source::Entry, tx: &mut Tx) {
     let row = &entry.row;
     let output = row.last_output.as_deref().map(str::trim).filter(|o| !o.is_empty());

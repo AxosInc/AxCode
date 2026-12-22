@@ -1,6 +1,3 @@
-//! Prototypes/Status & Activity: dedicated micro-transition sandbox for status rollovers
-//! (`Working <-> Thinking (+ headings) <-> Waiting for shell -> Copy`) and activity group
-//! odometer/mode transitions (`Explored 1 file -> 2 files · 1 search -> Ran 1 command -> Edited 1 file`).
 
 use rune::Play;
 use serde_json::{Value, json};
@@ -8,7 +5,6 @@ use serde_json::{Value, json};
 use crate::App;
 use crate::stories::{Story, Trigger, replay, sid};
 
-/// Tracks incremental interactive clicks (`1` read, `2` search, `3` command, `4` edit, `W`, `H`).
 pub static LAB: opencode_kernel::Slot<LabState> = opencode_kernel::Slot::new();
 
 #[derive(Default)]
@@ -246,7 +242,6 @@ fn open(s: &mut App, _tx: &mut Play<App>) {
 
     match v {
         1 => {
-            // Reads & searches odometer focus
             for i in 1..=4 {
                 push_tool(&mut evs, 0.35 + (i - 1) as f64 * 0.45, 0.25, json!({ "id": format!("r{i}"), "name": "read", "input": { "filePath": format!("src/f{i}.rs") }, "output": "ok", "title": format!("f{i}.rs") }));
             }
@@ -257,7 +252,6 @@ fn open(s: &mut App, _tx: &mut Play<App>) {
             evs.push((3.80, "session.execution.succeeded", on(m1, json!({}))));
         }
         2 => {
-            // Mode switch: Explore -> Ran -> Edited
             push_tool(&mut evs, 0.35, 0.25, json!({ "id": "r1", "name": "read", "input": { "filePath": "src/a.rs" }, "output": "ok", "title": "a.rs" }));
             push_tool(&mut evs, 0.85, 0.25, json!({ "id": "r2", "name": "read", "input": { "filePath": "src/b.rs" }, "output": "ok", "title": "b.rs" }));
             push_tool(&mut evs, 1.35, 0.25, json!({ "id": "g1", "name": "grep", "input": { "pattern": "odometer" }, "output": "4 matches", "title": "odometer" }));
@@ -269,7 +263,6 @@ fn open(s: &mut App, _tx: &mut Play<App>) {
             evs.push((4.90, "session.execution.succeeded", on(m1, json!({}))));
         }
         3 => {
-            // Working <-> Thinking (+ 3 headings) <-> Waiting for shell <-> Working
             evs.push((0.45, "session.reasoning.started", on(m1, json!({ "ordinal": 0 }))));
             evs.push((0.50, "session.reasoning.delta", on(m1, json!({ "ordinal": 0, "delta": HEADINGS[0] }))));
             evs.push((1.20, "session.reasoning.delta", on(m1, json!({ "ordinal": 0, "delta": format!("\n\n{}", HEADINGS[1]) }))));
@@ -288,7 +281,6 @@ fn open(s: &mut App, _tx: &mut Play<App>) {
             evs.push((5.45, "session.execution.succeeded", on(m2, json!({}))));
         }
         _ => {
-            // Full choreography
             evs.push((0.40, "session.reasoning.started", on(m1, json!({ "ordinal": 0 }))));
             evs.push((0.45, "session.reasoning.delta", on(m1, json!({ "ordinal": 0, "delta": HEADINGS[0] }))));
             evs.push((1.10, "session.reasoning.delta", on(m1, json!({ "ordinal": 0, "delta": format!("\n\n{}", HEADINGS[1]) }))));

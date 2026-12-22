@@ -1,4 +1,3 @@
-//! Native client MCP WebSocket worker: dials, polls socket + outbox, and reconnects with backoff.
 
 use std::io::ErrorKind;
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
@@ -19,10 +18,8 @@ use super::protocol::{handle_frame, outbound_message};
 use super::{CONNECT_TIMEOUT, ClientMcpOptions, Conn, McpCall, Outbound, Outbox, Shared, lock, transition};
 use crate::client::Server;
 
-/// How long a read waits for the rest of a frame once the socket said it has data.
 const READ_TIMEOUT: Duration = Duration::from_millis(200);
 
-/// Waits out `delay` before the next dial; false when the socket was closed meanwhile.
 fn wait_backoff(shared: &Shared, delay: Duration, unsupported: bool, waker: &Waker) -> bool {
     if !transition(shared, |_| Some(Conn::Waiting { unsupported }), waker) {
         return false;
@@ -50,16 +47,12 @@ fn dial(server: &Server, url: &str) -> ConnectOutcome {
     tcp.set_nodelay(true).ok();
     tcp.set_read_timeout(Some(CONNECT_TIMEOUT)).ok();
     tcp.set_write_timeout(Some(CONNECT_TIMEOUT)).ok();
-    // A `wss://` server's certificate is checked as the operating system checks it (`net_trust`);
-    // a `ws://` one (the local server) builds no TLS configuration.
     let tls = url.starts_with("wss:");
     match tungstenite::client_tls_with_config(req, tcp, None, tls.then(net_trust::rustls_client_config).flatten().map(tungstenite::Connector::Rustls)) {
         Ok((ws, _)) => ConnectOutcome::Connected(Box::new(ws)),
         Err(tungstenite::HandshakeError::Failure(tungstenite::Error::Http(resp)))
             if matches!(resp.status().as_u16(), 404 | 405 | 501) =>
         {
-            // A 404 tagged `LocationNotFoundError` means the route exists but the location is
-            // missing, not that the server lacks the client-MCP endpoint.
             if resp.status().as_u16() == 404
                 && resp
                     .body()
@@ -129,8 +122,6 @@ pub(super) fn run_worker(server: Server, options: ClientMcpOptions, calls: Sende
             }
         };
 
-        // The worker sleeps on the socket and on this poller's nudge: a reply or notice queued by
-        // the app wakes it, as data arriving does; nothing else does.
         let Ok(wake) = polling::Poller::new() else {
             send_normal_close(&mut ws);
             if !wait_backoff(&shared, delay, false, &waker) {
@@ -139,7 +130,6 @@ pub(super) fn run_worker(server: Server, options: ClientMcpOptions, calls: Sende
             continue;
         };
         let wake = Arc::new(wake);
-        // SAFETY: the socket is removed from the poller (`delete` below) before `ws` closes it.
         #[allow(unsafe_code)]
         let added = unsafe { wake.add(tcp_ref(&ws), polling::Event::readable(0)) };
         if added.is_err() {
@@ -230,8 +220,6 @@ fn serve_socket(
             Err(tungstenite::Error::Io(ref err))
                 if matches!(err.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted) =>
             {
-                // Everything read: sleep until the socket has data or the app queued a reply.
-                // `modify` re-arms the one-shot interest; a nudge sent meanwhile is kept.
                 events.clear();
                 if out.wake.modify(tcp_ref(ws), polling::Event::readable(0)).is_err() || out.wake.wait(&mut events, None).is_err() {
                     return LoopExit::SocketClosed;

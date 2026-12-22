@@ -1,5 +1,3 @@
-//! Per-tab bounded console and network diagnostics with extension exclusion and sensitive-header
-//! redaction (`packages/gui-plugins/src/browser/{diagnostics,diagnostics-machine}.ts`).
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
@@ -98,8 +96,6 @@ impl NetworkHop {
         obj
     }
 
-    /// Official `diagnostics-machine.ts:312`:
-    /// `^(text\/|application\/(json|.*\+json|javascript|xml|.*\+xml|x-www-form-urlencoded))`, case-insensitive.
     pub fn is_text_response(&self) -> bool {
         let m = self.mime_type.to_ascii_lowercase();
         if m.starts_with("text/") {
@@ -113,18 +109,15 @@ impl NetworkHop {
             || app.contains("+xml")
     }
 
-    /// A hop with no response, or a WebSocket, has no body to read (`diagnostics-machine.ts:308-309`).
     fn response_captured(&self) -> bool {
         self.status_code.is_some() && self.resource_type != "websocket"
     }
 
-    /// Whether `Network.getResponseBody` may be asked for this hop's body.
     pub fn response_body_fetchable(&self) -> bool {
         !matches!(self.phase, HopPhase::Pending { .. }) && self.response_captured() && self.is_text_response()
     }
 }
 
-/// Bounded console and network diagnostics store for one browser tab.
 #[derive(Default)]
 pub struct TabDiagnostics {
     scope: u64,
@@ -134,8 +127,6 @@ pub struct TabDiagnostics {
     requests: VecDeque<NetworkHop>,
     by_native: HashMap<String, String>,
     dropped_requests: u64,
-    /// `ExtraInfo` events that came before their `requestWillBeSent`, by `session:requestId`,
-    /// replayed when it comes (official `MAX_STASHED_CHAINS` keys, `MAX_WIRE_QUEUE` each).
     stashed: HashMap<String, Vec<(String, Value)>>,
     stash_order: VecDeque<String>,
 }
@@ -163,9 +154,6 @@ impl TabDiagnostics {
         format!("diag_{}:{}", self.scope, self.seq)
     }
 
-    /// Ingests one CDP event (`Runtime.*`, `Log.entryAdded`, `Network.*`), dropping any entry
-    /// attributed to a browser extension and redacting `cookie`/`set-cookie`/`authorization`/
-    /// `proxy-authorization` headers.
     pub fn ingest_cdp_event(&mut self, method: &str, params: &Value, session_id: Option<&str>) {
         match method {
             "Runtime.consoleAPICalled" => {
@@ -256,8 +244,6 @@ impl TabDiagnostics {
                     || extension_origin(doc_url)
                     || init_url.is_some_and(extension_origin)
                     || stack_is_extension(params.get("initiator").and_then(|i| i.get("stack")));
-                // A redirect reuses the request ID: its earlier hop ends there with the redirect's
-                // response (official `transitionChain` `redirected`, reported as completed).
                 if let Some(redirect) = params.get("redirectResponse")
                     && let Some(prev) = self.find_native_mut(params, session_id)
                     && let HopPhase::Pending { started } = prev.phase
@@ -373,7 +359,6 @@ impl TabDiagnostics {
         }
     }
 
-    /// Holds an `ExtraInfo` that came before its request, bounded per request and in all.
     fn stash(&mut self, method: &str, params: &Value, session_id: Option<&str>) {
         let Some(req_id) = params.get("requestId").and_then(Value::as_str) else { return };
         let key = format!("{}:{req_id}", session_id.unwrap_or(""));
@@ -492,7 +477,6 @@ impl TabDiagnostics {
         } else {
             json!({ "state": "empty" })
         };
-        // `include_response_body` is already `includeResponseBody ?? includeBody` (`diagnostics.ts:287`).
         let resp_body = if !include_response_body {
             json!({ "state": "notRequested" })
         } else if matches!(hop.phase, HopPhase::Pending { .. }) {
@@ -523,8 +507,6 @@ impl TabDiagnostics {
     }
 }
 
-/// Redacts sensitive headers (`cookie`, `set-cookie`, `authorization`, `proxy-authorization`) to
-/// `"<redacted>"`, lowercasing names and enforcing size bounds (`diagnostics-machine.ts:496-522`).
 pub fn redact_headers(raw: Option<&Value>) -> (BTreeMap<String, String>, bool) {
     let Some(obj) = raw.and_then(Value::as_object) else {
         return (BTreeMap::new(), false);
@@ -556,9 +538,6 @@ pub fn redact_headers(raw: Option<&Value>) -> (BTreeMap<String, String>, bool) {
     (out, truncated)
 }
 
-/// Merges `extra` (already redacted) under the headers a hop holds, which win, and bounds the
-/// result as one set: official re-trims the merged headers (`diagnostics-machine.ts:148,165,182`
-/// `trimHeaders({ ...extra, ...latest })`). True when anything was cut.
 fn merge_headers(dst: &mut BTreeMap<String, String>, extra: BTreeMap<String, String>) -> bool {
     for (k, v) in extra {
         dst.entry(k).or_insert(v);

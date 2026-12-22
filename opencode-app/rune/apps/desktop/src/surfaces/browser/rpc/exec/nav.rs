@@ -1,6 +1,3 @@
-//! Navigation, tab-lifecycle, and workspace preview executors for `experimental.browser` v4
-//! (`tabs.list`, `tabs.open`, `tabs.focus`, `tabs.close`, `navigate`, `back`, `forward`,
-//! `reload`, `stop`, `preview`, `navigate.path`).
 
 use std::path::Path;
 use std::time::Duration;
@@ -23,7 +20,6 @@ use crate::App;
 const LOAD_TIMEOUT: Duration = Duration::from_secs(15);
 const LOAD_SETTLE_GRACE: Duration = Duration::from_millis(1_200);
 
-/// State carried while waiting for a tab navigation/load to settle.
 pub(super) struct WaitLoadState {
     pub host_id: u64,
     pub wire_tab_id: String,
@@ -31,9 +27,7 @@ pub(super) struct WaitLoadState {
     pub close_on_fail: bool,
     pub saw_loading: bool,
     pub commit_base: settle::CommitBaseline,
-    /// Back/forward: the page they started from, whose commit settles the wait.
     pub history_from: Option<settle::HistoryFrom>,
-    /// Back/forward while extensions run: the page's own answer for a same-document entry.
     pub same_doc: Option<SameDocProbe>,
     pub prev_rejected: u64,
     pub started_at: Instant,
@@ -49,8 +43,6 @@ fn commit_baseline(att: &SessionAttachment, app: &App, host_id: u64, is_new_tab:
     settle::CommitBaseline { document, contexts_cleared, frame_navigations, is_new_tab }
 }
 
-/// Dispatches navigation and tab-lifecycle actions. Returns `None` if the action belongs to
-/// another family.
 pub(super) fn try_start(
     att: &mut SessionAttachment,
     app: &mut App,
@@ -197,18 +189,10 @@ fn start_tabs_open(
     }))
 }
 
-/// Whether an agent's show request (`tabs.open` with `focus`, `tabs.focus`) selects its tab. Not
-/// while the strip is on the page for another session of its family (the person reads the parent,
-/// or a sibling subagent): Desktop shows for the routed session only (`presentation.onScreen`,
-/// `packages/gui-plugins/src/browser/model.ts`), and the strip is the whole family's here.
 fn shows_on_request(app: &App, sid: &str) -> bool {
     app.active_session_id() == Some(sid) || !app.panel_shows(sid)
 }
 
-/// `tabs.open` with `focus: false` keeps the new tab in the background (`agentTabShow`,
-/// `packages/gui-plugins/src/browser/policy.ts:146-150` at `b9a60d9d`): it joins the session's
-/// strip (its family's: `App::panel_root`), while the pane's open state, the tab it shows and the
-/// focused page stay as they were.
 fn open_in_background(app: &mut App, sid: &str, open: impl FnOnce(&mut App) -> Option<u64>) -> Option<u64> {
     let focused = app.workspace_panes.browser.host.focused_tab_id();
     let strip = app.panel_root(sid).to_owned();
@@ -216,7 +200,6 @@ fn open_in_background(app: &mut App, sid: &str, open: impl FnOnce(&mut App) -> O
         let side = app.kernel.slots.get(&crate::panels::SIDE);
         (side.sessions.get(&strip).cloned(), side.shared_open, side.active_pane_focus)
     };
-    // `focus: false` already opens it keeping the keyboard (`attach_browser_tab_to_session`).
     let id = open(app)?;
     let key = crate::panels::panel_key(crate::surfaces::browser::PLUGIN, &id.to_string());
     let side = app.kernel.slots.get_mut(&crate::panels::SIDE);
@@ -368,15 +351,9 @@ fn start_history(
     app.mark_browser_tab_unseen(host_id);
     let commit_base = commit_baseline(att, app, host_id, false);
     let prev_rejected = app.workspace_panes.browser.host.tab(host_id).map_or(0, |t| t.rejected);
-    // The tab's history ends are not consulted: the engine refreshes them only when loading
-    // changes, so a click-made same-document entry could look absent (READER-12b, #696 F1). With
-    // no entry the back does nothing and the wait ends at the grace, as before.
     let Some(url) = app.workspace_panes.browser.host.tab(host_id).map(|t| t.url.clone()) else {
         return StepOutcome::Done(Outcome::fail(failure_code::OPERATION_FAILED, "Tab unavailable."));
     };
-    // Always a history wait, so a back/forward never ends at a load it happened to see (#706). With no
-    // frame tracker for the tab yet its counts start at zero: only events the tracker then counts, or
-    // the grace, end the wait.
     let (contexts_cleared, frame_navigations, same_document) = att.frames.get(&host_id).map_or((0, 0, 0), |f| {
         (f.main_contexts_cleared, f.main_frame_navigations, f.main_same_document_navigations)
     });
@@ -478,7 +455,6 @@ fn start_preview(
         Ok(v) => v,
         Err(msg) => return StepOutcome::Done(Outcome::fail(failure_code::PREVIEW_UNAVAILABLE, msg)),
     };
-    // Reuse existing tab showing the same file in this session, matching `pane.ts:1053`.
     let existing = att.host_to_wire.iter().find_map(|(&hid, wid)| {
         let t = app.workspace_panes.browser.host.tab(hid)?;
         let same = t.url.split(['?', '#']).next() == Some(display_url.as_str());
@@ -620,7 +596,6 @@ pub(super) fn step_wait_load(
                     "Timed out waiting for the browser engine to become ready.",
                 ));
             }
-            // Don't consume LOAD_SETTLE_GRACE while the CEF engine is still cold-starting.
             st.started_at = now;
             return None;
         }
@@ -674,15 +649,11 @@ pub(super) fn step_wait_load(
     let frames = att.frames.get(&st.host_id).map(|f| settle::FramesNow {
         contexts_cleared: f.main_contexts_cleared,
         frame_navigations: f.main_frame_navigations,
-        // The page's own answer stands in for the event extensions keep (`same_doc`).
         same_document: f.main_same_document_navigations + u64::from(st.same_doc.as_ref().is_some_and(|p| p.confirmed)),
         main_context: f.main_frame_id.as_ref().is_some_and(|id| f.main_contexts.contains_key(id)),
     });
     let tab_now = settle::TabNow { url: &tab.url, loading: tab.loading, document: tab.prompts.document };
     if now >= st.deadline && tab.loading && tab.load_error.is_none() {
-        // `navigationProgressDeadline` (`opencode#66217`): if a document already committed while
-        // subresources keep loading, return the committed tab (`loading: true`) immediately so
-        // callers can proceed to `browser.wait`. Otherwise keep `UP-147` (`keepsOpenedTab`).
         if settle::deadline_outcome(&st.commit_base, tab_now, frames) == settle::DeadlineOutcome::TimedOut {
             let _ = att.sync_tabs(app);
             let msg = if st.close_on_fail {
@@ -780,7 +751,6 @@ fn resolve_workspace_preview(
             clean.to_owned()
         }
     };
-    // Agent previews strictly refuse hidden/dotfile and secret entry documents (`agent = true`).
     match app.resolve_workspace_file_target(sid, &rel, true) {
         crate::browser::preview::PreviewTarget::Preview { display_url, spec } => {
             if let PreviewSpec::Local { ref root, ref document } = spec

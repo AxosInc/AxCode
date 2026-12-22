@@ -1,4 +1,3 @@
-//! Native WebSocket worker thread (`tungstenite` + `net-trust` TLS, backpressure, clean close).
 
 #![forbid(unsafe_code)]
 
@@ -79,8 +78,6 @@ pub(super) fn run(
             set_poll_timeout(&ws, &mut current_timeout, Duration::from_millis(5));
         }
 
-        // Backpressure: pause socket reads while the inbound queue is at capacity so TCP
-        // pushes back on the peer instead of silently dropping frames.
         if !control.has_inbound_capacity(4096) {
             if let Ok(guard) = control.inbox.state.lock() {
                 control.inbox.space_ready.wait_timeout(guard, BACKPRESSURE_WAIT).ok();
@@ -152,7 +149,6 @@ fn take_pending_close(control: &Control) -> (u16, String) {
         .unwrap_or((1000, String::new()))
 }
 
-/// Sends our Close frame and waits briefly for the peer's Close reply (RFC 6455 §7.1.2).
 fn finish_close_handshake(ws: &mut WebSocket<MaybeTlsStream<TcpStream>>, control: &Control, code: u16, reason: String) {
     let frame = CloseFrame { code: CloseCode::from(code), reason: reason.clone().into() };
     ws.close(Some(frame)).ok();
@@ -176,7 +172,6 @@ fn finish_close_handshake(ws: &mut WebSocket<MaybeTlsStream<TcpStream>>, control
     control.apply_event(WsEvent::PeerClosed { code: final_close.0, reason: final_close.1 });
 }
 
-/// Returns `Some(wrote_any)` to continue serving, or `None` to exit the worker.
 fn drain_outbound(
     ws: &mut WebSocket<MaybeTlsStream<TcpStream>>,
     rx: &Receiver<OutboundCmd>,
@@ -271,7 +266,6 @@ fn dial(
         req.headers_mut().insert("Sec-WebSocket-Protocol", value);
     }
 
-    // Derive TCP destination directly from tungstenite's parsed URI to avoid parser differentials.
     let uri = req.uri();
     let host = uri.host().ok_or_else(|| "WebSocket URL is missing a host".to_owned())?;
     let port = uri.port_u16().unwrap_or(if tls { 443 } else { 80 });

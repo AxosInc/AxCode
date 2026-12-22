@@ -33,7 +33,9 @@ const ScenePage: Component<{ scene: () => SceneDoc; commit: (next: SceneDoc) => 
           title={language.t("settings.ambience.scene.edit.title")}
           description={language.t("settings.ambience.scene.edit.description")}
         >
-          <Switch checked={sceneEditing()} onChange={setSceneEditing} />
+          <div data-action="settings-ambience-scene-edit">
+            <Switch checked={sceneEditing()} onChange={setSceneEditing} />
+          </div>
         </SettingsRow>
       </SettingsList>
 
@@ -264,13 +266,17 @@ export const SettingsAmbience: Component = () => {
               title={language.t("settings.ambience.enabled.title")}
               description={language.t("settings.ambience.enabled.description")}
             >
-              <Switch checked={settings.ambience.enabled()} onChange={(value) => settings.ambience.setEnabled(value)} />
+              <div data-action="settings-ambience-enabled">
+                <Switch checked={settings.ambience.enabled()} onChange={(value) => settings.ambience.setEnabled(value)} />
+              </div>
             </SettingsRow>
             <SettingsRow
               title={language.t("settings.ambience.calm.title")}
               description={language.t("settings.ambience.calm.description")}
             >
-              <Switch checked={settings.ambience.calm()} onChange={(value) => settings.ambience.setCalm(value)} />
+              <div data-action="settings-ambience-calm">
+                <Switch checked={settings.ambience.calm()} onChange={(value) => settings.ambience.setCalm(value)} />
+              </div>
             </SettingsRow>
           </SettingsList>
         </div>
@@ -313,6 +319,7 @@ export const SettingsAmbience: Component = () => {
           <SettingsList>
             <Dial
               title={language.t("settings.ambience.size.title")}
+              action="settings-ambience-size"
               description={language.t("settings.ambience.size.description")}
               value={weather().size}
               min={0.5}
@@ -322,6 +329,7 @@ export const SettingsAmbience: Component = () => {
             />
             <Dial
               title={language.t("settings.ambience.density.title")}
+              action="settings-ambience-density"
               description={language.t("settings.ambience.density.description")}
               value={weather().density}
               min={0}
@@ -331,6 +339,7 @@ export const SettingsAmbience: Component = () => {
             />
             <Dial
               title={language.t("settings.ambience.speed.title")}
+              action="settings-ambience-speed"
               description={language.t("settings.ambience.speed.description")}
               value={weather().speed}
               min={4}
@@ -340,6 +349,7 @@ export const SettingsAmbience: Component = () => {
             />
             <Dial
               title={language.t("settings.ambience.wind.title")}
+              action="settings-ambience-wind"
               description={language.t("settings.ambience.wind.description")}
               value={weather().wind}
               min={-320}
@@ -349,6 +359,7 @@ export const SettingsAmbience: Component = () => {
             />
             <Dial
               title={language.t("settings.ambience.band.title")}
+              action="settings-ambience-band"
               description={language.t("settings.ambience.band.description")}
               value={weather().band}
               min={LIMITS.band[0]}
@@ -358,6 +369,7 @@ export const SettingsAmbience: Component = () => {
             />
             <Dial
               title={language.t("settings.ambience.buildup.title")}
+              action="settings-ambience-buildup"
               description={language.t("settings.ambience.buildup.description")}
               value={weather().buildup}
               min={LIMITS.buildup[0]}
@@ -367,6 +379,7 @@ export const SettingsAmbience: Component = () => {
             />
             <Dial
               title={language.t("settings.ambience.gust.title")}
+              action="settings-ambience-gust"
               description={language.t("settings.ambience.gust.description")}
               value={weather().gust}
               min={0}
@@ -376,6 +389,7 @@ export const SettingsAmbience: Component = () => {
             />
             <Dial
               title={language.t("settings.ambience.cursor.title")}
+              action="settings-ambience-cursor"
               description={language.t("settings.ambience.cursor.description")}
               value={weather().cursor}
               min={0}
@@ -387,7 +401,7 @@ export const SettingsAmbience: Component = () => {
               title={language.t("settings.ambience.cursorMode.title")}
               description={language.t("settings.ambience.cursorMode.description")}
             >
-              <div class="ambience-scene-actions">
+              <div class="ambience-scene-actions" data-action="settings-ambience-cursor-mode">
                 <For each={["repel", "attract"] as const}>
                   {(mode) => (
                     <button
@@ -406,19 +420,23 @@ export const SettingsAmbience: Component = () => {
               title={language.t("settings.ambience.collapse.title")}
               description={language.t("settings.ambience.collapse.description")}
             >
-              <Switch
-                checked={weather().collapseOnFocus}
-                onChange={(collapseOnFocus) => settings.ambience.setWeather({ collapseOnFocus })}
-              />
+              <div data-action="settings-ambience-collapse">
+                <Switch
+                  checked={weather().collapseOnFocus}
+                  onChange={(collapseOnFocus) => settings.ambience.setWeather({ collapseOnFocus })}
+                />
+              </div>
             </SettingsRow>
             <SettingsRow
               title={language.t("settings.ambience.lightning.title")}
               description={language.t("settings.ambience.lightning.description")}
             >
-              <Switch
-                checked={weather().lightning}
-                onChange={(lightning) => settings.ambience.setWeather({ lightning })}
-              />
+              <div data-action="settings-ambience-lightning">
+                <Switch
+                  checked={weather().lightning}
+                  onChange={(lightning) => settings.ambience.setWeather({ lightning })}
+                />
+              </div>
             </SettingsRow>
           </SettingsList>
         </div>
@@ -430,22 +448,29 @@ export const SettingsAmbience: Component = () => {
               title={language.t("settings.ambience.ripples.title")}
               description={language.t("settings.ambience.ripples.description")}
             >
-              <Switch checked={effects().ripples} onChange={(ripples) => settings.ambience.setEffects({ ripples })} />
+              <div data-action="settings-ambience-ripples">
+                <Switch checked={effects().ripples} onChange={(ripples) => settings.ambience.setEffects({ ripples })} />
+              </div>
             </SettingsRow>
             <SettingsRow
               title={language.t("settings.ambience.glow.title")}
               description={language.t("settings.ambience.glow.description")}
             >
-              <Switch checked={effects().glow} onChange={(glow) => settings.ambience.setEffects({ glow })} />
+              <div data-action="settings-ambience-glow">
+                <Switch checked={effects().glow} onChange={(glow) => settings.ambience.setEffects({ glow })} />
+              </div>
             </SettingsRow>
             <SettingsRow
               title={language.t("settings.ambience.bursts.title")}
               description={language.t("settings.ambience.bursts.description")}
             >
-              <Switch checked={effects().bursts} onChange={(bursts) => settings.ambience.setEffects({ bursts })} />
+              <div data-action="settings-ambience-bursts">
+                <Switch checked={effects().bursts} onChange={(bursts) => settings.ambience.setEffects({ bursts })} />
+              </div>
             </SettingsRow>
             <Dial
               title={language.t("settings.ambience.glass.title")}
+              action="settings-ambience-glass"
               description={language.t("settings.ambience.glass.description")}
               value={effects().glass}
               min={0}
@@ -455,6 +480,7 @@ export const SettingsAmbience: Component = () => {
             />
             <Dial
               title={language.t("settings.ambience.blur.title")}
+              action="settings-ambience-blur"
               description={language.t("settings.ambience.blur.description")}
               value={effects().blur}
               min={0}
@@ -464,6 +490,7 @@ export const SettingsAmbience: Component = () => {
             />
             <Dial
               title={language.t("settings.ambience.accent.title")}
+              action="settings-ambience-accent"
               description={language.t("settings.ambience.accent.description")}
               value={effects().accent}
               min={0}
@@ -475,7 +502,12 @@ export const SettingsAmbience: Component = () => {
               title={language.t("settings.ambience.effectsReset.title")}
               description={language.t("settings.ambience.effectsReset.description")}
             >
-              <button type="button" class="ambience-chip" onClick={() => settings.ambience.setEffects(DEFAULT_EFFECTS)}>
+              <button
+                type="button"
+                class="ambience-chip"
+                data-action="settings-ambience-effects-reset"
+                onClick={() => settings.ambience.setEffects(DEFAULT_EFFECTS)}
+              >
                 {language.t("settings.ambience.effectsReset.action")}
               </button>
             </SettingsRow>
@@ -483,7 +515,12 @@ export const SettingsAmbience: Component = () => {
               title={language.t("settings.ambience.weatherReset.title")}
               description={language.t("settings.ambience.weatherReset.description")}
             >
-              <button type="button" class="ambience-chip" onClick={() => settings.ambience.setWeather(DEFAULT_WEATHER)}>
+              <button
+                type="button"
+                class="ambience-chip"
+                data-action="settings-ambience-weather-reset"
+                onClick={() => settings.ambience.setWeather(DEFAULT_WEATHER)}
+              >
                 {language.t("settings.ambience.weatherReset.action")}
               </button>
             </SettingsRow>
@@ -528,6 +565,7 @@ export const SettingsAmbience: Component = () => {
 interface DialProps {
   title: string
   description: string
+  action: string
   value: number
   min: number
   max: number
@@ -544,6 +582,7 @@ const Dial: Component<DialProps> = (props) => (
         max={props.max}
         step={props.step}
         value={props.value}
+        data-action={props.action}
         aria-label={props.title}
         onInput={(event) => props.onChange(Number(event.currentTarget.value))}
       />

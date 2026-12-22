@@ -1,14 +1,9 @@
 use super::*;
 
-// ---------------------------------------------------------------------------------------------
-// Home's session search (`HomeSessionSearch` in `home/sessions/view.tsx`): the field, and while
-// it has focus and text, its results in a floating panel that holds the field 6 in from its top.
 
-/// `h-9 rounded-[6px] py-1 ps-3 pe-2 gap-2`, `bg-layer-02/60`, `bg-layer-02` hovered or focused.
 pub(super) fn field(s: &App, p: &Pal, selected: Option<&model::Project>, width: f32, window_h: f32, narrow: bool, scoped: bool) -> El {
     let open = s.home_search_open();
     let placeholder = placeholder(s, selected);
-    // Not `search`: that key is the titlebar's and the sidebar's Search sessions button.
     let mut field = row()
         .key("home-search")
         .w_full()
@@ -22,10 +17,8 @@ pub(super) fn field(s: &App, p: &Pal, selected: Option<&model::Project>, width: 
         .hover(p.layer2)
         .child(icon(&ic::MAGNIFYING_GLASS, 16.0).color(p.icon_muted))
         .child(
-            // The input's 24 line (13/24, `home-sessions`, no negative tracking), which its selection fills.
             session_view::style::field(&s.search, HOME)
                 .key("search-input")
-                // Named by its placeholder, which goes once a letter is typed.
                 .label(placeholder.to_owned())
                 .spellcheck(s.settings.spellcheck)
                 .single_line()
@@ -37,7 +30,6 @@ pub(super) fn field(s: &App, p: &Pal, selected: Option<&model::Project>, width: 
                 .caret(p.text, p.selection).selection_style(p.field_selection)
                 .on_edit(|s: &mut App| &mut s.search)
                 .on_input_change(|s: &mut App, _: &mut Tx| s.kernel.slots.get_mut(&crate::home_search::HOME_SEARCH).query_changed())
-                // The window's command keys first, as from the composer: Alt+Home back to the tab.
                 .on_input_key(|s: &mut App, ev, tx| {
                     crate::tab_hints::key_down(s, ev, tx);
                     crate::keys::global(s, ev, tx) || s.home_search_key(ev, tx)
@@ -61,7 +53,6 @@ pub(super) fn field(s: &App, p: &Pal, selected: Option<&model::Project>, width: 
                 .child(icon(&ic::CLOSE, glyph).color(p.icon_muted)),
         );
     }
-    // searchScope: the project picker in the field (oute.tsx scoped).
     if scoped {
         if !s.search.text.is_empty() {
             field = field.child(el().key("scope-divider").mx(2.0).w(1.0).h(16.0).fill(p.border_muted).a11y_hidden());
@@ -75,8 +66,6 @@ pub(super) fn field(s: &App, p: &Pal, selected: Option<&model::Project>, width: 
     root.child(panel(s, p, selected, width, window_h, narrow)).child(field)
 }
 
-/// `search.ts:101-113`: "Search sessions in <project>" for a selected project; with several
-/// servers, "Search sessions in <server>"; else "Search sessions".
 fn placeholder(s: &App, selected: Option<&model::Project>) -> String {
     if let Some(proj) = selected {
         return opencode_i18n::t!("home.sessions.search.placeholder.scoped", scope = proj.name);
@@ -89,23 +78,18 @@ fn placeholder(s: &App, selected: Option<&model::Project>) -> String {
     }
 }
 
-/// The results panel: `rounded-[12px] bg-base`, the floating elevation, 6 out from the field on
-/// every side but the bottom; `pt-9` keeps the field's room, then `pt-4` before the results.
 fn panel(s: &App, p: &Pal, selected: Option<&model::Project>, width: f32, window_h: f32, narrow: bool) -> El {
     let results = s.home_search_results(selected);
     let ids: Vec<String> = results.iter().map(|r| r.id.clone()).collect();
     let active = s.home_search_active(&ids);
     let show_project = selected.is_none();
-    // A result: `pl-[18px] pr-6`, the avatar and `gap-1.5`, inside the panel 12 wider than the field.
     let labels_w = (width + 12.0 - 18.0 - 24.0 - 16.0 - if cfg!(target_arch = "wasm32") { 8.0 } else { 6.0 }).max(0.0);
     let partial = s.indexing_history(crate::fulltext::Surface::Home);
     let body = if partial && results.is_empty() {
         el()
     } else if s.home_search_loading() && results.is_empty() {
-        // `px-4 py-3`, a 16 pt Loader.
         row().key("home-search-loading").w_full().px(16.0).py(12.0).center().child(activity_ring_sized(p, 16.0))
     } else if results.is_empty() {
-        // `my-1.5 px-4 pb-2`, 13/16 muted.
         row()
             .key("home-search-empty")
             .w_full()
@@ -122,12 +106,10 @@ fn panel(s: &App, p: &Pal, selected: Option<&model::Project>, width: f32, window
             .gap(1.0)
             .pb(8.0)
             .children(results.iter().map(|ses| {
-                // A session only its messages matched shows the line of context under its row.
                 let found = s.fulltext_row(crate::fulltext::Surface::Home, &ses.id).filter(|_| !fold.fold(&ses.title).contains(&fold.fold(q)));
                 let r = result_row(s, p, ses, active.as_deref() == Some(ses.id.as_str()), show_project, labels_w, narrow);
                 let Some((rows, at)) = found else { return r };
                 let hit = &rows[at];
-                // A reader hears what matched with the row; the line itself is a picture of it.
                 let r = r.description(hit.snippet.text.clone());
                 let id = ses.id.clone();
                 let line = row()
@@ -144,10 +126,7 @@ fn panel(s: &App, p: &Pal, selected: Option<&model::Project>, width: f32, window
         col()
             .key("home-search-results")
             .w_full()
-            // `my-1.5 pl-[18px] pr-6`.
             .child(row().key("home-search-label").w_full().pl(18.0).pr(24.0).my(6.0).child(text(opencode_i18n::t!("home.sessions.search.sessions")).font(UI).color(p.muted)))
-            // `max-h-[min(20rem,40dvh)]`.
-            // `MenuScroll` (`home/sessions/view.tsx:459`): its thumb shows while the list scrolls.
             .child(
                 session_view::scroller::scroller("home-search-list").bar(session_view::scroller::Bar::MenuScroll).build::<App>(
                     p,
@@ -166,15 +145,12 @@ fn panel(s: &App, p: &Pal, selected: Option<&model::Project>, width: f32, window
         .elevate(p.floating)
         .transition(rune::Transition::none())
         .motion(rune::Spring::NONE)
-        // Presses in the panel keep the field focused, so it stays open until a result opens.
         .keeps_text_selection()
         .child(body)
         .children(partial.then(|| row().key("home-search-indexing").role("status").px(18.0).pb(8.0)
             .child(text(opencode_i18n::t!("rune.search.partial")).font(session_view::style::UI_SMALL).color(p.muted))))
 }
 
-/// `HomeSessionSearchResultRow`: 40 tall, `pl-[18px] pr-6`, the overlay when hovered or
-/// highlighted; the pointer highlights it.
 fn result_row(s: &App, p: &Pal, ses: &SessionInfo, selected: bool, show_project: bool, labels_w: f32, stacked: bool) -> El {
     let parts = Parts::of(s, p, ses, labels_w, show_project, stacked, 6.0);
     let (id, hover_id) = (ses.id.clone(), ses.id.clone());
@@ -206,7 +182,6 @@ fn result_row(s: &App, p: &Pal, ses: &SessionInfo, selected: bool, show_project:
             {
                 s.sessions.push(ses);
             }
-            // In the background the search stays open (`search.ts` `select`).
             if super::opens_in_background(tx) {
                 return s.open_in_background(&id);
             }

@@ -1,7 +1,3 @@
-//! Find in a diff (⌘F in Review): Pierre's `createFileFind` over the diff's rendered lines
-//! (`session-ui/src/pierre/file-find.ts`), as Desktop finds in its Review diffs. It searches the
-//! lines the diff shows, once each (a context line in both columns of a split diff counts once),
-//! folded as every Rune search folds, and lights them in place.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -13,7 +9,6 @@ use super::state::{DiffDocState, DiffRow};
 use crate::KeyMatch;
 use crate::file::state::{DocFind, DocFindEvent};
 
-/// A shown line: its file, side and number.
 type LineId = (u32, Side, u32);
 type FindSlab = (u64, Vec<(u32, LineId)>, opencode_search::SlabFind);
 
@@ -21,10 +16,7 @@ type FindSlab = (u64, Vec<(u32, LineId)>, opencode_search::SlabFind);
 pub struct DiffFind {
     pub input: TextEdit,
     state: DocFind,
-    /// The shown lines in row order and their folded text, made when a query first needs them
-    /// for the rows as built (`keys_rev`) and dropped when Find closes.
     slab: Option<FindSlab>,
-    /// `(row, line, byte range)` in row order.
     hits: Vec<(u32, LineId, Range<usize>)>,
     by_line: HashMap<LineId, Vec<(Range<usize>, bool)>>,
 }
@@ -44,8 +36,6 @@ impl DiffDocState {
         self.find.input = TextEdit::new(&query);
     }
 
-    /// Carries the live Find bar state (`focused`, caret, or edits made during a background
-    /// refresh) from `prev` onto `self`.
     pub fn carry_find_from(&mut self, prev: &Self) {
         if !prev.find_open() {
             if self.find_open() {
@@ -70,7 +60,6 @@ impl DiffDocState {
         self.find.input.focused = open;
     }
 
-    /// The field's text is the query: true when the matches changed.
     pub fn sync_find_query(&mut self) -> bool {
         if !self.find.state.step(DocFindEvent::Query(&self.find.input.text)) {
             return false;
@@ -87,7 +76,6 @@ impl DiffDocState {
         self.find.state.active()
     }
 
-    /// The lit match moves on (or back), wrapping, and comes into view.
     pub fn step_find(&mut self, forward: bool, tx: &mut Tx) {
         if !self.find.state.step(DocFindEvent::Step { forward, count: self.find.hits.len() }) {
             return;
@@ -98,13 +86,10 @@ impl DiffDocState {
         self.reveal_below_header(row, tx);
     }
 
-    /// Line `n` of `side` in file `f`'s matches, and whether each is the lit one.
     pub(crate) fn find_line(&self, f: usize, side: Side, n: u32) -> &[(Range<usize>, bool)] {
         self.find.by_line.get(&(f as u32, side, n)).map_or(&[], Vec::as_slice)
     }
 
-    /// Find's keys while its field has the keyboard: Enter steps (Shift+Enter back), Escape
-    /// closes; an input method's own Enter and Escape come first.
     pub(super) fn find_key(&mut self, ev: &KeyEvent, tx: &mut Tx, keys: &dyn KeyMatch) -> bool {
         if keys.is_find(ev, tx) {
             tx.instant();
@@ -129,7 +114,6 @@ impl DiffDocState {
         }
     }
 
-    /// Finds the query again over the rows as they are.
     pub(super) fn refind(&mut self) {
         self.rev += 1;
         self.find.hits.clear();
@@ -168,7 +152,6 @@ impl DiffDocState {
         }
     }
 
-    /// Each line the rows show, once, with its row.
     fn shown_lines(&self) -> Vec<(u32, LineId)> {
         let mut out = Vec::new();
         for (i, &r) in self.rows.iter().enumerate() {

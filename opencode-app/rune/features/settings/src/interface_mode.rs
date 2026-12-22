@@ -1,7 +1,3 @@
-//! Settings › General › Interface layout (`interface-mode.tsx`'s `TabLayoutSetting`,
-//! `interface-mode.css`): three 120pt radio cards in the navigation cards' style
-//! (opencode#65800), each a window that shows only its navigation over its name. Picking one
-//! switches the shell live, around the Settings page, while you watch.
 
 use opencode_i18n::t;
 use opencode_ui::palette::Pal;
@@ -11,7 +7,6 @@ use crate::host::SettingsHost;
 use crate::mode_card::{GAP, Sketch, card};
 use crate::types::TabLayout;
 
-/// The row's control: the three cards, 10pt apart.
 pub(crate) fn control<H: SettingsHost + 'static>(s: &H, p: &Pal) -> El {
     let current = s.tab_layout();
     let group = row()

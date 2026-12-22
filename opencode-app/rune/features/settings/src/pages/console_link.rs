@@ -1,6 +1,3 @@
-//! OpenCode Console extension sources and link components for Settings › Extensions and
-//! Project › Extensions (`packages/app/src/settings/providers/console-link.tsx`,
-//! `anomalyco/opencode#63125`).
 
 use opencode_i18n::t;
 use opencode_kit::model::{ConsoleMcp, ConsoleMcpLinks, ConsoleWorkspace, SkillInfo, console_mcp_links, console_skill_link, console_workspace};
@@ -13,15 +10,12 @@ use rune_kit::{ButtonVariant, ControlSize};
 use super::{BODY, NAME, NAME_REGULAR};
 use crate::host::SettingsHost;
 
-/// `packages/ui/src/icons/catalog.ts` `"arrow-up-right"`.
 pub(crate) static ARROW_UP_RIGHT: Icon = Icon {
     name: "arrow-up-right",
     view: 16.0,
     body: r#"<path d="M11 9.56V5H6.44M11 5L5 11" stroke="currentColor"/>"#,
 };
 
-/// Loaded Console-managed MCP servers for one Extensions page.
-/// `None` = loading, `Some(Ok(_))` = ready (or unsupported on older servers), `Some(Err(()))` = failed.
 #[derive(Clone, Debug, Default)]
 pub struct ConsoleSources {
     pub read: Option<Result<Vec<ConsoleMcp>, ()>>,
@@ -47,7 +41,6 @@ impl ConsoleSources {
         self.mcps().iter().find(|item| item.name == name)
     }
 
-    /// Console's managed entry for `name` when NOT replaced by the user's config.
     pub fn managed(&self, name: &str) -> Option<&ConsoleMcp> {
         self.mcp(name).filter(|item| !item.overridden)
     }
@@ -56,7 +49,6 @@ impl ConsoleSources {
         self.mcp(name).map(console_mcp_links)
     }
 
-    /// Connect URL for a Console MCP server whose account isn't connected yet (`protocol: 2026-07-28`).
     pub fn connect(&self, name: &str) -> Option<String> {
         let managed = self.managed(name)?;
         managed.needs_connection.then(|| console_mcp_links(managed).connect)
@@ -71,7 +63,6 @@ impl ConsoleSources {
     }
 }
 
-/// Whether the user has an active OpenCode Console credential on the server (`console-link.tsx:47`).
 pub fn console_signed_in(s: &dyn SettingsHost, dir: Option<&str>) -> bool {
     let list = s.integrations(dir).or_else(|| dir.and_then(|_| s.integrations(None)));
     list.is_some_and(|items| {
@@ -82,7 +73,6 @@ pub fn console_signed_in(s: &dyn SettingsHost, dir: Option<&str>) -> bool {
     })
 }
 
-/// `.settings-console-name`: an extension's name that opens where OpenCode Console manages it.
 pub fn console_name<H: SettingsHost + 'static>(p: &Pal, key: String, name: &str, href: String, muted: bool) -> El {
     let ink = if muted { p.muted } else { p.text };
     let label = t!("settings.extensions.console.manage", name = name);
@@ -114,7 +104,6 @@ pub fn console_name<H: SettingsHost + 'static>(p: &Pal, key: String, name: &str,
         .child(icon(&ARROW_UP_RIGHT, 16.0).color(p.icon_muted).group_color(p.icon))
 }
 
-/// `.settings-mcp-source`: shown after a locally overridden MCP server, linking to Console's entry.
 pub fn console_replaced<H: SettingsHost + 'static>(p: &Pal, key: String, name: &str, href: String) -> El {
     let words = t!("settings.extensions.console.replaced");
     let label = t!("settings.extensions.console.manage", name = name);
@@ -136,7 +125,6 @@ pub fn console_replaced<H: SettingsHost + 'static>(p: &Pal, key: String, name: &
         .child(icon(&ARROW_UP_RIGHT, 16.0).color(p.icon_muted).group_color(p.icon))
 }
 
-/// Small `ghost-muted` Connect button shown in a switch's place for Console MCPs needing connection.
 pub fn console_connect_button<H: SettingsHost + 'static>(p: &Pal, key: String, name: &str, href: String) -> El {
     let a11y = t!("settings.extensions.console.connect", name = name);
     widgets::button(t!("common.connect"), ButtonVariant::GhostMuted)
@@ -147,7 +135,6 @@ pub fn console_connect_button<H: SettingsHost + 'static>(p: &Pal, key: String, n
         .label(a11y)
 }
 
-/// Inline `ExtensionLoadFailed` row (`settings/extension-load.tsx`) with a Retry action.
 pub fn load_failed<H: SettingsHost + 'static>(
     p: &Pal,
     key: &str,

@@ -1,8 +1,3 @@
-//! Import session: a session export (JSON) picked from disk, imported into a project through
-//! `experimental/session/import`: Desktop's `ProjectImportState`
-//! (`home/projects/import-machine.ts:15-19`) and its driver (`home/projects/actions.tsx:61-152`).
-//! One import at a time; while the transcript uploads, a toast says so; the imported session
-//! opens only while the window still shows where the import was asked from.
 
 use std::path::{Path, PathBuf};
 
@@ -17,7 +12,6 @@ use serde_json::{Value, json};
 use crate::host::ProjectsHost;
 use crate::jobs::ProjectsJob;
 
-/// `ProjectImportTarget`: where the import was asked from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
     pub server: ServerKey,
@@ -29,9 +23,7 @@ pub struct Target {
 pub enum State {
     #[default]
     Idle,
-    /// The file picker is open.
     Picking { attempt: Attempt, target: Target },
-    /// The transcript uploads; `toast` is the pending toast's id.
     Importing { attempt: Attempt, target: Target, toast: u64 },
 }
 
@@ -43,44 +35,30 @@ pub struct Import {
 
 #[derive(Debug)]
 pub enum Event {
-    /// `import.requested`.
     Requested(Target),
-    /// `picker.closed`: the file picked, `None` when the picker was cancelled.
     Picked { attempt: Attempt, file: Option<PathBuf> },
-    /// `picker.failed`.
     PickerFailed { attempt: Attempt, why: String },
-    /// `import.succeeded`; `here` is where the window is now.
     Imported { attempt: Attempt, session: Box<SessionInfo>, here: Route },
-    /// `import.failed`.
     Failed { attempt: Attempt, why: String },
 }
 
 #[derive(Debug)]
 pub enum Effect {
-    /// `picker.open`.
     Pick { attempt: Attempt },
-    /// `toast.pending.show` and `upload.start`.
     Upload { attempt: Attempt, target: Target, file: PathBuf },
-    /// `toast.pending.dismiss`.
     Dismiss(u64),
-    /// `toast.failed`.
     Fail(String),
-    /// `session.open`.
     Open { target: Target, session: SessionInfo },
-    /// `session.remember`: the imported session joins the lists without switching tabs.
     Remember { session: SessionInfo },
 }
 
 impl Import {
-    /// Whether an import is under way (`selectProjectImporting`).
     pub fn importing(&self) -> bool {
         !matches!(self.state, State::Idle)
     }
 
-    /// `transitionProjectImport`.
     pub fn step(&mut self, event: Event) -> Effects<Effect> {
         match (&self.state, event) {
-            // A second Import session while the picker is open or a transcript uploads would run two.
             (State::Idle, Event::Requested(target)) => {
                 let attempt = self.seq.next();
                 self.state = State::Picking { attempt, target };
@@ -103,7 +81,6 @@ impl Import {
                 self.state = State::Idle;
                 Effects::two(Effect::Dismiss(toast), Effect::Fail(why))
             }
-            // The reader moved on while the transcript uploaded: the import doesn't pull them away.
             (State::Importing { attempt, target, toast }, Event::Imported { attempt: a, session, here }) if *attempt == a => {
                 let (target, toast) = (target.clone(), *toast);
                 self.state = State::Idle;
@@ -114,13 +91,11 @@ impl Import {
         }
     }
 
-    /// The upload started with its pending toast: the machine holds both.
     pub fn uploading(&mut self, attempt: Attempt, target: Target, toast: u64) {
         self.state = State::Importing { attempt, target, toast };
     }
 }
 
-/// Import session into `directory` of the active server (`importSession`).
 pub fn import_session(host: &mut dyn ProjectsHost, directory: &str, tx: &mut Tx) {
     let target = Target {
         server: host.active_server(),
@@ -130,7 +105,6 @@ pub fn import_session(host: &mut dyn ProjectsHost, directory: &str, tx: &mut Tx)
     step_host(host, Event::Requested(target), tx);
 }
 
-/// Steps the import machine on `host` and runs all emitted effects.
 pub fn step_host(host: &mut dyn ProjectsHost, event: Event, tx: &mut Tx) {
     let effects = host.project_state_mut().import.step(event);
     for effect in effects {
@@ -190,8 +164,6 @@ fn remember_session(host: &mut dyn ProjectsHost, session: SessionInfo) {
     }
 }
 
-/// Reads the export and imports it into `target`'s folder on a worker; what it reads that
-/// isn't an export fails the import, as a server rejecting it does.
 fn upload_session(host: &mut dyn ProjectsHost, attempt: Attempt, target: Target, path: &Path, tx: &mut Tx) {
     let parsed = std::fs::read_to_string(path)
         .map_err(|e| e.to_string())

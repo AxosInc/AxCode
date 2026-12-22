@@ -1,17 +1,3 @@
-//! Shared browser URL policy, workspace `file://` confinement, address resolution, and CDP
-//! allow-list enforced identically by `browser-pane` (app) and `opencode-browser-engine` (sidecar).
-//!
-//! Matches OpenCode Desktop (`packages/gui-plugins/src/browser/policy.ts`, `address.ts`,
-//! `pane.ts:103-107,162,334-340`, `chromium.ts:432-446`) plus Rune's stricter physical
-//! symlink/junction confinement (matching `#63002`'s `disk/contained-file.ts`) and 22-method
-//! DevTools allow-list.
-//!
-//! - Top-level pages may open `about:blank`, `http:`/`https:` without embedded credentials, and
-//!   local `file:` URLs physically inside the session's allowed workspace roots (`file_roots`).
-//! - Sub-frames keep Chromium's own rules for `blob:`, `data:`, `about:srcdoc` and web frames,
-//!   while any `file:` sub-frame must stay within `file_roots`.
-//! - Sub-resources (`img`, `script`, `link`, `fetch`, `XHR`, redirects, downloads) may never read
-//!   a `file:` URL outside `file_roots`.
 
 #![cfg_attr(target_arch = "wasm32", forbid(unsafe_code))]
 #![cfg_attr(not(target_arch = "wasm32"), deny(unsafe_code))]
@@ -48,20 +34,13 @@ pub use workspace_root::{
 };
 use workspace_root::path_within_root;
 
-/// Why a navigation was refused (`policy.ts:68-83`, `chromium.ts:442`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
-    /// `http:` or `https:` URL carrying a username or password (`browser.address.credentials`).
     Credentials,
-    /// Non-web or outside-workspace URL when workspace files are allowed (`browser.address.workspace`).
     Workspace,
-    /// Local file preview refused because the session folder is `$HOME` (`browser.address.home`).
     HomeWorkspace,
-    /// Local file preview refused because the session folder is too broad (`browser.address.broad_workspace`).
     BroadWorkspace,
-    /// Non-web URL when no workspace files are allowed (`browser.address.web`).
     Web,
-    /// Generic client block (`ERR_BLOCKED_BY_CLIENT`).
     Blocked,
 }
 
@@ -77,7 +56,6 @@ impl Refusal {
         }
     }
 
-    /// Error text returned to agent tools (`policy.ts:55-63`).
     pub fn agent_message(self, has_roots: bool) -> &'static str {
         match self {
             Self::Credentials => "URLs with a user name or password are not supported. Remove them from the URL.",
@@ -94,7 +72,6 @@ impl Refusal {
     }
 }
 
-/// Origin of an allowed `http:` or `https:` destination without credentials (`policy.ts:3-8`).
 pub fn destination_origin(input: &str) -> Option<String> {
     let trimmed = input.trim();
     let (scheme, rest) = split_http_scheme(trimmed)?;
@@ -110,7 +87,6 @@ pub fn destination_origin(input: &str) -> Option<String> {
     Some(format!("{scheme}://{host_port}"))
 }
 
-/// Whether `input` is an `http:` or `https:` URL refused solely for embedded credentials (`policy.ts:80`).
 pub fn is_http_with_credentials(input: &str) -> bool {
     let trimmed = input.trim();
     let Some((_, rest)) = split_http_scheme(trimmed) else { return false };
@@ -127,8 +103,6 @@ pub fn is_file_scheme(input: &str) -> bool {
     trimmed.len() >= 5 && trimmed.as_bytes()[..5].eq_ignore_ascii_case(b"file:")
 }
 
-/// Whether `stem` (the part before the first `.`, ignoring trailing spaces) is a reserved Windows
-/// DOS device name, including the superscript port forms `COM¹`–`COM³` and `LPT¹`–`LPT³`.
 pub fn is_windows_device_name(stem: &str) -> bool {
     let trimmed = stem.trim_end();
     let mut chars = trimmed.chars();
@@ -146,8 +120,6 @@ pub fn is_windows_device_name(stem: &str) -> bool {
     )
 }
 
-/// Decoded, dot-resolved local filesystem path of a `file://` URL with no host (`policy.ts:10-25`,
-/// `#63002` `policy.ts:32-61`), or `None` for remote/UNC hosts, encoded separators, or invalid paths.
 pub fn local_file_path(input: &str) -> Option<String> {
     let trimmed = input.trim();
     if trimmed.len() < 8 || !trimmed.as_bytes()[..7].eq_ignore_ascii_case(b"file://") {
@@ -155,7 +127,6 @@ pub fn local_file_path(input: &str) -> Option<String> {
     }
     let after = &trimmed[7..];
     let raw_path = after.split(['?', '#']).next().unwrap_or(after);
-    // Empty authority requires a single leading slash (`file:///...`); reject `file://host/...` and `file:////unc/...`.
     if !raw_path.starts_with('/') || raw_path.starts_with("//") {
         return None;
     }
@@ -174,8 +145,6 @@ pub fn local_file_path(input: &str) -> Option<String> {
     }
 }
 
-/// Whether `input` is a local `file://` URL inside `roots`, both lexically (`..` / prefix boundary)
-/// and physically after resolving symlinks/junctions (`policy.ts:32-43`, `#63002` `contained-file.ts`).
 pub fn file_url_within(input: &str, roots: &[String]) -> bool {
     if roots.is_empty() {
         return false;
@@ -185,12 +154,9 @@ pub fn file_url_within(input: &str, roots: &[String]) -> bool {
 }
 
 pub fn allowed_destination(input: &str, _roots: &[String]) -> bool {
-    // Raw `file://` URLs are banned unconditionally; local workspace files open exclusively via
-    // isolated `oc-preview://` grants (`#63002`, `notes/review-rd281.md` §9).
     destination_origin(input).is_some()
 }
 
-/// Adds the missing scheme for programmatic / agent URLs (`policy.ts:86-95`), plus Rune's `:port` shorthand.
 pub fn with_scheme(input: &str) -> String {
     let value = input.trim();
     if value.is_empty() || value.eq_ignore_ascii_case("about:blank") {
@@ -216,12 +182,10 @@ fn refusal_raw(trimmed: &str, roots: &[String]) -> Option<Refusal> {
     Some(if is_file_scheme(trimmed) || !roots.is_empty() { Refusal::Workspace } else { Refusal::Web })
 }
 
-/// Why the pane refuses `input`, or `None` when allowed (`policy.ts:74-83`).
 pub fn refusal(input: &str, roots: &[String]) -> Option<Refusal> {
     refusal_raw(&with_scheme(input), roots)
 }
 
-/// Normalizes `input` for agent tools, returning the Official refusal error message on failure (`policy.ts:51-66`).
 pub fn normalize_url(input: &str, roots: &[String]) -> Result<String, String> {
     let url = with_scheme(input);
     match refusal(&url, roots) {
@@ -230,8 +194,6 @@ pub fn normalize_url(input: &str, roots: &[String]) -> Result<String, String> {
     }
 }
 
-/// Frame navigation & redirect guard (`chromium.ts:432-446`): bans raw `file:` and `oc-preview:`
-/// (and nested `view-source:`/`filesystem:`/`blob:` wrappers) unconditionally on all non-preview tabs.
 pub fn frame_guard(url: &str, is_main_frame: bool, roots: &[String]) -> Option<Refusal> {
     let trimmed = url.trim();
     if trimmed.eq_ignore_ascii_case("about:blank") {
@@ -243,9 +205,6 @@ pub fn frame_guard(url: &str, is_main_frame: bool, roots: &[String]) -> Option<R
     if is_main_frame {
         return refusal_raw(trimmed, roots);
     }
-    // On sub-frames, reject credentialed `http(s):` URLs and internal browser/source schemes
-    // (`chrome:`, `devtools:`, `chrome-untrusted:`, `view-source:`) while preserving `about:`,
-    // `data:`, `blob:`, credential-free `http(s):`, and extension frames (gated separately).
     if let Some((scheme, rest)) = split_scheme_slash_slash(trimmed) {
         if scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https") {
             let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
@@ -264,8 +223,6 @@ pub fn frame_guard(url: &str, is_main_frame: bool, roots: &[String]) -> Option<R
     None
 }
 
-/// Sub-resource & download guard: bans raw `file:` and `oc-preview:` (including nested prefixes)
-/// unconditionally on non-preview tabs.
 pub fn subresource_allowed(url: &str, _roots: &[String]) -> bool {
     !preview::has_banned_scheme(url)
 }
@@ -276,7 +233,6 @@ mod cdp;
 pub use agent::{check_typed_cdp, extension_origin, extension_page_refusal, matches_url};
 pub use cdp::check_cdp;
 
-/// Whether the user's address field treats `input` as a web search rather than an address (`address.ts:23-38`).
 pub fn searches(input: &str) -> bool {
     let value = input.trim();
     if value.is_empty() {
@@ -326,7 +282,6 @@ pub fn searches(input: &str) -> bool {
     !named || destination_origin(&format!("https://{value}")).is_none()
 }
 
-/// Resolves user-typed address bar text to a destination or Google search (`address.ts:10-16`).
 pub fn resolve_address(input: &str) -> String {
     let value = input.trim();
     if value.is_empty() || value.eq_ignore_ascii_case("about:blank") {

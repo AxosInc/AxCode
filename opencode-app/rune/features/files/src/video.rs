@@ -1,14 +1,3 @@
-//! A video file open in the Files panel: Desktop's `ArtifactVideo` (`@axcode/plugin` file
-//! `artifact-view.tsx:508-690`). The clip sits in the stage's frame (`p-6`), as wide as the frame,
-//! on black with 4 pt corners and the artifact shadow, under the controls Chromium draws for a
-//! `<video controls>`: play, the time, the mute button with its slider, the overflow menu and the
-//! timeline, over a gradient. They show while paused and while the pointer moves over a playing
-//! clip, and fade once it rests or leaves (Desktop's `VideoOverlayState`,
-//! `artifact-view-machine.ts:256-399`). Desktop's own expand button sits where Chromium's
-//! fullscreen button would.
-//!
-//! The clip streams through Rune's `Player`: a file on this machine's server is read where it
-//! lies, a remote one over the server's file route. Nothing of it is downloaded first.
 
 use std::cell::Cell;
 use std::hash::{Hash, Hasher};
@@ -23,8 +12,6 @@ use crate::FilesHost;
 
 pub use opencode_kit::path::is_video;
 
-/// Open-codec web video containers (`.webm`, `.ogv`) that the embedded Chromium browser can
-/// decode natively (VP8/VP9/AV1, Opus/Vorbis/Theora) even when the OS native player cannot.
 pub fn is_open_web_video(path: &str) -> bool {
     opencode_kit::path::basename(path)
         .rsplit_once('.')
@@ -33,12 +20,8 @@ pub fn is_open_web_video(path: &str) -> bool {
         })
 }
 
-/// Builds the `/api/fs/read/...` path and lowercase file extension for downloading remote media
-/// via `Authorization` HTTP headers (never `auth_token` query parameters).
 pub fn remote_read_request(directory: &str, path: &str) -> (String, String) {
     use opencode_search::query::{encode_fs_path, percent_encode};
-    // Outside-workspace absolute paths are read with their own parent folder as the Location
-    // (`packages/app/src/workspaces/files/model.tsx:169-175`, `features/files/src/data.rs:97-102`).
     let (directory, rel) = if let Some(rel) = opencode_kit::path::strip_dir(path, directory) {
         (directory, rel)
     } else if opencode_kit::path::is_absolute(path) {
@@ -57,13 +40,6 @@ pub fn remote_read_request(directory: &str, path: &str) -> (String, String) {
     (req, ext)
 }
 
-/// Workspace movie source shared by the file viewer and chat; never fetch the entire file, never
-/// embed credentials (`auth_token`) in URLs (`packages/app/src/runtime/server/api.ts:45-56`), and
-/// verify local files stay inside `directory` without symlinks/junctions before handing a local
-/// path to `rune::Player`. On native local servers (or with no server), a rejected path returns
-/// `None` with no fallback to `/api/fs/read/...` so symlinks and junctions cannot bypass
-/// confinement. On password-protected remote servers, returns `None` so callers download media
-/// via `Authorization` headers (`TempMediaFile`) instead.
 pub fn source(server: Option<&opencode_kit::client::Server>, directory: &str, path: &str) -> Option<String> {
     let stream_url = |s: &opencode_kit::client::Server| {
         let (req, _) = remote_read_request(directory, path);
@@ -86,7 +62,6 @@ pub fn source(server: Option<&opencode_kit::client::Server>, directory: &str, pa
 #[cfg(not(target_arch = "wasm32"))]
 type AuthVideoDone = (String, String, u64, Result<opencode_kit::client::TempMediaFile, String>);
 
-/// Lifecycle of one authenticated remote video download.
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AuthVideoState {
@@ -140,8 +115,6 @@ fn step_auth_video(
     }
 }
 
-/// Background authenticated remote video downloads (`Authorization` header -> owner-only
-/// `TempMediaFile`, never `auth_token` query parameters).
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) struct AuthVideoDownloads {
     tx: std::sync::mpsc::Sender<AuthVideoDone>,
@@ -177,9 +150,6 @@ impl AuthVideoDownloads {
         effect
     }
 
-    /// Starts downloading an authenticated remote video if not already loading or failed.
-    /// Returns `true` if a download is running (newly started or already in flight), or `false`
-    /// if spawning failed or the video already failed and should fall back to `read_file`.
     pub(crate) fn start(
         &mut self,
         server: &opencode_kit::client::Server,
@@ -234,8 +204,6 @@ impl AuthVideoDownloads {
         self.states.retain(|(s, _), _| s != sid);
     }
 
-    /// Lock-free poll of completed downloads (`&self`), so `video::poll` never bumps `FILES`
-    /// while downloads are in flight and always drops temp files for closed tabs/sessions.
     pub(crate) fn take(&self) -> Option<AuthVideoDone> {
         self.rx.try_recv().ok()
     }
@@ -245,12 +213,9 @@ impl AuthVideoDownloads {
     }
 }
 
-/// How often a playing clip's time and timeline move: Chromium's `timeupdate`.
 const TICK: f64 = 0.25;
-/// The timeline's track: 16 pt in from each side.
 pub(super) const TRACK_INSET: f32 = 16.0;
 
-/// Explicit timer machine for Chromium's 0.25 s `timeupdate` cadence while controls are visible.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum TimeUpdate {
     #[default]
@@ -292,8 +257,6 @@ fn step_time_update(state: &mut TimeUpdate, event: TimeUpdateEvent) -> TimeUpdat
     }
 }
 
-/// Snapshot of visible video presentation state used to detect discrete updates (end-of-stream,
-/// late metadata, mute/scrub/tick changes) without hashing idle deadlines or hidden timestamps.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct Presentation {
     state: std::mem::Discriminant<PlayerState>,
@@ -308,25 +271,17 @@ struct Presentation {
     tick: Option<u64>,
 }
 
-/// A video file's player and its controls' state.
 pub struct FileVideo {
     pub player: Player,
-    /// Control visibility machine (`Overlay`), stored in a `Cell` so timer renewals on pointer
-    /// move don't bump the `FILES` slot or trigger panel rebuilds when visibility didn't change.
     overlay: Cell<Overlay>,
-    /// Periodic `timeupdate` timer state while playing with controls visible.
     time_update: Cell<TimeUpdate>,
-    /// Last presentation snapshot reported to the Files panel.
     reported: Cell<Option<Presentation>>,
-    /// The timeline under a drag: the clip time it points at.
     scrub: Cell<Scrub>,
-    /// Keeps an authenticated remote download alive on disk until this player drops.
     #[cfg(not(target_arch = "wasm32"))]
     _temp_file: Option<opencode_kit::client::TempMediaFile>,
 }
 
 impl FileVideo {
-    /// A clip at `source` (a path or a URL), paused at its first frame, as `preload="metadata"`.
     pub fn new(source: &str, waker: Option<rune::Waker>) -> FileVideo {
         let player = Player::new(source.into());
         player.set_muted(false);
@@ -353,7 +308,6 @@ impl FileVideo {
         Some(clip)
     }
 
-    /// It can't play (Desktop's `decode.failed`).
     pub fn failed(&self) -> bool {
         matches!(self.player.state(), PlayerState::Failed(_))
     }
@@ -366,7 +320,6 @@ impl FileVideo {
         self.scrub.get()
     }
 
-    /// Chromium's controls show (and so does Desktop's expand button).
     pub fn controls_shown(&self) -> bool {
         self.overlay.get().shown() || self.scrub.get() != Scrub::Idle
     }
@@ -392,8 +345,6 @@ impl FileVideo {
         }
     }
 
-    /// Hashes only visible video presentation state (excluding idle-timer deadlines and hidden
-    /// playback timestamps) so pointer moves and hidden playback don't rebuild the panel.
     pub fn version_hash(&self, h: &mut impl Hasher) {
         self.presentation().hash(h);
     }
@@ -455,8 +406,6 @@ impl PreviewSeek {
     }
 }
 
-/// The timeline's drag (Chromium's range input): where it points, where it started (for cancel),
-/// and whether the clip played when it started, so it plays on once let go.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Scrub {
     #[default]
@@ -513,7 +462,6 @@ fn video_mut<'a>(host: &'a mut dyn FilesHost, sid: &str, path: &str) -> Option<&
     host.files_mut().sessions.get_mut(sid)?.videos.get_mut(path)
 }
 
-/// Folds each open video's playback into its overlay, and moves a playing one's time on.
 pub fn poll(host: &mut dyn FilesHost, tx: &mut Tx) -> bool {
     let mut instant_changed = false;
     #[cfg(not(target_arch = "wasm32"))]
@@ -584,7 +532,6 @@ pub fn poll(host: &mut dyn FilesHost, tx: &mut Tx) -> bool {
     overlay_changed || state_changed || instant_changed
 }
 
-/// Toggles play/pause for the video at `(sid, path)`; returns `true` if a live video was toggled.
 pub(crate) fn toggle_play(host: &mut dyn FilesHost, sid: &str, path: &str, tx: &mut Tx) -> bool {
     let Some(v) = video_ref(host, sid, path).filter(|v| !v.failed()) else { return false };
     if v.player.is_playing() {

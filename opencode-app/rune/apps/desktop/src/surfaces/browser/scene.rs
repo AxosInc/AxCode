@@ -1,5 +1,3 @@
-//! `--scene browser`: the fixture's session with two pages in its side panel and the keyboard in
-//! the composer, for driving the pane's keys headless (`--script`).
 
 use browser_pane::EngineStatus;
 
@@ -16,10 +14,6 @@ fn scene(s: &mut App) {
     s.composer.focused = true;
 }
 
-/// `--scene browser-note-cards` (`opencode#67505`): exercises browser element notes in both the
-/// composer cards (with comment -> selector subtitle; without comment -> selector title over
-/// "Browser annotation") and a sent user bubble inline reference (selector only, no repeated
-/// "Browser annotation").
 fn browser_note_cards(s: &mut App) {
     use opencode_kit::model::{Message, NoteComment, PromptComment};
     crate::open_scene(s);

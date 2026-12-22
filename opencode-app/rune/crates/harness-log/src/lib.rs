@@ -1,7 +1,3 @@
-//! `HARNESS_OPEN_EXTERNAL_LOG`: a proof run records every external open here instead of making it
-//! (a web or mail link, an app link, a reveal in the file manager, an Open in launch, Hex, the
-//! system's microphone page), so a scripted run never opens anything on the person's desktop.
-//! Off unless the app turned it on at launch ([`configure`]).
 
 mod path;
 
@@ -16,21 +12,14 @@ use serde_json::json;
 use path::{real_root, safe_log};
 pub use path::{Recording, recording};
 
-/// Where lines go once recording is on.
 enum Target {
-    /// A debug build or a headless run: the path as given.
     Anywhere(PathBuf),
-    /// A harness window: the given path checked against the root's real path, resolved once at
-    /// launch (`None` when it could not be: every line is dropped).
     Rooted { env: OsString, root: Option<PathBuf> },
 }
 
 static TARGET: OnceLock<Target> = OnceLock::new();
 static SAID_NO_LOG: AtomicBool = AtomicBool::new(false);
 
-/// Turns recording on for this process, once at launch, when the run asks for it
-/// (`HARNESS_OPEN_EXTERNAL_LOG` set): `anywhere` for a debug build or a headless driver run, else
-/// only with `root`, the folder a `--harness-writes` run roots every write under ([`recording`]).
 pub fn configure(anywhere: bool, root: Option<&Path>) {
     let Some(env) = std::env::var_os("HARNESS_OPEN_EXTERNAL_LOG") else {
         return;
@@ -45,11 +34,6 @@ pub fn configure(anywhere: bool, root: Option<&Path>) {
     drop(TARGET.set(target));
 }
 
-/// Appends `{pid, kind, <fields>}` to the log and returns true, or returns false when recording
-/// is off and the caller makes the real open. Once on, it stays on: the log's place is checked
-/// again at every write against the root resolved at launch, so a link made inside the root, or
-/// the root itself replaced by one, cannot carry a line out of it; with no safe place left the line
-/// is dropped and still nothing opens.
 pub fn record(kind: &str, fields: &[(&str, &str)]) -> bool {
     let Some(target) = TARGET.get() else {
         return false;
@@ -70,22 +54,16 @@ pub fn record(kind: &str, fields: &[(&str, &str)]) -> bool {
         for (k, v) in fields {
             entry[*k] = json!(v);
         }
-        // One write per line, so lines from several processes never interleave.
         drop(f.write_all(format!("{entry}\n").as_bytes()));
     }
     true
 }
 
-/// Opens `url` in the system's browser or mail app (`Tx::open_url`), or records it instead when
-/// recording is on. Every external link in the app goes through here, so none can skip the record.
 #[allow(clippy::disallowed_methods)]
 pub fn open_url(tx: &mut rune::Tx, url: &str) -> bool {
     record("openExternal", &[("url", url)]) || tx.open_url(url).is_ok()
 }
 
-/// Shows `path` in the file manager, or records it instead when recording is on. Every reveal in the
-/// app goes through here, so none can skip the record; the browser engine links
-/// `browser_policy::reveal_in_file_manager` itself, so the record cannot live there.
 #[allow(clippy::disallowed_methods)]
 pub fn reveal(path: &str) -> Result<browser_policy::VerifiedLocalPath, browser_policy::LocalPathError> {
     let verified = browser_policy::verify_local_path(path)?;

@@ -1,13 +1,3 @@
-//! Hardware-accelerated parallel SHA-256 tree digest verification and inert-stub exemption builder.
-//!
-//! Security invariants:
-//! - Strips `_metadata` (refusing symlinks) before hashing.
-//! - Walks recursively (`depth <= 64`, `<= 10,000` entries, `<= 64 MiB` per file, `<= 256 MiB` total),
-//!   opens every file with `O_NOFOLLOW` + `(dev, ino)` verification on Unix and `Read::take`,
-//!   re-checks length after read, and fails closed if any worker thread panics.
-//! - Parses `ExtensionManifest` strictly from the exact hashed `manifest.json` bytes (zero
-//!   post-verification re-read TOCTOU) and refuses MV2 / themes / disallowed native permissions.
-//! - Uses a comma-free stub directory path so `--disable-extensions-except` never splits on commas.
 
 #![forbid(unsafe_code)]
 
@@ -33,7 +23,6 @@ const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 const STUB_PREFIX: &str = ".ext-exempt-";
 static STAGE_SEQ: AtomicU64 = AtomicU64::new(1);
 
-/// A parsed `--extension <id>:<sha256>:<dir>` specification awaiting full SHA-256 verification.
 #[derive(Clone, Debug)]
 pub struct ExtensionCandidate {
     pub id: String,
@@ -41,12 +30,9 @@ pub struct ExtensionCandidate {
     pub dir: PathBuf,
 }
 
-/// Result of fast pre-CEF stub preparation (<1 ms).
 #[derive(Debug, Default)]
 pub struct PreparedStartup {
     pub stub_root: Option<PathBuf>,
-    /// Exclusive lock held on `<stub_root>/.lock` for the lifetime of the CEF runtime so shared
-    /// comma-fallback directories (`%LOCALAPPDATA%` / `$TMPDIR`) sweep dead runs safely.
     pub stub_lock: Option<File>,
     pub stub_dirs: Vec<PathBuf>,
     pub stub_dirs_by_id: HashMap<String, PathBuf>,
@@ -54,29 +40,21 @@ pub struct PreparedStartup {
     pub pre_rejected_ids: Vec<String>,
 }
 
-/// A cryptographically verified startup extension ready for async `Extensions.loadUnpacked`.
 #[derive(Clone, Debug)]
 pub struct VerifiedExtension {
     pub id: String,
     pub sha256: String,
-    /// Original immutable user-approved extension directory (re-hashed on reload).
     pub dir: PathBuf,
-    /// Directory passed to Chromium `Extensions.loadUnpacked` — either `dir` directly, or a
-    /// private per-PID runtime mirror inside `stub_root` whose `manifest.json` has
-    /// [`crate::extensions::manifest::STRIPPED_NATIVE_PERMS`] removed so Chromium C++ never grants them.
     pub load_dir: PathBuf,
     pub manifest: ExtensionManifest,
 }
 
-/// Outcome of background parallel SHA-256 verification for all `--extension` candidates.
 #[derive(Clone, Debug, Default)]
 pub struct StartupExtensions {
     pub verified: Vec<VerifiedExtension>,
     pub rejected_ids: Vec<String>,
 }
 
-/// Opens a regular non-symlink file (`O_NOFOLLOW` + `(dev, ino)` on Unix;
-/// `FILE_FLAG_OPEN_REPARSE_POINT` + `FILE_ATTRIBUTE_REPARSE_POINT` check on Windows).
 pub(crate) fn open_regular_no_follow(path: &Path) -> Option<(File, u64)> {
     let lmeta = std::fs::symlink_metadata(path).ok()?;
     if !lmeta.is_file() || is_reparse_or_symlink(&lmeta) {
@@ -92,7 +70,6 @@ pub(crate) fn open_regular_no_follow(path: &Path) -> Option<(File, u64)> {
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt as _;
-        // FILE_FLAG_OPEN_REPARSE_POINT (0x0020_0000): opens the link itself without following.
         opts.custom_flags(0x0020_0000);
     }
     let file = opts.open(path).ok()?;
@@ -124,7 +101,6 @@ fn is_reparse_or_symlink(meta: &std::fs::Metadata) -> bool {
     false
 }
 
-/// Reads a regular non-symlink file with a hard byte cap (`Read::take(max_bytes + 1)`).
 pub(crate) fn read_regular_file_bounded(path: &Path, max_bytes: u64) -> Option<Vec<u8>> {
     let (file, size) = open_regular_no_follow(path)?;
     if size > max_bytes {
@@ -151,9 +127,6 @@ pub fn parse_spec(raw: &str) -> Option<ExtensionCandidate> {
     })
 }
 
-/// Fast (<1 ms) pre-CEF preparation: reads only each candidate's `manifest.json` (MV3, key -> id,
-/// and no disallowed required permissions) and emits a 100-byte inert stub manifest (0 perms,
-/// 0 scripts, 0 DNR) in a comma-free user-only directory for `--disable-extensions-except`.
 pub fn prepare_startup_stubs(specs: &[String], profile_root: &Path) -> PreparedStartup {
     sweep_stale_stubs(profile_root, false);
     if let Some(fallback_parent) = comma_fallback_parent()
@@ -165,9 +138,6 @@ pub fn prepare_startup_stubs(specs: &[String], profile_root: &Path) -> PreparedS
     if parsed.is_empty() {
         return PreparedStartup::default();
     }
-    // Chromium splits `--disable-extensions-except` on commas; if `profile_root` contains a comma,
-    // pick a user-owned comma-free parent (never rely on profile-overwritten `TMP` on Windows, and
-    // create an atomic non-predictable `0o700` dir on Unix; fail closed if unavailable).
     let base_parent = if profile_root.to_string_lossy().contains(',') {
         match comma_fallback_parent() {
             Some(p) => p,
@@ -276,7 +246,6 @@ fn comma_fallback_parent() -> Option<PathBuf> {
     }
 }
 
-/// Removes the engine's temporary inert-stub directory on shutdown (called after `cef::shutdown()`).
 pub fn cleanup_stub_root(stub_root: &Path) {
     if let Ok(meta) = std::fs::symlink_metadata(stub_root)
         && !is_reparse_or_symlink(&meta)
@@ -285,7 +254,6 @@ pub fn cleanup_stub_root(stub_root: &Path) {
     }
 }
 
-/// Removes one staged `_rt/<ext_id>-<seq>` runtime mirror directory on uninstall or failed verify.
 pub fn cleanup_staged_dir(staged_dir: &Path) {
     if let Ok(meta) = std::fs::symlink_metadata(staged_dir)
         && meta.is_dir()
@@ -295,10 +263,6 @@ pub fn cleanup_staged_dir(staged_dir: &Path) {
     }
 }
 
-/// Sweeps any leftover `.ext-exempt-<pid>` stub folders from earlier crashed engine processes.
-/// In a shared comma-fallback parent (`%LOCALAPPDATA%` / `$TMPDIR`), requires acquiring the
-/// directory's `.lock` file (or age > 1 h for legacy lockless dirs) so live sibling engines
-/// are never disturbed.
 fn sweep_stale_stubs(parent: &Path, is_shared_parent: bool) {
     let Ok(entries) = std::fs::read_dir(parent) else { return };
     let my_pid = std::process::id();
@@ -368,9 +332,6 @@ fn read_mv3_stub_fields(dir: &Path, expected_id: &str) -> Option<(String, String
     Some((version, key))
 }
 
-/// Cryptographically verifies all startup candidates in parallel (per-file hardware SHA-256),
-/// parsing each manifest directly from the exact hashed `manifest.json` bytes (zero re-read) and
-/// staging a sanitized runtime mirror when `STRIPPED_NATIVE_PERMS` are declared.
 pub fn verify_candidates_parallel(
     candidates: Vec<ExtensionCandidate>,
     stub_root: Option<&Path>,
@@ -394,11 +355,6 @@ pub fn verify_candidates_parallel(
     out
 }
 
-/// Verifies `dir` against `expected_id` and `expected_sha256`, parses `ExtensionManifest` from
-/// the exact hashed `manifest.json` bytes, and if the manifest declares any of
-/// `STRIPPED_NATIVE_PERMS` (required or optional), stages an inode-isolated, symlink-free runtime
-/// copy under `<stub_root>/_rt/<expected_id>`, verifies the SHA-256 tree digest of the isolated
-/// copy itself (zero post-verify TOCTOU), and replaces only `manifest.json` with the stripped copy.
 pub fn verify_extension_dir_and_stage(
     dir: &Path,
     expected_id: &str,
@@ -453,8 +409,6 @@ fn stage_sanitized_mirror(
     if !rt_meta.is_dir() || is_reparse_or_symlink(&rt_meta) {
         return None;
     }
-    // Use a monotonic `<ext_id>-<seq>` subdir so live reloads on Windows never fail with
-    // `ERROR_SHARING_VIOLATION` while Chromium still holds handles inside an earlier stage dir.
     let seq = STAGE_SEQ.fetch_add(1, Ordering::Relaxed);
     let dst = rt_root.join(format!("{ext_id}-{seq}"));
     if std::fs::symlink_metadata(&dst).is_ok() {
@@ -467,8 +421,6 @@ fn stage_sanitized_mirror(
         let _ = std::fs::remove_dir_all(&dst);
         return None;
     }
-    // Re-hash the private inode-isolated copy BEFORE replacing `manifest.json` so no concurrent
-    // write to `src_root` can slip unverified bytes into the staged tree.
     let Some((staged_digest, _)) = extension_tree_digest_and_manifest(&dst) else {
         let _ = std::fs::remove_dir_all(&dst);
         return None;
@@ -514,8 +466,6 @@ fn mirror_tree(src: &Path, dst: &Path, depth: usize, entries: &mut usize, total_
                 return false;
             }
         } else if meta.is_file() {
-            // Open with `open_regular_no_follow` + `Read::take(MAX_FILE_BYTES + 1)` instead of
-            // `std::fs::copy` to close transient symlink/size TOCTOU before the post-copy hash.
             let Some((file, sz)) = open_regular_no_follow(&from) else { return false };
             if sz > MAX_FILE_BYTES {
                 return false;
@@ -556,8 +506,6 @@ struct FileJob {
     is_root_manifest: bool,
 }
 
-/// Computes the deterministic sorted tree SHA-256 digest of `root` using parallel worker threads,
-/// returning `(digest_hex, root_manifest_bytes)` from the exact bytes hashed.
 pub fn extension_tree_digest_and_manifest(root: &Path) -> Option<(String, Option<Vec<u8>>)> {
     let mut dir_records: Vec<String> = Vec::new();
     let mut file_jobs: Vec<FileJob> = Vec::new();
@@ -739,7 +687,6 @@ fn hash_file_job(job: &FileJob, chunk: &mut [u8]) -> Option<(String, Option<Vec<
     Some((serde_json::json!([job.rel, hex]).to_string(), captured))
 }
 
-/// Derives the 32-char Chromium extension ID (`a..p`) from raw `manifest.json` bytes.
 pub fn derive_id_from_manifest_bytes(bytes: &[u8]) -> Option<String> {
     let text = std::str::from_utf8(bytes).ok()?;
     let val: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;

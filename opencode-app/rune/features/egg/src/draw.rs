@@ -1,5 +1,3 @@
-//! What the egg's slots draw this frame (`gpu::Scene`), in window device pixels: the pin layers'
-//! regions, the flat wordmark with its notch and shimmer, the lodger, and the paddle.
 
 use rune::Color;
 use opencode_ui::palette::Pal;
@@ -8,7 +6,6 @@ use super::gpu::{BACK, FRONT, MID, Shape};
 use super::lodger::render::Affine;
 use super::{Live, SHIMMER, Shimmer};
 
-/// A pin layer's region in panel points, its texture's pixels and scale, and where it lands.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LayerAt {
     pub region: [f64; 2],
@@ -25,8 +22,6 @@ const SHIMMER_KIND: f32 = 4.0;
 const SHADOW: f32 = 5.0;
 const RING: f32 = 6.0;
 
-/// The logo's blocks (`ui/logo.tsx`), in its 234x42 units: x, y, w, h, and whether it's a
-/// counter's lower half (`--icon-weak-base`).
 const RECTS: [(f64, f64, f64, f64, bool); 40] = [
     (0., 6., 24., 6., false), (0., 12., 6., 24., false), (18., 12., 6., 24., false), (6., 30., 12., 6., false), (6., 18., 12., 12., true),
     (30., 6., 24., 6., false), (30., 12., 6., 30., false), (48., 12., 6., 24., false), (36., 30., 12., 6., false), (36., 18., 12., 12., true),
@@ -38,12 +33,10 @@ const RECTS: [(f64, f64, f64, f64, bool); 40] = [
     (210., 6., 24., 6., false), (210., 12., 6., 24., false), (228., 12., 6., 12., false), (216., 18., 12., 6., false), (216., 30., 18., 6., false), (216., 24., 18., 6., true),
 ];
 
-/// sRGB-encoded channels, 0 to 1, of a colour.
 fn enc(c: Color) -> [f64; 3] {
     [f64::from(rune::color::srgb_encode(c.r)), f64::from(rune::color::srgb_encode(c.g)), f64::from(rune::color::srgb_encode(c.b))]
 }
 
-/// CSS `color-mix(in srgb, a t, b)`.
 fn mix(a: Color, t: f64, b: Color) -> [f64; 3] {
     let (a, b) = (enc(a), enc(b));
     [a[0] * t + b[0] * (1.0 - t), a[1] * t + b[1] * (1.0 - t), a[2] * t + b[2] * (1.0 - t)]
@@ -66,16 +59,12 @@ pub fn scene(scene: &mut super::gpu::Scene, live: &Live, p: &Pal, slots: &[(u32,
             scene.quads[n].1 = q.shadows;
         }
     }
-    // The panel's origin in device px, as Chromium paints Desktop's: rounded up to whole pixels,
-    // with what's inside it at its own fractional offsets from there (measured: at 1.875x the
-    // panel at 84.375 paints from 85). Before the egg has read a layout, the slots' own rects.
     let geo = live.geo.get();
     let origin = |rect: [f32; 4], scale: f64| if geo.panel[3] > 0.0 { [(geo.panel[0] * scale).ceil(), (geo.panel[1] * scale).ceil()] } else { [f64::from(rect[0]), f64::from(rect[1])] };
     if let (Some((rect, scale)), Some(b)) = (at(BACK), live.board.as_deref()) {
         let r = b.pins.view.region;
         scene.back = Some(layer(origin(rect, scale), [r.x, r.y, r.w, r.h], scale));
     }
-    // The front slot only marks its place in the painter's order; the panel is the back slot's.
     if let (Some(_), Some((rect, scale)), Some(b)) = (at(FRONT), at(BACK), live.board.as_deref())
         && b.front_on
     {
@@ -107,14 +96,12 @@ fn layer(origin: [f64; 2], r: [f64; 4], scale: f64) -> LayerAt {
     }
 }
 
-/// The wordmark's box: the flat letters (while shown), the notch, the shimmer, then the lodger.
 fn mid(out: &mut Vec<Shape>, live: &Live, p: &Pal, rect: [f32; 4], now: f64) {
     out.clear();
     let kd = f64::from(rect[2]) / 234.0;
     let stage = Affine([kd, 0.0, 0.0, kd, f64::from(rect[0]), f64::from(rect[1])]);
     let d = &live.lodger.drawn;
     let dark = live.geo.get().dark;
-    // While the flat wordmark is at rest the page draws it (iew::wordmark); the egg only while it moves.
     if live.page.flat == super::Flat::Egg {
         let (stem, weak) = super::view::letter_colors(p);
         let (weak_a, stem, weak) = (f64::from(weak.a), enc(stem), enc(weak));
@@ -171,7 +158,6 @@ fn mid(out: &mut Vec<Shape>, live: &Live, p: &Pal, rect: [f32; 4], now: f64) {
     }
 }
 
-/// The paddle: the composer's box shrinking into it and back, `--v2-elevation-raised` under it.
 fn paddle(out: &mut Vec<Shape>, g: &super::brick::Game, p: &Pal, origin: [f64; 2], scale: f64, now: f64) {
     out.clear();
     let opacity = g.opacity.value(now);
@@ -187,7 +173,6 @@ fn paddle(out: &mut Vec<Shape>, g: &super::brick::Game, p: &Pal, origin: [f64; 2
     let (sin, cos) = g.drawn_tilt.to_radians().sin_cos();
     let half = [b.w / 2.0 * scale, b.h / 2.0 * scale];
     let r = b.r * scale;
-    // Box shadows rotate with the box; the first in the list paints on top.
     for sh in p.raised.iter().rev() {
         let color = premul(enc(sh.color), f64::from(sh.color.a) * opacity);
         let (ox, oy) = (f64::from(sh.x) * scale, f64::from(sh.y) * scale);
@@ -208,8 +193,6 @@ fn paddle(out: &mut Vec<Shape>, g: &super::brick::Game, p: &Pal, origin: [f64; 2
     out.push(box_shape(center, half, r, [cos, sin], premul(fill, opacity), RRECT, 0.0));
 }
 
-/// An axis-aligned rect of the logo through `m` (a translate and a scale), drawn with Desktop's
-/// exact pixel coverage.
 fn axis_rect(m: Affine, [x, y, w, h]: [f64; 4], color: [f32; 4], kind: f32, extra: [f32; 4]) -> Shape {
     let a = m.apply(x, y);
     let b = m.apply(x + w, y + h);
@@ -219,12 +202,10 @@ fn axis_rect(m: Affine, [x, y, w, h]: [f64; 4], color: [f32; 4], kind: f32, extr
     shape([x0 - 1.0, y0 - 1.0, x1 + 1.0, y1 + 1.0], [1.0, 0.0, 0.0, 1.0], c, kind, [(x1 - x0) / 2.0, (y1 - y0) / 2.0, 0.0, 0.0], color, extra)
 }
 
-/// The box `[x, y, w, h]` with corner `r`, in a frame `m` maps to device pixels.
 fn transformed(m: Affine, [x, y, w, h]: [f64; 4], r: f64, color: [f32; 4], kind: f32, extra: [f32; 4]) -> Shape {
     let [a, b, c, d, e, f] = m.0;
     let det = a * d - b * c;
     let det = if det.abs() < 1e-12 { 1e-12 } else { det };
-    // Device to local is the inverse of the linear part.
     let inv = [d / det, -c / det, -b / det, a / det];
     let center = m.apply(x + w / 2.0, y + h / 2.0);
     let corners = [m.apply(x, y), m.apply(x + w, y), m.apply(x, y + h), m.apply(x + w, y + h)];
@@ -244,11 +225,9 @@ fn capsule(a: [f64; 2], b: [f64; 2], hw: f64, color: [f32; 4]) -> Shape {
     shape([a[0].min(b[0]) - pad, a[1].min(b[1]) - pad, a[0].max(b[0]) + pad, a[1].max(b[1]) + pad], [1.0, 0.0, 0.0, 1.0], a, CAPSULE, [b[0], b[1], 0.0, hw], color, [0.0; 4])
 }
 
-/// A box of `half` extents and corner `r` about `center`, turned by (cos, sin), in device px.
 fn box_shape(center: [f64; 2], half: [f64; 2], r: f64, rot: [f64; 2], color: [f32; 4], kind: f32, w: f64) -> Shape {
     let [cos, sin] = rot;
     let reach = half[0].hypot(half[1]) + w * 3.0 + 2.0;
-    // Device to local: turn back by the box's angle.
     shape([center[0] - reach, center[1] - reach, center[0] + reach, center[1] + reach], [cos, sin, -sin, cos], center, kind, [half[0], half[1], r, w], color, [0.0; 4])
 }
 

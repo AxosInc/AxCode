@@ -1,4 +1,3 @@
-//! Desktop host adapter for `opencode-code-view` (`crates/opencode-code-view`).
 
 pub use opencode_code_view::*;
 pub use opencode_code_view::diff::{
@@ -10,7 +9,6 @@ use rune::{KeyEvent, Tx};
 
 use crate::keymap::Bind;
 
-/// Desktop keybinding adapter for `opencode_code_view::KeyMatch`.
 #[derive(Clone, Copy, Default)]
 pub struct DesktopKeys;
 
@@ -24,7 +22,6 @@ impl KeyMatch for DesktopKeys {
     }
 }
 
-/// Desktop frame-trace hooks for `CodeViewer::trace`.
 pub fn trace_hooks() -> TraceHooks {
     TraceHooks {
         on: crate::files::trace::on,

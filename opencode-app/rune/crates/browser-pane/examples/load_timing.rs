@@ -1,10 +1,3 @@
-//! Times a page load the way a browser tab sees it: engine up, first frame on the surface,
-//! loading done. On Linux, use a private directory for the socket and a separate profile:
-//! ```sh
-//! d=$(mktemp -d /tmp/browser-pane.XXXXXX) && \
-//! OPENCODE_BROWSER_SOCKET="$d/x.sock" OPENCODE_BROWSER_PROFILE="$d/profile" \
-//! cargo run -p browser-pane --features engine --example load_timing -- URL…
-//! ```
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};

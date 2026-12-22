@@ -1,12 +1,3 @@
-//! Search sessions across servers (`shell/commands/session-search.tsx`): ⇧⌘F, ⌘O and the Inbox's
-//! Archived button search every listed server that isn't down, each its own source, so a slow or
-//! failing server never holds back or hides another's sessions. With two servers or more, a
-//! session on a server other than the app's own reads "<project> · <server>"
-//! (`palette.session.location`), and the rows merge newest first.
-//!
-//! The server the window works against runs through the palette's own source (`poll.rs`); each
-//! other one is a [`Remote`]: the root sessions it had loaded when the search opened, and what its
-//! server finds for the query.
 
 use std::collections::HashMap;
 
@@ -19,40 +10,26 @@ use rune::{Latest, Tx};
 use crate::entries::{Action, Entry, Listed, MATCHES, RECENT_SESSIONS, asks_sessions};
 use crate::{Reply, SwitcherHost, SwitcherMode, clean_dir, encode, is_automation, project_or_dir, search, title_of};
 
-/// Another server's initial snapshot supplied by the host when opening a cross-server session search.
 pub struct RemoteSeed {
     pub server: ServerKey,
-    /// What a row calls its server (`servers.tag`): `None` for the app's own.
     pub tag: Option<String>,
     pub conn: Server,
-    /// Its root sessions loaded when the search opened.
     pub known: Vec<SessionInfo>,
-    /// Clamped recency `(active_ms, idle)` indexed per session id from that server's `recent_page`.
     pub indexed: HashMap<String, (i64, i64)>,
-    /// Its projects, for each row's name and avatar.
     pub projects: Vec<Project>,
-    /// What Quick Open lists of them: this client's used projects, most recently active first,
-    /// and the server's others.
     pub used: Vec<Project>,
     pub other: Vec<Project>,
 }
 
-/// Another server's source.
 pub(crate) struct Remote {
     pub server: ServerKey,
-    /// What a row calls its server (`servers.tag`): None for the app's own.
     pub tag: Option<String>,
     conn: Server,
-    /// Its root sessions loaded when the search opened, and those its server found since.
     known: Vec<SessionInfo>,
-    /// Clamped recency `(active_ms, idle)` indexed per session id (`mergeRootSessionIndex`).
     indexed: HashMap<String, (i64, i64)>,
-    /// Its projects, for each row's name and avatar.
     pub projects: Vec<Project>,
-    /// Its used projects and the others, for Quick Open.
     pub used: Vec<Project>,
     pub other: Vec<Project>,
-    /// Which of its sessions its server is asked for.
     asked: Listed,
     source: search::Source<()>,
     fetch: Latest<Reply<SessionInfo>>,
@@ -79,13 +56,10 @@ impl Remote {
     }
 }
 
-/// The searches take two servers or more to show a server's name.
 pub fn tag(host: &dyn SwitcherHost, key: &ServerKey, servers: usize) -> Option<String> {
     (servers >= 2 && !key.is_sidecar()).then(|| host.server_label(key))
 }
 
-/// The servers the search reads besides the window's own: the visible ones that aren't down and
-/// that the window has a half of.
 pub(crate) fn open(host: &mut dyn SwitcherHost) -> Vec<Remote> {
     let mode = host.switcher().mode;
     if !matches!(mode, SwitcherMode::All | SwitcherMode::Sessions | SwitcherMode::Archived | SwitcherMode::QuickOpen) || host.live_server().is_none() {
@@ -112,20 +86,17 @@ fn remote(seed: RemoteSeed, asked: Listed, waker: Option<rune::Waker>) -> Remote
     }
 }
 
-/// Stories: an open search reads `seeds` as its other servers, without asking them anything.
 pub fn stage_remotes(host: &mut dyn SwitcherHost, seeds: Vec<RemoteSeed>) {
     let asked = Listed::asked(host.switcher().mode);
     host.switcher_mut().remotes = seeds.into_iter().map(|seed| remote(seed, asked, None)).collect();
 }
 
-/// What the window's own server's rows add: its name, once two servers or more are searched.
 pub(crate) fn own_tag(host: &dyn SwitcherHost) -> Option<String> {
     let key = host.active_server();
     let count = host.switcher().remotes.len() + 1;
     tag(host, &key, count)
 }
 
-/// "<project> · <server>".
 pub(crate) fn located(project: &str, tag: Option<&str>) -> String {
     match tag {
         Some(server) => opencode_i18n::t!("palette.session.location", project = project, server = server),
@@ -133,7 +104,6 @@ pub(crate) fn located(project: &str, tag: Option<&str>) -> String {
     }
 }
 
-/// The other servers' sessions for `q`, as the palette's own rows (`createServerSessionEntries`).
 pub(crate) fn remote_matches(host: &dyn SwitcherHost, q: &str, group: &'static str, listed: Listed) -> Vec<Entry> {
     let needle = q.trim().to_lowercase();
     let exact_id = crate::parse_session_id(q);
@@ -152,7 +122,6 @@ pub(crate) fn remote_matches(host: &dyn SwitcherHost, q: &str, group: &'static s
         for ses in rows {
             let (project_id, project) = project_of(r, ses);
             let title = title_of(ses);
-            // Match title or session ID (`shell/commands/palette.ts:412-416`, `opencode#67779`).
             let exact = exact_id == Some(ses.id.as_str());
             if !needle.is_empty() && !exact && !title.to_lowercase().contains(&needle) && !ses.id.to_lowercase().contains(&needle) {
                 continue;
@@ -178,12 +147,10 @@ pub(crate) fn remote_matches(host: &dyn SwitcherHost, q: &str, group: &'static s
     out
 }
 
-/// The other servers' searches are still out for the typed query.
 pub(crate) fn remotes_searching(host: &dyn SwitcherHost, q: &str) -> bool {
     asks_sessions(host, q) && host.switcher().remotes.iter().any(|r| r.loading(q))
 }
 
-/// Each poll: their answers land, a due debounce or timeout steps, and a new query goes out.
 pub(crate) fn poll_remotes(host: &mut dyn SwitcherHost, now: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
     let q = host.switcher().query().to_owned();
@@ -250,13 +217,6 @@ fn run(r: &mut Remote, fx: rune::machine::Effects<search::Effect>, tx: &mut Tx) 
     }
 }
 
-/// What `server` finds for `q` among the sessions `asked` for: its root sessions whose titles
-/// match, 50 of them, and the session a pasted id names (`looksLikeSessionID`), which finds its
-/// session even when no title matches. Asked for both, the archived ones are a page of their own:
-/// archiving moves a session's time, so one list would let sessions archived lately crowd the
-/// others out of its 50; and that page failing drops only the archived rows
-/// (`session-search.tsx:34-42`). Err when the list failed and no id was found
-/// (`palette.ts:344-347`).
 pub(crate) fn found(server: &Server, q: &str, asked: Listed) -> Result<Vec<SessionInfo>, ()> {
     let page = |archived: bool| server.get(&format!("/api/session?parentID=null&archived={archived}&limit=50&search={}", encode(q))).map(|v| model::parse_sessions(&v)).map_err(|_| ());
     let exact = || {
@@ -267,13 +227,11 @@ pub(crate) fn found(server: &Server, q: &str, asked: Listed) -> Result<Vec<Sessi
     let (listed, exact) = match asked {
         Listed::Active => (page(false), exact()),
         Listed::Archived => (page(true), exact()),
-        // A page has no threads: one request after another.
         #[cfg(target_arch = "wasm32")]
         Listed::Both => (page(false).map(|mut active| {
             active.extend(page(true).unwrap_or_default());
             active
         }), exact()),
-        // Both pages and the id at once, as official's `Promise.all`.
         #[cfg(not(target_arch = "wasm32"))]
         Listed::Both => std::thread::scope(|scope| {
             let archived = scope.spawn(|| page(true));
@@ -294,8 +252,6 @@ pub(crate) fn found(server: &Server, q: &str, asked: Listed) -> Result<Vec<Sessi
     Ok(sessions)
 }
 
-/// The project a row names: one rooted at the session's folder, else the session's own project,
-/// else its folder's name (`projectForSession`).
 fn project_of(r: &Remote, ses: &SessionInfo) -> (String, String) {
     let dir = clean_dir(&ses.directory);
     let project = r.projects.iter().find(|p| clean_dir(&p.directory) == dir).or_else(|| r.project(&ses.project).filter(|_| ses.project != "global"));

@@ -1,5 +1,3 @@
-//! A Word file's pictures, decoded once, by the scoped keys its display list names them with.
-//! After BetterOffice's native viewer (`images.rs`, Apache-2.0).
 
 use std::cell::RefCell;
 use std::collections::HashMap;

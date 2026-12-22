@@ -1,8 +1,3 @@
-//! Per-message send status footer for unsent, checking, slow, and failed prompts.
-//!
-//! State lookup and action handlers operate on `&dyn SendFailedHost` / `&mut dyn SendFailedHost`.
-//! Generic `H: SendFailedHost + 'static` bounds appear strictly on `rune::El` view wrappers and
-//! delegate 1-line to non-generic functions.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -30,7 +25,6 @@ fn footer_spec(host: &dyn SendFailedHost, id: &str) -> Option<FooterSpec> {
         let label = match &sent.phase {
             Phase::Sending { then: Some(AfterCheck::Edit), .. } | Phase::Unconfirmed { then: Some(AfterCheck::Edit), .. } => "Checking delivery before editing".into(),
             Phase::Sending { then: Some(AfterCheck::Delete), .. } | Phase::Unconfirmed { then: Some(AfterCheck::Delete), .. } => "Checking delivery before deleting".into(),
-            // Past `SLOW_SEND` it says why the wait goes on: the server hasn't answered yet.
             Phase::Sending { then: None, slow: super::SlowSend::Slow, .. } => opencode_i18n::t!("rune.send.slow").into(),
             Phase::Sending { then: None, .. } => "Sending…".into(),
             Phase::Waiting { why } if why == "waiting for connection" => "Waiting for connection…".into(),
@@ -39,7 +33,6 @@ fn footer_spec(host: &dyn SendFailedHost, id: &str) -> Option<FooterSpec> {
             Phase::Unconfirmed { why, .. } if why.is_empty() => "Checking delivery…".into(),
             Phase::Unconfirmed { why, .. } => format!("Checking delivery · {why}"),
             Phase::Failed { why, .. } => format!("Not sent · {why}"),
-            // The session's own status line says what it waits for.
             Phase::Accepted | Phase::Preparing => return None,
         };
         let actions = if state == State::Failed { FooterActions::OutboxRetry } else { FooterActions::None };
@@ -73,12 +66,10 @@ fn on_edit_failed_send(host: &mut dyn SendFailedHost, id: &str, tx: &mut Tx) {
     super::edit_failed_send(host, id);
 }
 
-/// Fingerprint of [`footer`] for timeline row memoization (`TimelineHost::user_status_version`).
 pub fn footer_version(host: &dyn SendFailedHost, id: &str) -> u64 {
     let unsent = host.unsent();
     if let Some(s) = unsent.durable(id) {
         let mut version = DefaultHasher::new();
-        // Past `SLOW_SEND` the footer says why the wait goes on: a new version.
         (s.state(), s.then(), s.why(), unsent.slow(id)).hash(&mut version);
         return version.finish() | 8;
     }
@@ -95,7 +86,6 @@ pub fn footer_version(host: &dyn SendFailedHost, id: &str) -> u64 {
     }
 }
 
-/// Status line under a user prompt bubble while sending, waiting, checking delivery, or failed.
 pub fn footer<H: SendFailedHost + 'static>(host: &H, p: &Pal, id: &str) -> Option<El> {
     let spec = footer_spec(host, id)?;
     let mut line = row().key("send-status").h(20.0).gap(8.0).center_y().child(text(spec.label).font(UI_SMALL).color(p.faint));

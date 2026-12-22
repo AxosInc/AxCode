@@ -1,5 +1,3 @@
-//! Explicit state machines for plugin TTS speech (`SpeechState`) and audio clip/buffer
-//! playback (`PlaybackState`), plus MIME parsing for `Audio:PlayBytesAsync`.
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use std::path::PathBuf;
@@ -12,7 +10,6 @@ use rune_psychoscript::{Completer, Data};
 #[cfg(not(target_arch = "wasm32"))]
 use super::native::ProcCancel;
 
-/// Explicit state machine for TTS speech synthesis.
 #[derive(Default)]
 pub(super) enum SpeechState {
     #[default]
@@ -93,7 +90,6 @@ pub(super) fn step_speech(state: &mut SpeechState, event: SpeechEvent) -> Speech
     }
 }
 
-/// Active audio clip backend.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(super) enum ActiveClip {
     Preparing { volume: f32, paused: bool, done: Option<Completer> },
@@ -105,7 +101,6 @@ pub(super) enum ActiveClip {
     Subprocess { cancel: ProcCancel },
 }
 
-/// Explicit state machine for audio clip playback (supports pause/resume when backed by `rune::Player`).
 #[derive(Default)]
 pub(super) enum PlaybackState {
     #[default]

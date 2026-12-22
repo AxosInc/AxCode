@@ -1,4 +1,3 @@
-//! Desktop host adapter for `opencode-feature-restore` (`features/restore`).
 
 pub use opencode_feature_restore::*;
 
@@ -22,7 +21,6 @@ use crate::{App, Route};
 pub(crate) static RESTORE: Slot<Restore> = Slot::new();
 static KEPT_PLACES: Slot<places::Kept> = Slot::new();
 
-/// The draft key for a desktop [`Route`]: a session's id, or a draft tab's.
 pub fn draft_key(route: &Route) -> Option<String> {
     match route {
         Route::Session { id, .. } | Route::Draft(id) => Some(id.clone()),
@@ -731,7 +729,6 @@ impl App {
     }
 }
 
-/// Kernel feature registration for window state restoration, drafts, places, previews, and copies.
 pub struct RestoreFeature;
 
 impl Feature<App> for RestoreFeature {
@@ -747,16 +744,12 @@ impl Feature<App> for RestoreFeature {
         builder.schedule(stage::INGEST_HYDRATE, "restore.places", |s, now, tx| {
             s.poll_places(now, tx)
         });
-        // Precaution: both `restore.places` and `restore.undo` write to restore state and storage.
         builder
             .schedule(stage::INGEST_HYDRATE, "restore.undo", |s, now, tx| {
                 s.poll_undo(now, tx);
                 false
             })
             .after("restore.places");
-        // Each draft keeps its own composer in any window, saved or not (`restore::show_draft`).
-        // Known: runs after `status_toast.poll` (`REACT_STATUS`) and `narrow.poll` settle `route`,
-        // and after `composer_input.attach` (`REACT_PANELS`).
         builder
             .schedule(stage::REACT_SHELL, "restore.show_draft", |s, _, _| s.show_draft())
             .after("narrow.poll");

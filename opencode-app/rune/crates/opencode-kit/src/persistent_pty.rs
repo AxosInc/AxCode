@@ -1,7 +1,3 @@
-//! OpenCode's session terminals: persistent PTYs that live on the server's terminal service and
-//! outlast every client (`packages/protocol/src/groups/persistent-pty.ts`,
-//! `packages/client/src/solid/pty.ts`). Desktop lists and creates them per session, restores a
-//! screen from a snapshot's checkpoint, then attaches over a WebSocket.
 
 use std::hash::{BuildHasher, Hasher};
 use std::time::Duration;
@@ -16,32 +12,22 @@ use crate::pty::PtyStatus;
 pub struct PersistentPtyInfo {
     pub id: String,
     pub session_id: String,
-    /// The shell's own title (OSC 0/2), or the one a user gave it.
     pub title: String,
-    /// The title a user gave it, if any (`userTitle`).
     pub user_title: Option<String>,
     pub cwd: String,
     pub status: PtyStatus,
-    /// The canonical grid every attachment renders at.
     pub size: (u16, u16),
-    /// The byte offset just past the last output, where an attachment's replay ends.
     pub tail: i64,
-    /// The oldest output byte the server still keeps (`output.head`): 0 while it has all of it.
     pub head: i64,
-    /// The program it runs: the server's own shell unless the terminal was started with another.
     pub command: String,
 }
 
-/// What `GET /api/experimental/persistent-pty/:id/snapshot` restores a screen from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PersistentPtySnapshot {
     pub info: PersistentPtyInfo,
-    /// VT bytes that redraw the screen and scrollback at `info.size`.
     pub checkpoint: Vec<u8>,
 }
 
-/// What a new terminal starts with (`PersistentPty.CreateInput`): its title, folder, grid, and the
-/// program it runs instead of the user's shell.
 #[derive(Clone, Debug, Default)]
 pub struct TerminalCreate {
     title: String,
@@ -57,31 +43,26 @@ impl TerminalCreate {
         TerminalCreate { title: title.into(), ..TerminalCreate::default() }
     }
 
-    /// The shell's working folder.
     pub fn cwd(mut self, cwd: Option<String>) -> Self {
         self.cwd = cwd;
         self
     }
 
-    /// Its first grid, in columns and rows.
     pub fn size(mut self, size: Option<(u16, u16)>) -> Self {
         self.size = size;
         self
     }
 
-    /// Runs `command` with `args` instead of the user's shell.
     pub fn command(mut self, command: Option<String>, args: Vec<String>) -> Self {
         self.command = command;
         self.args = args;
         self
     }
 
-    /// The program it runs instead of the server's own shell, if any.
     pub fn program(&self) -> Option<&str> {
         self.command.as_deref().filter(|c| !c.is_empty())
     }
 
-    /// Sets `key` to `value` in the shell's environment.
     pub fn env(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
         self.env.push((key.into(), value.into()));
         self
@@ -106,26 +87,22 @@ pub fn parse_persistent_pty_info(v: &Value) -> Option<PersistentPtyInfo> {
     })
 }
 
-/// One attachment's id; the server tells attachments apart by it when they take control.
 pub fn attachment_id() -> String {
     let mut h = std::collections::hash_map::RandomState::new().build_hasher();
     #[cfg(not(target_arch = "wasm32"))]
     h.write_u32(std::process::id());
-    // A page has no process id, and its hasher's keys can be the same in every page.
     #[cfg(target_arch = "wasm32")]
     h.write_u64(js_sys::Math::random().to_bits());
     format!("rune-{:016x}", h.finish())
 }
 
 impl Server {
-    /// A session's terminals (`GET /api/experimental/session/:id/terminal`).
     pub fn terminal_list(&self, session_id: &str) -> Result<Vec<PersistentPtyInfo>, WireError> {
         let v = self.get(&format!("/api/experimental/session/{}/terminal", encode_component(session_id)))?;
         let items = v["data"].as_array().or_else(|| v.as_array());
         Ok(items.into_iter().flatten().filter_map(parse_persistent_pty_info).collect())
     }
 
-    /// Starts the server's shell for a session (`POST /api/experimental/session/:id/terminal`).
     pub fn terminal_create(&self, session_id: &str, input: &TerminalCreate) -> Result<PersistentPtyInfo, WireError> {
         let path = format!("/api/experimental/session/{}/terminal", encode_component(session_id));
         let env: serde_json::Map<String, Value> = input.env.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
@@ -143,19 +120,16 @@ impl Server {
         parse_persistent_pty_info(&v).ok_or_else(|| WireError::new("POST", &path, WireKind::Shape("missing terminal in reply".into())))
     }
 
-    /// Renames a terminal; `None` gives it back the shell's title (`PUT /api/experimental/persistent-pty/:id`).
     pub fn terminal_rename(&self, pty_id: &str, title: Option<&str>) -> Result<PersistentPtyInfo, WireError> {
         let path = format!("/api/experimental/persistent-pty/{}", encode_component(pty_id));
         let v = self.write("PUT", &path, Some(json!({ "title": title })))?;
         parse_persistent_pty_info(&v).ok_or_else(|| WireError::new("PUT", &path, WireKind::Shape("missing terminal in reply".into())))
     }
 
-    /// Ends the shell and forgets the terminal (`DELETE /api/experimental/persistent-pty/:id`).
     pub fn terminal_remove(&self, pty_id: &str) -> Result<(), WireError> {
         self.write("DELETE", &format!("/api/experimental/persistent-pty/{}", encode_component(pty_id)), None).map(|_| ())
     }
 
-    /// The screen to restore before attaching (`GET /api/experimental/persistent-pty/:id/snapshot`).
     pub fn terminal_snapshot(&self, pty_id: &str) -> Result<PersistentPtySnapshot, WireError> {
         let path = format!("/api/experimental/persistent-pty/{}/snapshot", encode_component(pty_id));
         let v = self.get(&path)?;
@@ -165,9 +139,6 @@ impl Server {
         Ok(PersistentPtySnapshot { info, checkpoint })
     }
 
-    /// Mints a single-use ticket and returns the `ws://` URL that attaches to a terminal from
-    /// `cursor`, with framed input (`input_protocol=1`). An observer only watches; a controller
-    /// takes over the size and the keyboard.
     pub fn terminal_connect_url(&self, pty_id: &str, cursor: i64, attachment_id: &str, observer: bool) -> Result<String, WireError> {
         let id = encode_component(pty_id);
         let path = format!("/api/experimental/persistent-pty/{id}/connect-token");

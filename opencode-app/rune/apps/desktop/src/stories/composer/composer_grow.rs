@@ -1,5 +1,3 @@
-//! The storybook's Composer › Grows a line story: the empty composer holds one line, G types a
-//! second and the toolbar rides down with the composer, D deletes back. R replays.
 
 use rune::TextEdit;
 
@@ -12,4 +10,3 @@ const KEYS: &[Trigger] = &[
 ];
 
 rune_register::register!(crate::stories::STORY_LIST: Story = [Story::composer("Composer/Grows a line", KEYS)]);
-

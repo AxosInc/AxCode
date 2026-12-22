@@ -27,6 +27,7 @@ export type WarpSlot = {
   attempts: number
   progress: string
   error: string
+  duplicate: boolean
 }
 
 export type WarpEvent = { at: number; kind: string; detail: string }
@@ -332,7 +333,9 @@ export type PermissionSource = { type: "tool"; messageID: string; id: string }
 
 export type PermissionSavedID = string
 
-export type CommandInfo = { name: string; description?: string }
+export type CommandKind = "prompt" | "local"
+
+export type CommandSource = "builtin" | "config" | "user" | "project" | "plugin" | "marketplace" | "mcp" | "skill"
 
 export type RpcOutput = { output?: any }
 
@@ -531,8 +534,10 @@ export type WarpState = {
   enabled: boolean
   active: boolean
   warm: number
+  distinctWarm: number
   busy: boolean
   standing: number
+  distinct: number
   slots: Array<WarpSlot>
   events: Array<WarpEvent>
 }
@@ -1046,6 +1051,17 @@ export type PermissionSavedInfo = {
   time: { created: number; updated: number }
 }
 
+export type CommandInfo = {
+  name: string
+  description?: string
+  kind?: CommandKind
+  source?: CommandSource
+  plugin?: string
+  argumentHint?: string
+  aliases?: Array<string>
+  hidden?: boolean
+}
+
 export type Pty = {
   id: PtyID
   title: string
@@ -1329,6 +1345,7 @@ export type MarketplaceItem = {
   status: MarketplaceItemStatus
   installedVersion?: string
   installedScope?: MarketplaceScope
+  pinned?: boolean
 }
 
 export type MarketplaceUpdateResponse = { changes: Array<MarketplaceChange> }
@@ -2871,7 +2888,14 @@ export type ConfigEntry =
       info: {
         $schema?: string
         shell?: string
-        model?: ConfigModelShort | { providerID: string; model: string; variant?: string }
+        model?:
+          | ConfigModelShort
+          | {
+              providerID: string
+              model: string
+              variant?: string
+              fallback?: Array<ConfigModelShort | { providerID: string; model: string; variant?: string }>
+            }
         default_agent?: string
         update?: "disable" | "notify" | "auto"
         share?: "manual" | "auto" | "disabled"
@@ -2897,7 +2921,14 @@ export type ConfigEntry =
         }>
         agents?: {
           [x: string]: {
-            model?: ConfigModelShort | { providerID: string; model: string; variant?: string }
+            model?:
+              | ConfigModelShort
+              | {
+                  providerID: string
+                  model: string
+                  variant?: string
+                  fallback?: Array<ConfigModelShort | { providerID: string; model: string; variant?: string }>
+                }
             request?: { headers?: { [x: string]: string }; body?: { [x: string]: JsonValue } }
             system?: string
             description?: string
@@ -2987,9 +3018,23 @@ export type ConfigEntry =
             template: string
             description?: string
             agent?: string
-            model?: ConfigModelShort | { providerID: string; model: string; variant?: string }
+            model?:
+              | ConfigModelShort
+              | {
+                  providerID: string
+                  model: string
+                  variant?: string
+                  fallback?: Array<ConfigModelShort | { providerID: string; model: string; variant?: string }>
+                }
             subagent?: boolean
             subtask?: boolean
+            "argument-hint"?: string
+            aliases?: string | Array<string>
+            "allowed-tools"?: string | Array<string>
+            "user-invocable"?: boolean
+            "disable-model-invocation"?: boolean
+            context?: "inline" | "fork"
+            paths?: string | Array<string>
           }
         }
         instructions?: Array<string>
@@ -3010,12 +3055,17 @@ export type ConfigEntry =
           destructive?: { mode?: ConfigGuardrailMode; extra?: Array<string>; allow?: Array<string> }
         }
         goal?: { verify?: Array<string>; verifyRounds?: number }
+        budget?: {
+          session?: { cost?: MoneyUSD; tokens?: number }
+          agents?: { [x: string]: { cost?: MoneyUSD; tokens?: number } }
+        }
         marketplace?: {
           enabled?: boolean
           sources?: Array<string>
           scope?: MarketplaceScope
           autoUpdate?: boolean
           allowScripts?: boolean
+          pinned?: Array<string>
           refresh?: string
         }
         panel?: {
@@ -3027,12 +3077,6 @@ export type ConfigEntry =
           directory?: string
         }
         remote?: { enabled?: boolean; prefix?: string; poll?: string; bots?: Array<ConfigRemoteBot> }
-        auto_jb?: {
-          enabled?: boolean
-          scope?: "request" | "session"
-          extensions?: Array<string>
-          entries?: Array<{ model: string; file: string; directory?: string; scope?: "request" | "session" }>
-        }
         providers?: {
           [x: string]: {
             canonical?: ProviderID
@@ -3109,11 +3153,29 @@ export type ConfigEntry =
           remote?: boolean
           video_generate?:
             | boolean
-            | { model?: ConfigModelShort | { providerID: string; model: string; variant?: string } }
+            | {
+                model?:
+                  | ConfigModelShort
+                  | {
+                      providerID: string
+                      model: string
+                      variant?: string
+                      fallback?: Array<ConfigModelShort | { providerID: string; model: string; variant?: string }>
+                    }
+              }
           part_rows?: boolean
           image_generate?:
             | boolean
-            | { model?: ConfigModelShort | { providerID: string; model: string; variant?: string } }
+            | {
+                model?:
+                  | ConfigModelShort
+                  | {
+                      providerID: string
+                      model: string
+                      variant?: string
+                      fallback?: Array<ConfigModelShort | { providerID: string; model: string; variant?: string }>
+                    }
+              }
           subagent_depth?: number
           location_idle_timeout?: string | false
           policies?: Array<{
@@ -3918,6 +3980,10 @@ export type ExperimentalWarpRotateInput = {
 }
 
 export type ExperimentalWarpRotateOutput = WarpState
+
+export type ExperimentalWarpConfigureInput = { readonly enabled: boolean }
+
+export type ExperimentalWarpConfigureOutput = WarpState
 
 export type LocationGetInput = { readonly location?: { readonly directory?: string | undefined } | undefined }
 
@@ -5709,17 +5775,6 @@ export type ExperimentalConfigUpdateInput = {
       }
     | undefined
   readonly heartbeat?: { readonly enabled?: boolean } | undefined
-  readonly auto_jb?:
-    | {
-        readonly enabled?: boolean
-        readonly entries?: ReadonlyArray<{
-          readonly model: string
-          readonly file: string
-          readonly directory?: string
-          readonly scope?: "request" | "session"
-        }>
-      }
-    | undefined
 }
 
 export type ExperimentalConfigUpdateOutput = void

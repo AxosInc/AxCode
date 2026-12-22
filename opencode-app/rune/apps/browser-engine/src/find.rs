@@ -1,4 +1,3 @@
-//! CEF `FindHandler` forwarding in-page search match updates to the host (`find-machine.ts`).
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -9,7 +8,6 @@ use cef::{Browser, FindHandler, ImplFindHandler, Rect, WrapFindHandler, wrap_fin
 use crate::output::Output;
 use crate::wire::EngineMsg;
 
-/// Shared per-tab incremental Find counters (held behind `Arc` so `wrap_find_handler!`'s `Clone` impl works).
 pub struct FindState {
     last_id: AtomicI32,
     last_count: AtomicI32,
@@ -30,8 +28,6 @@ wrap_find_handler! {
     pub struct TabFindHandler {
         tab_id: u64,
         out_tx: Output,
-        // CEF passes `-1` for `count` or `active_match_ordinal` when unchanged from an earlier
-        // incremental reply of the same search; keep the last non-negative values per session.
         state: Arc<FindState>,
     }
 

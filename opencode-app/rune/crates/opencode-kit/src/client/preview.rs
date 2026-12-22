@@ -1,20 +1,3 @@
-//! Authenticated, redirect-forbidding, abortable streaming reader for remote workspace
-//! (`/api/fs/read/*`) and artifact (`/api/experimental/artifacts/<id>/view/*`) browser previews
-//! (`#63002`: `remote-preview.ts`, `artifact-preview.ts`).
-//!
-//! Security & resource-control invariants (`notes/review-rd281.md` PR 2 Blocker #3 & 2nd read #3):
-//! - Uses a dedicated per-request `ureq::Agent` (`max_redirects(0)`, `max_idle_connections(0)`,
-//!   `http_status_as_error(false)`, loopback proxy bypass, resolve 5 s, connect 10 s, header 15 s,
-//!   per-read 20 s, global 120 s) registered in the tab's [`PreviewAbort`] handle so closing a tab
-//!   or signing out immediately shuts down every connected socket (`ureq::Agent::shutdown`) AND
-//!   wakes any worker waiting in DNS resolution (`AbortablePreviewResolver`).
-//! - When a tab closes during a slow OS `getaddrinfo` call, the worker wakes in `< 1 ms` and
-//!   returns to `PreviewFetchPool` immediately (releasing its worker, tab, and server slots); the
-//!   detached OS lookup finishes in the background under a separate bounded semaphore
-//!   (`MAX_DNS_THREADS = 16`).
-//! - Sends `Accept-Encoding: identity` and ONLY `self.auth` (owning session's server credentials).
-//! - Streams in 64 KiB chunks, caps bytes at `min(max_bytes, content_length)`, and requires exact
-//!   `Content-Length` completion when declared.
 
 use std::io::Read as _;
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs as _};
@@ -29,7 +12,6 @@ use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
 
 use super::{Server, http};
 
-/// Header metadata observed from a preview `HEAD` or `GET` request.
 #[derive(Clone, Debug)]
 pub struct PreviewHttpHead {
     pub status: u16,
@@ -44,9 +26,6 @@ const PREVIEW_HEADER_TIMEOUT: Duration = Duration::from_secs(15);
 const PREVIEW_PER_READ_TIMEOUT: Duration = Duration::from_secs(20);
 const PREVIEW_GLOBAL_TIMEOUT: Duration = Duration::from_secs(120);
 const PREVIEW_CHUNK_BYTES: usize = 64 * 1024;
-/// Separate global & per-host caps on detached OS `getaddrinfo` helper threads so repeated
-/// open/close against a stalling DNS hostname can neither starve `PreviewFetchPool`, exhaust
-/// DNS slots for other hostnames, nor leak unbounded OS threads.
 const MAX_DNS_THREADS_GLOBAL: usize = 16;
 const MAX_DNS_THREADS_PER_HOST: usize = 4;
 
@@ -106,9 +85,6 @@ struct AbortState {
     dns_slots: Vec<(u64, DnsSlot)>,
 }
 
-/// Shared cancellation handle owned by a preview tab binding: calling [`PreviewAbort::abort`]
-/// marks the tab aborted, immediately wakes any worker blocked in DNS resolution, and immediately
-/// shuts down every in-flight HTTP socket via `ureq::Agent::shutdown`.
 #[derive(Clone, Default)]
 pub struct PreviewAbort {
     inner: Arc<Mutex<AbortState>>,
@@ -236,7 +212,6 @@ impl Resolver for AbortablePreviewResolver {
             })
             .ok_or(ureq::Error::HostNotFound)?;
 
-        // Literal IP fast path (e.g. 127.0.0.1, ::1): zero DNS, zero helper thread.
         if let Ok(ip) = raw_host.parse::<IpAddr>() {
             return filter_addrs(vec![SocketAddr::new(ip, port)], config.ip_family());
         }
@@ -337,11 +312,6 @@ impl Server {
         )
     }
 
-    /// Streams a `GET` or `HEAD` preview response from `path` with optional `Range` header,
-    /// calling `on_head` first; if `on_head` returns `true` and `method == "GET"`, streams 64 KiB
-    /// chunks into `on_chunk` up to `min(max_bytes, content_length)`. Immediately aborts on
-    /// `abort.abort()` (including mid-DNS), resolve/connect/header/per-read/global timeout.
-    /// Returns `true` only on clean completion.
     pub fn preview_stream(
         &self,
         method: &str,

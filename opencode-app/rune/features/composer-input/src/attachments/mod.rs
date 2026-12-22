@@ -1,5 +1,3 @@
-//! Images and files on prompts: upload/drop glue over
-//! [`session_view::composer::attachments`] and [`session_view::images`].
 
 pub mod reply_image;
 pub mod toast;
@@ -27,12 +25,10 @@ pub use session_view::images::{
     MediaStore, PreparedImage, identity, inline_images, prepare_images, view_image, viewer,
 };
 
-/// Running remote upload tasks and channel bridge owned by [`Attach`].
 pub(crate) struct UploadRunner {
     pub(crate) seq: Seq,
     pub(crate) uploads_tx: Sender<Copied>,
     pub(crate) uploads_rx: Receiver<Copied>,
-    /// Each running upload's stop (Desktop's `runs`, its `AbortController`) and the draft it lands in.
     pub(crate) runs: HashMap<Attempt, (Arc<AtomicBool>, Option<String>)>,
 }
 
@@ -48,26 +44,14 @@ impl Default for UploadRunner {
     }
 }
 
-/// Composer attachment queue, remote upload runner, file dropzone state, optimistic prompt echoes,
-/// and shared [`MediaStore`].
-///
-/// Defaults `C` to the canonical [`ContextFile`] (`opencode_runtime::ContextFile`) shared with
-/// `opencode-feature-restore`.
 pub struct Attach<C = ContextFile> {
-    /// Waiting in the composer for the next send, inline.
     pub files: Vec<Attachment>,
-    /// Waiting in the composer for the next send, by path on the server.
     pub paths: Vec<PathAttachment>,
-    /// Files' selected lines waiting for the next send as context (Add selection to context).
     pub context: Vec<C>,
-    /// Uploads still copying to a remote server; sending waits for them.
     pub uploads: uploads::Uploads,
     pub(crate) runner: UploadRunner,
-    /// A file drag over the page, which shows the drop overlay.
     pub drop: crate::dropzone::Dropzone,
-    /// Prompts shown before the server's copy: (session, local id, text).
     pub echoes: Vec<(String, String, String)>,
-    /// Shared image cache, `media:` ref fetcher, and active viewer state.
     pub store: MediaStore,
 }
 
@@ -99,7 +83,6 @@ impl<C> DerefMut for Attach<C> {
     }
 }
 
-/// Non-generic read-only projection of [`Attach<C>`] for object-safe [`AttachmentsHost`] access.
 pub struct AttachRef<'a> {
     pub files: &'a [Attachment],
     pub paths: &'a [PathAttachment],
@@ -109,7 +92,6 @@ pub struct AttachRef<'a> {
     pub(crate) runner: &'a UploadRunner,
 }
 
-/// Non-generic mutable projection of [`Attach<C>`] for object-safe [`AttachmentsHost`] access.
 pub struct AttachMut<'a> {
     pub files: &'a mut Vec<Attachment>,
     pub paths: &'a mut Vec<PathAttachment>,
@@ -135,7 +117,6 @@ impl AttachMut<'_> {
 }
 
 impl<C> Attach<C> {
-    /// Something to send besides text.
     pub fn any(&self) -> bool {
         !self.files.is_empty() || !self.paths.is_empty()
     }
@@ -152,7 +133,6 @@ impl<C> Attach<C> {
         push_unique(&mut self.files, a)
     }
 
-    /// Read-only non-generic projection for [`AttachmentsHost::attach_ref`].
     pub fn as_ref_parts(&self) -> AttachRef<'_> {
         AttachRef {
             files: &self.files,
@@ -164,7 +144,6 @@ impl<C> Attach<C> {
         }
     }
 
-    /// Mutable non-generic projection for [`AttachmentsHost::attach_mut`].
     pub fn as_mut_parts(&mut self) -> AttachMut<'_> {
         AttachMut {
             files: &mut self.files,
@@ -178,49 +157,34 @@ impl<C> Attach<C> {
     }
 }
 
-/// How often a moving body's progress reaches the window.
 const PROGRESS_EVERY: std::time::Duration = std::time::Duration::from_millis(50);
 
-/// What an upload's copy reports: how far its body has gone, then its answer (`Err(None)` when
-/// it was stopped).
 pub enum Copied {
     Progress(Attempt, u64),
     Done(Attempt, Result<PathAttachment, Option<Failed>>),
 }
 
-/// An upload that didn't reach the server, and why.
 pub struct Failed {
     pub error: String,
 }
 
-/// Object-safe host boundary for attaching files from disk, running/polling/cancelling remote
-/// uploads, the upload progress toast, and the system file picker.
 pub trait AttachmentsHost: opencode_kernel::AppFeedback {
-    /// Read-only projection of the window's [`Attach`] state (must not dirty `Tracked` cells).
     fn attach_ref(&self) -> AttachRef<'_>;
-    /// Mutable projection of the window's [`Attach`] state.
     fn attach_mut(&mut self) -> AttachMut<'_>;
 
-    /// Directory of the active session or draft where uploads and file pickers open.
     fn composer_directory(&self) -> String;
-    /// Active draft key so remote uploads land in the draft they started from.
     fn draft_key(&self) -> Option<String> {
         None
     }
-    /// Live OpenCode server connection, when connected (remote servers trigger uploads).
     fn live_server(&self) -> Option<Server> {
         None
     }
 
-    /// What the selected model reads natively besides text (images, PDFs; `attachments.ts:75`).
     fn attachment_input(&self) -> session_view::pickers::AttachmentInput {
         session_view::pickers::AttachmentInput { image: true, pdf: true }
     }
-    /// Notifies the host that the draft changed (for example, ending prompt-history recall).
     fn on_draft_edited(&mut self) {}
-    /// Ensures the persistent upload progress toast is visible in the toast stack.
     fn on_uploads_shown(&mut self) {}
-    /// Lands a completed remote upload in `draft` (or the shown composer when it matches).
     fn land_upload(&mut self, draft: Option<&str>, attachment: PathAttachment) {
         let _ = draft;
         if !self.attach_mut().add_path(attachment) {
@@ -228,16 +192,12 @@ pub trait AttachmentsHost: opencode_kernel::AppFeedback {
         }
     }
 
-    /// Whether picking a file from the dialog should focus the composer.
     fn auto_focus_composer(&self, tx: &Tx) -> bool {
         !session_view::style::touch_controls() || tx.by_keys()
     }
-    /// Moves keyboard focus into the composer editor.
     fn focus_composer(&mut self) {}
 }
 
-/// Attaches a file from disk: inline when the model reads it natively and it fits, else by
-/// path, uploading a copy first when the server is on another machine.
 pub fn attach_path(host: &mut dyn AttachmentsHost, path: &Path) {
     host.on_draft_edited();
     let name = name_of(path);
@@ -286,8 +246,6 @@ pub fn attach_path(host: &mut dyn AttachmentsHost, path: &Path) {
         }
         return;
     };
-    // Each upload is its own (`attachments.ts:132`, a fresh id), so the same file twice
-    // copies twice and lands once (`add_path` keeps one per path).
     let id = opencode_kit::client::message_id();
     let size = size as u64;
     let attempt = {
@@ -306,7 +264,6 @@ pub fn attach_path(host: &mut dyn AttachmentsHost, path: &Path) {
     let Some(attempt) = attempt else {
         return;
     };
-    // The upload toast comes up with the first upload (`UploadToast`).
     host.on_uploads_shown();
     let draft = host.draft_key();
     let directory = host.composer_directory();
@@ -323,8 +280,6 @@ pub fn attach_path(host: &mut dyn AttachmentsHost, path: &Path) {
                 w();
             }
         };
-        // The body's progress reaches the window about as often as an XHR's does (every 50 ms
-        // while it moves), and once all of it has gone.
         let mut last: Option<rune::time::Instant> = None;
         let mut sent = |n: u64| {
             if last.is_none_or(|t| t.elapsed() >= PROGRESS_EVERY) || n >= size {
@@ -348,8 +303,6 @@ pub fn attach_path(host: &mut dyn AttachmentsHost, path: &Path) {
     .ok();
 }
 
-/// Takes in the uploads' progress and answers, and stalls that came due; an upload cancelled
-/// or stalled since lands nowhere.
 pub fn poll_uploads(host: &mut dyn AttachmentsHost, tx: &mut Tx) -> bool {
     let now = tx.clock();
     let (events, stall_due) = {
@@ -428,15 +381,12 @@ fn upload_effects(
                     (uploads::Reject::Failed, Some(f)) => opencode_ui::toast::plain(&f.error),
                     _ => opencode_i18n::t!("common.requestFailed").to_owned(),
                 };
-                // Desktop's `onUploadError` toast: no action, gone after the region's 5 s.
                 host.toast_say(opencode_i18n::t!("prompt.toast.uploadFailed.title").into(), line);
             }
         }
     }
 }
 
-/// The upload card's cancel (`upload.cancelled`): it leaves the composer, its copy stops,
-/// and what the copy answers later is dropped.
 pub fn cancel_upload(host: &mut dyn AttachmentsHost, id: &str) {
     let effects = {
         let a = host.attach_mut();
@@ -451,7 +401,6 @@ pub fn cancel_upload(host: &mut dyn AttachmentsHost, id: &str) {
     }
 }
 
-/// Builds the system file picker options for attaching a file to the composer.
 pub fn pick_attachment_options(host: &dyn AttachmentsHost) -> rune::FileDialogOptions {
     rune::FileDialogOptions {
         title: opencode_i18n::t!("rune.attach.pickerTitle").into(),
@@ -460,7 +409,6 @@ pub fn pick_attachment_options(host: &dyn AttachmentsHost) -> rune::FileDialogOp
     }
 }
 
-/// Handles the result of the system file picker opened by [`pick_attachment`].
 pub fn handle_picked_attachment(host: &mut dyn AttachmentsHost, result: Result<Option<PathBuf>, String>, tx: &mut Tx) {
     match result {
         Ok(Some(path)) => {
@@ -475,7 +423,6 @@ pub fn handle_picked_attachment(host: &mut dyn AttachmentsHost, result: Result<O
     }
 }
 
-/// ⌘U and the + menu's first item: the system's file picker, then the file.
 pub fn pick_attachment<H: AttachmentsHost + 'static>(host: &mut H, tx: &mut Tx) {
     let options = pick_attachment_options(host);
     tx.open_file(options, |s: &mut H, result, tx: &mut Tx| {

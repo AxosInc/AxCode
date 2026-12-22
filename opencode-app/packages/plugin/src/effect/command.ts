@@ -1,4 +1,5 @@
 import type { CommandApi } from "@axcode/client/effect/api"
+import type { Command } from "@axcode/schema/command"
 import type { PromptInput } from "@axcode/schema/prompt-input"
 import type { Session } from "@axcode/schema/session"
 import type { SessionInbox } from "@axcode/schema/session-inbox"
@@ -14,6 +15,12 @@ export interface CommandInvocation {
 export interface CommandDefinition {
   readonly name: string
   readonly description?: string
+  readonly kind?: Command.Kind
+  readonly source?: Command.Source
+  readonly plugin?: string
+  readonly argumentHint?: string
+  readonly aliases?: readonly string[]
+  readonly hidden?: boolean
   readonly execute: (input: CommandInvocation) => Effect.Effect<void, unknown>
 }
 

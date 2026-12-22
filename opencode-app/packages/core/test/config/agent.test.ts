@@ -15,6 +15,8 @@ import { Global } from "@axcode/util/global"
 import { Permission } from "@axcode/core/permission"
 import { AgentPlugin } from "@axcode/core/plugin/agent"
 import { AbsolutePath } from "@axcode/core/schema"
+import { Location } from "@axcode/core/location"
+import { testLocationLayer } from "../fixture/mcp"
 import { ConfigNormalize } from "@axcode/core/config/normalize"
 import { ConfigAgentV1 } from "@axcode/core/v1/config/agent"
 import { advance, drain } from "../lib/clock"
@@ -22,7 +24,11 @@ import { tmpdir, tmpdirScoped } from "../fixture/tmpdir"
 import { testEffect } from "../lib/effect"
 import { agentHost, host } from "../plugin/host"
 
-const it = testEffect(AppNodeBuilder.build(LayerNode.group([Agent.node, Bus.node, FSUtil.node, Global.node])))
+const it = testEffect(
+  AppNodeBuilder.build(LayerNode.group([Agent.node, Bus.node, FSUtil.node, Global.node, Location.node]), [
+    Location.node.replace(testLocationLayer),
+  ]),
+)
 const decode = Schema.decodeUnknownSync(Info)
 
 function migrateV1(input: unknown) {

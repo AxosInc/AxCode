@@ -1,9 +1,3 @@
-//! Downloads, verifies, unpacks, and atomically installs one `office-engine` release into
-//! `<state>/office-engine/<version>/`.
-//!
-//! Mirrors `crates/browser-pane/src/unpack.rs`: acquires an inter-process lock file, caps zstd
-//! window memory (8 MiB), enforces ustar magic/checksum, entry count and total unpacked size caps,
-//! uses non-recursive `DirBuilder` + `create_new(true)`, and rejects unsafe filenames or links.
 
 use std::collections::HashSet;
 use std::fs::{DirBuilder, File, OpenOptions};
@@ -42,7 +36,6 @@ pub(crate) fn install(
         .map_err(|e| err_write(&e))?;
     lock_file.try_lock().map_err(|_| Fault::Busy)?;
 
-    // Re-check after acquiring lock: another window may have finished installing just before us.
     if let Some(existing) = installed()
         && existing.version == Some(release.version)
     {
@@ -137,8 +130,6 @@ fn unpack_zip_macos(archive: &Path, dest: &Path) -> Result<(), Fault> {
     if !ok {
         return Err(Fault::Corrupt);
     }
-    // Verify dest contains ONLY the expected top-level bundle directory, no links, safe names,
-    // and bounded total file count and unpacked byte size.
     let top: Vec<_> = std::fs::read_dir(dest).map_err(|_| Fault::Corrupt)?.flatten().collect();
     if top.len() != 1 || top[0].file_name().to_str() != Some(ENGINE_BUNDLE_NAME) {
         return Err(Fault::Corrupt);

@@ -1,5 +1,3 @@
-//! Multiline and code-editor `ui.field` rendering (`multiline`, `mono`, `lineNumbers`), kept in
-//! its own module so `ui/nodes.rs` stays concise and focused.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -13,7 +11,6 @@ use crate::palette::{kit, pal};
 use crate::plugin_host::{input_changed, key_pressed};
 
 thread_local! {
-    /// Small bounded cache mapping logical line count -> formatted gutter string.
     static GUTTER_CACHE: RefCell<HashMap<usize, String>> = RefCell::new(HashMap::new());
 }
 
@@ -41,8 +38,6 @@ fn gutter_numbers(lines: usize) -> (String, usize) {
     (cached, digits)
 }
 
-/// Renders a scrollable multiline `ui.field` with optional monospace code font (`mono`) and
-/// synchronized line-number gutter (`lineNumbers`).
 pub(super) fn build(
     a: &NodeArgs,
     edit: &TextEdit,
@@ -75,7 +70,6 @@ pub(super) fn build(
         .min_w(0.0)
         .dir(dir(a).unwrap_or(if mono { rune::Direction::Ltr } else { rune::Direction::Auto }));
 
-    // Disable soft-wrapping when line numbers are enabled so every logical line stays 1:1 with the gutter.
     if line_numbers {
         input = input.nowrap();
     }
@@ -120,7 +114,6 @@ pub(super) fn build(
         let lines = edit.text.bytes().filter(|&b| b == b'\n').count() + 1;
         let (nums, digits) = gutter_numbers(lines);
         let gutter_w = (digits as f32 * 8.0 + 16.0).max(36.0);
-        // Match the input font size (13.0) and line height (20.0) identically.
         let gutter_font = TextStyle::new(13.0, 440.0).mono().lh(line_height).features("'tnum' 1");
         let gutter = col()
             .key(gutter_key)
@@ -142,7 +135,6 @@ pub(super) fn build(
         p.border
     };
 
-    // Do not set `.role("textbox")` on the outer wrapper: the inner `text_input` already exposes it.
     let mut box_el = col()
         .key(scroll_key)
         .px(10.0)

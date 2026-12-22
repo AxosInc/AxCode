@@ -1,10 +1,4 @@
-//! The Web Audio nodes `pin-sound.ts` builds its sounds from, as Chromium runs them: automated
-//! parameters (`AudioParam`), the biquad filter (`BiquadFilterNode`), the equal-power stereo
-//! panner (`StereoPannerNode`), the convolver's normalisation and partitioned convolution
-//! (`ConvolverNode`, `reverb.cc`), and the compressor (`DynamicsCompressorNode`,
-//! `dynamics_compressor.cc`).
 
-/// An `AudioParam`'s timeline, in seconds: what the sounds use of it.
 #[derive(Clone, Debug)]
 pub struct Param {
     default: f64,
@@ -38,7 +32,6 @@ impl Param {
         self
     }
 
-    /// The value at time `t`: a ramp runs from the previous event to its own time.
     pub fn at(&self, t: f64) -> f64 {
         let mut v = self.default;
         let mut t0 = 0.0;
@@ -69,7 +62,6 @@ impl Param {
 
 }
 
-/// A biquad's normalised coefficients and state.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Biquad {
     b0: f64,
@@ -90,13 +82,9 @@ pub enum Kind {
 }
 
 impl Biquad {
-    /// Coefficients for `freq` Hz and `q` at `rate` (Chromium's `Biquad::Set*Params`): the
-    /// band-pass's Q is linear, the low-pass's in dB.
     pub fn tune(&mut self, kind: Kind, freq: f64, q: f64, rate: f64) {
         let f = (freq / (rate / 2.0)).clamp(0.0, 1.0);
         if f <= 0.0 || f >= 1.0 {
-            // Chromium passes a filter tuned at or past Nyquist straight through (low-pass) or to
-            // silence (band-pass); none of the sounds go there.
             (self.b0, self.b1, self.b2, self.a1, self.a2) = if kind == Kind::Lowpass && f >= 1.0 { (1.0, 0.0, 0.0, 0.0, 0.0) } else { (0.0, 0.0, 0.0, 0.0, 0.0) };
             return;
         }
@@ -125,23 +113,18 @@ impl Biquad {
         self.x2 = self.x1;
         self.x1 = x;
         self.y2 = self.y1;
-        // Chromium flushes denormals; so do we.
         self.y1 = if y.abs() < 1e-30 { 0.0 } else { y };
         self.y1
     }
 }
 
-/// The equal-power gains of a mono input panned to `pan` (`StereoPannerNode`).
 pub fn pan(pan: f64) -> (f64, f64) {
     let x = (pan.clamp(-1.0, 1.0) + 1.0) * 0.5;
     let (s, c) = (x * std::f64::consts::FRAC_PI_2).sin_cos();
     (c, s)
 }
 
-// The convolver ---------------------------------------------------------------------------------
 
-/// `CalculateNormalizationScale` (`reverb.cc`): the impulse response's RMS power, calibrated to
-/// -58 dB at 44.1 kHz.
 pub fn normalization(channels: &[Vec<f32>], rate: f64) -> f32 {
     let len = channels.first().map_or(0, Vec::len);
     let power: f32 = channels.iter().map(|c| c.iter().map(|v| v * v).sum::<f32>()).sum();
@@ -158,11 +141,8 @@ pub fn normalization(channels: &[Vec<f32>], rate: f64) -> f32 {
 const BLOCK: usize = 128;
 const FFT: usize = 2 * BLOCK;
 
-/// One channel's uniformly partitioned overlap-save convolution in 128-frame blocks.
 pub struct Convolver {
-    /// Each partition's spectrum (`FFT` bins, complex).
     parts: Vec<Vec<[f32; 2]>>,
-    /// The last spectra of the input, newest first, as a ring.
     history: Vec<Vec<[f32; 2]>>,
     head: usize,
     last: Vec<f32>,
@@ -190,7 +170,6 @@ impl Convolver {
         Convolver { parts, history: vec![vec![[0.0; 2]; FFT]; n], head: 0, last: vec![0.0; BLOCK], acc: vec![[0.0; 2]; FFT], work, twiddle }
     }
 
-    /// Convolves one block of 128 frames in place.
     pub fn block(&mut self, io: &mut [f32]) {
         for (i, &sample) in io[..BLOCK].iter().enumerate() {
             self.work[i] = [self.last[i], 0.0];
@@ -216,7 +195,6 @@ impl Convolver {
     }
 }
 
-/// An in-place radix-2 FFT (`inverse` without the 1/n).
 fn fft(a: &mut [[f32; 2]], tw: &[[f32; 2]], inverse: bool) {
     let n = a.len();
     let mut j = 0;
@@ -251,7 +229,6 @@ fn fft(a: &mut [[f32; 2]], tw: &[[f32; 2]], inverse: bool) {
 
 pub const QUANTUM: usize = BLOCK;
 
-// The compressor --------------------------------------------------------------------------------
 
 const MAX_PRE_DELAY: usize = 1024;
 const PRE_DELAY: f32 = 0.006;
@@ -264,8 +241,6 @@ fn lin(db: f32) -> f32 {
     10f32.powf(0.05 * db)
 }
 
-/// `DynamicsCompressor` with `threshold`, `ratio` and Web Audio's defaults otherwise (knee 30 dB,
-/// attack 3 ms, release 250 ms), on stereo.
 pub struct Compressor {
     rate: f32,
     detector: f32,
@@ -349,7 +324,6 @@ impl Compressor {
         k
     }
 
-    /// Compresses one render quantum of stereo frames in place.
     pub fn quantum(&mut self, l: &mut [f32], r: &mut [f32]) {
         let k = self.k;
         let post = (1.0 / self.saturate(1.0, k)).powf(0.6);

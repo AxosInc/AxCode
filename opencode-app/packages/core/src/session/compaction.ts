@@ -59,6 +59,8 @@ export type Editor = {
 /** A prompt's size: `measured` is what the provider reported at the latest response, `estimated` is the text since. */
 export type Estimate = { readonly measured: number; readonly estimated: number }
 
+export type Preview = { readonly messages: number; readonly tokens: Estimate }
+
 export type Trigger =
   /** `overflow`: the provider just rejected this context as too long. `estimate` is `estimatePrompt(context)`. */
   | { readonly reason: "auto" | "overflow"; readonly context: SessionContext.Loaded; readonly estimate?: Estimate }
@@ -81,6 +83,7 @@ export interface Interface extends State.Transformable<Editor> {
     context: Effect.Effect<SessionContext.Loaded, E>,
     estimate?: Estimate,
   ) => Effect.Effect<void, E>
+  readonly preview: (context: SessionContext.Loaded, estimate?: Estimate) => Preview
 }
 
 export class Service extends Context.Service<Service, Interface>()("@opencode/SessionCompaction") {}
@@ -328,7 +331,11 @@ export const layer = Layer.effect(
       // The runner opened the manual compaction's message when it delivered the `/compact` item. An automatic one
       // opens here, before any wait, so a background summary still being written shows as a running compaction.
       if (trigger.reason !== "manual")
-        yield* bus.publish(SessionEvent.Compaction.Started, { sessionID: context.session.id, reason: "auto" })
+        yield* bus.publish(
+          SessionEvent.Compaction.Started,
+          { sessionID: context.session.id, reason: "auto" },
+          { metadata: { preview: preview(context, trigger.estimate) } },
+        )
       const swapped = held ? yield* usePrecomputed(selected, held, budget, native) : undefined
       const compaction = swapped
         ? Effect.succeed(swapped)
@@ -992,6 +999,7 @@ export const layer = Layer.effect(
           Effect.ensuring(Effect.sync(() => spent.delete(trigger.context.session.id))),
         ),
       precompute,
+      preview,
     })
   }),
 )
@@ -1172,6 +1180,11 @@ const total = (estimate: Estimate) => estimate.measured + estimate.estimated
 export const estimateContext = (context: SessionContext.Loaded) => total(estimatePrompt(context))
 
 /** The size of the prompt `context` sends. */
+export const preview = (context: SessionContext.Loaded, estimate?: Estimate): Preview => ({
+  messages: context.messages.length,
+  tokens: estimate ?? estimatePrompt(context),
+})
+
 export const estimatePrompt = (context: SessionContext.Loaded): Estimate => {
   const anchorIndex = context.messages.findLastIndex((message) => hasMeasuredPrompt(message, context.model.ref))
   const anchor = context.messages[anchorIndex]

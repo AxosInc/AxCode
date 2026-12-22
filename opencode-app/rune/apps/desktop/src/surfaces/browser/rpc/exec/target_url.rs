@@ -1,14 +1,7 @@
-//! WHATWG URL parsing & canonicalization backed by the standard `url` crate (with IDNA UTS #46)
-//! so server authorization (`compute_target`), local URL policy (`browser_policy::refusal`),
-//! and Chromium (`open_new_agent_browser_tab_for_session` / `navigate_browser_tab`) all operate
-//! on the exact same `Url::as_str()` string.
 
 use browser_pane::policy::{extension_origin, extension_page_refusal, with_scheme};
 use url::{Host, Url};
 
-/// Parses and canonicalizes an agent navigation URL (`tabs.open` / `navigate`).
-/// Returns the exact WHATWG-canonical URL passed to both server policy and Chromium, failing
-/// closed on invalid URLs, embedded credentials, multiple trailing host dots, or extension origins.
 pub(super) fn parse_agent_url(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     if extension_origin(trimmed) {

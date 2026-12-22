@@ -1,12 +1,3 @@
-//! Stop lands on the press. In the same frame the open session leaves `running`
-//! and its unfinished steps stop counting as busy, so Stop turns back into Send, Working goes
-//! and the composer takes the next prompt; then the server is asked to interrupt it, with
-//! `resume`, as Desktop's composer asks (`session/composer/adapter.ts:56-60`; `composer/machine.ts`
-//! `stop` → `interrupt`), so steers already waiting run next. Its execution end, already-idle
-//! reply or idle snapshot confirms the stop. An interrupt that fails, or that the server hasn't
-//! confirmed within [`CONFIRM_SECS`], puts the run back and says so. Each stop has its attempt,
-//! which its interrupt's answer carries back (`Ticket`), so the answer to an earlier stop never
-//! touches a later one.
 
 use std::collections::HashMap;
 
@@ -17,61 +8,38 @@ use serde_json::json;
 
 use crate::{App, Route, Source};
 
-/// How long the server has to confirm a stop before the run shows again.
 pub const CONFIRM_SECS: f64 = 5.0;
-/// How long the fixture's server takes to confirm one.
 pub const FIXTURE_SECS: f64 = 1.2;
-/// How much of the fixture's stream was already on its way when the stop went out.
 const ON_THE_WAY_SECS: f64 = 0.3;
 
-/// The sessions being stopped, in the server's copy (`windows::peer`): a stop one window
-/// pressed holds in all of them.
 #[derive(Default)]
 pub struct Stops {
-    /// Sessions stopped, until the server confirms and their last step closes.
     by: HashMap<String, Stop>,
     seq: Seq,
-    /// `/api/session/active` sync & retry state shared across the server's windows
-    /// (`reconnect::ActiveSync`). Stored here rather than adding another field to `App`.
     pub(crate) active_sync: crate::reconnect::ActiveSync,
 }
 
-/// One session's stop.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Stop {
-    /// Asked at `at` (wall milliseconds, `App::now_ms`, the same in every window), until the
-    /// server confirms within `CONFIRM_SECS`; `attempt` is its interrupt's.
     Asked { at: i64, attempt: Attempt },
-    /// The server confirmed; it holds while the run's last step is still open.
     Confirmed,
 }
 
-/// What happens to a session's stop.
 enum Event {
-    /// Stop pressed, at `now` (wall milliseconds).
     Pressed { now: i64 },
-    /// The run ended, or the server said it was already idle.
     Confirmed,
-    /// Its interrupt failed (`attempt`'s answer).
     Failed { attempt: Attempt },
-    /// `now` is past its confirmation window.
     Due { now: i64 },
-    /// A run started, or a prompt went to it.
     Forgotten,
-    /// Its last step closed after the confirmation.
     Closed,
 }
 
 #[derive(Debug, PartialEq)]
 enum Effect {
-    /// Send the interrupt under this attempt.
     Interrupt(Attempt),
-    /// The stop is undone: the run shows again; `failed` says the interrupt failed rather than
-    /// went unconfirmed.
     Resume { failed: bool },
 }
 
-/// One session's stop machine: `None` is not stopping.
 fn step(stop: &mut Option<Stop>, seq: &mut Seq, event: Event) -> Effects<Effect> {
     match (*stop, event) {
         (None, Event::Pressed { now }) => {
@@ -100,12 +68,10 @@ fn step(stop: &mut Option<Stop>, seq: &mut Seq, event: Event) -> Effects<Effect>
 }
 
 impl Stops {
-    /// Stopped, and its last step may still be open: it doesn't count as busy.
     pub fn has(&self, sid: &str) -> bool {
         self.by.contains_key(sid)
     }
 
-    /// Stopped and not confirmed yet: a resync mustn't bring it back.
     pub fn pending(&self, sid: &str) -> bool {
         matches!(self.by.get(sid), Some(Stop::Asked { .. }))
     }
@@ -120,12 +86,10 @@ impl Stops {
         effects
     }
 
-    /// A run started in `sid`, or a prompt went to it: it's no longer being stopped.
     pub fn forget(&mut self, sid: &str) {
         self.step(sid, Event::Forgotten);
     }
 
-    /// A fresh active list also confirms sessions that ended while the event stream was away.
     pub fn reconcile(&mut self, active: &[String]) {
         let ended: Vec<String> = self.by.keys().filter(|id| !active.contains(id)).cloned().collect();
         for id in ended {
@@ -135,14 +99,10 @@ impl Stops {
 }
 
 impl App {
-    /// Stops only the open session, as Desktop does. The server cancels its blocking work;
-    /// detached background helpers keep running and can be stopped from their own pages.
     pub fn stop(&mut self) {
         self.stop_tx(&mut rune::Tx::default());
     }
 
-    /// Like [`Self::stop`], carrying the frame transaction so cancelling a pending session start
-    /// settles back to the draft tab cleanly.
     pub fn stop_tx(&mut self, tx: &mut rune::Tx) {
         let Route::Session { id: sid, .. } = (*self.route).clone() else { return };
         if self.cancel_start(&sid, tx) {
@@ -151,7 +111,6 @@ impl App {
         if !self.busy(&sid) || self.stops.has(&sid) {
             return;
         }
-        // The fixture and the storybook answer as a server would, a little later.
         let fixture = self.fixture_run.stage.is_some() || matches!(*self.source, Source::Fixture);
         let now = *self.now_ms;
         for effect in self.stops.step(&sid, Event::Pressed { now }) {
@@ -165,9 +124,7 @@ impl App {
             };
             if asked {
                 self.running.remove(&sid);
-                // Working goes and the turn's actions turn back to Send: glide them.
                 self.tail_moves(&sid);
-                // A stop that comes before the model has answered takes the prompt back.
                 crate::rewind::take_back::stopped(self, &sid);
             } else {
                 self.stops.step(&sid, Event::Forgotten);
@@ -178,9 +135,6 @@ impl App {
         }
     }
 
-    /// The fixture's server interrupting `sid`, as a live one does: what's already on its way
-    /// lands, the rest of the run never comes, then its open step fails as interrupted and the
-    /// run ends.
     fn fixture_interrupt(&mut self, sid: &str) {
         let on_the_way = *self.clock + ON_THE_WAY_SECS;
         self.fixture_run.playback.retain(|(at, _, d)| *at <= on_the_way || d["sessionID"].as_str() != Some(sid));
@@ -196,16 +150,11 @@ impl App {
         self.schedule(at, "session.execution.interrupted", json!({ "sessionID": sid, "reason": "user" }));
     }
 
-    /// Whether this session's stop is still waiting on the server.
     pub fn stopping(&self, id: &str) -> bool {
         self.stops.pending(id)
     }
 }
 
-/// Whether Escape stops the open session's run: it is one of `prompt.stop`'s keys, and the composer
-/// has focus while it runs or its stop settles (the escape stack's `Run` layer). Disabled while a
-/// permission or question dock stands in the composer's place (`packages/app/src/composer/model.ts:639-650`,
-/// where `prompt.stop` targets the unmounted `editorElement`).
 pub fn escape_stops(s: &App) -> bool {
     let Route::Session { id, .. } = &*s.route else { return false };
     if s.dock_shown() {
@@ -217,9 +166,6 @@ pub fn escape_stops(s: &App) -> bool {
     (s.composer.focused && (s.busy(id) || s.stopping(id))) || s.queue.starts.has(id)
 }
 
-/// Esc or ⌃G in the composer while the open session runs, as Desktop's: stops it. Also cancels a
-/// pending session start back to the draft tab. Again while a running stop settles, it does nothing
-/// more (Esc doesn't fall through and leave the composer).
 pub fn key(s: &mut App, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
     let Route::Session { id, .. } = (*s.route).clone() else { return false };
     if s.dock_shown() || !session_view::composer::is_stop_shortcut_tx(ev, tx) {
@@ -239,19 +185,14 @@ pub fn key(s: &mut App, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
     s.stopping(&id)
 }
 
-/// A press of Stop: everything it changes starts in this frame. Stop's square shrinks into
-/// Send's arrow, Working goes, and Interrupted rises into its place ([`interrupted`]).
 pub fn press(s: &mut App, tx: &mut rune::Tx) {
     s.stop_tx(tx);
 }
 
-/// The server ended `sid`'s run.
 pub fn confirmed(s: &mut App, sid: &str) {
     s.stops.step(sid, Event::Confirmed);
 }
 
-/// Stop `attempt`'s interrupt failed (`Incoming::Settled`): when it's still the session's stop,
-/// the run shows again and the toast says why.
 pub fn failed(s: &mut App, sid: &str, attempt: u32, e: &opencode_kit::wire_error::WireError) {
     for effect in s.stops.step(sid, Event::Failed { attempt: Attempt(attempt) }) {
         if effect == (Effect::Resume { failed: true }) {
@@ -264,8 +205,6 @@ pub fn failed(s: &mut App, sid: &str, attempt: u32, e: &opencode_kit::wire_error
     }
 }
 
-/// Each frame: a stop the server hasn't confirmed in time shows the run again and re-reads
-/// what's running; a confirmed one ends once its last step closes. True when a run came back.
 pub fn poll(s: &mut App, _clock: f64, tx: &mut rune::Tx) -> bool {
     if s.stops.by.is_empty() {
         return false;
@@ -297,4 +236,3 @@ pub fn poll(s: &mut App, _clock: f64, tx: &mut rune::Tx) -> bool {
     }
     late
 }
-

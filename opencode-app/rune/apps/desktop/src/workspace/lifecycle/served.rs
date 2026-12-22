@@ -1,21 +1,13 @@
-//! The fixture's server: the replies it stores from the events it streams, and the page
-//! refresh it answers after a step starts, as a live server does (`session::events`).
-//!
-//! A server keeps a reply's parts in the order they started, and a stream's ordinals count
-//! texts and thoughts each on their own. So a refresh shows any place the app folded the
-//! stream into different parts than the server stored.
 
 use std::collections::HashMap;
 
 use opencode_kit::model::{Message, Part, Transcript};
 use serde_json::{Value, json};
 
-/// How long after a step starts its page refresh lands.
 pub const REFRESH: f64 = 0.55;
 
 #[derive(Default)]
 pub struct Served {
-    /// Each reply's streamed events, by assistant message id.
     log: HashMap<String, Vec<(String, Value)>>,
 }
 
@@ -26,8 +18,6 @@ impl Served {
         }
     }
 
-    /// The latest page as the server returns it: the session's last messages, each streamed
-    /// reply with its parts as stored.
     pub fn page(&self, t: &Transcript) -> Vec<Message> {
         let from = t.messages.len().saturating_sub(crate::session_pages::LATEST);
         t.messages[from..].iter().map(|m| match (m, self.log.get(m.id())) {
@@ -41,7 +31,6 @@ impl Served {
     }
 }
 
-/// A reply's parts in start order. Tools are taken as the app has them.
 fn stored(log: &[(String, Value)], app: &[Part]) -> Vec<Part> {
     let mut parts: Vec<Part> = Vec::new();
     let mut at: HashMap<(bool, u64), usize> = HashMap::new();
@@ -77,20 +66,15 @@ fn stored(log: &[(String, Value)], app: &[Part]) -> Vec<Part> {
 }
 
 impl crate::App {
-    /// Queues a fixture event at `at`, keeping `playback` ordered by time.
     pub(crate) fn schedule(&mut self, at: f64, ty: impl Into<String>, data: Value) {
         let i = self.fixture_run.playback.iter().position(|e| e.0 > at).unwrap_or(self.fixture_run.playback.len());
         self.fixture_run.playback.insert(i, (at, ty.into(), data));
     }
 
-    /// A live app re-reads the open session after each step starts (`events.rs`); the fixture
-    /// answers from what it streamed.
     pub(crate) fn refresh_fixture_page(&mut self, sid: &str) {
         self.schedule(*self.clock + REFRESH, "fixture.page", json!({ "sessionID": sid }));
     }
 
-    /// `POST /api/session/:id/background`: each blocking call returns, as a live server's does
-    /// once its job moves to the background, and the job runs on unseen.
     pub(crate) fn fixture_background(&mut self, sid: &str, parts: &[String]) {
         self.appearance_state.background.fixture_moves.push(sid.to_owned());
         let Some(Message::Assistant(a)) = self.transcripts.get(sid).and_then(|t| t.messages.iter().rev().find(|m| matches!(m, Message::Assistant(a) if a.completed.is_none()))) else { return };

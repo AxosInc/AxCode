@@ -1,5 +1,3 @@
-//! Read, List, Glob, Grep, Webfetch, Web Search, Skill, and any other tool: their triggers and,
-//! where they have one, their results.
 
 use rune::{El, Span, Tx, col, el, icon, row, text};
 use serde_json::Value;
@@ -10,17 +8,12 @@ use crate::focus::FocusExt;
 use crate::palette::Pal;
 use crate::style::{HOVER_FADE, INSTANT, UI, arrow, readable};
 
-/// Web Search lists this many links, then "+N more".
 const LINKS: usize = 10;
 
-/// The width of session `session`'s timeline column, as laid out.
 pub fn column(session: &str) -> f32 {
     rune::memo::layout_with(&format!("scroll-{session}"), |r| (r[2] - crate::style::sides()).clamp(0.0, crate::style::content_w())).unwrap_or(crate::style::content_w())
 }
 
-/// A read that doesn't share a line with others (an image, a failed one, or one that loaded
-/// instructions): "Read", the file's name and its `offset=`/`limit=`; "Loaded …" under it for
-/// the instructions it loaded. An image it returned shows under the group.
 pub fn read<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, c: &Call) -> El {
     let d = Display::of(s, cx, c, false);
     let t = Trigger { title: opencode_i18n::t!("ui.tool.read").into(), subtitle: path(c.input).map(|x| file_name(x).to_owned()), args: read_args(c.input), ..Default::default() };
@@ -34,8 +27,6 @@ pub fn read<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, c: &Call) -> El {
     out
 }
 
-/// Plain reads in a row of the group: "Read a.ts offset=11 limit=20, b.ts" on one line, which a
-/// press wraps whole when it doesn't fit (`CurrentReadToolGroup`).
 pub fn read_group<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, calls: &[Call]) -> El {
     let Some(first) = calls.first() else { return col() };
     let mut list = String::new();
@@ -47,7 +38,6 @@ pub fn read_group<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, calls: &[Call]) -> E
         }
         list.push_str(name);
         for a in read_args(c.input) {
-            // Args carry a leading space; their 2 pt margin completes the 6 pt gap.
             let at = list.len();
             list.push_str("  ");
             list.push_str(&a);
@@ -59,7 +49,6 @@ pub fn read_group<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, calls: &[Call]) -> E
     }
     let pending = calls.iter().any(|c| busy(c.status, cx.live));
     let title_w = rune::text::measure(opencode_i18n::t!("ui.tool.read"), &[], UI, None).0;
-    // Wider than the row shows it in one line: Desktop measures the clip, this measures the words.
     let long = rune::text::measure(&list, &[], UI, None).0 > column(cx.session) - 24.0 - 24.0 - title_w - 8.0;
     let k = super::key(first.id);
     let open = long && s.expanded().contains(&k);
@@ -77,7 +66,6 @@ pub fn read_group<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, calls: &[Call]) -> E
         .child(row().shrink().min_w(0.0).center_y().child(readable(p, words).shrink().min_w(0.0)));
     r = if open { r.items_start().py(4.0) } else { r.center_y() };
     if long {
-        // The group's arrow turns to the line's start right to left (`message-part.css:1864`).
         let a = el().key("arrow").w(16.0).h(20.0).center().child(arrow(p, open).mirror_in_rtl());
         r = r
             .child(if open || crate::style::hover_none() { a } else { a.group_opacity(0.0, 1.0) })
@@ -96,12 +84,7 @@ pub(super) fn read_args(input: &Value) -> Vec<String> {
     ["offset", "limit"].iter().filter_map(|k| input[*k].as_i64().map(|n| format!("{k}={n}"))).collect()
 }
 
-/// List, Glob and Grep: the tool, the directory it looked in, its pattern and how many it
-/// found. Desktop's grouped row is a trigger alone; this one opens to what the search returned,
-/// as Desktop's separate-mode renderer does, an intentional Rune design.
 pub fn search<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, c: &Call) -> El {
-    // A search shows what was searched and how many matches it found, never the raw list it
-    // returned, so it has nothing to open (`timeline-next/tools/explore.tsx`, `SearchItem`).
     let d = Display::of(s, cx, c, false);
     let (title, count) = match c.name {
         "list" => (opencode_i18n::t!("ui.tool.list"), None),
@@ -121,7 +104,6 @@ pub fn search<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, c: &Call) -> El {
     still(trigger(s, p, cx, c, d, t, Press::None, None))
 }
 
-/// A web fetch: "Webfetch" and its URL, a link that opens in the browser. It has nothing to open.
 pub fn webfetch<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, c: &Call) -> El {
     let d = Display::of(s, cx, c, false);
     let url = field(c.input, "url").filter(|_| d.phase != super::Phase::Pending);
@@ -129,8 +111,6 @@ pub fn webfetch<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, c: &Call) -> El {
     still(trigger(s, p, cx, c, d, t, Press::None, None))
 }
 
-/// `.webfetch-link` in New timeline (`timeline-next.css:195-210`): `text-base` ink with a faint
-/// 40% underline that brightens to full ink on hover, and no external arrow icon.
 fn webfetch_link<S: TimelineHost>(p: &Pal, url: &str) -> El {
     let to = url.to_owned();
     el().key("words")
@@ -151,8 +131,6 @@ fn webfetch_link<S: TimelineHost>(p: &Pal, url: &str) -> El {
         .child(el().key("underline").pin(Some(0.0), None, Some(0.0), Some(1.0)).h(1.0).fill(p.text).group_opacity(0.4, 1.0))
 }
 
-/// A search result URL that opens in the browser (`ExaOutput`): accent text, underlined under
-/// the pointer, with the way-out icon then too.
 fn link<S: TimelineHost>(p: &Pal, url: &str) -> El {
     let to = url.to_owned();
     let words = el()
@@ -181,16 +159,11 @@ fn link<S: TimelineHost>(p: &Pal, url: &str) -> El {
         .child(icon(&rune_theme_opencode::icons::OUTLINE_SQUARE_ARROW, 16.0).key("out").color(p.accent).group_opacity(0.0, 1.0))
 }
 
-/// A web search: "{Provider} Web Search" and its query; open, the links it found. It opens once
-/// it has finished.
 pub fn websearch<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, c: &Call) -> El {
     let out = output(c);
-    // Very large search reports use the same virtual result reader as a shell, with links
-    // recognised on mounted lines only. Never scan or allocate their URLs in a shut row.
     let large = out.len() > 8192;
     let opens = !busy(c.status, cx.live) && (large || !super::plain::urls(out).is_empty());
     let d = Display::of(s, cx, c, opens);
-    // Named by what it did rather than the provider (`WebSearchTool`).
     let t = Trigger { title: opencode_i18n::t!("ui.tool.searchWeb").into(), subtitle: field(c.input, "query").map(str::to_owned), ..Default::default() };
     let press = if opens { Press::Toggle(super::key(c.id)) } else { Press::None };
     disclosure(s, trigger(s, p, cx, c, d, t, press, None), d, || {
@@ -228,8 +201,6 @@ pub fn websearch<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, c: &Call) -> El {
     })
 }
 
-/// Skills in a row of the group: "Loaded release-notes skill", or "Loaded a, b skills" for named
-/// skills one after another, each name shimmering while it loads; "Skill" until its name is known.
 pub fn skill_group<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, calls: &[Call]) -> El {
     let Some(first) = calls.first() else { return col() };
     let names: Vec<(String, bool)> = calls.iter().filter_map(|c| skill_name(c).map(|n| (n.to_owned(), busy(c.status, cx.live)))).collect();
@@ -238,7 +209,6 @@ pub fn skill_group<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, calls: &[Call]) -> 
         let title = if d.busy() { crate::working::shimmer(s, p, opencode_i18n::t!("ui.tool.skill"), UI, 0.0) } else { text(opencode_i18n::t!("ui.tool.skill")).font(UI).color(p.muted) };
         return row().key(format!("tool-{}", first.id)).w_full().h(28.0).center_y().child(title.key("title"));
     }
-    // `ui.tool.loadedSkills` around its name: "Loaded" before it and "skill" or "skills" after.
     let template = opencode_i18n::plural_text(opencode_i18n::plural_key!("ui.tool.loadedSkills"), names.len() as u64);
     let (before, after) = template.split_once("{{name}}").unwrap_or((opencode_i18n::t!("ui.tool.loaded"), ""));
     let after = after.replace("{{count}}", &names.len().to_string());
@@ -250,13 +220,10 @@ pub fn skill_group<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, calls: &[Call]) -> 
     }
 }
 
-/// A skill call's name: its metadata's, else what the model asked for.
 pub fn skill_name<'a>(c: &Call<'a>) -> Option<&'a str> {
     field(c.metadata, "name").or_else(|| field(c.input, "id")).or_else(|| field(c.input, "name"))
 }
 
-/// "Loaded {values} {kind}": Desktop's `tool-loaded-item`, a value that is still loading
-/// shimmering.
 pub(super) fn loaded_item<S: TimelineHost>(s: &S, p: &Pal, label: &str, values: &[(String, bool)], kind: Option<&str>) -> El {
     let value = if values.iter().any(|v| v.1) {
         let mut r = row().key("value").shrink().min_w(0.0).center_y();
@@ -282,8 +249,6 @@ pub(super) fn loaded_item<S: TimelineHost>(s: &S, p: &Pal, label: &str, values: 
         .children(kind.map(|k| text(k.to_owned()).font(UI).color(p.muted).ml(-2.0)))
 }
 
-/// Any other tool, an MCP server's: "Called `tool`", the first of its description, query, URL,
-/// path, pattern or name, and up to three more of its plain inputs.
 pub fn generic<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, c: &Call) -> El {
     const LABELS: [&str; 6] = ["description", "query", "url", "path", "pattern", "name"];
     let d = Display::of(s, cx, c, false);

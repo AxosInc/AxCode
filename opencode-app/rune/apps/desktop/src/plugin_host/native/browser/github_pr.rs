@@ -1,7 +1,3 @@
-//! Public GitHub PR status and title cache for browser New tab session links
-//! (`packages/gui-plugins/src/browser/github-pr.ts`, `opencode#67580`): strict URL validation,
-//! 5-minute TTL cache with in-flight deduplication and negative caching for private repos, using
-//! `net_trust::agent_config()` off the UI thread.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -79,8 +75,6 @@ pub struct PullRequestRef {
     pub key: String,
 }
 
-/// Explicit per-PR cache state machine: `Fetching` deduplicates concurrent lookups while `Cached`
-/// holds positive or negative (private repo / error) results for `TTL`.
 enum PrEntry {
     Fetching,
     Cached { fetched_at: Instant, info: Option<PullRequestInfo> },
@@ -128,7 +122,6 @@ fn cache() -> &'static Mutex<HashMap<String, PrEntry>> {
 
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
-/// Monotonic generation bumped whenever a GitHub PR cache entry resolves or is seeded.
 pub fn generation() -> u64 {
     GENERATION.load(Ordering::Relaxed)
 }
@@ -158,8 +151,6 @@ fn valid_number(s: &str) -> Option<u64> {
     s.parse::<u64>().ok()
 }
 
-/// Strictly parses a GitHub PR URL into owner, repo, and number; never forwards query strings or
-/// credentials (`parseGitHubPR`, `github-pr.ts:67-104`).
 pub fn parse_github_pr(url: &str) -> Option<PullRequestRef> {
     let parsed = Url::parse(url).ok()?;
     if !matches!(parsed.scheme(), "http" | "https") || !parsed.username().is_empty() || parsed.password().is_some() {
@@ -188,8 +179,6 @@ pub fn parse_github_pr(url: &str) -> Option<PullRequestRef> {
     })
 }
 
-/// Decodes GitHub's `/repos/{owner}/{repo}/pulls/{number}` JSON response body into status and title
-/// (`decodeGitHubPR`, `github-pr.ts:107-125`).
 pub fn decode_github_pr(body: &str) -> Option<PullRequestInfo> {
     let v: Value = serde_json::from_str(body).ok()?;
     let state = v.get("state").and_then(Value::as_str);
@@ -215,7 +204,6 @@ pub fn decode_github_pr(body: &str) -> Option<PullRequestInfo> {
     Some(PullRequestInfo { status, title })
 }
 
-/// Reads cached GitHub PR metadata for `url`, if loaded.
 pub fn read(url: &str) -> Option<PullRequestInfo> {
     let pr = parse_github_pr(url)?;
     let guard = cache().lock().unwrap_or_else(|e| e.into_inner());
@@ -225,8 +213,6 @@ pub fn read(url: &str) -> Option<PullRequestInfo> {
     }
 }
 
-/// Triggers a non-blocking background fetch for `url` when stale or missing, waking `waker` on
-/// completion.
 pub fn load(url: &str, waker: Option<rune::Waker>) {
     let Some(pr) = parse_github_pr(url) else { return };
     let now = Instant::now();
@@ -266,7 +252,6 @@ pub fn load(url: &str, waker: Option<rune::Waker>) {
     });
 }
 
-/// Seeds deterministic PR metadata for offline fixture scenes.
 pub(crate) fn seed_fixture(url: &str, info: PullRequestInfo) {
     let Some(pr) = parse_github_pr(url) else { return };
     let mut guard = cache().lock().unwrap_or_else(|e| e.into_inner());

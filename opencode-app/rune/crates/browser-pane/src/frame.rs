@@ -1,5 +1,3 @@
-//! A tab keeps one frame handle for its lifetime. The socket reader and the retained Rune
-//! element share it, including when a reconnect paints before the UI has read the tab list.
 
 use rune::{El, NativeSurface, SurfaceFit, Waker};
 

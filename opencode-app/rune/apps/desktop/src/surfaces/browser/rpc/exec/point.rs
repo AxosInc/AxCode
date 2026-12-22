@@ -1,6 +1,3 @@
-//! Resolves an element ref to page-viewport center `(x, y)` across nested same-process and
-//! cross-origin OOPIF iframes, matching official `rect` (`packages/gui-plugins/src/browser/chromium.ts`
-//! at `db2d889c0e24daf7b34c8dede641fb01fcd02c00`).
 
 use std::collections::VecDeque;
 
@@ -17,8 +14,6 @@ const ELEMENT_RECT_JS: &str = r#"function() {
   return { x: r.x, y: r.y, width: r.width, height: r.height };
 }"#;
 
-/// Official `chromium.ts` iframe owner box: border offset (`clientLeft`/`clientTop`) scaled by CSS
-/// transform scale (`r.width / offsetWidth`, `r.height / offsetHeight`).
 const IFRAME_BOX_JS: &str = r#"function() {
   const r = this.getBoundingClientRect();
   const sx = this.offsetWidth ? r.width / this.offsetWidth : 1;
@@ -35,7 +30,6 @@ enum Stage {
     OwnerFrame { cdp_req: u64, parent_frame: String, parent_session: Option<String> },
     ResolveOwner { cdp_req: u64, parent_session: Option<String> },
     MeasureOwner { cdp_req: u64, object_id: String, parent_session: Option<String> },
-    /// Mobile device emulation visual-viewport pan offset (`chromium.ts:2487-2492`).
     MobileVisualOffset { cdp_req: u64, scale: f64 },
 }
 
@@ -116,7 +110,6 @@ impl PointResolver {
         })
     }
 
-    /// The element's box in page-viewport CSS pixels, once `step` answered `Ok`.
     pub fn rect(&self) -> (f64, f64, f64, f64) {
         self.rect
     }

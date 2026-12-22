@@ -5,7 +5,7 @@ import { Effect, Exit, Schema, Scope } from "effect"
 import { builtinMainContext } from "@axcode/plugin/gui/builtin"
 import { MenubarItem, type Plugin } from "@axcode/plugin/gui/main"
 import { Updater } from "@axcode/plugin/gui/updater"
-import { UpdaterPreferences } from "./contract"
+import { UpdateChannel, UpdaterPreferences } from "./contract"
 import { logContext } from "./log"
 import { make } from "./machine"
 
@@ -36,6 +36,13 @@ const setup: Plugin.MainSetup = async (ctx) => {
     initial: false,
   })
 
+  // Which release feed the checks read. Main-stored like installOnQuit, because the update button has
+  // to know it before the first window opens.
+  const channel = ctx.storage.store("channel", {
+    schema: UpdateChannel,
+    initial: "stable" as const,
+  })
+
   const publishPreferences = { changed: () => {} }
 
   // electron-updater loads only in packaged builds with a feed, after the first window is up.
@@ -44,6 +51,7 @@ const setup: Plugin.MainSetup = async (ctx) => {
         runPromise(
           module.make(build.channel, {
             installOnQuit: installOnQuit.value,
+            channel: channel.value,
             onQuitPendingChanged: () => publishPreferences.changed(),
           }),
         ),
@@ -59,10 +67,16 @@ const setup: Plugin.MainSetup = async (ctx) => {
     state: () => ({
       installOnQuit: installOnQuit.value,
       pendingQuitInstall: platform?.isPendingQuitInstall() ?? false,
+      channel: channel.value,
     }),
     setInstallOnQuit: (value) => {
       installOnQuit.set(value)
       platform?.setInstallOnQuit(value)
+      preferences.changed()
+    },
+    setChannel: (value) => {
+      channel.set(value)
+      platform?.setChannel(value)
       preferences.changed()
     },
   })

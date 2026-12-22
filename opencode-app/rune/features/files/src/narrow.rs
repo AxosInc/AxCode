@@ -1,6 +1,3 @@
-//! The narrow window's Files view (`gui-plugins/src/file/mobile.tsx`): a 40 pt header with All
-//! files and a tab per open file, over the file tree at the panel's full width while browsing,
-//! or the open file.
 
 use std::rc::Rc;
 
@@ -16,20 +13,16 @@ use opencode_ui::tab::TabExt;
 use crate::data::{file_tab_key, file_tab_path};
 use crate::{FilesHost, SessionFiles, ops, view, viewer};
 
-/// What a session's Files view shows: the tree (All files), or its selected file.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum NarrowFiles {
-    /// The selected file tab, or the tree while none is open.
     #[default]
     File,
-    /// All files: the tree, whatever is open.
     Browse,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NarrowFilesEvent {
     AllFiles,
-    /// A file was opened or a file tab picked.
     Opened,
 }
 
@@ -42,9 +35,7 @@ impl NarrowFiles {
     }
 }
 
-/// `button-v2` small: 13 / 20 at 530.
 const BUTTON: TextStyle = TextStyle::new(13.0, 530.0).lh(20.0);
-/// `tabs-v2-trigger`: 13 / 16 at 440, -0.04 tracking.
 const TAB: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0).tracking(-0.04);
 
 fn on_all_files_press(host: &mut dyn FilesHost, sid: &str, tx: &mut Tx) {
@@ -101,8 +92,6 @@ pub fn view<H: FilesHost + PopupHost + 'static>(
         .child(col().key("narrow-files-body").w_full().grow(1.0).min_h(0.0).child(body))
 }
 
-/// `session-mobile-files-header`: All files (`Button` small ghost, `mx-2`), then the open files
-/// as line tabs, under the strip's 1 px `border-base` rule.
 fn header<H: FilesHost + 'static>(p: &Pal, sid: &str, opened: &[String], selected: Option<&str>) -> El {
     let all = {
         let sid = sid.to_owned();

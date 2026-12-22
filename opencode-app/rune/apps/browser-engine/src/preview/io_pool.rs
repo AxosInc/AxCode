@@ -1,11 +1,3 @@
-//! Bounded background I/O worker pool keeping local `oc-preview://` filesystem open, seek, and
-//! read syscalls strictly off CEF's single global IO thread (`notes/review-rd281.md` #3).
-//!
-//! Guarantees:
-//! - Per-grant quota (`MAX_GRANT_IO_JOBS = 32` inside the 256-slot global queue): one abusive
-//!   preview tab cannot saturate the pool or starve any other preview tab.
-//! - Panic isolation (`std::panic::catch_unwind`): a panic inside any job cancels its CEF callback
-//!   and releases its grant permit without killing worker threads.
 
 use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
@@ -59,9 +51,6 @@ impl PreviewIoPool {
         Self { tx }
     }
 
-    /// Enqueues `job` under `grant`'s per-grant quota without blocking the CEF IO thread.
-    /// Returns `false` if `grant` reached `MAX_GRANT_IO_JOBS`, the global queue is full, or the
-    /// pool shut down; `on_panic` runs if `job` unwinds so the CEF callback is always cancelled.
     pub fn try_spawn_for(
         &self,
         grant: &Arc<PreviewGrant>,

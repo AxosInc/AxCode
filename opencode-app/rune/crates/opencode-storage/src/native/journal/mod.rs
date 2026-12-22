@@ -1,17 +1,3 @@
-//! The draft journal: every draft change is copied into a memory-mapped region of the database
-//! file before it goes to the writer, so a kill loses at most the key in flight even when the
-//! writer is stuck behind a busy disk. It's the `journal` row's overflow pages, reserved once
-//! (a zeroed 1 MiB blob, written without a sync) and checkpointed, so they're in the main file
-//! and never in the WAL; SQLite never writes them again. Recorded on the UI thread with a
-//! memory copy (no system call, lock or allocation for a draft it has seen); read back before the
-//! first frame, where a record newer than the database's (`draft_rev`) is the draft shown.
-//!
-//! Lifetime: [`attach`] maps it on the open's thread after the instance claim (before any key),
-//! or, on the first launch after the update that brought it, on the writer's thread once the first
-//! frame is up and it's reserved (the keys before that are held: [`Early`]);
-//! the writer marks what it committed [`settle`]d; [`finish`] at close marks it clean when
-//! everything is, so the next launch reads only its header. A power cut can lose what the OS
-//! hadn't written of the mapped pages; the database's synced checkpoints bound that as before.
 
 mod layout;
 
@@ -24,25 +10,16 @@ use std::sync::{Mutex, OnceLock};
 use layout::{Found, Header, Pos, Region, Seg};
 use rusqlite::{Connection, OptionalExtension, params};
 
-/// The reserved blob's size.
 const BYTES: i64 = 1 << 20;
 
-/// Whether this platform keeps a journal: Windows and macOS, where it's proved. On macOS (POSIX
-/// advisory locks, which a process loses on a file when any of its descriptors on it closes) it
-/// goes through the storage's one kept descriptor (`dbfile`). Linux has the same locks and the
-/// same code, but nothing has run it there yet: off until it has.
 pub(crate) const SUPPORTED: bool = cfg!(any(windows, target_os = "macos"));
 
-/// Where the journal is: what the boot record carries (`Kind::Journal`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Location {
     pub instance: u64,
     pub page_size: u32,
-    /// Every overflow page, in order, and how many bytes of the last one are the blob's.
     pub pages: Vec<u32>,
     pub last: u32,
-    /// The `journal` table's root page: [`attach`] checks the row is still there and its chain is
-    /// still these pages (a row deleted by an outside tool leaves its pages on the freelist).
     pub root: u32,
 }
 
@@ -64,13 +41,11 @@ impl Location {
         let w = |i: usize| b.get(i..i + 4).and_then(|s| s.try_into().ok()).map(u32::from_le_bytes);
         let n = w(16)? as usize;
         let pages = (0..n).map(|i| w(20 + i * 4)).collect::<Option<Vec<_>>>()?;
-        // A place recorded before the root was (`root` 0) fails `attach`'s check: reserved again.
         let root = w(20 + n * 4).unwrap_or(0);
         Some(Location { instance: u64::from_le_bytes(b.get(..8)?.try_into().ok()?), page_size: w(8)?, last: w(12)?, pages, root })
     }
 }
 
-/// A draft the journal holds: its newest text.
 #[derive(Clone, Debug)]
 pub struct Recovered {
     pub key: String,
@@ -80,7 +55,6 @@ pub struct Recovered {
 
 struct Entry {
     seq: u64,
-    /// Where its newest text is; none when its newest change has no record (cleared, too large).
     at: Option<(usize, Pos, usize)>,
 }
 
@@ -94,39 +68,29 @@ struct Inner {
 }
 
 pub(crate) struct Journal {
-    /// The UI thread's one writer at a time: a write that finds it taken is skipped, never waited.
     busy: AtomicBool,
     open: AtomicBool,
     seq: AtomicU64,
     inner: UnsafeCell<Inner>,
-    /// What the writer has committed: key → the newest seq in the database.
     settled: Mutex<HashMap<String, u64>>,
-    /// Its place's instance (`Location::instance`).
     instance: u64,
 }
 
-// SAFETY: `inner` is only touched by whoever holds `busy` (or the open's thread before the
-// journal is published).
 #[allow(unsafe_code)]
 unsafe impl Sync for Journal {}
-// SAFETY: the mapping's pointer stays valid wherever the journal is; see `Sync`.
 #[allow(unsafe_code)]
 unsafe impl Send for Journal {}
 
 static JOURNAL: OnceLock<Journal> = OnceLock::new();
 
-/// Whether `key` is a window's draft document (`opencode.window.<id>.dat:draft:<tab>`).
 pub fn is_draft_key(key: &str) -> bool {
     key.starts_with("opencode.window.") && key.contains(".dat:draft:")
 }
 
-/// The window namespace a draft key belongs to.
 pub(crate) fn namespace_of(key: &str) -> Option<&str> {
     key.split_once(":draft:").map(|(ns, _)| ns)
 }
 
-/// Records draft `key`'s new text (none: cleared) and returns its revision, for the writer to
-/// store beside it; 0 without a journal (a run in memory, a profile that couldn't reserve one).
 pub fn record(key: &str, text: Option<&str>) -> u64 {
     if !is_draft_key(key) {
         return 0;
@@ -139,7 +103,6 @@ pub fn record(key: &str, text: Option<&str>) -> u64 {
     if j.busy.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
         return seq;
     }
-    // SAFETY: `busy` is ours.
     #[allow(unsafe_code)]
     let inner = unsafe { &mut *j.inner.get() };
     inner.write(j, key, seq, text);
@@ -147,20 +110,17 @@ pub fn record(key: &str, text: Option<&str>) -> u64 {
     seq
 }
 
-/// The revision of draft `key`'s newest change (what a send that takes its words settles).
 pub fn latest(key: &str) -> u64 {
     let Some(j) = JOURNAL.get() else { return 0 };
     if j.busy.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
         return 0;
     }
-    // SAFETY: `busy` was acquired with `Acquire`, giving exclusive access to `j.inner` until `busy` is released below.
     #[allow(unsafe_code)]
     let seq = unsafe { &*j.inner.get() }.index.get(key).map_or(0, |e| e.seq);
     j.busy.store(false, Ordering::Release);
     seq
 }
 
-/// The database now holds these drafts at these revisions (the writer, after a commit).
 pub(crate) fn settle<'a>(done: impl IntoIterator<Item = (&'a str, u64)>) {
     let Some(j) = JOURNAL.get() else { return };
     let mut s = j.settled.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -170,7 +130,6 @@ pub(crate) fn settle<'a>(done: impl IntoIterator<Item = (&'a str, u64)>) {
     }
 }
 
-/// Window `id`'s drafts went with it: nothing of theirs is kept for a next launch.
 pub(crate) fn forget_window(namespace: &str) {
     let Some(j) = JOURNAL.get() else { return };
     let prefix = format!("{namespace}:draft:");
@@ -178,7 +137,6 @@ pub(crate) fn forget_window(namespace: &str) {
         if j.busy.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
             return;
         }
-        // SAFETY: `busy` was acquired with `Acquire`, giving exclusive access to `j.inner` until `busy` is released below.
         #[allow(unsafe_code)]
         let inner = unsafe { &*j.inner.get() };
         let keys = inner.index.iter().filter(|(k, _)| k.starts_with(&prefix)).map(|(k, e)| (k.clone(), e.seq)).collect();
@@ -188,18 +146,14 @@ pub(crate) fn forget_window(namespace: &str) {
     settle(keys.iter().map(|(k, seq)| (k.as_str(), *seq)));
 }
 
-/// The storage closes: when the database holds every draft the journal does, the journal is
-/// marked clean (the next launch reads its header and nothing else). No more records after this.
 pub(crate) fn finish(saved: bool) {
     let Some(j) = JOURNAL.get() else { return };
-    // Closed already: abandoned with a damaged file, which is left as it was found.
     if !j.open.swap(false, Ordering::AcqRel) {
         return;
     }
     while j.busy.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
         std::hint::spin_loop();
     }
-    // SAFETY: the CAS loop acquired `busy` with `Acquire`, giving exclusive mutable access to `j.inner` until `busy` is released below.
     #[allow(unsafe_code)]
     let inner = unsafe { &mut *j.inner.get() };
     let settled = j.settled.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -211,8 +165,6 @@ pub(crate) fn finish(saved: bool) {
     j.busy.store(false, Ordering::Release);
 }
 
-/// Whether the draft journal is closed and clean (or not attached), so `repage()` may safely drop
-/// and rewrite its pages without losing unsettled drafts.
 pub(crate) fn is_clean() -> bool {
     let Some(j) = JOURNAL.get() else { return true };
     if j.open.load(Ordering::Acquire) {
@@ -221,7 +173,6 @@ pub(crate) fn is_clean() -> bool {
     while j.busy.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
         std::hint::spin_loop();
     }
-    // SAFETY: the CAS loop acquired `busy` with `Acquire`, giving exclusive access to `j.inner` until `busy` is released below.
     #[allow(unsafe_code)]
     let clean = unsafe { &*j.inner.get() }.header.clean;
     j.busy.store(false, Ordering::Release);
@@ -239,7 +190,6 @@ impl Inner {
         }
     }
 
-    /// Appends a record in the active half, moving to the other half when it's full.
     fn append(&mut self, j: &Journal, key: &str, seq: u64, text: &str) -> Option<(usize, Pos, usize)> {
         let len = layout::record_len(key.len(), text.len());
         if self.header.clean {
@@ -262,8 +212,6 @@ impl Inner {
         Some((active, start, len))
     }
 
-    /// The other half becomes active under a new generation; the newest record of every draft
-    /// the database may not hold yet is copied into it (`except`: the one being written now).
     fn switch(&mut self, j: &Journal, except: &str) {
         let to = 1 - self.header.active as usize;
         self.gen_counter += 1;
@@ -292,7 +240,6 @@ impl Inner {
         }
     }
 
-    /// Both halves get new generations (every record before is gone) and the header says clean.
     fn reset(&mut self, seq: u64) {
         self.gen_counter += 2;
         self.header.gens = [self.gen_counter - 1, self.gen_counter];
@@ -306,15 +253,10 @@ impl Inner {
     }
 }
 
-/// Maps the journal at `loc` in `db` and reads what it holds; then publishes it for [`record`].
-/// `fresh`: just reserved, so its header is written now. Returns each draft's newest text.
-/// `now_us`: seqs start above it, so every launch's revisions are above the last one's.
 pub(crate) fn attach(db: &Path, loc: &Location, fresh: bool, now_us: u64) -> Result<Vec<Recovered>, String> {
     if JOURNAL.get().is_some() {
         return Err("the journal is already open".into());
     }
-    // The storage's one kept descriptor on the file: never closed, so on POSIX the connection's
-    // locks stay (`dbfile`).
     let file = super::dbfile::get(db).map_err(|e| e.to_string())?;
     let ps = u64::from(loc.page_size);
     let (lo, hi) = (loc.pages.iter().min().copied().ok_or("no pages")?, loc.pages.iter().max().copied().ok_or("no pages")?);
@@ -323,16 +265,10 @@ pub(crate) fn attach(db: &Path, loc: &Location, fresh: bool, now_us: u64) -> Res
     if file.metadata().map_err(|e| e.to_string())?.len() < u64::from(hi) * ps {
         return Err("the file is shorter than the journal".into());
     }
-    // SAFETY: the pages are the journal row's overflow pages, which nothing else in this process
-    // writes; other processes don't write them either (only the profile's lease holder maps them:
-    // `lease`).
     #[allow(unsafe_code)]
     let mut map = unsafe { memmap2::MmapOptions::new().offset(from).len(len).map_mut(file) }.map_err(|e| e.to_string())?;
     let base = map.as_mut_ptr();
     rune::marks::mark("journal.mapped");
-    // Still the row's pages: its table's root holds row 1 pointing at the first, and each page
-    // points at the next (SQLite's overflow chain, the pages' first 4 bytes). A row an outside tool
-    // deleted or rewrote fails this, so no record goes into a page SQLite may give to other data.
     if !still_the_row(file, loc, &map, from) {
         return Err("the recorded place isn't the journal row's any more".into());
     }
@@ -382,17 +318,12 @@ pub(crate) fn attach(db: &Path, loc: &Location, fresh: bool, now_us: u64) -> Res
         inner.index.insert(f.key, Entry { seq: f.seq, at: Some((f.half, f.at, f.len)) });
     }
     let j = Journal { busy: AtomicBool::new(false), open: AtomicBool::new(true), seq: AtomicU64::new(top), inner: UnsafeCell::new(inner), settled: Mutex::new(HashMap::new()), instance: loc.instance };
-    // A journal that held records starts this run on a fresh half: they're copied forward.
     if !recovered.is_empty() {
-        // SAFETY: `j` is local and not yet published to `JOURNAL`, and `switch` only reads `j.seq` and `j.settled`, never `j.inner`.
         #[allow(unsafe_code)]
         unsafe { &mut *j.inner.get() }.switch(&j, "");
     }
-    // What the windows typed while this was decided goes in first, then it's published (under the
-    // lock `hold` takes, so no key falls between the two and every later key has a later seq).
     let mut e = early();
     if let Early::Holding(held) = std::mem::replace(&mut *e, Early::Decided) {
-        // SAFETY: `j` is still unpublished in `JOURNAL`, and `Inner::write` only accesses `j.seq` and `j.settled`, never `j.inner`.
         #[allow(unsafe_code)]
         let inner = unsafe { &mut *j.inner.get() };
         for (key, text) in held {
@@ -407,8 +338,6 @@ pub(crate) fn attach(db: &Path, loc: &Location, fresh: bool, now_us: u64) -> Res
     Ok(recovered)
 }
 
-/// The file the journal is in was damaged and is moved aside: nothing more is written to it
-/// (it's kept as it was found), and this run has no journal.
 pub(crate) fn abandon() {
     ABANDONED.store(true, Ordering::Release);
     if let Some(j) = JOURNAL.get() {
@@ -417,57 +346,40 @@ pub(crate) fn abandon() {
     decided();
 }
 
-/// The instance of the journal this run keeps: mapped and not abandoned (still after `finish`, so
-/// the quit's own record names it).
 pub(crate) fn kept_instance() -> Option<u64> {
     JOURNAL.get().filter(|_| !ABANDONED.load(Ordering::Acquire)).map(|j| j.instance)
 }
 
-/// The journal's file was found damaged and moved aside (`abandon`).
 static ABANDONED: AtomicBool = AtomicBool::new(false);
 
-/// Whether a journal is mapped for this run.
 pub(crate) fn attached() -> bool {
     JOURNAL.get().is_some()
 }
 
-/// The keys that come before the journal is decided (a new profile, the first launch after the
-/// update: it's reserved after the first frame, and the first input never waits for it). They
-/// go to the database as always; their newest text per draft is held here and copied into the
-/// journal the moment it's mapped. Until then they're in memory only (the guarantees table's one
-/// exception).
 enum Early {
-    /// No open was started (a run in memory): nothing is held.
     Idle,
-    /// The open is deciding: each draft's newest change since it started.
     Holding(HashMap<String, Option<String>>),
-    /// Mapped (what was held is in it) or this run has none.
     Decided,
 }
 
 static EARLY: Mutex<Early> = Mutex::new(Early::Idle);
-/// `EARLY` is `Holding`: read without the lock on every key of a run without a journal.
 static HOLDING: AtomicBool = AtomicBool::new(false);
 
 fn early() -> std::sync::MutexGuard<'static, Early> {
     EARLY.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// An open started: keys until it decides are held for the journal.
 pub(crate) fn pending() {
     *early() = Early::Holding(HashMap::new());
     HOLDING.store(true, Ordering::Release);
 }
 
-/// This run has no journal (or has it already): nothing more is held.
 pub(crate) fn decided() {
     let mut e = early();
     *e = Early::Decided;
     HOLDING.store(false, Ordering::Release);
 }
 
-/// No journal yet: holds the key while the open is deciding. True when the journal was
-/// published meanwhile (the publish takes the same lock), so the caller records it there.
 fn hold(key: &str, text: Option<&str>) -> bool {
     let mut e = early();
     if JOURNAL.get().is_some() {
@@ -479,10 +391,6 @@ fn hold(key: &str, text: Option<&str>) -> bool {
     false
 }
 
-/// Makes sure the database has its journal (the first launch of a new profile, the first after
-/// the update that brought it): the tables, the zeroed blob, then a checkpoint so its pages are
-/// in the main file. No sync anywhere: a kill here leaves a profile that reserves again. Returns
-/// where it is, and whether it was just reserved.
 pub(crate) fn provision(conn: &Connection, db: &Path, clock: fn() -> i64) -> rusqlite::Result<(Location, bool)> {
     if let Some(loc) = kept(conn)? {
         return Ok((loc, false));
@@ -491,16 +399,11 @@ pub(crate) fn provision(conn: &Connection, db: &Path, clock: fn() -> i64) -> rus
     locate(conn, db, clock).map(|l| (l, true))
 }
 
-/// The place the database already holds for its journal, when it still holds it.
 pub(crate) fn kept(conn: &Connection) -> rusqlite::Result<Option<Location>> {
     Ok(location(conn)?.filter(|l| row_ok(conn, l)))
 }
 
-/// [`provision`]'s first write: the tables and the zeroed blob, in one unsynced transaction (the
-/// next synced checkpoint makes it durable, as with any kill-safe commit).
 pub(crate) fn reserve(conn: &Connection) -> rusqlite::Result<()> {
-    // Keep `wal_autocheckpoint` off while `synchronous = OFF`: an automatic checkpoint at OFF
-    // would copy unsynced frames into the database file without syncing `-wal` or the file first.
     conn.execute_batch("PRAGMA synchronous = OFF; PRAGMA wal_autocheckpoint = 0")?;
     let reserved = (|| {
         conn.execute_batch(
@@ -524,13 +427,9 @@ pub(crate) fn reserve(conn: &Connection) -> rusqlite::Result<()> {
     reserved
 }
 
-/// [`provision`]'s second write, after [`reserve`]: the blob's pages into the main file, and its
-/// place recorded. Returns the place.
 pub(crate) fn locate(conn: &Connection, db: &Path, clock: fn() -> i64) -> rusqlite::Result<Location> {
     conn.execute_batch("PRAGMA synchronous = OFF; PRAGMA wal_autocheckpoint = 0")?;
     let reserved = (|| {
-        // In WAL mode the pages are in the WAL now: into the main file with them. (A new file
-        // has no WAL yet: they went there directly.)
         if conn.query_row("PRAGMA journal_mode", [], |r| r.get::<_, String>(0))? == "wal" {
             let (busy, log, ckpt) = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))?;
             if busy != 0 || log < 0 || ckpt < log {
@@ -542,8 +441,6 @@ pub(crate) fn locate(conn: &Connection, db: &Path, clock: fn() -> i64) -> rusqli
         rune::marks::mark("journal.located");
         loc.instance = instance(clock);
         conn.execute("INSERT INTO journal_meta (id, location) VALUES (1, ?1) ON CONFLICT (id) DO UPDATE SET location = excluded.location", [loc.encode()])?;
-        // The boot record as it stood when the journal was reserved (row 2): until this build
-        // rebuilds it (naming the journal), an unchanged record means nobody else did either.
         conn.execute("INSERT INTO journal_meta (id, location) VALUES (2, ?1) ON CONFLICT (id) DO UPDATE SET location = excluded.location", [boot_sum(conn)?.to_le_bytes()])?;
         Ok(loc)
     })();
@@ -554,16 +451,11 @@ pub(crate) fn locate(conn: &Connection, db: &Path, clock: fn() -> i64) -> rusqli
     reserved
 }
 
-/// The boot record's checksum (0 without one).
 fn boot_sum(conn: &Connection) -> rusqlite::Result<u64> {
     let data: Option<Vec<u8>> = conn.query_row("SELECT data FROM boot WHERE id = 1", [], |r| r.get(0)).optional()?;
     Ok(data.map_or(0, |d| twox_hash::XxHash3_64::oneshot(&d)))
 }
 
-/// Whether the journal's records can be trusted against the database: the boot record names it
-/// (this build rebuilt it since the reservation), or it's the record the reservation saw
-/// (nothing rebuilt it since). Otherwise a build without the journal rebuilt it (a rollback): it
-/// may have saved newer text than the journal holds.
 pub(crate) fn current(conn: &Connection, record_names_it: bool) -> bool {
     if record_names_it {
         return true;
@@ -572,7 +464,6 @@ pub(crate) fn current(conn: &Connection, record_names_it: bool) -> bool {
     seen.and_then(|b| b.try_into().ok()).map(u64::from_le_bytes).is_some_and(|s| boot_sum(conn).is_ok_and(|now| now == s))
 }
 
-/// The journal's place as last recorded, when the table has one.
 pub(crate) fn location(conn: &Connection) -> rusqlite::Result<Option<Location>> {
     let exists: bool = conn.query_row("SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE name = 'journal_meta')", [], |r| r.get(0))?;
     if !exists {
@@ -582,8 +473,6 @@ pub(crate) fn location(conn: &Connection) -> rusqlite::Result<Option<Location>> 
     Ok(row.as_deref().and_then(Location::decode))
 }
 
-/// A random id for this journal: the boot record names it, so a recorded place that no longer
-/// holds it (an outside tool rewrote the file) isn't trusted.
 fn instance(clock: fn() -> i64) -> u64 {
     use std::hash::{BuildHasher, Hasher};
     let mut h = std::collections::hash_map::RandomState::new().build_hasher();
@@ -591,10 +480,6 @@ fn instance(clock: fn() -> i64) -> u64 {
     h.finish() | 1
 }
 
-/// Whether the file still has the journal row at `loc`: the file's page size, the table's root
-/// page holding row 1 whose overflow chain starts at the first page, and each mapped page pointing
-/// at the next. Read from the file, which is current when the WAL is empty (the raw path); with
-/// frames in it, [`row_ok`] asks SQLite too.
 fn still_the_row(file: &std::fs::File, loc: &Location, map: &memmap2::MmapMut, from: u64) -> bool {
     let ps = loc.page_size as usize;
     let mut head = [0u8; 100];
@@ -620,15 +505,12 @@ fn still_the_row(file: &std::fs::File, loc: &Location, map: &memmap2::MmapMut, f
     })
 }
 
-/// SQLite's own view: the `journal` table's root is still `loc.root` and its one row is the
-/// reserved blob (a row deleted or rewritten since, by anything, isn't).
 pub(crate) fn row_ok(conn: &Connection, loc: &Location) -> bool {
     let root = conn.query_row("SELECT rootpage FROM sqlite_schema WHERE type = 'table' AND name = 'journal'", [], |r| r.get::<_, i64>(0)).optional().ok().flatten();
     let len = conn.query_row("SELECT length(data) FROM journal WHERE id = 1 AND (SELECT count(*) FROM journal) = 1", [], |r| r.get::<_, i64>(0)).optional().ok().flatten();
     root == Some(i64::from(loc.root)) && len == Some(BYTES)
 }
 
-/// A leaf table page with one cell, row 1: its first overflow page and payload size.
 fn first_overflow(page: &[u8], usable: usize) -> Option<(u32, usize)> {
     if page[0] != 0x0D || u16::from_be_bytes([page[3], page[4]]) != 1 {
         return None;
@@ -644,7 +526,6 @@ fn first_overflow(page: &[u8], usable: usize) -> Option<(u32, usize)> {
     Some((u32::from_be_bytes(page.get(ptr..ptr + 4)?.try_into().ok()?), payload))
 }
 
-/// The journal row's overflow pages, read from the file (they're in it after the checkpoint).
 fn overflow(conn: &Connection, db: &Path) -> Option<Location> {
     let root: i64 = conn.query_row("SELECT rootpage FROM sqlite_schema WHERE name = 'journal'", [], |r| r.get(0)).ok()?;
     let file = super::dbfile::get(db).ok()?;
@@ -683,9 +564,6 @@ fn overflow(conn: &Connection, db: &Path) -> Option<Location> {
     Some(Location { instance: 0, page_size: ps as u32, pages, last, root: u32::try_from(root).ok()? })
 }
 
-/// Stage B: each draft the journal holds that's newer than the database's copy (and whose window
-/// is still saved) is written to the database at its revision; the rest are settled. Returns the
-/// keys written.
 pub(crate) fn reconcile(conn: &Connection, recovered: &[Recovered], now_ms: i64) -> Vec<String> {
     if recovered.is_empty() {
         return Vec::new();
@@ -726,7 +604,6 @@ pub(crate) fn reconcile(conn: &Connection, recovered: &[Recovered], now_ms: i64)
     written
 }
 
-/// Stores draft `key`'s revision (never lowering it).
 pub(crate) fn put_rev(c: &Connection, key: &str, rev: u64) -> rusqlite::Result<()> {
     c.prepare_cached("INSERT INTO draft_rev (key, rev) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET rev = max(rev, excluded.rev)")?.execute(params![key, rev as i64]).map(drop)
 }

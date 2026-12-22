@@ -1,9 +1,3 @@
-//! Standalone read-only session timeline app & storybook (`p255`).
-//!
-//! Run interactively:
-//!   cargo run -p session-view --example read_only
-//! Capture a headless dark still at zoom 1.6:
-//!   cargo run -p session-view --example read_only -- --scene read-only --zoom 1.6 --size 1280x820 --scale 2 --theme dark --snap /tmp/read-only.png
 
 use rune::{App, AppSpec, Cx, Playground};
 use rune_knobs::Style;
@@ -125,8 +119,6 @@ fn main() {
         .run();
 }
 
-/// A saved API page can be inspected without connecting to any server. Private fixtures stay
-/// outside the repo. With refs, `--media-dir` holds the encoded files named by their hash.
 fn setup_replay(s: &mut Host, wake: rune::Waker) {
     setup(s, wake);
     let args: Vec<_> = std::env::args().collect();
@@ -147,7 +139,6 @@ fn setup_replay(s: &mut Host, wake: rune::Waker) {
     }
     if let Some(dir) = arg("--media-dir") {
         s.view.media.set_fetch(std::sync::Arc::new(move |hash| {
-            // Only content hashes are accepted by the attachment parser.
             std::fs::read(std::path::Path::new(&dir).join(hash)).map_err(|e| e.to_string())
         }));
     }

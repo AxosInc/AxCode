@@ -1,11 +1,3 @@
-//! Desktop's sound effects (`shell/notifications/sound.ts`, `@axcode/ui/assets/audio`): the
-//! sound Settings › Notifications › Sound effects picks for each event, played when the agent
-//! finishes or fails in a session with an open tab (or an Inbox session in Inbox layout), or asks
-//! a permission or a question, and as
-//! a preview when picked. The clips ship as 22 kHz mono WAV (`assets/sounds`, converted from
-//! Desktop's MP3s). Only a window with a person at it plays (`App::persists`). In a browser the
-//! clips aren't in the module: the page plays them from `sounds/` beside it (`scripts/web.ps1`).
-//! A packaged macOS app plays them from its bundle (`bundle`).
 
 
 use crate::App;
@@ -32,7 +24,6 @@ static CLIPS: &[(&str, &[u8])] = clips![
     "yup-01", "yup-02", "yup-03", "yup-04", "yup-05", "yup-06",
 ];
 
-/// Plays sound `id` now, stopping any sound still playing. Unknown ids play nothing.
 pub fn play(id: &str) {
     if crate::headless() {
         return;
@@ -42,8 +33,6 @@ pub fn play(id: &str) {
     }
 }
 
-/// Bounded claim set for sounds already played this run (`MAX_CLAIMED` in
-/// `packages/app/src/shell/notifications/coordinator.ts:9`).
 const MAX_CLAIMED: usize = 500;
 
 thread_local! {
@@ -64,10 +53,6 @@ fn claim_key(key: &str) -> bool {
     })
 }
 
-/// The sound event `e` calls for, when its event's sound is on (from `App::react`): each
-/// window with the session's tab decides, and the sound plays once for the event.
-/// Matches `packages/app/src/shell/notifications/notification.tsx` (`handleSessionIdle`,
-/// `handleSessionError`, `handleRequest`) and `coordinator.ts` (`coordinator.sound`).
 pub fn event(app: &App, e: &crate::events::StreamEvent, sid: &str) {
     if !app.persists() {
         return;
@@ -88,8 +73,6 @@ pub fn event(app: &App, e: &crate::events::StreamEvent, sid: &str) {
 
 fn decide<'a>(app: &'a App, ty: &str, data: &serde_json::Value, sid: &str, running_child: bool) -> Option<(&'a str, Option<String>)> {
     let sounds = &app.settings.sounds;
-    // A tab (or Inbox session in Inbox layout) on the event's server: the window is checked out
-    // on it while it reacts.
     let server = crate::servers::runtime::active(app);
     if crate::servers::registry::is_hidden(app, server) {
         return None;
@@ -104,10 +87,6 @@ fn decide<'a>(app: &'a App, ty: &str, data: &serde_json::Value, sid: &str, runni
             .map(|id| format!("{}\0{id}", server.as_str()))
     };
     match ty {
-        // `handleSessionIdle` (`packages/app/src/shell/notifications/notification.tsx:275-289`):
-        // skip while any direct child subagent was running at event time, for unknown or child
-        // sessions (`if (!session || session.parentID) return`), when muted, or when untracked
-        // (no open tab in Top/Side layouts, or not in Inbox in Inbox layout).
         "session.execution.succeeded" => {
             let known_root = app
                 .session(sid)
@@ -118,8 +97,6 @@ fn decide<'a>(app: &'a App, ty: &str, data: &serde_json::Value, sid: &str, runni
             }
             Some((sounds.agent.as_deref()?, exec_key()))
         }
-        // `handleSessionError` (`packages/app/src/shell/notifications/notification.tsx:304-315`):
-        // skip for subagents (`if (session?.parentID) return`), when muted, or when untracked.
         "session.execution.failed" => {
             let not_child = app.session(sid).is_none_or(|s| s.parent.is_none());
             if silenced(sid) || !not_child || !eligible(sid) {
@@ -127,10 +104,6 @@ fn decide<'a>(app: &'a App, ty: &str, data: &serde_json::Value, sid: &str, runni
             }
             Some((sounds.errors.as_deref()?, exec_key()))
         }
-        // `handleRequest` (`packages/app/src/shell/notifications/notification.tsx:330-358, 382-396`):
-        // permissions and forms (`question`, `mcp-elicitation`, `websearch.provider` only),
-        // skipping muted, auto-approved permissions, resolved requests, and sessions untracked on
-        // themselves and their root.
         "permission.asked" | "form.created" => {
             let (kind, asker, request_id, sound) = if ty == "permission.asked" {
                 let asker = data["sessionID"].as_str().unwrap_or(sid);
@@ -177,30 +150,23 @@ mod platform {
         fn PlaySoundW(sound: *const u16, module: *mut c_void, flags: u32) -> i32;
     }
 
-    /// `PlaySound` straight from the clip in memory: asynchronous, replacing what plays.
     pub fn play(_: &str, wav: &'static [u8]) {
-        // SAFETY: `wav` is a whole WAV file that lives for the program, as SND_MEMORY with
-        // SND_ASYNC needs; a null module is allowed with SND_MEMORY.
         unsafe {
             PlaySoundW(wav.as_ptr().cast(), std::ptr::null_mut(), SND_ASYNC | SND_NODEFAULT | SND_MEMORY);
         }
     }
 }
 
-/// The page's own audio, from the clip served beside it.
 #[cfg(target_arch = "wasm32")]
 mod platform {
     use std::cell::RefCell;
 
     thread_local! {
-        /// The clip playing, which the next one stops, as `PlaySound` replaces.
         static PLAYING: RefCell<Option<web_sys::HtmlAudioElement>> = const { RefCell::new(None) };
     }
 
     pub fn play(id: &str, _: &'static [u8]) {
         let Ok(audio) = web_sys::HtmlAudioElement::new_with_src(&format!("sounds/{id}.wav")) else { return };
-        // A page may play sound only after the person has used it; until then the browser refuses,
-        // and the refusal is no error of ours.
         if let Ok(playing) = audio.play() {
             wasm_bindgen_futures::spawn_local(async move { let _ = wasm_bindgen_futures::JsFuture::from(playing).await; });
         }
@@ -212,9 +178,6 @@ mod platform {
 
 #[cfg(not(any(target_os = "windows", target_arch = "wasm32")))]
 mod platform {
-    /// The clip through the system's player: `afplay` on macOS, PulseAudio's `paplay` (or ALSA's
-    /// `aplay`) elsewhere. It plays from the app's cache folder, written there on first use; a
-    /// packaged macOS app plays the file in its bundle.
     #[cfg(not(bundle_assets))]
     pub fn play(id: &str, wav: &'static [u8]) {
         let Some(dir) = crate::dirs::data().map(|d| d.join("sounds")) else { return };

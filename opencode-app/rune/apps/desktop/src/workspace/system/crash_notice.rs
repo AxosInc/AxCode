@@ -1,14 +1,3 @@
-//! Next-launch notice after an unexpected close, matching Desktop's recovery lifecycle
-//! (`packages/desktop/src/main/windows/recovery-machine.ts`, `recovery.ts`).
-//!
-//! Shown once after Frame 1 and `storage::is_ready()`, non-modally in `status_toast`:
-//! - One true sentence per recorded `last_exit::Reason` (`OutOfMemory`, `StackOverflow`, `Fatal`);
-//!   an external kill (`Previous::Interrupted`) says nothing and never guesses.
-//! - When two consecutive closes while restoring the same session opened Home instead, names the
-//!   skipped session and offers `Open anyway` beside `Export logs`.
-//! - States `"Your drafts and open tabs were restored."` only when this launch attached and
-//!   replayed an existing draft journal and restored open tabs.
-//! - Once dismissed (`×`, `Escape`, or `Open anyway`), stays `State::Dismissed`.
 
 use opencode_i18n::t;
 use opencode_kit::servers::ServerKey;
@@ -27,22 +16,17 @@ pub struct SkippedSession {
     pub title: String,
 }
 
-/// Recovery notice lifecycle (`packages/desktop/src/main/windows/recovery-machine.ts`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum State {
-    /// Waiting for `storage::is_ready()` and `last_exit::poll_previous()` after Frame 1.
     #[default]
     Waiting,
-    /// `restore_ui` skipped restoring a session after two consecutive closes; waiting to present.
     WaitingSkipped(SkippedSession),
-    /// Toast `toast_id` is about to bind or is currently shown in this window.
     Shown {
         toast_id: u64,
         reason: Reason,
         restored: bool,
         skipped: Option<SkippedSession>,
     },
-    /// No notice owed (`Clean` / `Interrupted` / already taken), or the user dismissed it.
     Dismissed,
 }
 

@@ -1,6 +1,3 @@
-//! App-independent PsychoScript (JS) `WebSocket` service (`WebSocket.Connect`) with an explicit
-//! lifecycle state machine, bounded outbound/inbound queues with byte-budget backpressure, TLS via
-//! `net-trust`, and automatic teardown when the owning plugin half reloads or stops.
 
 #![forbid(unsafe_code)]
 
@@ -19,26 +16,20 @@ use rune_psychoscript::{Data, JsError, JsFn, JsResult, JsVal};
 
 use crate::js::{arg_opt_i64, arg_opt_str, arg_str, arg_val, call_fn_val, method, record};
 
-/// Bounded outbound frames per socket.
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_OUTBOUND: usize = 256;
 
-/// Bounded queued inbound events per plugin half.
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_INBOUND_EVENTS: usize = 1024;
 
-/// Total inbound payload byte budget per plugin half (16 MiB).
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_INBOUND_BYTES: usize = 16 << 20;
 
-/// Per-socket inbound payload byte budget for fairness across sockets (8 MiB).
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_SOCKET_INBOUND_BYTES: usize = 8 << 20;
 
-/// Maximum WebSocket events delivered per poll so bursts do not stall a 120 Hz frame.
 pub const MAX_DRAIN_PER_POLL: usize = 64;
 
-/// Explicit lifecycle phase of a plugin WebSocket connection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WsPhase {
     Connecting,
@@ -58,7 +49,6 @@ impl WsPhase {
     }
 }
 
-/// Inputs driving [`step`].
 #[derive(Debug)]
 pub enum WsEvent {
     Connected,
@@ -70,7 +60,6 @@ pub enum WsEvent {
     Abort,
 }
 
-/// Effects emitted by [`step`] for the caller to execute.
 #[derive(Debug)]
 pub enum WsEffect {
     EmitOpened,
@@ -80,7 +69,6 @@ pub enum WsEffect {
     SendClose { code: u16, reason: String },
 }
 
-/// Pure transition function for a WebSocket connection's explicit state machine.
 pub fn step(phase: &mut WsPhase, event: WsEvent) -> Vec<WsEffect> {
     match (*phase, event) {
         (WsPhase::Connecting | WsPhase::Open | WsPhase::Closing, WsEvent::Abort) => {
@@ -113,7 +101,6 @@ pub fn step(phase: &mut WsPhase, event: WsEvent) -> Vec<WsEffect> {
     }
 }
 
-/// Signal payload ready to marshal directly into JS (preserving native `Uint8Array` for binary frames).
 pub enum WsPayload {
     Empty,
     Message { text: Option<String>, bytes: Option<Vec<u8>>, binary: bool },
@@ -177,7 +164,6 @@ impl InboxState {
             return false;
         }
         let sock = self.per_socket_bytes.get(&socket_id).copied().unwrap_or(0);
-        // Allow a single frame on an empty socket queue even if it exceeds the per-socket cap.
         if sock == 0 && self.total_bytes == 0 {
             return true;
         }
@@ -318,7 +304,6 @@ struct WsEntry {
     error: JsVal,
 }
 
-/// All live WebSockets belonging to one plugin half.
 #[derive(Default)]
 pub struct WebSockets {
     conns: RefCell<HashMap<u64, WsEntry>>,
@@ -332,13 +317,10 @@ impl Drop for WebSockets {
 }
 
 impl WebSockets {
-    /// Whether this half has any open or connecting WebSockets.
     pub fn is_busy(&self) -> bool {
         !self.conns.borrow().is_empty()
     }
 
-    /// Drains up to [`MAX_DRAIN_PER_POLL`] queued WebSocket events for `vm`, returning
-    /// `(deliveries, has_more)` so bursts spread smoothly across frames.
     pub fn drain(&self, vm: u64) -> (Vec<(JsVal, WsPayload)>, bool) {
         let mut popped = Vec::new();
         let has_more = match self.inbox.state.lock() {
@@ -399,8 +381,6 @@ impl WebSockets {
         (out, has_more)
     }
 
-    /// Aborts and drops every WebSocket of this half whose VM is not `keep_vm`, and purges
-    /// their buffered inbound events.
     pub fn reap(&self, keep_vm: Option<u64>) {
         let mut removed = Vec::new();
         self.conns.borrow_mut().retain(|&id, entry| {
@@ -430,7 +410,6 @@ impl WebSockets {
 
 static NEXT_WS: AtomicU64 = AtomicU64::new(1);
 
-/// Validates an RFC 6455 close code (1000 or 3000..=4999) and reason byte length (<= 123).
 fn validate_close(code: Option<i64>, reason: Option<String>) -> JsResult<(u16, String)> {
     let code = match code {
         None => 1000u16,
@@ -450,7 +429,6 @@ fn validate_close(code: Option<i64>, reason: Option<String>) -> JsResult<(u16, S
     Ok((code, reason))
 }
 
-/// Populates the `WebSocket` service object (`Connect`).
 pub fn build(
     ctx: &mut HostCtx<'_>,
     obj: Val,
@@ -568,7 +546,6 @@ fn connect(
     let c = control.clone();
     method(ctx, h, "State", move |ctx, _| Ok(ctx.new_str(c.state().as_str())));
 
-    // Register entry BEFORE spawning the worker so no thread can ever outlive or leak on error.
     sockets.conns.borrow_mut().insert(
         id,
         WsEntry {

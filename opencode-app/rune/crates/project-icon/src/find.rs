@@ -1,4 +1,3 @@
-//! Finding a project's icon: the server's image, else the app's own icon in its directory.
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -9,13 +8,11 @@ use crate::pixels::{Buf, lin};
 
 const MAX_BYTES: u64 = 8 << 20;
 const MAX_SIDE: u32 = 4096;
-/// Directories the repo walk never enters.
 const SKIP: &[&str] = &[
     "node_modules", "target", "dist", "out", "DerivedData", "Pods", "vendor", "third_party", "artifacts", "examples",
     "fixtures", "tests", "test", "coverage", "tmp",
 ];
 
-/// Icon files at fixed places: Tauri, Electron and extension builds, then web icons.
 fn fixed() -> Vec<(String, Kind)> {
     let mut v: Vec<(String, Kind)> = [
         "src-tauri/icons/icon.png", "src-tauri/icons/128x128@2x.png", "src-tauri/icons/icon.icns", "build/icon.png",
@@ -37,15 +34,12 @@ fn fixed() -> Vec<(String, Kind)> {
     v
 }
 
-/// Where an icon came from and when that changed, so an unchanged file isn't decoded again.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Key(pub String, pub SystemTime);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Kind {
-    /// A macOS, Tauri or Electron app icon (`.icns`, `AppIcon.appiconset`, `build/icon.png`).
     App,
-    /// An Icon Composer `.icon`, flattened here over its fill.
     Composer,
     Touch,
     Web,
@@ -60,7 +54,6 @@ pub(crate) struct Cand {
     square: bool,
     depth: usize,
     named: bool,
-    /// For a catalog or `.icon`: the image inside it to read.
     pub file: Option<PathBuf>,
 }
 
@@ -143,7 +136,6 @@ fn square(w: u32, h: u32) -> bool {
     w.max(h) as f32 / w.min(h).max(1) as f32 <= 1.15
 }
 
-/// An `AppIcon.appiconset`: its smallest image of at least 256 px, else its largest.
 fn catalog(dir: &Path, depth: usize, lname: &str) -> Option<Cand> {
     let mut best: Option<(PathBuf, u32, u32)> = None;
     for e in std::fs::read_dir(dir).ok()?.flatten().take(128) {
@@ -162,7 +154,6 @@ fn catalog(dir: &Path, depth: usize, lname: &str) -> Option<Cand> {
     Some(Cand { path: dir.to_owned(), kind: Kind::App, side: w.min(h), square: square(w, h), depth, named: named(dir, lname), file: Some(file) })
 }
 
-/// An Icon Composer `.icon` whose layers include a PNG or JPEG.
 fn composer(dir: &Path, depth: usize, lname: &str) -> Option<Cand> {
     let manifest = read_json(&dir.join("icon.json"))?;
     let has_raster = layers(&manifest).any(|(name, _, _)| {
@@ -182,7 +173,6 @@ fn read_json(p: &Path) -> Option<Value> {
     serde_json::from_slice(&std::fs::read(p).ok()?).ok()
 }
 
-/// A manifest's layers, top first: image name, scale and translation in points.
 fn layers(v: &Value) -> impl Iterator<Item = (&str, f32, (f32, f32))> {
     v["groups"].as_array().into_iter().flatten().flat_map(|g| g["layers"].as_array().into_iter().flatten()).filter_map(|l| {
         let name = l["image-name"].as_str()?;
@@ -193,7 +183,6 @@ fn layers(v: &Value) -> impl Iterator<Item = (&str, f32, (f32, f32))> {
     })
 }
 
-/// Width and height without decoding: PNG and JPEG headers, or an ICNS's best PNG.
 fn dims(path: &Path) -> Option<(u32, u32)> {
     let ext = path.extension().and_then(|x| x.to_str()).unwrap_or("").to_lowercase();
     let d = if ext == "icns" {
@@ -214,8 +203,6 @@ pub(crate) fn png_dims(b: &[u8]) -> Option<(u32, u32)> {
     Some((be(16), be(20)))
 }
 
-/// The PNG representation in an ICNS that best fits: the smallest of at least 256 px, else the
-/// largest. Legacy (non-PNG) representations are skipped.
 pub(crate) fn icns_png(b: &[u8]) -> Option<&[u8]> {
     if b.len() < 8 || &b[..4] != b"icns" {
         return None;
@@ -240,7 +227,6 @@ pub(crate) fn icns_png(b: &[u8]) -> Option<&[u8]> {
     best.map(|(d, _)| d)
 }
 
-/// The candidate's pixels, and whether to trim transparent margins.
 pub(crate) fn decode(c: &Cand) -> Option<(Buf, bool)> {
     if c.kind == Kind::Composer {
         return flatten_composer(&c.path).map(|b| (b, false));
@@ -259,7 +245,6 @@ pub(crate) fn decode(c: &Cand) -> Option<(Buf, bool)> {
     Some((Buf::from_rgba8(&img.into_rgba8()), true))
 }
 
-/// An Icon Composer icon on a 256 px canvas: its solid or gradient fill, then its raster layers.
 fn flatten_composer(dir: &Path) -> Option<Buf> {
     const C: u32 = 256;
     let v = read_json(&dir.join("icon.json"))?;
@@ -309,7 +294,6 @@ fn flatten_composer(dir: &Path) -> Option<Buf> {
     drew.then_some(canvas)
 }
 
-/// `gray:g,a`, `srgb:r,g,b,a` or `display-p3:r,g,b,a` (read as sRGB) to linear premultiplied.
 fn composer_color(s: &str) -> Option<[f32; 4]> {
     let (space, rest) = s.split_once(':')?;
     let n: Vec<f32> = rest.split(',').filter_map(|x| x.trim().parse().ok()).collect();
@@ -332,16 +316,13 @@ fn gradient(stops: &[[f32; 4]], t: f32) -> [f32; 4] {
     std::array::from_fn(|c| stops[i][c] + (stops[i + 1][c] - stops[i][c]) * u)
 }
 
-/// A server image the app can draw: PNG, JPEG or SVG.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Data {
     Raster(Vec<u8>),
     Svg(Vec<u8>),
 }
 
-/// A `data:` URL's image, base64 or percent-encoded. Other URLs and types are None.
 pub(crate) fn data_url(u: &str) -> Option<Data> {
-    // Reject oversized data URLs before decoding (matches repo icon MAX_BYTES = 8 MiB).
     if u.len() > (MAX_BYTES as usize) * 2 {
         return None;
     }
@@ -359,8 +340,6 @@ pub(crate) fn data_url(u: &str) -> Option<Data> {
     }
 }
 
-/// The raster types the server's icon finder sends (`packages/core/src/project/icon.ts`: png,
-/// jpeg, webp, and `.ico` as `image/x-icon`), and `.ico`'s registered name.
 const RASTER: &[&str] = &["image/png", "image/jpeg", "image/jpg", "image/webp", "image/x-icon", "image/vnd.microsoft.icon"];
 
 pub(crate) fn is_data_image(u: &str) -> bool {

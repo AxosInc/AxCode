@@ -1,9 +1,3 @@
-//! Hex's live transcription streams (`/streams`, Hex's `docs/streams.md`): the app records the
-//! microphone itself and pushes 16 kHz mono samples; Hex transcribes them on the model its
-//! dictation has loaded and sends partial text while it listens, one segment per window (cut at
-//! pauses), and the final text. Hex's own dictation always goes first, so a stream's text can lag
-//! while the user dictates. One stream runs at a time, and Hex ends one that gets neither audio
-//! nor a heartbeat for 10 s.
 
 use std::io::{BufRead, BufReader, Read};
 use std::time::Duration;
@@ -12,26 +6,21 @@ use serde_json::{Value, json};
 
 use crate::{Hex, NOT_RUNNING};
 
-/// The rate every stream's samples are in.
 pub const STREAM_RATE: u32 = 16_000;
 
 pub const STREAM_BUSY: &str = "Hex is already transcribing a stream";
 pub const NO_MODEL: &str = "Hex has no dictation model loaded";
 pub const NO_ENGINE: &str = "Hex's transcription engine isn't running";
-/// Hex's code for audio it can't take yet: it has 120 s it hasn't transcribed. Push it again later.
 pub const BACKLOG_FULL: &str = "stream-backlog-full";
 
-/// Hex's largest audio request is 256 KiB, so longer pushes go in pieces.
 const MAX_PUSH_SAMPLES: usize = 256 * 1024 / 4;
 
 #[derive(Clone, Debug)]
 pub struct Stream {
     pub id: u64,
     owner: String,
-    /// The model and language Hex transcribes with: dictation's.
     pub model: String,
     pub language: String,
-    /// Hex sends `Partial`s: its model streams. Otherwise only segments and the final.
     pub partials: bool,
 }
 
@@ -52,17 +41,13 @@ pub struct Final {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum StreamEvent {
-    /// The window being heard: `stable` won't change, `tentative` may. Replaces the last partial.
     Partial {
         segment: u64,
         stable: String,
         tentative: String,
     },
-    /// A finished window.
     Segment(Segment),
-    /// Every segment; the stream has ended.
     Final(Final),
-    /// Hex ended the stream: `lease-expired`, `model-changed`, `transcription-failed`, `hex-quitting`.
     Error {
         code: String,
         message: String,
@@ -120,8 +105,6 @@ fn final_of(v: &Value) -> Option<Final> {
     })
 }
 
-/// A stream's events in order, from its start, until it ends or the connection drops. Hex keeps
-/// one reader per stream; a newer one ends this.
 pub struct StreamEvents {
     lines: std::io::Lines<BufReader<Box<dyn Read + Send>>>,
     done: bool,
@@ -154,7 +137,6 @@ impl Iterator for StreamEvents {
 }
 
 impl Hex {
-    /// One `/streams` request; a reply Hex refused comes back as its code.
     fn stream_call(
         &self,
         path: &str,
@@ -185,7 +167,6 @@ impl Hex {
         Ok(v)
     }
 
-    /// Starts a stream of f32 samples at 16 kHz on whatever model Hex's dictation holds.
     pub fn stream(&self) -> Result<Stream, String> {
         let body = json!({ "sampleFormat": "f32le", "sampleRate": STREAM_RATE }).to_string();
         let v = self
@@ -200,7 +181,6 @@ impl Hex {
                 "stream-busy" => STREAM_BUSY.to_owned(),
                 "model-not-loaded" => NO_MODEL.to_owned(),
                 "engine-unavailable" => NO_ENGINE.to_owned(),
-                // A Hex from before streams.
                 "not_found" => self.outdated.clone(),
                 _ if code.contains("running") => code,
                 _ => format!("Hex couldn't start a stream: {code}"),
@@ -218,8 +198,6 @@ impl Hex {
         }
     }
 
-    /// Sends recorded samples (mono, 16 kHz, -1 to 1) and keeps the stream alive. Fails with
-    /// Hex's code: [`BACKLOG_FULL`] means push the same samples again shortly.
     pub fn push(&self, s: &Stream, samples: &[f32]) -> Result<(), String> {
         for piece in samples.chunks(MAX_PUSH_SAMPLES) {
             let bytes: Vec<u8> = piece.iter().flat_map(|f| f.to_le_bytes()).collect();
@@ -234,7 +212,6 @@ impl Hex {
         Ok(())
     }
 
-    /// Keeps a stream alive while nothing is pushed (Hex ends one after 10 s without either).
     pub fn stream_heartbeat(&self, s: &Stream) -> Result<(), String> {
         self.stream_call(
             &format!("/streams/{}/heartbeat", s.id),
@@ -246,7 +223,6 @@ impl Hex {
         .map(|_| ())
     }
 
-    /// The stream's events, from its start until it ends. Read them on their own thread.
     pub fn stream_events(&self, s: &Stream) -> Result<StreamEvents, String> {
         let agent: ureq::Agent = net_trust::agent_config_for(&self.base)
             .timeout_connect(Some(Duration::from_secs(5)))
@@ -269,8 +245,6 @@ impl Hex {
         })
     }
 
-    /// Transcribes what's left and waits for the whole text. Hex's code on failure, such as
-    /// `stream-finish-timeout` (still going: finish again) or the code the stream ended with.
     pub fn finish_stream(&self, s: &Stream) -> Result<Final, String> {
         let v = self.stream_call(
             &format!("/streams/{}/finish", s.id),
@@ -293,4 +267,3 @@ impl Hex {
         .ok();
     }
 }
-

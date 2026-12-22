@@ -1,7 +1,3 @@
-//! Where a new session starts, under the composer: Desktop's `NewSessionLocation`
-//! (`new-session/view.tsx:274-463`). The project, which opens the project picker; for a Git
-//! project, one branch button which opens its worktrees; and the folder, faint at the
-//! end, cut in the middle on a separator when it doesn't fit.
 
 use std::cell::Cell;
 
@@ -11,25 +7,16 @@ use opencode_kit::path;
 use super::*;
 use opencode_i18n::t;
 
-/// The worktree onboarding's flag (Desktop's `workspace-onboarding`): once a worktree is
-/// picked, the dot after `Local` goes for good.
-/// Desktop's global `workspace-onboarding` key.
 const ONBOARDING: &str = "workspace-onboarding";
 
 thread_local! {
     static USED: Cell<Option<bool>> = const { Cell::new(None) };
 }
 
-/// The row (`view.tsx:321`): at least 36 tall, 8 in and 6 from the end, 12 between the
-/// pickers and the folder. `width` is the panel's: at 560 or less the folder goes
-/// (`@max-[560px]:hidden`).
 pub(in crate::shell::view) fn location(s: &App, p: &Pal, width: f32) -> El {
     let dir = s.draft_dir();
     let project = s.draft_project();
     let name = project_or_dir(project, dir);
-    // Desktop's `TRIGGER`: 28 tall, 6 in and 8 from the end, 4 pt corners, muted words that
-    // turn base under the pointer with the hover overlay. It opens the location dialog on its
-    // projects (`view.tsx:127`).
     let button = trigger(p, "project", t!("session.new.project.trigger.tooltip"))
         .help(t!("session.new.project.trigger.tooltip"))
         .help_keys(crate::keymap::Bind::SelectProject.keycaps())
@@ -45,15 +32,10 @@ pub(in crate::shell::view) fn location(s: &App, p: &Pal, width: f32) -> El {
     let server = crate::servers::runtime::active(s);
     let branch = s.sidebar_inbox.branches.get(server, dir);
     let settled = !s.live() || s.sidebar_inbox.branches.settled(server, dir);
-    // `workspace/selector.tsx`: the checkout branch opens the location dialog. Local is a
-    // destination in the dialog, not a second button next to the branch.
     let branch = project.filter(|p| project_git(&p.id) || branch.is_some()).map(|project| {
         if s.draft_creates() {
             return crate::new_worktree::trigger(s, p, branch.unwrap_or_else(|| t!("session.location.noBranch")));
         }
-        // Match official `NewSessionLocation` (`new-session/view.tsx:343-364`, `checkout-machine.ts`):
-        // wait for `/api/vcs` to settle before showing "No branch", painting a 48×8 skeleton pill
-        // only if loading exceeds 250 ms.
         let label = s.draft_base().or(branch).or_else(|| settled.then(|| t!("session.location.noBranch")));
         let skeleton = label.is_none() && s.sidebar_inbox.branches.skeleton(server, dir);
         let a11y = label.unwrap_or_else(|| t!("session.location.worktree"));
@@ -93,15 +75,10 @@ pub(in crate::shell::view) fn location(s: &App, p: &Pal, width: f32) -> El {
         .children((width > 560.0).then(|| folder(p, dir)))
 }
 
-/// A picker in the row, before its look: Desktop's `TRIGGER` (`view.tsx:274-275`).
 fn trigger(p: &Pal, key: &str, label: &str) -> El {
     row().key(key).role("button").label(label.to_owned()).focus_default(p).hover_group_focus().h(28.0).pl(6.0).pr(8.0).gap(6.0).center_y().radius(4.0).shrink().min_w(0.0)
 }
 
-/// The folder at the row's end, as the server names it (`view.tsx:420-460`): it keeps at
-/// least half the row or its shortest cut, and shows as much of its start as fits. The path
-/// reads left to right in every language, at the end of its own left-to-right box (`dir="ltr"`,
-/// `view.tsx:443-454`).
 fn folder(p: &Pal, dir: &str) -> El {
     let room = rune::memo::layout_with("location-path", |r| r[2] - 6.0).unwrap_or(0.0);
     let row_w = rune::memo::layout_with("location", |r| r[2]).unwrap_or(f32::INFINITY);
@@ -126,8 +103,6 @@ fn folder(p: &Pal, dir: &str) -> El {
         .child(path)
 }
 
-/// Desktop's `fitPath` (`view.tsx:251-272`): as many leading segments as fit, then `…`, then
-/// the last two; the cut always lands on a separator. Also the shortest cut's width.
 fn fit_path(value: &str, width: f32) -> (String, f32) {
     let sep = if value.contains('/') { "/" } else { "\\" };
     let parts: Vec<&str> = value.split(sep).collect();
@@ -143,7 +118,6 @@ fn fit_path(value: &str, width: f32) -> (String, f32) {
     (shown, w(&minimum))
 }
 
-/// Whether a worktree has been picked once, read the first time it's asked.
 fn used() -> bool {
     USED.get().unwrap_or_else(|| {
         let used = crate::storage::json("opencode.global.dat", ONBOARDING).is_some_and(|v| v["used"].as_bool() == Some(true));
@@ -152,8 +126,6 @@ fn used() -> bool {
     })
 }
 
-/// A new session will run in `dir`: a worktree of its project ends the onboarding
-/// (`view.tsx:84-90`).
 pub(crate) fn picked(s: &App, dir: &str) {
     let Some(project) = s.project_at(dir) else { return };
     if !s.project_worktrees(&project.id, &project.directory).iter().any(|w| path::trim(w) == path::trim(dir)) {
@@ -162,7 +134,6 @@ pub(crate) fn picked(s: &App, dir: &str) {
     mark_used(s);
 }
 
-/// A worktree, new or not, was picked: the onboarding's dot goes for good.
 pub(crate) fn mark_used(s: &App) {
     if used() {
         return;

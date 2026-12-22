@@ -1,7 +1,3 @@
-//! The storybook's Long tool group story (Timeline › Long tool group): a turn that used 40
-//! tools, its group near the timeline's end as in Kit's capture (t988). O opens or shuts it, the
-//! end held as Desktop's pinned timeline keeps it; S scrolls into the open group so its header sticks to the top;
-//! R replays open, scroll, then shut from the stuck header.
 
 use opencode_kit::model::{Assistant, Message, Part, ToolStatus};
 use rune::{Play, Tx};
@@ -15,11 +11,9 @@ pub const KEYS: &[Trigger] = &[
     Trigger { key: 's', label: "Scroll into the group", run: |s, tx| scroll(s, tx) },
 ];
 
-/// The group's row key (`turns::fold` keys a group by its first tool's id).
 pub const GROUP: &str = "c-call_fold_00";
 const TOOLS: usize = 40;
 
-/// Ends session `session` with a prompt, a turn that used [`TOOLS`] tools, and its answer.
 pub fn add_long_group(s: &mut App, session: &str) {
     let Some(t) = s.transcripts.get_mut(session) else { return };
     let names = ["read", "grep", "shell", "glob", "read", "execute", "skill"];
@@ -52,12 +46,10 @@ fn open(s: &mut App, tx: &mut Play<App>) {
     tx.after(2.8, |s, tx| flip(s, tx));
 }
 
-/// Opens or shuts the group, as a press on its header does.
 fn flip(s: &mut App, tx: &mut Tx) {
     crate::disclosure::toggle_group(GROUP.into())(s, tx);
 }
 
-/// Scrolls the open group's twentieth step to the middle of the timeline, under its stuck header.
 fn scroll(s: &mut App, tx: &mut Tx) {
     if s.timeline_fx.expanded.contains(GROUP) {
         tx.scroll_key_to("tool-call_fold_20", 160.0);
@@ -71,9 +63,6 @@ rune_register::register!(crate::stories::STORY_LIST: crate::stories::Story = [
     crate::stories::Story::session("Timeline/Tool row fold", ROW_KEYS).knobs(ROW_KNOBS),
 ]);
 
-// Timeline › Tool row fold (t1484): the tour's shell group open, its Shell and Execute rows
-// folding open and shut on the group's fold spring, the rows below sliding with them. O opens
-// or shuts the Shell, E the Execute; R replays both.
 const ROW_KEYS: &[Trigger] = &[
     replay(open_rows),
     Trigger { key: 'o', label: "Open or shut the Shell", run: |s, tx| press(s, tx, SHELL) },
@@ -91,20 +80,14 @@ fn open_rows(s: &mut App, tx: &mut Play<App>) {
     tx.after(3.3, |s, tx| press(s, tx, SHELL));
 }
 
-/// Opens or shuts tool `id` (both shut by default in Compact), as a press on its row does.
 fn press(s: &mut App, tx: &mut Tx, id: &str) {
     crate::disclosure::toggle(session_view::tools::key(id), format!("tool-{id}"))(s, tx);
 }
 
 const ROW_KNOBS: &[rune_knobs::Group] = &[rune_knobs::Group::new("Tool rows", "stage", &[crate::disclosure::FOLD_SPEED, crate::disclosure::FOLD_FEATHER])];
 
-/// The fixture's tour session, which calls every kind of tool once, and the groups its turns
-/// fold into (`turns::fold` keys a group by its first tool's id).
 const TOUR_GROUPS: &[&str] = &["c-call_list_tour", "c-call_webfetch_tour", "c-call_edit_tour", "c-call_shell_tour", "c-call_shellerr_tour"];
 
-/// The tour with its groups open: `group` alone, the session ending on the turn that holds it,
-/// and `open` (tool rows, `tool:{id}`) open inside it. With no group, every group is open and
-/// the whole session shows.
 fn tour(s: &mut App, group: Option<&str>, open: &[&str]) {
     *s.route = crate::Route::here(crate::stories::fixture_ids::TOUR.into());
     let groups: Vec<&str> = group.map_or_else(|| TOUR_GROUPS.to_vec(), |g| vec![g]);
@@ -117,8 +100,6 @@ fn tour(s: &mut App, group: Option<&str>, open: &[&str]) {
     }
 }
 
-/// The tour's last turn still running: a shell streaming its output, a web search under way and
-/// an edit the model is still writing.
 fn tour_running(s: &mut App) {
     tour(s, Some("c-call_shell_tour"), &[]);
     let Some(t) = s.transcripts.get_mut(crate::stories::fixture_ids::TOUR) else { return };
@@ -141,8 +122,6 @@ fn tour_running(s: &mut App) {
     s.timeline_fx.expanded.extend(["c-call_live_shell".to_owned(), "tool:call_live_shell".to_owned()]);
 }
 
-/// The tour's shell with a command that wraps over several lines, as in Kit's capture of a
-/// console whose command and capped output both ran long.
 fn long_command(s: &mut App) {
     let Some(t) = s.transcripts.get_mut(crate::stories::fixture_ids::TOUR) else { return };
     let command = "D=/tmp/kiln-shots; perl -e 'alarm 60; exec @ARGV' \"/Applications/Browser.app/Contents/MacOS/Browser\" --headless=new --disable-gpu --no-first-run --user-data-dir=$(mktemp -d) --hide-scrollbars --force-device-scale-factor=1 --window-size=1600,3400 --screenshot=$D/full.png \"file://$D/index.html\" 2>&1 | tail -3; ls -la $D";
@@ -158,8 +137,6 @@ fn long_command(s: &mut App) {
     }
 }
 
-/// The tour's last turn with a shell still running whose output starts with a URL: a link in a
-/// tool's output, which opens in the browser.
 fn shell_link(s: &mut App) {
     tour(s, Some("c-call_shell_tour"), &[]);
     let Some(t) = s.transcripts.get_mut(crate::stories::fixture_ids::TOUR) else { return };
@@ -177,8 +154,6 @@ fn shell_link(s: &mut App) {
     s.timeline_fx.expanded.extend(["c-call_link_shell".to_owned(), "tool:call_link_shell".to_owned()]);
 }
 
-/// Headless verification scene for `full_codemode` (`opencode#66509`): an `execute` call with
-/// nested calls (one failed), a script file diff in `metadata.files`, and multi-line output.
 fn codemode_scene(s: &mut App, full_codemode: bool, separate: bool) {
     crate::stories::scenes::open_scene(s);
     s.finish_stream();
@@ -223,8 +198,6 @@ fn codemode_scene(s: &mut App, full_codemode: bool, separate: bool) {
     }
 }
 
-/// Headless verification scene for `opencode#66650`: a `full_codemode` script with `Bun.file`,
-/// `grep`, and an ignored `Bun.sleep` step renders its group header as "Explored 1 file, 1 search".
 fn codemode_bun_scene(s: &mut App) {
     crate::stories::scenes::open_scene(s);
     s.finish_stream();
@@ -260,9 +233,6 @@ fn codemode_bun_scene(s: &mut App) {
     }
 }
 
-/// Headless verification scene for collapsed activity summary truncation: a short baseline row,
-/// a row with a short main headline plus a long secondary list, and a row with two long edited
-/// filenames plus secondary commands.
 fn long_summary_scene(s: &mut App) {
     crate::stories::scenes::open_scene(s);
     s.finish_stream();
@@ -414,9 +384,6 @@ fn codemode_flattened_scene(s: &mut App) {
     s.timeline_fx.expanded.insert("c-call_cm_fanout".into());
 }
 
-/// Headless verification scene for Code Mode timeline parity: expanded MCP params grid with
-/// aligned keys/pills/nested JSON, separate rounded script diff cards + consecutive 32 pt
-/// bordered counts cards (16 pt gap between every card), and open shell console (10x12 padding).
 fn codemode_script_cards_scene(s: &mut App) {
     use opencode_kit::model::{Assistant, Message, Part, ToolStatus};
     use serde_json::json;
@@ -517,10 +484,6 @@ fn codemode_waiting_shell_scene(s: &mut App) {
     s.timeline_fx.expanded.insert("c-call_cm_wait_shell:call:0".into());
 }
 
-/// Headless verification scene for `opencode#67515`: `full_codemode = true` + Experimental
-/// `New Code Mode timeline` enabled, flattening an `execute` script into native rows (`Read`,
-/// `Grep`, MCP `Called`, deduplicated `edit` -> separate file diff card) with hover `</>`
-/// `ExecuteDetails` action buttons and 12 pt group spacing.
 fn codemode_flattened_experiment_scene(s: &mut App) {
     use opencode_kit::model::{Assistant, Message, Part, ToolStatus};
     use serde_json::json;

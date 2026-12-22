@@ -31,22 +31,18 @@ export type Options = {
   vpnLocations: string
   socks: string
   warpEngine: "auto" | "client" | "builtin"
-  /** Opt-in WARP hardening for restrictive Wi-Fi networks. */
   warpStable?: boolean
-  /** Retry IP rotation until a working exit answers. */
   rotateForever?: boolean
-  /** Opt-in: resume a paused /goal only when it stopped from FreeUsageLimitError. */
   autoResumeGoal?: boolean
   burned: number
-  /// The person picked Auto (engine-owned; setOptions leaves it alone).
   autoRoute?: boolean
+  contextLimit?: number | null
 }
 export type AgentsMdPreset = { id: string; name: string; length: number }
 export type AgentsMd = {
   enabled: boolean
   custom: boolean
   content: string
-  default: string
   max: number
   maxPresets: number
   file: string
@@ -108,7 +104,7 @@ const native = loadRustAddon<{
   agentsMdReset(): AgentsMd
   agentsMdSavePreset(name: string, content: string): AgentsMd
   agentsMdDeletePreset(id: string): AgentsMd
-  agentsMdSelectPreset(id: string): AgentsMd
+  agentsMdPresetContent(id: string): { content: string }
 }>("infinite-rs")
 
 const dataDir = () => path.join(process.env.XDG_DATA_HOME ?? path.join(os.homedir(), ".local", "share"), "axcode")
@@ -140,7 +136,6 @@ export const parseSocks = (token: string) => native.parseSocks(token)
 export const fetchList = (url: string) => native.fetchList(url)
 export const setOptions = (next: Options) => native.setOptions(next)
 export const getMode = () => native.getMode()
-// An addon built before this function existed lacks it; the copy still works without the logs.
 export const diagnosticsLogs = () => {
   try {
     return native.diagnosticsLogs?.() ?? ""
@@ -209,12 +204,6 @@ export async function cleanupProbeSessions(): Promise<number> {
 
 export const pending = new Set<string>()
 
-/**
- * Told whenever the chats waiting for a new address change, so the list can outlive the process.
- *
- * A rotation that dies with the window is still unfinished work: the next launch seeds `pending` from what this
- * listener last wrote and asks for a rotation again.
- */
 let pendingChanged: ((ids: readonly string[]) => void) | undefined
 export function onPendingChanged(listener: ((ids: readonly string[]) => void) | undefined) {
   pendingChanged = listener
@@ -374,4 +363,20 @@ export const agentsMdSetContent = (content: string) => native.agentsMdSetContent
 export const agentsMdReset = () => native.agentsMdReset()
 export const agentsMdSavePreset = (name: string, content: string) => native.agentsMdSavePreset(name, content)
 export const agentsMdDeletePreset = (id: string) => native.agentsMdDeletePreset(id)
-export const agentsMdSelectPreset = (id: string) => native.agentsMdSelectPreset(id)
+export const agentsMdPresetContent = (id: string) => native.agentsMdPresetContent(id)
+
+export async function syncWarpPool() {
+  const sidecar = SidecarCredentials.get()
+  if (!sidecar) return
+  const url = `${sidecar.url}/api/experimental/warp/configure`
+  const authorization = SidecarCredentials.authorization(sidecar, url)
+  if (!authorization) return
+  const enabled = getMode() === "WARP" && getOptions().warpEngine === "builtin"
+  await nativeFetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization },
+    body: JSON.stringify({ enabled }),
+  }).catch(() => undefined)
+}
+
+SidecarCredentials.onChange(() => void syncWarpPool())

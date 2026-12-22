@@ -1,7 +1,3 @@
-//! Desktop's icons the core panels draw that the theme's set doesn't name: the review toolbar's
-//! file arrows and its segmented controls' marks (`review-arrow-left`, `review-arrow-right`,
-//! `review-unified`, `review-split`, `review-expand-lines`, `review-collapse-lines`,
-//! `select-chevron`), under the names plugins pass to `ui.icon` and `ui.segmented`.
 
 use rune::Icon;
 
@@ -36,7 +32,6 @@ static COLLAPSE_LINES: Icon = Icon {
     body: r#"<path d="M5.5 2.5L8 5L10.5 2.5M5.5 13.5L8 11L10.5 13.5" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M2.5 8H13.5" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
 };
 
-/// select-v2's chevron (`ChevronDown`, turned to point down).
 static SELECT_CHEVRON: Icon = Icon {
     name: "select-chevron",
     view: 16.0,
@@ -45,7 +40,6 @@ static SELECT_CHEVRON: Icon = Icon {
 
 const ALL: [&Icon; 7] = [&ARROW_LEFT, &ARROW_RIGHT, &UNIFIED, &SPLIT, &EXPAND_LINES, &COLLAPSE_LINES, &SELECT_CHEVRON];
 
-/// The icon named `name`, if it is one of these.
 pub fn named(name: &str) -> Option<&'static Icon> {
     ALL.iter().copied().find(|i| i.name == name)
 }

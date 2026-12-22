@@ -1,5 +1,3 @@
-//! Desktop host adapter for `opencode-feature-workspace-tools::new_worktree`
-//! (`features/workspace-tools`) and kernel registration for `WorkspaceToolsFeature`.
 
 pub use opencode_feature_workspace_tools::new_worktree::*;
 
@@ -178,7 +176,6 @@ impl App {
         opencode_feature_workspace_tools::new_worktree::worktrees_listed(self, project, directories, managed);
     }
 
-    /// The worktrees OpenCode made for `project` (Settings > Worktrees).
     pub fn managed_worktrees(&self, project: &str) -> Vec<String> {
         opencode_feature_workspace_tools::new_worktree::managed_worktrees(self, project)
     }
@@ -187,9 +184,6 @@ impl App {
         opencode_feature_workspace_tools::new_worktree::worktree_updated(self, project);
     }
 
-    /// Ensures the active session's Git project has its worktree inventory listed and refreshed
-    /// (`packages/app/src/workspaces/location.tsx:81-87`: `worktrees.list(id)` + `worktrees.refresh(id)`),
-    /// discovering linked Git worktrees even when created outside OpenCode.
     pub(crate) fn ensure_session_worktrees(&mut self, session_id: &str, force: bool) {
         if !self.live() || self.fixture_run.stage.is_some() {
             return;
@@ -232,7 +226,6 @@ impl App {
         });
     }
 
-    /// Clears cached per-project worktree refresh markers for the active server on reconnect.
     pub(crate) fn forget_refreshed_worktrees(&mut self) {
         let prefix = format!("{}:", crate::servers::runtime::active(self).as_str());
         self.new_worktree_mut().forget_refreshed(&prefix);
@@ -279,7 +272,6 @@ fn git_draft(s: &App) -> bool {
     matches!(*s.route, Route::Draft(_)) && s.draft_project().is_some_and(|p| opencode_kit::model::project_git(&p.id))
 }
 
-/// Kernel feature registration for new-worktree branch picker, client MCP, and Home session search.
 pub struct WorkspaceToolsFeature;
 
 impl Feature<App> for WorkspaceToolsFeature {
@@ -337,7 +329,6 @@ impl Feature<App> for WorkspaceToolsFeature {
             "workspace_tools.branch_picker",
             |s, now, tx| s.poll_branch_picker(now, tx),
         );
-        // Known: reads `mcp_tools_generation` updated by `plugin_host.poll` (`contrib::sync`).
         builder
             .schedule(
                 crate::tick::stage::REACT_PANELS,

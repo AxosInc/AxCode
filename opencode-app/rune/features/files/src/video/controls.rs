@@ -1,4 +1,3 @@
-//! Stage layout and Chromium-style playback controls for a video open in the Files panel.
 
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::style::{UI, UI_MED};
@@ -16,21 +15,15 @@ use super::{
 };
 use crate::FilesHost;
 
-/// Chromium's controls: 48 pt buttons over a 24 pt timeline, a 112 pt scrim under them.
 const BUTTON: f32 = 48.0;
 const TIMELINE: f32 = 24.0;
 const SCRIM: f32 = 112.0;
-/// The timeline's track: 4 pt thick.
 const TRACK: f32 = 4.0;
-/// `--internal-media-controls-button-hover-background`: a 36 pt disc.
 const HOVER_DISC: f32 = 36.0;
-/// The time: Roboto at 14 px, white, on the buttons' 48 pt line.
 const TIME: TextStyle = TextStyle::new(14.0, 400.0)
     .family(Family::Named("Roboto-Regular, Roboto, Arial"))
     .lh(48.0);
 
-/// Fallback stage when the native player cannot decode `path` (for example WebM/Ogg on macOS
-/// AVFoundation, missing HEVC codec on Windows, or platforms without a native video backend).
 fn failed_stage<H: FilesHost + 'static>(s: &H, p: &Pal, session_id: &str, path: &str) -> El {
     let outside = crate::data::is_outside(path);
     let can_browser = !outside && super::is_open_web_video(path) && s.can_preview_in_browser(session_id);
@@ -104,15 +97,12 @@ fn failed_stage<H: FilesHost + 'static>(s: &H, p: &Pal, session_id: &str, path: 
         .child(card)
 }
 
-/// The stage for `v`, filling the panel under the toolbar.
 pub fn stage<H: FilesHost + 'static>(s: &H, p: &Pal, session_id: &str, path: &str, v: &FileVideo) -> El {
     if v.failed() {
         return failed_stage(s, p, session_id, path);
     }
     let [w, h] = s.files().stage_size.get();
     let (nw, nh) = v.player.natural_size().unwrap_or((16, 9));
-    // `w-full` in the `p-6` frame, its height from the clip's shape, at most the frame's
-    // (`max-height: 100%` with `object-fit: contain`).
     let box_w = (w - 48.0).max(0.0);
     let box_h = (box_w * nh as f32 / nw.max(1) as f32).min((h - 48.0).max(0.0)).round();
     let shown = v.controls_shown();
@@ -169,7 +159,6 @@ pub fn stage<H: FilesHost + 'static>(s: &H, p: &Pal, session_id: &str, path: &st
         .on_hover_change(move |s: &mut H, inside, tx| on_stage_hover_change(s, &hover_sid, &hover_path, inside, tx))
         .child(frame)
         .children(loading.then(|| {
-            // `MediaLoading`: Desktop's Loader at 16 pt in `text-weak`, over the stage.
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .center()
                 .inert()
@@ -177,8 +166,6 @@ pub fn stage<H: FilesHost + 'static>(s: &H, p: &Pal, session_id: &str, path: &st
         }))
 }
 
-/// Chromium's controls over a `w` x `h` clip: the scrim, the button row and the timeline. They
-/// fade out over 1 s when the clip plays on with the pointer resting, and back in at once.
 fn controls<H: FilesHost + 'static>(sid: &str, path: &str, v: &FileVideo, w: f32, h: f32, shown: bool) -> El {
     let player = &v.player;
     let duration = player.duration().unwrap_or(0.0);
@@ -211,7 +198,6 @@ fn controls<H: FilesHost + 'static>(sid: &str, path: &str, v: &FileVideo, w: f32
         .child(text(clock(time)).font(TIME).color(Color::WHITE))
         .child(text(format!("/ {}", clock(duration))).font(TIME).color(Color::WHITE).ml(4.0))
         .child(el().grow(1.0))
-        // A clip with no sound track greys its mute button, as Chromium disables it.
         .child(match player.has_sound() {
             Some(false) => disabled_button("media-mute", &SOUND, "Mute"),
             _ => button::<H>(
@@ -223,7 +209,6 @@ fn controls<H: FilesHost + 'static>(sid: &str, path: &str, v: &FileVideo, w: f32
                 |v| v.player.set_muted(!v.player.muted()),
             ),
         })
-        // Chromium's fullscreen button keeps its place, hidden; Desktop's expand button lies over it.
         .child(el().w(BUTTON).h(BUTTON))
         .child(button::<H>(sid, path, "media-more", &MORE, "Show more media controls", |_| {}));
     let bar = el()
@@ -243,7 +228,6 @@ fn controls<H: FilesHost + 'static>(sid: &str, path: &str, v: &FileVideo, w: f32
         .child(bar)
 }
 
-/// The scrim's stops, bottom (1) to top (0): Chromium's eased black.
 const SCRIM_STOPS: [(f32, f32); 16] = [
     (0.0, 0.0),
     (0.081, 0.01),
@@ -263,12 +247,10 @@ const SCRIM_STOPS: [(f32, f32); 16] = [
     (1.0, 1.0),
 ];
 
-/// The hover disc's `rgba(32, 33, 36, 0.71)`.
 fn hover() -> Color {
     rune::color::hex("#202124").unwrap_or(Color::BLACK).alpha(0.71)
 }
 
-/// `m:ss`, or `h:mm:ss` from an hour, as Chromium writes media times.
 fn clock(seconds: f64) -> String {
     let t = if seconds.is_finite() { seconds.max(0.0) as u64 } else { 0 };
     let (h, m, s) = (t / 3600, t / 60 % 60, t % 60);
@@ -294,7 +276,6 @@ fn button_shell(key: &'static str, glyph: &'static Icon, label: &'static str) ->
         )
 }
 
-/// A 48 pt control with its 20 pt glyph, white, and the hover disc behind it.
 fn button<H: FilesHost + 'static>(
     sid: &str,
     path: &str,
@@ -308,9 +289,6 @@ fn button<H: FilesHost + 'static>(
         .on_press_tx(move |s: &mut H, tx: &mut Tx| on_button_press(s, &sid, &path, press, tx))
 }
 
-/// A control Chromium disables (`:disabled`): its glyph at 40 % opacity, no hover disc, no press.
-/// Rune composites a light glyph on dark brighter than Chromium's opacity does, so 0.32 here lands
-/// on Chromium's pixels (158 against 161 on the scrim at 1.5x).
 fn disabled_button(key: &'static str, glyph: &'static Icon, label: &'static str) -> El {
     el().key(key)
         .size(BUTTON, BUTTON)
@@ -343,9 +321,6 @@ fn timeline_shell(track: f32, played: f32, scrubbing: bool) -> El {
         )
 }
 
-/// The timeline: the track 16 pt in from each side along the top of the bottom 24 pt, white
-/// where it played, 54 % white what's loaded (all of it, from a file), 30 % white the rest.
-/// A drag scrubs, and the clip plays on from where it's let go if it was playing.
 fn timeline<H: FilesHost + 'static>(sid: &str, path: &str, v: &FileVideo, w: f32, time: f64, duration: f64) -> El {
     let track = (w - 2.0 * TRACK_INSET).max(0.0);
     let played = if duration > 0.0 {
@@ -366,9 +341,6 @@ fn timeline<H: FilesHost + 'static>(sid: &str, path: &str, v: &FileVideo, w: f32
         })
 }
 
-/// Desktop's expand button (`artifact-video-fullscreen`): a 48 pt hit area 96 in from the clip's
-/// right and 72 up from its bottom, where Chromium's fullscreen button sits, with a 36 pt disc
-/// that darkens to `rgb(0 0 0 / 0.55)` under the pointer and the white `outline-expand` glyph.
 fn expand_button(p: &Pal, shown: bool) -> El {
     let _ = p;
     el().key("artifact-video-fullscreen")
@@ -412,4 +384,3 @@ static MORE: Icon = Icon {
     view: 24.0,
     body: r#"<circle cx="12" cy="6" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="18" r="2" fill="currentColor"/>"#,
 };
-

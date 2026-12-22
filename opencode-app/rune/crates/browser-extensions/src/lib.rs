@@ -1,16 +1,3 @@
-//! Pure-Rust (`#![forbid(unsafe_code)]`) MV3 browser extension verification, bounded unpacking,
-//! SHA-256 tree integrity, compatibility classification, permissions review, and install staging.
-//!
-//! Mirrors upstream `packages/gui-plugins/src/browser/profile/{extensions,integrity,compatibility,review,install,sources,index}.ts`
-//! with stricter guarantees for Rune Desktop (CEF 156):
-//! - Manifest V2 extensions are honestly classified `Unsupported(ManifestV2)` (matching Chrome 156).
-//! - CRX3 verification checks every RSA-SHA256 and ECDSA-P256-SHA256 proof against canonical SPKI
-//!   DER and binds the developer public key to the requested 32-char listing ID.
-//! - ZIP unpacking checks every entry before writing, verifies CRC-32 and exact inflated lengths,
-//!   forbids symlinks, encrypted entries, ZIP64, duplicate/colliding paths, and Windows device names
-//!   (including superscript `COM¹..³` / `LPT¹..³` via `browser_policy::is_windows_device_name`).
-//! - Store updates refuse version downgrades.
-//! - All persisted extension metadata flows through the app's `opencode-storage` port (`StoredExtension`).
 
 #![forbid(unsafe_code)]
 
@@ -30,7 +17,6 @@ pub mod zip;
 
 use serde::{Deserialize, Serialize};
 
-/// Where an installed extension came from (`profile/ipc.ts:82`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExtensionSource {
@@ -39,7 +25,6 @@ pub enum ExtensionSource {
     Folder,
 }
 
-/// Supported extension web stores (`profile/extensions.ts:231`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StoreKind {
@@ -47,8 +32,6 @@ pub enum StoreKind {
     Edge,
 }
 
-/// Extension record persisted in `opencode-storage` under `plugin.browser/extensions`
-/// (`profile/index.ts:50-60`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoredExtension {
     pub id: String,
@@ -69,7 +52,6 @@ pub struct StoredExtension {
     pub grants: Option<ReviewedGrants>,
 }
 
-/// Feature area an extension declares that this browser does not support (`profile/ipc.ts:23-38`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ExtensionFeature {
@@ -90,7 +72,6 @@ pub enum ExtensionFeature {
     Other,
 }
 
-/// High-level compatibility verdict (`profile/ipc.ts:49-53`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CompatibilityLevel {
@@ -99,21 +80,14 @@ pub enum CompatibilityLevel {
     Unsupported,
 }
 
-/// Why an extension is marked `Unsupported`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum UnsupportedCause {
-    /// Background script declares a fatal missing API (`readingList`, `tabGroups`, `gcm`, etc.).
     Startup,
-    /// Manifest V2 extension refused by Chromium 156.
     ManifestV2,
-    /// Required permission invokes a dangerous native Chromium capability not policed by our host
-    /// (`debugger`, `proxy`). (`nativeMessaging`, `downloads`, and `management` are stripped from
-    /// Chromium's C++ `PermissionsData` at load time and answered by inert stubs.)
     DisallowedPermission,
 }
 
-/// Compatibility classification for UI badges and review dialogs (`profile/ipc.ts:49-53`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExtensionCompatibility {
     pub level: CompatibilityLevel,
@@ -123,9 +97,6 @@ pub struct ExtensionCompatibility {
     pub missing: Vec<ExtensionFeature>,
 }
 
-/// Broad access categories summarized in the permissions review (`profile/ipc.ts:63`, expanded in
-/// Rune Desktop to also surface `proxy`, `declarativeNetRequest*`, `management`,
-/// `externally_connectable`, and `web_accessible_resources`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ExtensionAccess {
@@ -141,7 +112,6 @@ pub enum ExtensionAccess {
     WebAccessible,
 }
 
-/// Reviewed permission & host grant snapshot stored with an approved install (`profile/ipc.ts:67-71`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReviewedGrants {
     #[serde(default)]
@@ -156,7 +126,6 @@ pub struct ReviewedGrants {
     pub web_accessible_resources: Vec<String>,
 }
 
-/// Summary of an installed extension for Settings › Browser › Extensions (`profile/ipc.ts:76-107`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProfileExtension {
     pub id: String,
@@ -179,7 +148,6 @@ pub struct ProfileExtension {
     pub access: Vec<ExtensionAccess>,
 }
 
-/// An extension discovered in another installed Chromium browser profile (`profile/ipc.ts:239-251`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BrowserExtensionCandidate {
     pub id: String,
@@ -193,7 +161,6 @@ pub struct BrowserExtensionCandidate {
     pub access: Vec<ExtensionAccess>,
 }
 
-/// Review payload presented to the user before approving an install or update (`profile/ipc.ts:159-171`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InstallReview {
     pub unsupported: bool,
@@ -215,7 +182,6 @@ pub struct InstallReview {
     pub added: Option<ReviewedGrants>,
 }
 
-/// Failure codes for extension installation (`profile/ipc.ts:173-176`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum InstallFailure {
@@ -227,7 +193,6 @@ pub enum InstallFailure {
     Downgrade,
 }
 
-/// Result of staging or approving an extension install (`profile/ipc.ts:157-177`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum InstallResult {
@@ -236,7 +201,6 @@ pub enum InstallResult {
     Failed { reason: InstallFailure, message: Option<String> },
 }
 
-/// Verified startup specification passed to `opencode-browser-engine --extension <id>:<sha256>:<dir>`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VerifiedStartupSpec {
     pub id: String,

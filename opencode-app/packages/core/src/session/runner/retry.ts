@@ -53,6 +53,12 @@ export const policy = (sessionID: SessionSchema.ID) =>
       Effect.gen(function* () {
         const next = yield* decide(input)
         if (!next) return { retry: false as const }
+        // Every address the pool can hand this agent has already been charged. Rotating again only
+        // waits for the same answer, so the turn ends and says so instead of spinning for minutes.
+        if (WarpPool.enabled() && isFreeLimit(input.cause) && WarpPool.exhausted(sessionID)) {
+          WarpPool.note("limit", `${sessionID}: every WARP exit is already spent`)
+          return { retry: false as const }
+        }
         const event: PluginHooks.Domains["session"]["retry"] = {
           sessionID,
           agent: input.agent,

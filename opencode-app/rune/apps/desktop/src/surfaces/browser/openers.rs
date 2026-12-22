@@ -1,10 +1,3 @@
-//! Chrome-style opener-chain tab placement and initial `"New tab"` title hold (`UP-118`,
-//! `anomalyco/opencode` `#65126`, `80d7c17d8e`: `tab-openers.ts`, `pane-machine.ts`).
-//!
-//! When a user opens a link in a new tab (Cmd/Ctrl-click, middle-click, `target="_blank"`, or
-//! context menu "Open link/image in new tab"), the new tab inserts beside its opener (or after
-//! the contiguous row of tabs that opener already opened in background order) and keeps `"New tab"`
-//! until its document names itself or finishes loading.
 
 use std::collections::{HashMap, HashSet};
 
@@ -25,16 +18,12 @@ struct UnnamedSnap {
 
 #[derive(Default)]
 pub struct TabOpeners {
-    /// Child tab id -> opener tab id (`tab-openers.ts`).
     openers: HashMap<u64, u64>,
-    /// Tabs opened from a link whose first document has not named itself yet.
     unnamed: HashMap<u64, UnnamedSnap>,
-    /// Last active browser tab per session for `openers_after_select`.
     last_selected: HashMap<String, u64>,
 }
 
 impl TabOpeners {
-    /// Tab id after which a new tab opened from `opener` stands (`DetermineInsertionIndex`).
     pub fn placed_after(&self, strip_tabs: &[u64], opener: u64, front: bool) -> u64 {
         if front {
             return opener;
@@ -55,7 +44,6 @@ impl TabOpeners {
         last
     }
 
-    /// Updates the opener map after `opener` opens `tab` (`openersAfterOpen`).
     pub fn record_open(&mut self, tab: u64, opener: u64, front: bool, snap: Option<(String, String, bool, bool)>) {
         if front {
             self.openers.clear();
@@ -65,7 +53,6 @@ impl TabOpeners {
         self.unnamed.insert(tab, UnnamedSnap { url, title, loading, had_error });
     }
 
-    /// Updates openers after switching selection from `from` to `to` (`openersAfterSelect`).
     pub fn on_select(&mut self, from: Option<u64>, to: u64) {
         let Some(from) = from else { return };
         if self.openers.is_empty() || from == to {
@@ -78,7 +65,6 @@ impl TabOpeners {
         }
     }
 
-    /// Reparents children of closed `tab` to `tab`'s own opener (`openersAfterClose` / `FixOpeners`).
     pub fn on_close(&mut self, tab: u64) {
         self.unnamed.remove(&tab);
         if self.openers.is_empty() {
@@ -98,8 +84,6 @@ impl TabOpeners {
         }
     }
 
-    /// Clears openers when the user manually addresses a tab, except a fresh blank tab at the end
-    /// (`pane-machine.ts` `tab.addressed`).
     pub fn on_addressed(&mut self, is_blank_last: bool) {
         if !self.openers.is_empty() && !is_blank_last {
             self.openers.clear();
@@ -116,7 +100,6 @@ impl TabOpeners {
         ids
     }
 
-    /// Advances unnamed link-opened tabs against current engine snapshots (`pane-machine.ts` `named`).
     pub fn sync_unnamed(&mut self, host: &BrowserHost) -> bool {
         if self.unnamed.is_empty() {
             return false;
@@ -159,7 +142,6 @@ impl TabOpeners {
 }
 
 impl App {
-    /// Opens a link's new tab beside `opener_id` in session `sid` (`UP-118`, `tab-openers.ts`).
     pub(crate) fn open_new_browser_tab_beside(
         &mut self,
         sid: Option<&str>,
@@ -245,7 +227,6 @@ impl App {
         }
 
         let key = panel_key(PLUGIN, &id.to_string());
-        // The strip is the family's (`App::panel_root`); the tab stays `sid`'s own.
         let strip = self.panel_root(sid).to_owned();
         if front {
             let focused_tab = self.workspace_panes.browser.host.focused_tab_id();
@@ -274,7 +255,6 @@ impl App {
             }
             self.workspace_panes.browser.openers.last_selected.insert(strip, id);
         } else {
-            // Background tab stays behind the current tab without changing selection or focus.
             let prev_focused = self.workspace_panes.browser.host.focused_tab_id();
             let st = self.session_side_mut(sid);
             st.tab_state.tabs = crate::panels::tabs::append_session_tab(&st.tab_state.tabs, &key, Some(&after_key));
@@ -284,16 +264,12 @@ impl App {
         }
     }
 
-    /// The tab left its strip: it is no longer closing, nor a page-opened tab a later download
-    /// could close (READER-12, #581 follow-up b).
     pub(super) fn forget_tab_marks(&mut self, id: u64) {
         self.workspace_panes.browser.closing_tabs.remove(&id);
         self.workspace_panes.browser.page_opened_tabs.remove(&id);
     }
 
     pub(crate) fn note_browser_addressed(&mut self, id: u64) {
-        // The person addressed this tab: it is theirs now, so a download it starts never closes it
-        // as a page-opened download-only tab (READER-12, #581 follow-up b).
         self.workspace_panes.browser.page_opened_tabs.remove(&id);
         let blank = self
             .workspace_panes
@@ -327,10 +303,6 @@ impl App {
         changed
     }
 
-    /// `UP-148` (`#65322`): keeps every live open browser tab of the page's strip present in it
-    /// (the routed session's, and those of the rest of its family: `App::panel_root`), restoring
-    /// any tab the strip lost without an explicit close in exact relative order after its
-    /// predecessor among its session's tabs.
     fn sync_browser_strip_tabs(&mut self) -> bool {
         if self.workspace_panes.browser.session_tabs.is_empty() {
             return false;
@@ -437,7 +409,6 @@ impl App {
                 continue;
             }
             let Some((driver, opener_ctx)) = self.browser_context_for_opener(popup.opener_tab_id) else {
-                // Opener closed before drain: refuse rather than downgrading to direct `Private`.
                 continue;
             };
             let sid = self.browser_tab_session(popup.opener_tab_id).map(str::to_owned);
@@ -455,8 +426,6 @@ impl App {
         changed
     }
 
-    /// A tab a page opened whose first navigation only became the person's download closes once
-    /// the download has its place (official `chromium.ts:1076-1083`, `closesUnshown`).
     pub(super) fn close_download_only_tabs(&mut self) -> bool {
         let mut changed = false;
         let download_only: Vec<u64> = self.workspace_panes.browser.host.drain_download_only_tabs().collect();

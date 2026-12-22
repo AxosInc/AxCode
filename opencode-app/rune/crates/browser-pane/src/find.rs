@@ -1,8 +1,6 @@
-//! Explicit per-tab in-page search state machine (`packages/gui-plugins/src/browser/find-machine.ts`).
 
 use std::hash::{Hash, Hasher};
 
-/// Explicit state of a tab's in-page find session.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FindState {
     Closed { query: String },
@@ -59,7 +57,6 @@ impl FindState {
                 if !final_update {
                     return false;
                 }
-                // Match official `find-bar.tsx`: when matches exist, highlight ordinal 1 instead of 0.
                 let active = if total > 0 && active == 0 { 1 } else { active };
                 Self::Found { query: query.clone(), active, total }
             }
@@ -81,7 +78,6 @@ impl FindState {
     }
 }
 
-/// A privacy-safe structured diagnostic event emitted by the engine (`UP-110` `#65096`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct PageDiagnostic {
     pub tab_id: u64,
@@ -119,15 +115,12 @@ impl crate::BrowserHost {
         self.caps.frame_authority()
     }
 
-    /// Whether `tab_id` has been sent to a connected engine (`OpenTab` already flushed).
     pub fn tab_open_in_engine(&self, tab_id: u64) -> bool {
         self.is_connected()
             && self.tabs.iter().any(|t| t.id == tab_id && t.has_engine_tab)
             && !self.pending_opens.iter().any(|(id, _)| *id == tab_id)
     }
 
-    /// Discards any buffered or future CDP response for `request_id` so cancelled commands never
-    /// leak orphaned entries in `cdp_responses`.
     pub fn cancel_cdp(&mut self, request_id: u64) {
         self.cdp_responses.remove(&request_id);
         if let Some(pos) = self.cdp_response_order.iter().position(|&id| id == request_id) {
@@ -147,9 +140,6 @@ impl crate::BrowserHost {
         self.cdp_events.drain(..)
     }
 
-    /// Sends a typed CDP call allowed by [`crate::policy::check_typed_cdp`] exclusively for native
-    /// Rust `experimental.browser` executors (never exposed to untrusted plugins). Falls back
-    /// to `HostMsg::CdpCall` for methods already permitted by `check_cdp`.
     pub fn send_typed_cdp(
         &mut self,
         tab_id: u64,
@@ -160,7 +150,6 @@ impl crate::BrowserHost {
         self.send_typed_cdp_in_frame(tab_id, method, params, session_id, None)
     }
 
-    /// Plain-language reason why no live engine can serve requests right now, if any.
     pub fn engine_unavailable_error(&self) -> Option<String> {
         match self.status() {
             crate::installer::EngineStatus::Ready => None,
@@ -182,8 +171,6 @@ impl crate::BrowserHost {
         }
     }
 
-    /// As [`Self::send_typed_cdp`], naming the frame an element ref came from (`frame_id`), which
-    /// the engine checks before the call and again on its reply.
     pub fn send_typed_cdp_in_frame(
         &mut self,
         tab_id: u64,
@@ -223,17 +210,14 @@ impl crate::BrowserHost {
         Ok(request_id)
     }
 
-    /// The engine stages agent files for confined `UploadFiles` and `DropFiles` (`Ready.agent_files`).
     pub fn engine_agent_files(&self) -> bool {
         self.caps.agent_files()
     }
 
-    /// The engine isolates traces to the committed main-frame renderer OS PID and holds one engine-wide trace lock (`Ready.trace_isolation`).
     pub fn engine_trace_isolation(&self) -> bool {
         self.caps.trace_isolation()
     }
 
-    /// Sends confined `UploadFiles` for files staged in `<profile>/opencode-page-uploads/<tab_id>/`.
     pub fn upload_files(
         &mut self,
         tab_id: u64,
@@ -258,7 +242,6 @@ impl crate::BrowserHost {
         Ok(request_id)
     }
 
-    /// Sends confined `DropFiles` at page point `(x, y)` for files staged like [`Self::upload_files`].
     pub fn drop_files(&mut self, tab_id: u64, x: f64, y: f64, files: Vec<String>) -> Result<u64, String> {
         if !self.engine_agent_files() {
             return Err("File drops require an updated browser engine.".into());
@@ -269,8 +252,6 @@ impl crate::BrowserHost {
         Ok(request_id)
     }
 
-    /// The engine's profile folder holding `opencode-page-uploads/` (`OPENCODE_BROWSER_PROFILE`,
-    /// else the configured profile, else the shared one).
     pub fn uploads_profile_dir(&self) -> Option<std::path::PathBuf> {
         #[cfg(feature = "engine")]
         {
@@ -285,20 +266,14 @@ impl crate::BrowserHost {
         }
     }
 
-    /// Returns the currently registered loopback tunnel proxy for `server_id`, if any.
     pub fn remote_proxy(&self, server_id: &str) -> Option<&crate::protocol::RemoteProxyConfig> {
         self.remote_proxies.get(server_id.trim())
     }
 
-    /// Drains `(tab_id, fatal_close)` for tabs closed by the engine (`EngineMsg::TabClosed`) so the
-    /// desktop shell can prune `session_tabs`/strip and show a notice only on fatal proxy/context loss.
     pub fn drain_closed_tabs(&mut self) -> impl Iterator<Item = (u64, bool)> + '_ {
         self.closed_tabs.drain(..)
     }
 
-    /// Resolves & validates a `RemoteServer` context's loopback proxy before opening a tab;
-    /// when a valid explicit `Some(cfg)` updates `remote_proxies`, clears suspended banners on
-    /// existing tabs for that server.
     pub(crate) fn resolve_remote_context(
         &mut self,
         context: &mut crate::protocol::ContextKind,
@@ -342,10 +317,6 @@ impl crate::BrowserHost {
         None
     }
 
-    /// Updates or suspends the local loopback tunnel proxy on a remote server partition.
-    /// Rejects invalid proxy configs (must be a strict loopback IP literal + non-empty Basic creds).
-    /// Clearing (`None`) suspends live tabs in the engine without destroying unsaved user state;
-    /// supplying `Some(cfg)` clears the suspended refusal banner on matching tabs.
     pub fn set_partition_proxy(
         &mut self,
         server_id: &str,
@@ -519,8 +490,6 @@ impl crate::BrowserHost {
         id
     }
 
-    /// Sends `HostMsg::OpenTab` (carrying `agent_driven`) and mirrors `HostMsg::SetAgentDriven`
-    /// when `agent_driven` is true so older engines without `OpenTab.agent_driven` still guard the tab.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn send_open_tab(
         &mut self,
@@ -596,9 +565,6 @@ impl crate::BrowserHost {
         }
     }
 
-    /// What `flush_pending_opens` would send for the tabs that wait now, for a connect to send
-    /// itself. `file:`, `chrome-extension:`, and isolated/remote/preview tabs wait for `Ready`
-    /// so an older engine never opens one.
     #[cfg_attr(not(feature = "engine"), allow(dead_code))]
     pub(crate) fn pending_open_msgs(&mut self) -> Vec<(u64, crate::protocol::HostMsg)> {
         let focused = self.focused_tab;
@@ -655,7 +621,6 @@ impl crate::BrowserHost {
         out
     }
 
-    /// Closes connections and releases a non-default preview or remote server context in the engine.
     pub fn drop_context(&mut self, context: crate::protocol::ContextKind) {
         if let crate::protocol::ContextKind::RemoteServer { server_id, .. } = &context {
             let sid = server_id.trim();
@@ -674,7 +639,6 @@ impl crate::BrowserHost {
         }
     }
 
-    /// Hard reload bypassing cached files (`menu.hardReload` / `Ctrl+F5` / `Mod+Shift+R`).
     pub fn reload_ignore_cache(&mut self, tab_id: u64) {
         if let Some(t) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
             t.prompts.on_user_nav();
@@ -682,8 +646,6 @@ impl crate::BrowserHost {
         self.send(crate::protocol::HostMsg::Reload { tab_id, ignore_cache: true });
     }
 
-    /// Clears origin-scoped cache storage, service workers, and HTTP cache while keeping cookies
-    /// (`site.clearCache`, "You stay signed in.").
     pub fn clear_site_cache(&mut self, tab_id: u64) -> Result<u64, String> {
         if !self.tabs.iter().any(|t| t.id == tab_id) {
             return Err(format!("No browser tab with tabID {tab_id}"));
@@ -734,9 +696,6 @@ impl crate::BrowserHost {
         Ok(request_id)
     }
 
-    /// Starts or advances an in-page text search (`FindHandler`).
-    /// `user_initiated` MUST be `true` ONLY when triggered directly by the user via the bundled
-    /// built-in browser find bar (`Half::is_builtin("browser") && tool_sid.is_none()`).
     pub fn find(
         &mut self,
         tab_id: u64,
@@ -765,7 +724,6 @@ impl crate::BrowserHost {
         });
     }
 
-    /// Ends in-page text search and clears match highlights.
     pub fn stop_find(&mut self, tab_id: u64, clear_selection: bool) {
         if let Some(t) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
             t.find.step(FindEvent::Close);
@@ -822,7 +780,6 @@ impl crate::BrowserHost {
         self.send(crate::protocol::HostMsg::AnswerDownloadSave { tab_id, id, path });
     }
 
-    /// Cancels and removes all queued human Save dialogs belonging to `tab_id`.
     pub(crate) fn cancel_download_save_requests(&mut self, tab_id: u64) {
         let mut cancel_ids = Vec::new();
         self.download_save_requests.retain(|r| {
@@ -842,13 +799,6 @@ impl crate::BrowserHost {
         }
     }
 
-    /// Confines agent-readable downloads to the exact per-context staging root owned by this app:
-    /// - `Default` tabs: `<profile>/opencode-page-downloads/<tab_id>/<file_id>/<file>` (or throwaway
-    ///   `<profile>-throwaway/pid-*/opencode-page-downloads/<tab_id>/<file_id>/<file>`).
-    /// - Isolated (`RemoteServer` / `Private`) tabs:
-    ///   `<profile>-isolated-downloads/pid-<digits>/<tab_id>/<file_id>/<file>` (strictly off `<profile>`).
-    /// Rejects non-`agent_driven` tabs, `Preview`/`Artifact` tabs, symlinks/reparse points, and
-    /// any path outside the tab's own context staging directory.
     pub fn download_path(
         &self,
         tab_id: u64,

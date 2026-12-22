@@ -1,19 +1,14 @@
-//! Unified command registry shared across command palettes, slash menus, and shortcut sheets.
 
 use std::collections::HashMap;
 use std::fmt;
 
-/// Localized or static label for a command title or description.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommandTitle {
-    /// Compile-time validated key resolved through `opencode-i18n`.
     Key(opencode_i18n::Key),
-    /// Static literal for apps or dynamic features without a catalog key.
     Static(&'static str),
 }
 
 impl CommandTitle {
-    /// Resolves this title in the active locale.
     pub fn resolve(self) -> &'static str {
         match self {
             Self::Key(key) => opencode_i18n::I18N.text(key),
@@ -34,25 +29,19 @@ impl From<&'static str> for CommandTitle {
     }
 }
 
-/// One registered command entry targeting host state `S`.
 pub struct CommandEntry<S> {
     pub id: &'static str,
     pub title: CommandTitle,
     pub description: Option<CommandTitle>,
     pub slash: Option<&'static str>,
     pub keybind: Option<&'static str>,
-    /// Optional host keymap binding id (for example `"settings.open"` or `"mcp.toggle"`).
     pub bind_id: Option<&'static str>,
     pub section: Option<&'static str>,
     pub hidden: bool,
-    /// Explicit ascending palette display order (ties preserve registration order).
     pub order: u16,
-    /// Dynamic title resolver evaluated against live host state, overriding [`Self::title`].
     pub titled: Option<fn(&S) -> CommandTitle>,
     pub enabled: fn(&S) -> bool,
     pub run: fn(&mut S, &mut rune::Tx),
-    /// What its `/slash` does with the words typed after it, trimmed and possibly none, when it
-    /// takes any (Desktop's `slashArguments`).
     pub words: Option<fn(&mut S, &str, &mut rune::Tx)>,
 }
 
@@ -84,7 +73,6 @@ fn always_enabled<S>(_: &S) -> bool {
 }
 
 impl<S> CommandEntry<S> {
-    /// Creates an enabled command with a localized or static title and explicit palette `order`.
     pub fn new(
         id: &'static str,
         title: impl Into<CommandTitle>,
@@ -108,7 +96,6 @@ impl<S> CommandEntry<S> {
         }
     }
 
-    /// Const constructor backed by an `opencode-i18n` key and explicit palette `order`.
     pub const fn from_key(
         id: &'static str,
         title: opencode_i18n::Key,
@@ -132,7 +119,6 @@ impl<S> CommandEntry<S> {
         }
     }
 
-    /// Const constructor backed by a static string and explicit palette `order`.
     pub const fn from_static(
         id: &'static str,
         title: &'static str,
@@ -156,96 +142,78 @@ impl<S> CommandEntry<S> {
         }
     }
 
-    /// Attaches a description shown below the command title.
     pub fn describe(mut self, description: impl Into<CommandTitle>) -> Self {
         self.description = Some(description.into());
         self
     }
 
-    /// Attaches a composer `/slash` trigger name (without a leading `/`).
     pub const fn slash(mut self, name: &'static str) -> Self {
         self.slash = Some(name);
         self
     }
 
-    /// Makes the `/slash` trigger take the words typed after it (Desktop's `slashArguments`):
-    /// picked from the list it types `/name ` instead of running, and sent it runs `words` with
-    /// what follows the name.
     pub const fn slash_words(mut self, words: fn(&mut S, &str, &mut rune::Tx)) -> Self {
         self.words = Some(words);
         self
     }
 
-    /// Attaches a default shortcut spec (for example `"mod+shift+k"`), overridable by command id.
     pub const fn keybind(mut self, spec: &'static str) -> Self {
         self.keybind = Some(spec);
         self
     }
 
-    /// Links the command to a host keymap binding id (for example `"settings.open"`).
     pub const fn bind_id(mut self, id: &'static str) -> Self {
         self.bind_id = Some(id);
         self
     }
 
-    /// Assigns the command to a named palette/settings section.
     pub const fn section(mut self, section: &'static str) -> Self {
         self.section = Some(section);
         self
     }
 
-    /// Marks the command as hidden from default palette listings while staying invokable.
     pub const fn hidden(mut self) -> Self {
         self.hidden = true;
         self
     }
 
-    /// Attaches a dynamic title resolver evaluated against live host state, overriding [`Self::title`].
     pub const fn titled(mut self, titled: fn(&S) -> CommandTitle) -> Self {
         self.titled = Some(titled);
         self
     }
 
-    /// Restricts when the command is listed and executable.
     pub const fn when(mut self, enabled: fn(&S) -> bool) -> Self {
         self.enabled = enabled;
         self
     }
 
-    /// Resolves the command's static title in the active locale.
     pub fn title_text(&self) -> &'static str {
         self.title.resolve()
     }
 
-    /// Resolves the command's title for `state` in the active locale.
     pub fn title_for(&self, state: &S) -> &'static str {
         self.titled.map_or(self.title, |f| f(state)).resolve()
     }
 
-    /// Resolves the command's description in the active locale, if present.
     pub fn description_text(&self) -> Option<&'static str> {
         self.description.map(CommandTitle::resolve)
     }
 
-    /// Parses the default [`Self::keybind`] spec into a non-empty [`rune::Keybind`], if set.
     pub fn parsed_keybind(&self) -> Option<rune::Keybind> {
         self.keybind
             .and_then(|spec| spec.parse::<rune::Keybind>().ok())
             .filter(|kb| !kb.chords().is_empty())
     }
 
-    /// First default [`rune::Chord`] parsed from [`Self::keybind`], if any.
     pub fn chord(&self) -> Option<rune::Chord> {
         self.parsed_keybind().and_then(|kb| kb.chords().first().copied())
     }
 
-    /// Evaluates whether this command is currently enabled for `state`.
     pub fn is_enabled(&self, state: &S) -> bool {
         (self.enabled)(state)
     }
 }
 
-/// Ordered registry of [`CommandEntry`] definitions indexed by id and slash trigger.
 pub struct CommandRegistry<S> {
     entries: Vec<CommandEntry<S>>,
     keybinds: Vec<Option<rune::Keybind>>,
@@ -260,7 +228,6 @@ impl<S> Default for CommandRegistry<S> {
 }
 
 impl<S> CommandRegistry<S> {
-    /// Creates an empty command registry.
     pub fn new() -> Self {
         Self {
             entries: Vec::new(),
@@ -270,8 +237,6 @@ impl<S> CommandRegistry<S> {
         }
     }
 
-    /// Registers a command in ascending [`CommandEntry::order`] (ties preserve registration
-    /// order), replacing any existing entry with the same `id`.
     pub fn register(&mut self, entry: CommandEntry<S>) {
         let parsed = entry.parsed_keybind();
         if let Some(&old_idx) = self.by_id.get(entry.id) {
@@ -284,7 +249,6 @@ impl<S> CommandRegistry<S> {
         self.rebuild_indices();
     }
 
-    /// Removes a command by id, returning it if it was registered.
     pub fn unregister(&mut self, id: &str) -> Option<CommandEntry<S>> {
         let idx = self.by_id.remove(id)?;
         let removed = self.entries.remove(idx);
@@ -293,20 +257,17 @@ impl<S> CommandRegistry<S> {
         Some(removed)
     }
 
-    /// Looks up a command by its unique id.
     pub fn get(&self, id: &str) -> Option<&CommandEntry<S>> {
         let &idx = self.by_id.get(id)?;
         self.entries.get(idx)
     }
 
-    /// Looks up a command by its slash trigger (accepts `"foo"` or `"/foo"`).
     pub fn by_slash(&self, slash: &str) -> Option<&CommandEntry<S>> {
         let key = slash.strip_prefix('/').unwrap_or(slash);
         let &idx = self.by_slash.get(key)?;
         self.entries.get(idx)
     }
 
-    /// Executes the command with `id` if it exists and is enabled for `state`.
     pub fn execute(&self, id: &str, state: &mut S, tx: &mut rune::Tx) -> bool {
         let Some(entry) = self.get(id).copied() else {
             return false;
@@ -318,7 +279,6 @@ impl<S> CommandRegistry<S> {
         true
     }
 
-    /// Executes the command matching `slash` if it exists and is enabled for `state`.
     pub fn execute_slash(&self, slash: &str, state: &mut S, tx: &mut rune::Tx) -> bool {
         let Some(entry) = self.by_slash(slash).copied() else {
             return false;
@@ -330,14 +290,10 @@ impl<S> CommandRegistry<S> {
         true
     }
 
-    /// Iterates all registered commands in ascending [`CommandEntry::order`] (ties preserve
-    /// registration order).
     pub fn iter(&self) -> std::slice::Iter<'_, CommandEntry<S>> {
         self.entries.iter()
     }
 
-    /// Iterates registered commands in ascending [`CommandEntry::order`] together with their
-    /// cached default first chord.
     pub fn iter_with_chords(&self) -> impl Iterator<Item = (&CommandEntry<S>, Option<rune::Chord>)> {
         self.entries
             .iter()
@@ -345,24 +301,15 @@ impl<S> CommandRegistry<S> {
             .map(|(entry, kb)| (entry, kb.as_ref().and_then(|k| k.chords().first().copied())))
     }
 
-    /// Finds the first command associated with host keymap `bind_id`, returning it when enabled.
     pub fn find_bind(&self, bind_id: &str, state: &S) -> Option<CommandEntry<S>> {
         let entry = self.entries.iter().find(|entry| entry.bind_id == Some(bind_id))?;
         entry.is_enabled(state).then_some(*entry)
     }
 
-    /// Finds the first command matching `ev` against its default [`CommandEntry::keybind`],
-    /// returning `None` if it is disabled or if no command matches.
     pub fn find_key(&self, state: &S, ev: &rune::KeyEvent, tx: &rune::Tx) -> Option<CommandEntry<S>> {
         self.find_default_key(state, ev, tx, |_| false)
     }
 
-    /// Finds the first command whose default [`CommandEntry::keybind`] matches `ev`, skipping
-    /// commands linked to a host keymap binding ([`CommandEntry::bind_id`]) and commands for
-    /// which `has_override` returns `true` (those are dispatched by the host's override table).
-    ///
-    /// If the first matching command is disabled, returns `None` rather than firing a second
-    /// command on the same chord.
     pub fn find_default_key(
         &self,
         state: &S,
@@ -386,17 +333,14 @@ impl<S> CommandRegistry<S> {
         entry.is_enabled(state).then_some(*entry)
     }
 
-    /// Iterates registered commands currently enabled for `state`.
     pub fn enabled<'a>(&'a self, state: &'a S) -> impl Iterator<Item = &'a CommandEntry<S>> {
         self.entries.iter().filter(move |entry| (entry.enabled)(state))
     }
 
-    /// Number of registered commands.
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
-    /// Returns `true` when no commands are registered.
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }

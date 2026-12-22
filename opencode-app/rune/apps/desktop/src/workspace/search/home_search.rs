@@ -1,5 +1,3 @@
-//! Desktop host adapter for `opencode-feature-workspace-tools::home_search`
-//! (`features/workspace-tools`).
 
 pub use opencode_feature_workspace_tools::home_search::*;
 
@@ -94,9 +92,6 @@ impl HomeSearchHost for App {
         if (!dir.is_empty() && opencode_kit::path::same(dir, root)) || self.has_worktree_at(project, dir) {
             return true;
         }
-        // Worktree inventories load on demand (`packages/app/src/home/sessions/records.ts:48-58`);
-        // fall back to direct `session.project` match only for non-"global" git projects (never
-        // `project_containing`, so nested repos cannot leak into a parent git project).
         project.id != "global" && !session.project.is_empty() && session.project == project.id
     }
 
@@ -196,8 +191,6 @@ impl App {
         opencode_feature_workspace_tools::home_search::poll_home_search(self, tx)
     }
 
-    /// Removes `ids` locally from Home's selected-project cache and exact-id lookup for `server`
-    /// without starting a refetch (used during optimistic delete hide and archive).
     pub(crate) fn hide_home_project_sessions(&mut self, server: &ServerKey, ids: &[String]) -> bool {
         if ids.is_empty() {
             return false;
@@ -213,15 +206,12 @@ impl App {
         hs.project_sessions.remove(server, ids) | hs.forget_exact(ids)
     }
 
-    /// Marks Home's selected-project session cache for `server` stale so the next Home poll
-    /// refetches (`projectSessionsQuery` invalidation).
     pub(crate) fn invalidate_home_project_sessions(&mut self, server: &ServerKey) {
         if self.kernel.slots.untracked(&HOME_SEARCH).project_sessions.affects(server) {
             self.kernel.slots.get_mut(&HOME_SEARCH).project_sessions.invalidate(server);
         }
     }
 
-    /// Updates a renamed session's title inside Home's selected-project cache for `server`.
     pub(crate) fn rename_home_project_session(&mut self, server: &ServerKey, id: &str, title: &str) -> bool {
         if !self.kernel.slots.untracked(&HOME_SEARCH).project_sessions.affects(server) {
             return false;
@@ -229,9 +219,6 @@ impl App {
         self.kernel.slots.get_mut(&HOME_SEARCH).project_sessions.rename(server, id, title)
     }
 
-    /// Keeps Home's selected-project session cache aligned with server SSE session lifecycle
-    /// events (`session.deleted`, `session.archived`, `session.unarchived`, `session.created`,
-    /// `session.renamed`, `session.moved`).
     pub(crate) fn sync_home_project_sessions_event(
         &mut self,
         server: &ServerKey,
@@ -283,7 +270,6 @@ impl App {
     }
 }
 
-/// Storybook story: `Home/Session search`.
 fn home_story_view(s: &App, p: &Pal) -> El {
     col()
         .key("story-home")

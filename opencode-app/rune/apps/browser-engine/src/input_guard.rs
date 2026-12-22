@@ -1,8 +1,3 @@
-//! Serialized per-tab `Input.*` guard for `HostMsg::TypedCdpCall`, `HostMsg::CdpCall`, and
-//! `HostMsg::DropFiles`, matching official's `dispatchInput` (`packages/gui-plugins/src/browser/chromium.ts:2503-2584`,
-//! `edacc868`) 1:1 on every pointer/drag/key event with Chromium scroll-offset + device-emulation
-//! scale verification, scoped frame revisions, inherited-grant checks, and deadlock-free
-//! crash/detach/timeout cleanup.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
@@ -34,8 +29,6 @@ pub(crate) struct InputCall {
     pub request_id: u64,
     pub method: String,
     pub params: Value,
-    /// When `true` (e.g. `dragEnter`/`dragOver` inside `DropFiles`), success emits no `CdpResponse`,
-    /// while failure immediately fails `request_id` and drops all queued calls sharing `group_id`.
     pub silent: bool,
     pub group_id: u64,
 }
@@ -108,9 +101,6 @@ enum Stage {
         frame_id: String,
         session: Option<String>,
     },
-    /// Batched second check (1 round trip): sends `Page.getLayoutMetrics` (`metrics2_id`) and
-    /// `DOM.getNodeForLocation` (`hit2_id`) back-to-back and verifies scroll, emulation scale,
-    /// node identity, and scoped revisions before dispatching (READER-12 #444 Blockers #1 & #2).
     Verify2 {
         call: InputCall,
         start_excl_rev: u64,
@@ -198,8 +188,6 @@ impl InputGuard {
         Ok(())
     }
 
-    /// Atomically enqueues a multi-step input group (e.g. `DropFiles`'s 3 drag events) or rejects
-    /// all of them without leaving orphan steps queued (READER-12 Round-2 Should-Fix #4).
     pub(crate) fn enqueue_group(&mut self, calls: Vec<InputCall>) -> Result<(), &'static str> {
         if self.queue.len().saturating_add(calls.len()) > MAX_QUEUED {
             return Err("Too many queued input commands on this tab.");
@@ -212,8 +200,6 @@ impl InputGuard {
         self.active.as_ref().filter(|op| op.matches_id(msg_id)).map(|op| op.stage.request_id())
     }
 
-    /// Fails any active probe/dispatch matching `msg_id` (e.g. Guard 1b refusal or >16 MiB reply)
-    /// and returns remaining `msg_id`s to evict from `cdp_id_map` plus whether `pump` should wake.
     pub(crate) fn abort_msg_id(
         &mut self,
         tab_id: u64,
@@ -242,8 +228,6 @@ impl InputGuard {
         (op.msg_ids, !self.queue.is_empty())
     }
 
-    /// Aborts an in-flight `Stage::Describe` targeting an OOPIF `session_id` that just detached
-    /// (`Target.detachedFromTarget`, READER-12 #444 Blocker #5).
     pub(crate) fn abort_session(
         &mut self,
         tab_id: u64,
@@ -269,7 +253,6 @@ impl InputGuard {
         (op.msg_ids, !self.queue.is_empty())
     }
 
-    /// Fails all in-flight and queued calls (e.g. on renderer crash; READER-12 #444 Blocker #5).
     pub(crate) fn reset_all(&mut self, tab_id: u64, out_tx: &Output, reason: &str) {
         let mut failed_reqs = Vec::new();
         if let Some(op) = self.active.take() {
@@ -299,8 +282,6 @@ impl InputGuard {
         }
     }
 
-    /// Advances the active input guard on its CDP reply inside `TabCdpObserver` (NEVER sends to
-    /// CEF directly; queues `pending_send` and returns `true` when [`pump`] should run).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn on_reply(
         &mut self,
@@ -349,8 +330,6 @@ impl InputGuard {
                     fail(self, call.request_id, call.group_id, CHANGED);
                     return !self.queue.is_empty();
                 };
-                // Convert viewport CSS pixels to root-document CSS pixels, accounting for
-                // Chromium's device-emulation scale (`chromium.ts:2494-2499`, READER-12 Blocker #2).
                 let doc_x = (rx / scale1 + vp1.page_x).round() as i64;
                 let doc_y = (ry / scale1 + vp1.page_y).round() as i64;
                 let id = next_cdp_id.fetch_add(1, Ordering::Relaxed);
@@ -444,8 +423,6 @@ impl InputGuard {
                     fail(self, call.request_id, call.group_id, CHANGED);
                     return !self.queue.is_empty();
                 }
-                // Batch `Page.getLayoutMetrics` + `DOM.getNodeForLocation` in a single round trip
-                // so scroll shifts between `Metrics1` and `Hit2` are caught at zero extra RT cost.
                 let metrics2_id = next_cdp_id.fetch_add(1, Ordering::Relaxed);
                 let hit2_id = next_cdp_id.fetch_add(1, Ordering::Relaxed);
                 let raw_metrics = json!({ "id": metrics2_id, "method": "Page.getLayoutMetrics", "params": {} }).to_string();
@@ -572,8 +549,6 @@ impl InputGuard {
     }
 }
 
-/// Flushes a queued probe/dispatch batch, enforces probe timeout, or starts the next queued
-/// `Input.*` call outside any CEF DevTools observer callback.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn pump(
     tab_id: u64,
@@ -807,9 +782,6 @@ fn browser_main_input_ok(browser: Option<&Browser>, ledger: &Mutex<EngineCdpLedg
     input_document(&url, "") && ledger.lock().unwrap().main_frame_input_ok()
 }
 
-/// Returns `true` for URLs whose security origin is inherited from a creator/parent rather than
-/// carried in the URL string itself (including query/fragment forms like `about:blank#x` or
-/// `about:srcdoc?q`, plus `javascript:`, `data:`, and `blob:null/`; READER-12 Round-2 Blocker #2).
 fn is_ambiguous_focused_url(url: &str) -> bool {
     let t = url.trim();
     if t.is_empty() {
@@ -826,10 +798,6 @@ fn is_ambiguous_focused_url(url: &str) -> bool {
     lower.starts_with("javascript:") || lower.starts_with("data:") || lower.starts_with("blob:null/")
 }
 
-/// Walks `browser.focused_frame()` through `frame.parent()` to `browser.main_frame()`, checking
-/// every ancestor's `url()` with `input_document` AND consulting `EngineCdpLedger`/`TabPrompts` so
-/// `about:blank`/`about:srcdoc` (including `?`/`#`) frames that inherited a `chrome-extension://`
-/// origin fail closed (`chromium.ts:1121-1124, 2552`; READER-12 #444 Blocker #4 & Round-2 #2).
 fn check_focused_frame(
     browser: &Browser,
     ledger: &Mutex<EngineCdpLedger>,

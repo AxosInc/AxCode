@@ -5,7 +5,7 @@ import type { Entry } from "@axcode/schema/config"
 import { ConfigCommand } from "@axcode/schema/config/command"
 import { AppProcess } from "@axcode/util/process"
 import path from "path"
-import { Effect, Result, SchemaIssue, SchemaParser } from "effect"
+import { Effect, Result, SchemaIssue, SchemaParser, Stream } from "effect"
 import { ChildProcess } from "effect/process"
 import { Agent } from "../../agent.js"
 import { Command } from "../../command.js"
@@ -15,8 +15,10 @@ import { Session } from "../../session.js"
 import { SubagentJob } from "../../session/subagent-job.js"
 import { ShellSelect } from "../../shell/select.js"
 import { FSUtil } from "@axcode/util/fs-util"
+import { Global } from "@axcode/util/global"
 import { ConfigMarkdown } from "../markdown.js"
 import { ConfigEntryObserver } from "./entry-observer.js"
+import { ClaudePlugins } from "../../claude-plugins.js"
 
 const decodeCommand = SchemaParser.decodeUnknownResult(ConfigCommand.Info)
 const formatIssue = SchemaIssue.makeFormatterDefault()
@@ -26,20 +28,62 @@ export const Plugin = define({
   effect: Effect.fn(function* (ctx) {
     const config = yield* Config.Service
     const fs = yield* FSUtil.Service
+    const global = yield* Global.Service
     const loadEntry = Effect.fnUntraced(function* (entry: Entry) {
-      if (entry.type === "document") return [{ commands: entry.info.commands }]
+      if (entry.type === "document") return [{ commands: entry.info.commands, source: "config" as const }]
       if (entry.type !== "directory") return []
       const commands = yield* loadDirectory(fs, entry.path)
-      return [{ commands: Object.fromEntries(commands.map((command) => [command.name, command.info])) }]
+      return [
+        {
+          commands: Object.fromEntries(commands.map((command) => [command.name, command.info])),
+          source: FSUtil.contains(global.config, entry.path) ? ("user" as const) : ("project" as const),
+        },
+      ]
     })
     const location = yield* Location.Service
+    const loadPlugins = Effect.fnUntraced(function* () {
+      const plugins = yield* ClaudePlugins.load(fs, global.home, location.directory)
+      const documents: { commands: Record<string, ConfigCommand.Info>; source: "plugin"; plugin: string }[] = []
+      for (const plugin of plugins) {
+        for (const root of ClaudePlugins.roots(plugin).commands) {
+          const commands = yield* loadDirectory(fs, root, plugin.name)
+          if (commands.length === 0) continue
+          documents.push({
+            commands: Object.fromEntries(commands.map((command) => [command.name, command.info])),
+            source: "plugin",
+            plugin: plugin.name,
+          })
+        }
+      }
+      return documents
+    })
     const processes = yield* AppProcess.Service
     const shell = yield* ShellSelect.Service
     const sessions = yield* Session.Service
     const agents = yield* Agent.Service
     const subagents = yield* SubagentJob.Service
+    const compatibility = () =>
+      config.compatibility
+        ? config.compatibility()
+        : Effect.succeed({ claude: [] as readonly string[], agents: [] as readonly string[] })
+    const loadCompatibility = Effect.fnUntraced(function* () {
+      const roots = yield* compatibility()
+      const documents: { commands: Record<string, ConfigCommand.Info>; source: "user" | "project" }[] = []
+      for (const root of [...roots.claude, ...roots.agents]) {
+        const commands = yield* loadDirectory(fs, root)
+        if (commands.length === 0) continue
+        documents.push({
+          commands: Object.fromEntries(commands.map((command) => [command.name, command.info])),
+          source: path.dirname(root) === global.home ? "user" : "project",
+        })
+      }
+      return documents
+    })
     const load = Effect.fn("ConfigCommandPlugin.load")(function* () {
-      return yield* Effect.forEach(yield* config.entries(), loadEntry).pipe(Effect.map((documents) => documents.flat()))
+      const configured = yield* Effect.forEach(yield* config.entries(), loadEntry).pipe(
+        Effect.map((documents) => documents.flat()),
+      )
+      return [...configured, ...(yield* loadCompatibility()), ...(yield* loadPlugins())]
     })
     const loaded = yield* ConfigEntryObserver.observeSources({
       config,
@@ -48,6 +92,23 @@ export const Plugin = define({
       load,
       reload: ctx.command.reload(),
     })
+    yield* config.changes().pipe(
+      Stream.filterEffect((update) =>
+        Effect.map(compatibility(), (roots) =>
+          [...roots.claude, ...roots.agents].some(
+            (root) => FSUtil.contains(root, update.path) || path.basename(update.path) === path.basename(root),
+          ),
+        ),
+      ),
+      Stream.debounce("100 millis"),
+      Stream.runForEach(() =>
+        load().pipe(
+          Effect.tap((documents) => Effect.sync(() => (loaded.documents = documents))),
+          Effect.andThen(ctx.command.reload()),
+        ),
+      ),
+      Effect.forkScoped({ startImmediately: true }),
+    )
     yield* ctx.command.transform((editor) => {
       for (const document of loaded.documents) {
         for (const [name, command] of Object.entries(document.commands ?? {})) {
@@ -55,6 +116,11 @@ export const Plugin = define({
           editor.add({
             name,
             description: command.description,
+            source: document.source,
+            plugin: "plugin" in document ? document.plugin : undefined,
+            argumentHint: command["argument-hint"],
+            aliases: typeof command.aliases === "string" ? [command.aliases] : command.aliases,
+            hidden: command["user-invocable"] === false ? true : undefined,
             execute: (input) =>
               Effect.gen(function* () {
                 const agent = command.agent === undefined ? undefined : Agent.ID.make(command.agent)
@@ -119,14 +185,14 @@ export const Plugin = define({
 // Keep in sync with the loadDirectory scan pattern and the name-strip regex in decode.
 const sourceDirectories = ["command", "commands"] as const
 
-function loadDirectory(fs: FSUtil.Interface, directory: string) {
+function loadDirectory(fs: FSUtil.Interface, directory: string, prefix?: string) {
   return Effect.gen(function* () {
     const files = yield* fs
       .scan("{command,commands}/**/*.md", { cwd: directory, absolute: true, dot: true, symlink: true })
       .pipe(Effect.orElseSucceed(() => [] as string[]))
     return yield* Effect.forEach(files.toSorted(), (filepath) =>
       fs.readFileStringSafe(filepath).pipe(
-        Effect.flatMap((content) => (content === undefined ? Effect.undefined : decode(directory, filepath, content))),
+        Effect.flatMap((content) => (content === undefined ? Effect.undefined : decode(directory, filepath, content, prefix))),
         Effect.orElseSucceed(() => undefined),
       ),
     ).pipe(
@@ -137,7 +203,7 @@ function loadDirectory(fs: FSUtil.Interface, directory: string) {
   })
 }
 
-const decode = Effect.fnUntraced(function* (directory: string, filepath: string, content: string) {
+const decode = Effect.fnUntraced(function* (directory: string, filepath: string, content: string, prefix?: string) {
   const markdown = ConfigMarkdown.parseOption(content)
   if (!markdown) {
     yield* Effect.logWarning("command file skipped", { filepath, reason: "markdown" })
@@ -159,12 +225,13 @@ const decode = Effect.fnUntraced(function* (directory: string, filepath: string,
     })
     return
   }
+  const name = path
+    .relative(directory, filepath)
+    .replaceAll("\\", "/")
+    .replace(/^(command|commands)\//, "")
+    .replace(/\.md$/, "")
   return {
-    name: path
-      .relative(directory, filepath)
-      .replaceAll("\\", "/")
-      .replace(/^(command|commands)\//, "")
-      .replace(/\.md$/, ""),
+    name: prefix === undefined ? name : `${prefix}/${name}`,
     info: info.success,
   }
 })

@@ -1,5 +1,3 @@
-//! Frame-pacing and Linux dmabuf recovery helpers for `EngineManager` (moved verbatim from
-//! `engine.rs` to keep `engine.rs` below the 1,500-line guardrail).
 
 #[cfg(target_os = "linux")]
 use std::sync::atomic::Ordering;
@@ -11,7 +9,6 @@ use cef::PaintElementType;
 use super::EngineManager;
 
 impl EngineManager {
-    /// Updates the display-matched off-screen frame rate on all live non-boosted tabs.
     pub(super) fn set_frame_rate(&self, fps: u32) {
         let Some(clamped) = crate::input_fps::set_pane_fps(fps) else { return };
         for (&tab_id, t) in &self.tabs {
@@ -21,17 +18,13 @@ impl EngineManager {
         }
     }
 
-    /// Whether a tab dropped a frame and waits for the app to free a texture (`poll_frames`).
     pub fn waits_for_texture(&self) -> bool {
         #[cfg(windows)]
         return self.tabs.values().any(|t| t.frames.as_ref().is_some_and(|ring| ring.lock().unwrap().dropped));
-        // Linux: the app's read repaints the tab (`HostMsg::FrameRead`); nothing waits on a timer.
         #[cfg(not(windows))]
         false
     }
 
-    /// Windows: repaints each tab that dropped a frame while the app had every one unread,
-    /// once it has read one.
     pub fn poll_frames(&mut self) {
         crate::input_fps::relax(std::time::Instant::now());
         #[cfg(windows)]
@@ -45,7 +38,6 @@ impl EngineManager {
         }
     }
 
-    /// Linux: runs tab `tab_id`'s frame effects.
     #[cfg(target_os = "linux")]
     pub(super) fn run_frames(&self, tab_id: u64, effects: Vec<crate::dmabuf_frames::Effect>) {
         let host = self.tabs.get(&tab_id).map(|t| &t.host);
@@ -55,7 +47,6 @@ impl EngineManager {
         });
     }
 
-    /// Linux: frames can't come the way they do; the engine's transport moves on.
     #[cfg(target_os = "linux")]
     pub fn frames_failed(&mut self, failure: crate::dmabuf_frames::Failure) {
         use crate::dmabuf_frames::{Event, TransportEffect};
@@ -70,8 +61,6 @@ impl EngineManager {
                 let ids: Vec<u64> = self.tabs.keys().copied().collect();
                 for tab_id in ids {
                     let Some(tab) = self.tabs.remove(&tab_id) else { continue };
-                    // Gate the closing render handler before reopening the same `tab_id` so a late
-                    // accelerated paint cannot race against the new BGRA browser.
                     tab.awake.store(false, Ordering::Release);
                     self.release_preview(tab_id, tab.preview.as_ref());
                     let was_agent = tab.prompts.agent_driven.load(Ordering::Acquire);

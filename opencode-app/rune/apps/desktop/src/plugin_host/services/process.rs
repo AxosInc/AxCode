@@ -1,4 +1,3 @@
-//! Desktop `Process` service adapter over `opencode_plugin_runtime::process::service`.
 
 use std::rc::Rc;
 
@@ -9,9 +8,6 @@ use crate::plugin_host::cx;
 use crate::plugin_host::plugin::Half;
 use crate::plugin_host::vm::Vmx;
 
-/// Installs the desktop process resolver once so plugin child processes resolve bare `"opencode"`
-/// through `servers::sidecar` (bundled/staged CLI + service env) and inherit the user's Unix
-/// login-shell environment on GUI launches.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn init_resolver() {
     opencode_plugin_runtime::process::set_resolver(resolve_program);

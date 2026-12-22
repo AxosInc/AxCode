@@ -6,15 +6,11 @@ use crate::tabs::Tab;
 use crate::{App, Route, Source, flag};
 
 impl App {
-    /// Opens a session: lands at the bottom on the first frame with nothing animating in. It
-    /// leaves Settings, as any page the sidebar opens does.
     pub fn open(&mut self, id: &str, tx: &mut Tx) {
         self.close_settings();
         if self.can_reveal_outside()
             && let Some(dir) = self.session(id).map(|s| s.directory.clone())
         {
-            // Lazily pin ONLY this routed session's workspace root once process-wide before its
-            // messages render or any tool runs (zero boot syscalls for inactive listed projects).
             let _ = self.pinned_local_root(&dir);
         }
         if self.opening.as_ref().is_some_and(|o| o.id == id) { return; }
@@ -26,14 +22,10 @@ impl App {
             *self.opening = None;
             self.open_now(id, tx);
             self.open_page(id, tx);
-            // Its place comes back now if its row is here, else when a page brings it.
             self.land_place(id, tx);
         }
     }
 
-    /// Opens a session as a tab behind the page that shows (Desktop's `open` with `background`,
-    /// `home/sessions/controller.tsx:567-586`): the page stays, its messages aren't read yet and
-    /// its project isn't touched.
     pub fn open_in_background(&mut self, id: &str) {
         if self.tab_layout() == crate::layout_state::TabLayout::Inbox {
             return;
@@ -48,8 +40,6 @@ impl App {
         self.save_tabs();
     }
 
-    /// Leaving the Inbox layout opens a tab for the currently routed session's root
-    /// (`packages/app/src/shell/titlebar/route-machine.ts:136`, `opencode#66496`).
     pub(crate) fn ensure_routed_session_tab(&mut self) {
         let Route::Session { id, server } = (*self.route).clone() else { return };
         let root = crate::servers::runtime::with_server(self, &server, |s| s.root_of(&id).to_owned())
@@ -68,9 +58,7 @@ impl App {
         self.save_tabs();
     }
 
-    /// Commits the input destination immediately; the transcript can still be loading.
     pub(crate) fn open_now(&mut self, id: &str, tx: &mut Tx) {
-        // What the session's screen draws from plugins is there in its first frame.
         if *self.route != Route::here(id.to_owned()) {
             crate::plugin_host::dormant::wake_for_route(self, id);
         }
@@ -81,7 +69,6 @@ impl App {
         crate::subagents::shells::set_open(self, false);
         *self.kernel.slots.get_mut(&crate::todos::TODO_OPEN) = false;
         if self.route != Route::here(id.to_owned()) {
-            // Read scrolled up, it comes back where it was read; otherwise on its end.
             self.timeline_fx.ends.reopen(id);
         }
         if *self.route != Route::here(id.to_owned()) {
@@ -90,16 +77,8 @@ impl App {
         *self.route = Route::here(id.to_owned());
         crate::narrow::follow_route(self, tx);
         crate::session_state::opened(self, id, tx);
-        // Its own draft is in the composer on the first frame.
         let _ = self.show_draft();
-        // Use `page_tab::root_of` so a restored subagent route keeps its held root tab before its
-        // `SessionInfo` lands from `Request::Lookup`, rather than spawning a tab for the child id.
         let root = crate::launch::saved::page_tab::root_of(self, id).to_owned();
-        // As in Desktop, you can type straight away, handing focus on from whatever control held it
-        // when the session opened (including a titlebar button or side panel via a tab shortcut,
-        // `session/composer/focus.tsx` #64418/#64504). A subagent's page waits for a click into its
-        // composer, so its keys (E in the inbox, Esc) stay with the page, and a story's keys stay
-        // with the storybook.
         if !crate::auto_focus_composer(tx) {
             self.composer.focused = false;
         } else if root == id && self.fixture_run.stage.is_none() && !self.dock_shown() {
@@ -110,11 +89,8 @@ impl App {
             self.composer.focused = true;
             tx.focus("prompt", tx.focus_visible());
         }
-        // Reading it, and reporting it read, waits for a focused window (`session_viewed::poll`).
         crate::notifications::seen(self, &root);
         crate::windows::peer::touch(self);
-        // The Inbox layout lists sessions in place of tabs, so routing to a session opens no tab
-        // (`packages/app/src/shell/titlebar/route-sync.ts:186`, `opencode#66496`).
         let here = crate::servers::runtime::active(self);
         if self.tab_layout() != crate::layout_state::TabLayout::Inbox && !self.tabs.iter().any(|t| t.is(here, &root) && !t.is_draft()) {
             let (title, directory) = self.session(&root).map(|s| (s.title.clone(), s.directory.clone())).unwrap_or_default();
@@ -128,7 +104,6 @@ impl App {
         crate::plugin_host::native::diff::prepare_route(self, id);
         session_view::jump::settle(self, tx);
         match &*self.source {
-            // A session still starting has nothing to read yet (`new_session.rs`).
             Source::Live { .. } if self.queue.starts.has(id) => {}
             Source::Live { requests: Some(r), .. } => {
                 if !self.pages.has_pool() { r.send(Request::Session(id.to_owned())).ok(); }
@@ -148,9 +123,6 @@ impl App {
         }
     }
 
-    /// The event stream came back: re-reads what a gap may have made stale in the server's copy
-    /// (what's running, the session list and projects, pending requests), like the first load,
-    /// once for all its windows (`App::apply_shared`).
     pub(crate) fn resync_shared(&mut self) {
         self.refresh_recent();
         crate::inbox_model::reset_archived(self);
@@ -160,8 +132,6 @@ impl App {
         r.send(Request::Sessions).ok();
         r.send(Request::Projects).ok();
         r.send(Request::DefaultDirectory).ok();
-        // Requests asked while the stream was down never arrive as events: read again what shows
-        // them, as Desktop's store invalidates its syncs on a disconnect.
         self.forget_request_reads();
         let mut asked: Vec<(String, Option<String>)> = self
             .pending
@@ -183,8 +153,6 @@ impl App {
         }
     }
 
-    /// The event stream came back, in each window: the open session's inbox, requests, shells
-    /// and latest page, and its subagents' pages.
     pub(crate) fn resync_view(&mut self) {
         crate::subagents::shells::forget_lists(self);
         crate::subagents::jobs::reset(self);
@@ -219,7 +187,6 @@ impl App {
         self.wake_at_playback();
     }
 
-    /// Applies the fixture's streaming turn at once (the finished session).
     pub(crate) fn finish_stream(&mut self) {
         let events = self.fixture_run.fixture["stream"]["events"].as_array().cloned().unwrap_or_default();
         for e in events {
@@ -228,7 +195,6 @@ impl App {
         self.fixture_run.fixture["stream"]["played"] = true.into();
     }
 
-    /// Windowed runs sleep between frames; a timer wakes the window for each event.
     pub(crate) fn wake_at_playback(&self) {
         let Some(w) = (*self.waker).clone() else { return };
         let times: Vec<f64> = self.fixture_run.playback.iter().map(|e| e.0 - *self.clock).collect();
@@ -236,8 +202,6 @@ impl App {
     }
 }
 
-/// Wakes `w` at each of `times` (seconds after `start`), one timer after another: a thread that
-/// sleeps natively, a timer on the web.
 fn wake_each(w: rune::Waker, mut times: std::vec::IntoIter<f64>, start: rune::time::Instant) {
     let Some(t) = times.next() else { return };
     let delay = std::time::Duration::from_secs_f64(t.max(0.0)).saturating_sub(start.elapsed());

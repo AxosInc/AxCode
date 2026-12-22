@@ -1,12 +1,3 @@
-//! A terminal tab's inline rename (`TerminalTabLabel`, `inline-rename.ts`): a double-click on
-//! its title or the label's context menu turns the title into a field over it, Enter or a click
-//! away saves it on the server, Escape drops it. An emptied field gives back the shell's title.
-//!
-//! The edit is Desktop's `gui-plugins/src/terminal/rename-machine.ts` (`RenameState`): `Arming`
-//! shows the field while focus settles (the double-click or the closing menu still moves it, so
-//! a blur then doesn't end the edit), and the next frame arms it; `Editing` saves on blur. Each
-//! save takes an attempt (`machine.ts` `Mutations.renames`), so only the newest answer for a
-//! terminal lands.
 
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
@@ -20,14 +11,12 @@ use opencode_ui::style::UI;
 
 use crate::{ContextMenuEntry, ContextMenuSpec, TerminalJob, TerminalSurfaceHost, ops, panel_key, persist};
 
-/// What started a rename (`RenameSource`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
     Pointer,
     Menu,
 }
 
-/// The tab being renamed and its field.
 #[derive(Debug)]
 pub struct Field {
     ws: String,
@@ -39,14 +28,10 @@ pub struct Field {
 pub enum Edit {
     #[default]
     Idle,
-    /// The field shows; its first frame arms it (`arming`). `edited`: typed before it armed, so
-    /// arming leaves the text unselected.
     Arming { at: Field, attempt: Attempt, edited: bool },
-    /// A blur saves (`editing`).
     Editing { at: Field },
 }
 
-/// The inline edit, and each terminal's rename in flight with the title it replaced.
 #[derive(Debug, Default)]
 pub struct Renames {
     seq: Seq,
@@ -56,7 +41,6 @@ pub struct Renames {
 
 enum Event {
     Start { ws: String, id: String, title: String },
-    /// The armed frame: the field holds focus from now on.
     Armed { attempt: Attempt },
     Typed,
     Submit,
@@ -65,7 +49,6 @@ enum Event {
 }
 
 enum Effect {
-    /// Arm the field on the next frame (`arm`).
     Arm,
     Save(Box<Field>),
 }
@@ -94,10 +77,8 @@ impl Renames {
         !matches!(&self.edit, Edit::Idle) && !matches!(&self.edit, Edit::Editing { at } if at.field.focused)
     }
 
-    /// `transitionRename`.
     fn step(&mut self, event: Event) -> Effects<Effect> {
         match (std::mem::take(&mut self.edit), event) {
-            // A rename already open keeps its field, its draft and its blur handling.
             (Edit::Idle, Event::Start { ws, id, title }) => {
                 let mut field = TextEdit::new(&title);
                 field.set_selection(0, field.text.len());
@@ -129,7 +110,6 @@ impl Renames {
     }
 }
 
-/// Turns tab `id`'s title into a field holding it, all of it selected.
 pub fn start(host: &mut dyn TerminalSurfaceHost, id: &str, _source: Source, tx: &mut Tx) {
     let Some(sid) = host.active_session_id().map(str::to_owned) else { return };
     let ws = ops::terminal_workspace_key_for_session(host, &sid);
@@ -146,7 +126,6 @@ pub fn start(host: &mut dyn TerminalSurfaceHost, id: &str, _source: Source, tx: 
     run(host, effects, tx);
 }
 
-/// The label's context menu (`Menu.Context`): Rename, and Close.
 pub fn menu(host: &mut dyn TerminalSurfaceHost, id: &str, press: PointerPress, tx: &mut Tx) {
     tx.instant();
     let spec = ContextMenuSpec {
@@ -169,9 +148,6 @@ pub fn menu(host: &mut dyn TerminalSurfaceHost, id: &str, press: PointerPress, t
     );
 }
 
-/// The label menu's Close (`terminal().close(id)`, `terminal/model.ts:551-553`): ends the shell on
-/// the server and the tab leaves as an exited terminal's does, so the panel stays open on a New
-/// tab when it was the last, where closing the panel's tab would shut the panel.
 fn close(host: &mut dyn TerminalSurfaceHost, id: &str, tx: &mut Tx) {
     let ws = host
         .terminal()
@@ -185,8 +161,6 @@ fn close(host: &mut dyn TerminalSurfaceHost, id: &str, tx: &mut Tx) {
     }
 }
 
-/// What the rename field draws from, for a view that redraws only when it changes: the tab and
-/// its field.
 pub fn stamp(host: &dyn TerminalSurfaceHost, h: &mut impl Hasher) {
     host.terminal().renaming.field().map(|r| (&r.id, &r.field)).hash(h);
 }
@@ -205,7 +179,6 @@ fn on_key(host: &mut dyn TerminalSurfaceHost, ev: &KeyEvent, tx: &mut Tx) -> boo
     true
 }
 
-/// The field over tab `id`'s title while it's renamed: from past the glyph to the label's end.
 pub fn field<H: TerminalSurfaceHost + 'static>(s: &H, p: &Pal, id: &str) -> Option<El> {
     let r = s.terminal().renaming.field().filter(|r| r.id == id)?;
     Some(
@@ -231,14 +204,11 @@ fn field_shell(p: &Pal, edit: &TextEdit, spellcheck: bool) -> El {
         .selection_style(p.field_selection)
 }
 
-/// The armed frame, and a click away, which saves as the field's blur does.
 pub fn poll(host: &mut dyn TerminalSurfaceHost, tx: &mut Tx) -> bool {
-    // Every poll comes here: the terminal is written only for an arming rename or a blur.
     if !host.terminal().renaming.needs_poll() {
         return false;
     }
     let event = match &mut host.terminal_mut().renaming.edit {
-        // `arm`'s frame: focus that settled elsewhere comes back to the field first.
         Edit::Arming { at, attempt, edited } => {
             if !at.field.focused {
                 at.field.focused = true;
@@ -268,10 +238,6 @@ fn run(host: &mut dyn TerminalSurfaceHost, effects: Effects<Effect>, tx: &mut Tx
     }
 }
 
-/// Sets the terminal's title on the server, showing it at once; a field emptied clears it so
-/// the shell's title shows again. The title already shown, or clearing one never set, sends
-/// nothing; a failure puts the old title back and says why. Only the newest rename of a
-/// terminal settles it.
 fn save(host: &mut dyn TerminalSurfaceHost, r: Field, tx: &mut Tx) {
     tx.instant();
     let typed = r.field.text.trim().to_owned();
@@ -294,7 +260,6 @@ fn save(host: &mut dyn TerminalSurfaceHost, r: Field, tx: &mut Tx) {
     let attempt = {
         let renaming = &mut host.terminal_mut().renaming;
         let attempt = renaming.seq.next();
-        // A rename already in flight keeps the title it replaced, to put back if this one fails.
         let before = renaming.saving.get(&r.id).map_or(before, |(_, b)| b.clone());
         renaming.saving.insert(r.id.clone(), (attempt, before));
         attempt

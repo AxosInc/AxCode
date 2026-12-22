@@ -1,9 +1,3 @@
-//! The quote's comment editor, as Desktop draws it (`composer/editor/quote-comment.tsx` over
-//! `LineCommentEditor`'s compact layout, `line-comment.tsx`, `line-comment.css`): 320 wide, the
-//! quoted words over a growing field and one action button. Return saves the comment (Save, Add
-//! comment or Done), Ctrl+Return sends the prompt with it (Send, or Steer or Queue while the
-//! session works), and `@` lists files to mention. It stands where the Quote toolbar was when
-//! it replaced it, else over its card, and keeps its bottom edge as the draft grows.
 
 use std::rc::Rc;
 
@@ -18,17 +12,12 @@ use super::cards::chip_key;
 use super::comment::{self, Anchor, Bounds, Comment, Config, Event, FieldEffect, FieldEvent, FieldKey, Mention};
 use super::place::{self, Place, Placing};
 
-/// `quote-comment.tsx` `GAP`, `WIDTH`.
 const GAP: f32 = 8.0;
 const WIDTH: f32 = 320.0;
-/// `line-comment-v2-textarea`: 13 at 440 on the 20 pt base line.
 const FIELD: TextStyle = TextStyle::new(13.0, 440.0).lh(20.0).tracking(-0.04);
-/// The alert under a failed send: 12 on the 16 pt compact line.
 const ALERT: TextStyle = TextStyle::new(12.0, 440.0).lh(16.0);
-/// `line-comment-v2-mention-path`: 12/16.
 const PATH: TextStyle = TextStyle::new(12.0, 440.0).lh(16.0);
 
-/// `quote-check.svg`, the compact action's tick.
 pub static CHECK: Icon = Icon {
     name: "line-comment-check",
     view: 16.0,
@@ -37,7 +26,6 @@ pub static CHECK: Icon = Icon {
 
 pub use opencode_runtime::SendResult;
 
-/// Follow-up delivery preference while a session works (`Settings > Follow-up`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FollowUp {
     #[default]
@@ -45,8 +33,6 @@ pub enum FollowUp {
     Steer,
 }
 
-/// Opens `key`'s editor (`quoteComment.set`): from its card with no anchor, or where the
-/// toolbar stood.
 pub fn open(host: &mut dyn QuoteHost, key: u64, anchor: Option<Anchor>) {
     let Some(saved) = host
         .quotes()
@@ -65,7 +51,6 @@ pub fn open(host: &mut dyn QuoteHost, key: u64, anchor: Option<Anchor>) {
     host.set_composer_focused(false);
 }
 
-/// Closes the editor; Cancel and a save put focus back in the prompt.
 pub fn close(host: &mut dyn QuoteHost, focus: bool) {
     let q = host.quotes_mut();
     comment::step(&mut q.comment_seq, &mut q.comment, Event::Closed);
@@ -74,7 +59,6 @@ pub fn close(host: &mut dyn QuoteHost, focus: bool) {
     }
 }
 
-/// The quote's saved comment.
 fn saved(host: &dyn QuoteHost, key: u64) -> &str {
     host.quotes()
         .items
@@ -85,7 +69,6 @@ fn saved(host: &dyn QuoteHost, key: u64) -> &str {
         .unwrap_or("")
 }
 
-/// `canDismissOutside`: nothing would be lost.
 pub fn can_dismiss(host: &dyn QuoteHost) -> bool {
     let q = host.quotes();
     match (&q.comment, q.comment.key(), q.comment.draft()) {
@@ -95,8 +78,6 @@ pub fn can_dismiss(host: &dyn QuoteHost) -> bool {
     }
 }
 
-/// The primary action (`onSubmit`): the trimmed draft becomes the quote's comment, an empty one
-/// clearing it, and focus goes back to the prompt.
 fn save(host: &mut dyn QuoteHost) {
     let (key, comment) = {
         let q = host.quotes();
@@ -109,8 +90,6 @@ fn save(host: &mut dyn QuoteHost) {
     close(host, true);
 }
 
-/// Where Ctrl+Return sends the prompt (`quoteSubmit.delivery`): steering or queueing, whichever
-/// Return doesn't, while the session works; a plain send otherwise.
 fn delivery(host: &dyn QuoteHost) -> &'static str {
     match (host.quote_session_busy(), host.quote_follow_up()) {
         (false, _) => opencode_i18n::t!("session.quote.send"),
@@ -119,16 +98,10 @@ fn delivery(host: &dyn QuoteHost) -> &'static str {
     }
 }
 
-/// `quoteSubmit.available`: the prompt can go now.
 fn send_available(host: &dyn QuoteHost) -> bool {
     host.can_send_quote()
 }
 
-/// The alternate action (`quoteComment.send`): this quote goes with this comment, on its own, as
-/// Ctrl+Return sends it (`QuoteHost::send_quote`). The editor stays, read-only, until the send's
-/// result comes back (`send_result`), as Desktop's waits for the request: it closes once the
-/// server has the prompt or the outbox keeps it, and says so, the draft and quote kept, when
-/// it failed.
 fn send(host: &mut dyn QuoteHost, tx: &mut Tx) {
     let effects = {
         let q = host.quotes_mut();
@@ -154,7 +127,6 @@ fn send(host: &mut dyn QuoteHost, tx: &mut Tx) {
     }
 }
 
-/// A send's result (`SendResult`), for the editor's send waiting on prompt `id`.
 pub fn send_result(host: &mut dyn QuoteHost, id: &str, result: SendResult) {
     match host.quotes().comment.send() {
         Some((attempt, Some(prompt))) if prompt == id => settle(host, attempt, result),
@@ -162,8 +134,6 @@ pub fn send_result(host: &mut dyn QuoteHost, id: &str, result: SendResult) {
     }
 }
 
-/// The send settles (`send.settled`): it went, so its quote leaves the composer; or it failed,
-/// and the failed prompt goes too, so only the editor's send can try it again.
 fn settle(host: &mut dyn QuoteHost, attempt: rune::machine::Attempt, result: SendResult) {
     let (Some(key), prompt) = (
         host.quotes().comment.key(),
@@ -216,7 +186,6 @@ fn field(host: &mut dyn QuoteHost, event: FieldEvent, tx: &mut Tx) -> bool {
     handled
 }
 
-/// The field's file search (`mention.items`).
 fn search(host: &mut dyn QuoteHost, attempt: rune::machine::Attempt, query: String, due: f64, tx: &mut Tx) {
     tx.wake_at(due);
     match prepare_path_search(host, &query) {
@@ -229,14 +198,11 @@ fn search(host: &mut dyn QuoteHost, attempt: rune::machine::Attempt, query: Stri
     }
 }
 
-/// Resolved destination for a comment field's `@` path search.
 pub enum PathSearch {
     Immediate(Vec<String>),
     Live { server: Server, directory: String },
 }
 
-/// Prepares a comment field's search for paths to mention (Desktop's `searchPaths`): the
-/// fixture's files at once, or the server's search for files and folders.
 pub fn prepare_path_search(host: &dyn QuoteHost, query: &str) -> PathSearch {
     match host.live_server() {
         Some(server) => PathSearch::Live { server, directory: host.active_directory() },
@@ -244,7 +210,6 @@ pub fn prepare_path_search(host: &dyn QuoteHost, query: &str) -> PathSearch {
     }
 }
 
-/// Dispatches an async `/api/fs/find` search into `latest`.
 pub fn request_path_search(
     latest: &mut rune::Latest<(rune::machine::Attempt, Option<Vec<String>>)>,
     server: Server,
@@ -273,7 +238,6 @@ fn found_paths(v: &Value) -> Vec<String> {
         .collect()
 }
 
-/// Held modifiers (`modifier.changed`): Mod alone shows the alternate send.
 pub fn modifiers(host: &mut dyn QuoteHost, mods: Mods, tx: &mut Tx) -> bool {
     let held = (mods.ctrl || mods.cmd) && !mods.alt && !mods.shift;
     let cfg = config(host);
@@ -285,7 +249,6 @@ pub fn modifiers(host: &mut dyn QuoteHost, mods: Mods, tx: &mut Tx) -> bool {
     true
 }
 
-/// Each frame: an editor whose quote went closes, and the file search's answer or time-out lands.
 pub fn poll(host: &mut dyn QuoteHost, tx: &mut Tx) -> bool {
     let mut changed = false;
     let missing = {
@@ -373,11 +336,8 @@ fn resolve_editor_layout(host: &dyn QuoteHost, m: &ViewMeasure) -> EditorLayout 
         .comment
         .anchor()
         .and_then(|a| (opening > 0.0).then(|| source_position(a, m, shell, width, opening, header, was)).flatten());
-    // The bottom edge stays where it opened as the draft grows upward. By its text it's drawn in
-    // the timeline's band, so it goes out under the header or the composer with the text.
     let (band, left, bottom, available, place) = match spot {
         Some(spot) => {
-            // Drawn over the whole window (a terminal's), it stays inside it (`quote-comment.tsx:101-106`).
             let bottom = if spot.band[0] == 0.0 { (m.vh - GAP).min((GAP + opening).max(spot.top + opening)) } else { spot.top + opening };
             ([0.0, spot.band[0], m.vw, spot.band[1]], spot.left, bottom, (bottom - spot.band[0] - GAP).max(opening), spot.place)
         }
@@ -404,7 +364,6 @@ fn resolve_editor_layout(host: &dyn QuoteHost, m: &ViewMeasure) -> EditorLayout 
 }
 
 fn on_edit_draft(host: &mut dyn QuoteHost) -> &mut TextEdit {
-    // Read-only while its send settles.
     let q = host.quotes_mut();
     if q.comment.sending() {
         return &mut q.spare;
@@ -442,9 +401,6 @@ fn on_action_press(host: &mut dyn QuoteHost, tx: &mut Tx) {
     field(host, FieldEvent::Clicked { modified, config: cfg }, tx);
 }
 
-/// A press anywhere but on the editor (`size`, from its own corner) or on its quote's card closes
-/// an unchanged editor, whatever the press lands on; a key that moves focus doesn't (the
-/// document's `pointerdown`, `quote-comment.tsx:88-94`).
 fn on_press_anywhere(host: &mut dyn QuoteHost, size: [f32; 2], chip: Option<[f32; 4]>, at: rune::PointerEvent) {
     let on = |r: [f32; 4], x: f32, y: f32| x >= r[0] && y >= r[1] && x <= r[0] + r[2] && y <= r[1] + r[3];
     if !on([0.0, 0.0, size[0], size[1]], at.x, at.y) && !chip.is_some_and(|c| on(c, at.window_x, at.window_y)) && can_dismiss(host) {
@@ -495,7 +451,6 @@ fn input_shell(host: &dyn QuoteHost, p: &Pal, draft: &TextEdit) -> El {
         .caret(p.text, p.selection)
         .selection_style(p.field_selection)
         .spellcheck(host.spellcheck())
-        // `dir="auto"` and `unicode-bidi: plaintext` (`line-comment.tsx`): each line in its own direction.
         .dir(rune::Direction::Auto)
         .dir_by_paragraph()
 }
@@ -512,7 +467,6 @@ fn alert_shell(p: &Pal, failed: bool) -> Option<El> {
     })
 }
 
-/// The editor (`QuoteCommentEditor`).
 pub fn view<H: QuoteHost + 'static>(s: &H, p: &Pal, cx: &mut Cx<H>) -> Option<El> {
     let q = s.quotes();
     let key = q.comment.key()?;
@@ -526,7 +480,6 @@ pub fn view<H: QuoteHost + 'static>(s: &H, p: &Pal, cx: &mut Cx<H>) -> Option<El
     let chip = cx.window_layout(&chip_key(key));
     let opening = if q.opening.get() == 0.0 { measured.unwrap_or(0.0) } else { q.opening.get() };
     let (scroll, dock, anchor_origin) = match q.comment.anchor().filter(|_| opening > 0.0) {
-        // The timeline runs on under the composer; a terminal's pane is its own.
         Some(a) => match &a.bounds {
             Bounds::Timeline(session) => (
                 cx.window_layout(&format!("scroll-{session}")),
@@ -560,13 +513,11 @@ pub fn view<H: QuoteHost + 'static>(s: &H, p: &Pal, cx: &mut Cx<H>) -> Option<El
     let input_row = row().key("line-comment-input").w_full().gap(12.0).items_end().min_h(20.0).child(field_col).child(action);
     let shell_col = col().key("line-comment-shell").w_full().padding(12.0).gap(10.0).child(preview).child(input_row);
     let alert = alert_shell(p, q.comment.failed());
-    // `MenuScroll` (`quote-comment.tsx:147`).
     let body = session_view::scroller::scroller("quote-comment-scroll")
         .bar(session_view::scroller::Bar::MenuScroll)
         .build::<H>(p, col().w_full().max_h(layout.available), col().w_full().child(shell_col).children(alert));
     let editor = col()
         .key("quote-comment")
-        // Placed by its live offset, which glides when it changes side.
         .absolute(0.0, 0.0)
         .unmirrored()
         .paint_contained_self()
@@ -577,7 +528,6 @@ pub fn view<H: QuoteHost + 'static>(s: &H, p: &Pal, cx: &mut Cx<H>) -> Option<El
         .fill(p.layer1)
         .elevate(p.floating)
         .clip_soft(0.0)
-        // Unmeasured, it lays out unseen, so the field can take focus as it mounts.
         .opacity(if layout.measured { 1.0 } else { 0.0 })
         .opacity_motion(rune::Anim::INSTANT)
         .transition(Transition::none())
@@ -597,8 +547,6 @@ pub fn view<H: QuoteHost + 'static>(s: &H, p: &Pal, cx: &mut Cx<H>) -> Option<El
     Some(layer.child(editor))
 }
 
-/// Where the editor stands by its quote's text: its top and left for its opening height, and
-/// the timeline's band under the header and over the composer, `[top, height]`, it's drawn in.
 struct Spot {
     top: f32,
     left: f32,
@@ -606,10 +554,6 @@ struct Spot {
     band: [f32; 2],
 }
 
-/// `ComposerQuoteAnchor` and `quotePosition`: over a short or backward quote, else under it,
-/// whichever fits in the timeline, centred on its visible lines. Where neither fits it keeps the
-/// side it's on and scrolls with its text, out of the band when the text goes (Kit, t1564);
-/// while the text's row isn't laid out it waits past the band's edge the text left by.
 fn source_position(
     a: &Anchor,
     m: &ViewMeasure,
@@ -621,12 +565,9 @@ fn source_position(
 ) -> Option<Spot> {
     let view = shell(m.scroll?);
     let (b_top, b_bottom, b_left, b_right) = (view[1], view[1] + view[3], view[0], view[0] + view[2]);
-    // The timeline runs on under the composer.
     let dock = m.dock.map(&shell).map_or(b_bottom, |d| d[1]);
     let band = [b_top + header, (b_bottom.min(dock) - b_top - header).max(0.0)];
     let (high, low) = (band[0] + GAP, band[0] + band[1] - GAP - height);
-    // A terminal's editor is drawn over the whole window, as official's (`fixed`, clamped to the
-    // viewport): only its place is kept inside the pane.
     let element = matches!(a.bounds, Bounds::Element(_));
     let spot = |top: f32, left: f32, place: Place| Some(Spot { top, left, place, band: if element { [0.0, m.vh] } else { band } });
     if m.hover_none {
@@ -639,8 +580,6 @@ fn source_position(
         _ => preferred,
     };
     let Some(origin) = m.anchor_origin.map(&shell).filter(|_| !(element && a.rects.is_empty())) else {
-        // A write or a resize moved its rows, or the terminal is hidden: at the composer
-        // (`quote-machine.ts:258-281`, `quote-comment.tsx:96-101`).
         if element {
             return None;
         }
@@ -659,23 +598,17 @@ fn source_position(
     let other = if preferred == Place::Above { Place::Below } else { Place::Above };
     let fits = |place: Place| (high..=low).contains(&y(place));
     let Some(place) = [preferred, other].into_iter().find(|&p| fits(p)).or((!element).then_some(side)) else {
-        // `quotePosition`: where neither side fits, at the pane's bottom edge.
         return spot(low, centred(left, right), Place::Pinned);
     };
     spot(y(place), centred(left, right), place)
 }
 
-/// `--v2-elevation-button-neutral`: a drop and the 0.5px ring outside the button, and in dark the
-/// 0.5px lit top edge (`theme.css`).
 pub fn neutral_lift(p: &Pal) -> [Shadow; 4] {
     let (y, blur) = if p.dark { (1.0, 2.0) } else { (1.0, 1.5) };
     let top = if p.dark { Shadow { y: -0.5, color: Color::WHITE.alpha(0.1), ..Shadow::default() } } else { Shadow::default() };
     [Shadow { y, blur, color: p.q.neutral_shadow, ..Shadow::default() }, Pal::ring_out(p.q.neutral_ring), top, Shadow::default()]
 }
 
-/// The compact action (`line-comment-v2-submit`, a small `IconButton`): a tick in `ghost-muted`
-/// over an empty draft or `neutral` over a written one; with Mod held, the send's arrow in the
-/// `submit` look; a loader while the send settles. Its tooltip names the action and its keys.
 fn action_shell(host: &dyn QuoteHost, p: &Pal, empty: bool, alternate: bool, sending: bool, key: u64) -> (El, bool) {
     let available = send_available(host);
     let primary = if !saved(host, key).trim().is_empty() {
@@ -710,8 +643,6 @@ fn action_shell(host: &dyn QuoteHost, p: &Pal, empty: bool, alternate: bool, sen
             .press(p.pressed)
     };
     let disabled = sending || (alternate && !available);
-    // The action showing and its keys; while the tick shows, the send on a row of its own under
-    // it (`line-comment.tsx`, a `flex-col gap-1.5` of rows).
     let tip = if alternate {
         face.help(label).help_keys(alt_keys)
     } else {
@@ -755,9 +686,6 @@ fn mention_row_shell(p: &Pal, i: usize, path: &str, active: bool) -> El {
 
 pub type FieldAct<H> = Rc<dyn Fn(&mut H, FieldEvent, &mut Tx)>;
 
-/// `line-comment-v2-mention-list`: up to ten paths under the field, 8 below it, 4 in, rows 4
-/// apart on `bg-layer-02` in a 0.5 `border-muted` hairline; the lit row on `bg-layer-03`. A
-/// row is the file's icon, then its folder (muted, cut at its end) and name.
 pub fn mention_rows<H: 'static>(
     p: &Pal,
     mention: &Mention,
@@ -781,7 +709,6 @@ pub fn mention_rows<H: 'static>(
             })
     });
     Some(
-        // `line-comment-v2-mention-list`: a plain `overflow: auto` box's bar (`line-comment.css:294-296`).
         session_view::scroller::scroller("line-comment-mentions").build::<H>(
             p,
             col().w_full().mt(8.0).padding(4.0).max_h(180.0).radius(6.0).fill(p.layer2).border(0.5, p.border_muted).border_layout(),

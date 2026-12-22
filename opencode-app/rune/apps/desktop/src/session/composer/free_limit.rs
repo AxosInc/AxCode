@@ -1,10 +1,3 @@
-//! Free limit reached panel (`packages/app/src/session/composer/free-limit-panel.tsx`,
-//! `anomalyco/opencode#63531`).
-//!
-//! Free usage on OpenCode Zen is counted per network, not per session, so one
-//! `provider.free-limit` refusal holds across sessions and restarts until its reset timestamp.
-//! While active and no paid provider is connected, this panel replaces the session composer;
-//! connecting a paid provider or passing the reset timestamp brings the composer back on its own.
 
 use opencode_ui::focus::FocusExt;
 use std::time::Duration;
@@ -24,16 +17,11 @@ use crate::{App, Route};
 const STORAGE_NS: &str = "opencode.global.dat";
 const STORAGE_KEY: &str = "free-limit";
 const GO_URL: &str = "https://opencode.ai/go";
-/// OpenCode Zen always says when free usage resets; covers a refusal without a delay or out of range.
 const FALLBACK_RESET_MS: i64 = 3_600_000;
-/// `MAX_RETRY_AFTER_MS` (`usage-exceeded-dialogs.tsx:21`): 45 days.
 const MAX_RETRY_AFTER_MS: i64 = 45 * 86_400_000;
 
 pub(crate) static FREE_LIMIT: Slot<FreeLimit> = Slot::new();
 
-/// Explicit free-limit lifecycle: `Unloaded` until storage hydrates, `Clear` when inactive or
-/// expired, and `Active` while holding a future reset timestamp (or `None` only in stories showing
-/// the unknown-reset fallback copy).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum State {
     #[default]
@@ -42,7 +30,6 @@ pub enum State {
     Active { reset_at: Option<i64> },
 }
 
-/// Explicit timer-arming state for the free-limit expiry wake so each deadline is armed once.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum ExpiryWake {
     #[default]
@@ -60,7 +47,6 @@ pub enum Event {
     Hydrated { reset_at: Option<i64>, now_ms: i64 },
     LimitHit { created_ms: i64, retry_after_ms: Option<i64> },
     Tick { now_ms: i64 },
-    /// Used by scenes/stories to force a specific panel state without persisting.
     Seed(State),
 }
 
@@ -69,8 +55,6 @@ pub enum Effect {
     Persist(Option<i64>),
 }
 
-/// When a usage limit resets (`usage-exceeded-dialogs.tsx:26-41`), or `None` when `retry_after_ms`
-/// is missing or out of `[0, 45 days]`.
 pub fn limit_reset_at(created_ms: i64, retry_after_ms: Option<i64>) -> Option<i64> {
     let delay = retry_after_ms?;
     if created_ms <= 0 || !(0..=MAX_RETRY_AFTER_MS).contains(&delay) {
@@ -122,7 +106,6 @@ fn dispatch(s: &mut App, event: Event) -> bool {
     changed
 }
 
-/// Records a `provider.free-limit` step failure from any session (`free-limit-panel.tsx:28-34`).
 pub(crate) fn on_step_failed(s: &mut App, data: &Value) -> bool {
     if data["error"]["type"].as_str() != Some("provider.free-limit") {
         return false;
@@ -138,7 +121,6 @@ pub(crate) fn on_step_failed(s: &mut App, data: &Value) -> bool {
     changed
 }
 
-/// Whether the free-tier limit currently holds (unexpired and no paid provider connected).
 pub(crate) fn active(s: &App) -> bool {
     let State::Active { reset_at } = s.kernel.slots.get(&FREE_LIMIT).state else { return false };
     if s.composer_ext.pickers.has_paid_provider() {
@@ -147,13 +129,10 @@ pub(crate) fn active(s: &App) -> bool {
     reset_at.is_none_or(|at| at > *s.now_ms)
 }
 
-/// Whether the free limit panel stands in place of the session composer (`region.tsx:613-620`).
 pub(crate) fn replaces_composer(s: &App) -> bool {
     matches!(*s.route, Route::Session { .. }) && !s.dock_shown() && active(s)
 }
 
-/// Hydrates persisted free-limit state once storage is ready and wakes once when an active limit
-/// expires (zero idle wakes when inactive or when a paid provider is connected).
 fn poll(s: &mut App, _now: f64, tx: &mut Tx) -> bool {
     let state = s.kernel.slots.get(&FREE_LIMIT).state;
     match state {
@@ -199,7 +178,6 @@ fn arm_expiry(s: &App, tx: &mut Tx) {
         return;
     }
     slot.wake.set(ExpiryWake::Armed(due_ms));
-    // Wake once when the limit expires (capped at 1 h so wall-clock jumps still settle cleanly).
     tx.wake_after(Duration::from_millis(remaining_ms as u64));
 }
 
@@ -210,8 +188,6 @@ fn formatted_reset(reset_at: Option<i64>, now_ms: i64) -> Option<String> {
     Some(if same_day { short_time(t) } else { date_time(t) })
 }
 
-/// `SessionFreeLimitPanel` (`free-limit-panel.tsx:93-132`): stands in for the composer while
-/// free usage is spent and no paid provider is connected.
 pub(crate) fn panel(s: &App, p: &Pal) -> El {
     let reset_at = match s.kernel.slots.get(&FREE_LIMIT).state {
         State::Active { reset_at } => reset_at,
@@ -280,7 +256,6 @@ pub(crate) fn panel(s: &App, p: &Pal) -> El {
         .child(row().w_full().justify_end().center_y().gap(6.0).child(subscribe).child(connect))
 }
 
-/// Kernel feature registration for the Free Limit Reached panel.
 pub struct FreeLimitFeature;
 
 impl Feature<App> for FreeLimitFeature {
@@ -296,7 +271,6 @@ impl Feature<App> for FreeLimitFeature {
 
 fn scene(s: &mut App, reset_at: Option<i64>) {
     crate::scenes::open_scene(s);
-    // Keep only a free OpenCode model so `has_paid_provider()` stays false in the scene.
     s.composer_ext.pickers.provider_order = vec!["opencode".into()];
     s.composer_ext.pickers.models = vec![crate::pickers::Model {
         key: "opencode:big-pickle".into(),

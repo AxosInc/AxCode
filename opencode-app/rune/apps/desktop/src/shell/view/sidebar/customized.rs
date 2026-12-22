@@ -1,10 +1,3 @@
-//! The Customize sidebar (Settings › Experimental › Organize vertical sidebar, Customize;
-//! `sidebar-customized.tsx`): a Sessions header with View options and New session, then the open
-//! tabs and the server's sessions grouped, sorted and filtered (`grouping`), each group's tabs under
-//! its header and its other sessions after them, five at a time (ten in one ungrouped list).
-//!
-//! The tabs are every server's; the sessions that aren't open are those of the server the window
-//! works against.
 
 use std::collections::{HashMap, HashSet};
 
@@ -17,12 +10,9 @@ use crate::view::tab_strip::Sections;
 use opencode_i18n::t;
 use rune_kit::shell::TabBreak;
 
-/// Rows a group's footer shows before Show more, and in one ungrouped list (`RECENT_STEP`,
-/// `RECENT_STEP_UNGROUPED`).
 const STEP: usize = 5;
 const STEP_UNGROUPED: usize = 10;
 
-/// What a row is beyond the view's fields: its tab, its session and its project.
 struct Item<'a> {
     tab: Option<usize>,
     server: opencode_kit::servers::ServerKey,
@@ -30,8 +20,6 @@ struct Item<'a> {
     project: Option<&'a model::Project>,
 }
 
-/// The rows (`rows` memo, `sidebar-customized.tsx:178-286`): the open tabs in their order, then
-/// the server's root sessions (and its subagents, when shown) that no tab holds.
 fn gather(s: &App, show_subagents: bool) -> (Vec<Row>, Vec<Item<'_>>) {
     let current = if s.settings_open() { None } else { s.current_tab() };
     let here = crate::servers::runtime::active(s).clone();
@@ -89,14 +77,11 @@ fn gather(s: &App, show_subagents: bool) -> (Vec<Row>, Vec<Item<'_>>) {
     (rows, items)
 }
 
-/// What a section's footer is (`SectionFooter`): the group's other sessions, or the one current
-/// session a collapsed group keeps showing.
 enum Footer<'g> {
     Group(&'g Group),
     Row(usize),
 }
 
-/// A section's shape (`SectionPlan`): its header, its open tabs and its footer.
 struct Plan<'g> {
     key: String,
     header: Option<(&'g Group, bool)>,
@@ -119,8 +104,6 @@ fn leaf_plan<'g>(rows: &[Row], items: &[Item], g: &'g Group) -> Plan<'g> {
     }
 }
 
-/// `plans`: a leaf group's one section; a Server → Project server's title above its projects'
-/// sections, or, collapsed, with only the current tab and session under it.
 fn plans<'g>(rows: &[Row], items: &[Item], groups: &'g [Group]) -> Vec<Plan<'g>> {
     groups
         .iter()
@@ -141,7 +124,6 @@ fn plans<'g>(rows: &[Row], items: &[Item], groups: &'g [Group]) -> Vec<Plan<'g>>
         .collect()
 }
 
-/// Walks a row's parents among the listed rows: its top ancestor and how deep it is.
 fn anchor(rows: &[Row], by_key: &HashMap<&str, usize>, mut i: usize) -> (usize, usize) {
     let mut depth = 0;
     while let Some(&parent) = rows[i].parent.as_deref().and_then(|p| by_key.get(p)) {
@@ -154,18 +136,14 @@ fn anchor(rows: &[Row], by_key: &HashMap<&str, usize>, mut i: usize) -> (usize, 
     (i, depth)
 }
 
-/// Shared Customize model state: gathered rows/items and computed groups for `server_count` visible servers.
 fn build_view(s: &App, server_count: usize) -> (Vec<Row>, Vec<Item<'_>>, Vec<Group>) {
     let st = &s.project_state.customize;
-    // The server groupings only separate anything with a second server; the saved choice
-    // returns with it.
     let grouping = if server_count > 1 || !st.grouping.by_server() { st.grouping } else { Grouping::Project };
     let (rows, items) = gather(s, st.show.subagents);
     let groups = m::view(&rows, &ViewState { grouping, ordering: st.ordering, show: st.show, filters: &st.filters, collapsed: &st.collapsed });
     (rows, items, groups)
 }
 
-/// Row indices under a section's open tabs (their subagents), in rendered order.
 fn tab_child_indices(rows: &[Row], items: &[Item<'_>], by_key: &HashMap<&str, usize>, plan: &Plan) -> Vec<usize> {
     let Some(Footer::Group(g)) = plan.footer else { return vec![] };
     g.rows
@@ -178,8 +156,6 @@ fn tab_child_indices(rows: &[Row], items: &[Item<'_>], by_key: &HashMap<&str, us
         .collect()
 }
 
-/// Row indices in a group's footer (capped by `limit`, keeping each shown top-level row's
-/// subagents directly after it) plus whether a Show more button follows.
 fn footer_indices(s: &App, rows: &[Row], items: &[Item<'_>], by_key: &HashMap<&str, usize>, g: &Group) -> (Vec<usize>, usize, usize, bool) {
     let footer: Vec<usize> = g.rows.iter().copied().filter(|&i| !rows[anchor(rows, by_key, i).0].open).collect();
     let top: Vec<usize> = footer.iter().copied().filter(|&i| anchor(rows, by_key, i).0 == i).collect();
@@ -194,8 +170,6 @@ fn footer_indices(s: &App, rows: &[Row], items: &[Item<'_>], by_key: &HashMap<&s
     (indices, limit, step, top.len() > limit)
 }
 
-/// Visible session and draft UIDs for `Organize::Customize` in exact top-to-bottom rendered order
-/// (shared with `customized()` and `App::nav_order()`).
 pub(crate) fn visible_uids(s: &App) -> Vec<String> {
     let servers = crate::servers::registry::visible(s);
     let (rows, items, groups) = build_view(s, servers.len());
@@ -236,7 +210,6 @@ pub(crate) fn visible_uids(s: &App) -> Vec<String> {
     out
 }
 
-/// The Customize list in the sidebar's list slot.
 pub(crate) fn customized(s: &App, p: &Pal) -> El {
     let st = &s.project_state.customize;
     let servers = crate::servers::registry::visible(s);
@@ -252,7 +225,6 @@ pub(crate) fn customized(s: &App, p: &Pal) -> El {
         list = list.child(no_match(p));
     }
 
-    // Projects and servers to filter by, and the unread sessions Mark all as read clears.
     let mut projects: Vec<(String, String)> = vec![];
     for it in &items {
         if let Some(proj) = it.project.filter(|proj| !projects.iter().any(|(id, _)| *id == proj.id)) {
@@ -269,7 +241,6 @@ pub(crate) fn customized(s: &App, p: &Pal) -> El {
     col().key("customize").w_full().grow(1.0).shrink().min_h(0.0).child(header).child(scroll)
 }
 
-/// The Sessions header (`sidebar-customized.tsx:675-697`): its label, View options and New session.
 fn header(s: &App, p: &Pal, servers: Vec<(String, String)>, projects: Vec<(String, String)>, unread: Vec<String>) -> El {
     let open = s.popup.open_at(super::menu::TRIGGER);
     let options = super::super::home::projects::icon_button(p, super::menu::TRIGGER, t!("sidebar.view.options"), &ic::OUTLINE_SLIDERS, open).menu_button(super::menu::TRIGGER, move |s: &mut App, tx: &mut Tx| {
@@ -290,7 +261,6 @@ fn header(s: &App, p: &Pal, servers: Vec<(String, String)>, projects: Vec<(Strin
         .child(new)
 }
 
-/// "No other sessions match" and its Reset filters (`sidebar-customized.tsx:700-711`).
 fn no_match(p: &Pal) -> El {
     row()
         .key("customize-no-match")
@@ -317,23 +287,12 @@ struct Ctx<'a, 'g> {
 }
 
 impl Ctx<'_, '_> {
-    /// The sections as official's one list has them (`sidebar-customized.tsx:481-496`,
-    /// `tab-strip.tsx:1052-1073`): ONE strip of every section's open tabs, each section's header
-    /// before its first tab and its other rows after its last, everything 3 apart
-    /// (`tab-nav.css:179-181`). One strip, so the window's one drag names one tab, and a drag
-    /// stays between its section's header and footer (`tab-strip.tsx:1205-1206`).
-    ///
-    /// An open tab's subagents stand after the section's tabs, not under their own tab as
-    /// official's do (`tabFooter`, `sidebar-customized.tsx:522-532`): a row between two tabs
-    /// would end the drag there.
     fn sections(&self, plans: &[Plan]) -> El {
-        // What stands between the tabs: its key, the tab it stands before, and its height.
         let mut parts: Vec<(String, usize, El, f32)> = vec![];
         let mut indices: Vec<usize> = vec![];
         let mut bare: Vec<bool> = vec![];
         for (n, plan) in plans.iter().enumerate() {
             if let Some((g, section)) = plan.header {
-                // A leaf group's 28 pt row, or a section's 24 pt title 8 under what is above it.
                 let h = if !section { 28.0 } else if n == 0 { 24.0 } else { 32.0 };
                 parts.push((format!("head-{}", plan.key), indices.len(), self.header(g, section, n == 0), h));
             }
@@ -344,7 +303,6 @@ impl Ctx<'_, '_> {
                 parts.push((format!("foot-{}", plan.key), indices.len(), col().key(format!("cz-foot-{}", plan.key)).w_full().gap(3.0).children(rows), h));
             }
         }
-        // No open tab: the headers and rows alone, as the list's rows.
         if indices.is_empty() {
             return col().key("cz-rows").w_full().gap(3.0).children(parts.into_iter().map(|(_, _, row, _)| row));
         }
@@ -354,8 +312,6 @@ impl Ctx<'_, '_> {
         col().key("cz-tabs-box").w_full().h(h).child(crate::view::tab_strip::grouped_strip(self.s, self.p, "cz-tabs", &indices, Sections { breaks, bare }))
     }
 
-    /// What stands after a section's tabs: the sessions under its open tabs (their subagents),
-    /// then its footer, each row 28 high (Show more 24) and 3 apart; and their height together.
     fn after(&self, plan: &Plan) -> (Vec<El>, f32) {
         let mut rows = if plan.tabs.is_empty() { vec![] } else { self.tab_children(plan) };
         let mut more = false;
@@ -381,7 +337,6 @@ impl Ctx<'_, '_> {
             (_, Some(proj)) => (proj.name.clone(), Lead::Project(proj)),
             _ => (t!("sidebar.view.other").to_owned(), Lead::Other),
         };
-        // A group's server, or the first of its rows' servers, takes its new sessions.
         let new_session = project.map(|proj| {
             let server = g.server.clone().or_else(|| g.rows.first().map(|&i| self.rows[i].server.clone())).unwrap_or_else(|| crate::servers::runtime::active(s).as_str().to_owned());
             (proj.directory.clone(), opencode_kit::servers::ServerKey::new(&server))
@@ -389,7 +344,6 @@ impl Ctx<'_, '_> {
         group_header(s, self.p, &g.key, label, lead, section, first, g.collapsed, g.open, new_session)
     }
 
-    /// The sessions under each open tab in the section: its subagents (`tabFooter`), after them.
     fn tab_children(&self, plan: &Plan) -> Vec<El> {
         tab_child_indices(self.rows, self.items, self.by_key, plan)
             .into_iter()
@@ -397,8 +351,6 @@ impl Ctx<'_, '_> {
             .collect()
     }
 
-    /// `GroupFooter`: the group's sessions no open tab anchors, its first `limit` top-level ones
-    /// with their subagents, and Show more while there are more.
     fn footer(&self, g: &Group) -> (Vec<El>, Option<El>) {
         let (indices, limit, step, has_more) = footer_indices(self.s, self.rows, self.items, self.by_key, g);
         let out: Vec<El> = indices.into_iter().filter_map(|i| self.session(i, false)).collect();
@@ -412,16 +364,12 @@ impl Ctx<'_, '_> {
         (out, more)
     }
 
-    /// A session row (`SessionRowItem`), `flat` for a collapsed group's current one; none for a
-    /// row whose session the server has not listed.
     fn session(&self, i: usize, flat: bool) -> Option<El> {
         let (row, it) = (&self.rows[i], &self.items[i]);
         let info = it.session?;
         let group = self.group_of.get(&i).copied();
         let st = &self.s.project_state.customize;
-        // A server's label where several mix: in one list, or a project spanning servers.
         let label = (st.show.server_labels && group.is_none_or(|g| g.kind == Kind::All || g.spans_servers)).then(|| crate::servers::runtime::tag(&it.server)).flatten();
-        // Rows outside a project group carry their project's avatar; subagents follow their parent.
         let project = it.project.filter(|_| group.is_none_or(|g| g.kind != Kind::Project) && row.parent.is_none());
         let depth = if flat { 0 } else { anchor(self.rows, self.by_key, i).1 };
         Some(session_row(self.s, self.p, format!("cz-row-{}", row.key), SessionRow { server: &it.server, session: info, active: row.active, open_tab: false, label, depth, project }))

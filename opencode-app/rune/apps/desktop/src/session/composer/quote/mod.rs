@@ -1,4 +1,3 @@
-//! Desktop host adapter for `opencode-feature-annotations::quote` (`features/annotations`).
 
 pub use opencode_feature_annotations::quote::*;
 

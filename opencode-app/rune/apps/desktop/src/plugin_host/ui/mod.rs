@@ -1,4 +1,3 @@
-//! Plugin UI: PsychoScript surfaces, host nodes, editors, panels, widgets, and settings view.
 
 mod code_field;
 mod code_node;

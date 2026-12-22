@@ -1,5 +1,3 @@
-//! All entry points share one export per (server, session), from the first page to the save
-//! dialog's answer (`app/src/session/commands/export-machine.ts`). No write on cancellation.
 
 use std::collections::HashMap;
 
@@ -48,12 +46,10 @@ impl Exports {
     }
 }
 
-/// Whether `(server, id)` already has an export in flight.
 pub fn exporting(host: &dyn SessionMenuHost, server: &ServerKey, id: &str) -> bool {
     host.menus().exports.is_exporting(server, id)
 }
 
-/// Fetches session `id` from `server` and prompts to save (native) or downloads it (`wasm32`).
 pub fn export_session_on(host: &mut dyn SessionMenuHost, server: &ServerKey, id: &str) {
     let target = (server.clone(), id.to_owned());
     if !host.menus_mut().exports.step(&target, Event::Request) {

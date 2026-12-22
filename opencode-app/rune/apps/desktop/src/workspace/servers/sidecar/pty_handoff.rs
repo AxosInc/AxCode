@@ -1,6 +1,3 @@
-//! Persistent terminal handoff across background service replacements
-//! (`packages/client/src/pty-handoff.ts`). Best-effort: any failure falls back to replacing the
-//! service without a handoff.
 
 #![forbid(unsafe_code)]
 
@@ -126,7 +123,6 @@ fn publish(file: &Path, info: &Info, handoff: Option<Handoff>) {
     }
 }
 
-/// `PtyHandoff.prepare` (`packages/client/src/pty-handoff.ts:19-46`).
 pub(super) fn prepare(file: &Path, info: &Info, timeout: Duration) {
     if let Some(existing) = read(file)
         && existing.expires_at > now_ms()
@@ -152,8 +148,6 @@ pub(super) fn prepare(file: &Path, info: &Info, timeout: Duration) {
     }
 }
 
-/// `PtyHandoff.environment` (`packages/client/src/pty-handoff.ts:74-84`): adds
-/// `OPENCODE_PTY_HANDOFF` to `base_env` when a valid handoff ticket matches the replaced owner.
 pub(super) fn environment(file: &Path, base_env: &BTreeMap<String, String>) -> BTreeMap<String, String> {
     let mut env = base_env.clone();
     let Some(record) = read(file) else {
@@ -170,7 +164,6 @@ pub(super) fn environment(file: &Path, base_env: &BTreeMap<String, String>) -> B
     env
 }
 
-/// `PtyHandoff.complete` (`packages/client/src/pty-handoff.ts:86-89`).
 pub(super) fn complete(file: &Path, info: &Info) {
     if let Some(record) = read(file)
         && !same_source(&record.source, info)
@@ -179,7 +172,6 @@ pub(super) fn complete(file: &Path, info: &Info) {
     }
 }
 
-/// `PtyHandoff.clear` (`packages/client/src/pty-handoff.ts:91-93`).
 pub(super) fn clear(file: &Path) {
     let _ = std::fs::remove_file(handoff_path(file));
 }

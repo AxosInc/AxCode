@@ -1,5 +1,3 @@
-//! Acting executors for `experimental.browser` v4 (`click`, `hover`, `drag`, `fill`, `fill_form`,
-//! `select`, `check`, `press`, and `scroll`).
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -70,8 +68,6 @@ const CHECK_POST_JS: &str = r#"function() {
   return Boolean(this.checked);
 }"#;
 
-/// An element: its `backendNodeId`, the OOPIF CDP session that owns it (`None`: the page), and
-/// the frame ID its snapshot came from (verified by `#350`'s engine frame authority).
 type Target = (i64, Option<String>, Option<String>);
 
 pub(super) enum InputStep {
@@ -113,7 +109,6 @@ pub(super) struct InputState {
     intercepting_drags: bool,
     drag_data: Option<Value>,
     drag_deadline: Option<Instant>,
-    /// A button this command pressed and has not released: where, and which.
     pressed: Option<(f64, f64, String)>,
 }
 
@@ -145,7 +140,6 @@ impl InputState {
                 None,
             );
         }
-        // A cancelled or failed press never leaves the button down (official `chromium.ts:1852-1856`).
         if let Some((x, y, button)) = self.pressed.take() {
             let _ = app.workspace_panes.browser.host.send_typed_cdp(
                 self.host_id,
@@ -263,8 +257,6 @@ fn start_drag(att: &mut SessionAttachment, app: &mut App, cmd: &Command) -> Step
         Err(o) => return StepOutcome::Done(o),
     };
     app.workspace_panes.browser.host.set_agent_driven(host_id, true);
-    // Match official `chromium.ts:1812-1815`: scroll destination first, then scroll source and
-    // save `from`, then re-measure destination WITHOUT scrolling so `from` stays in place.
     let mut steps = VecDeque::new();
     steps.push_back(InputStep::ResolvePoint(to_bid.clone()));
     steps.push_back(InputStep::ResolvePoint(from_bid.clone()));
@@ -557,7 +549,6 @@ fn dispatch_next_step(att: &SessionAttachment, app: &mut App, st: &mut InputStat
                 match params.get("type").and_then(Value::as_str) {
                     Some("mousePressed") => st.pressed = Some((at("x"), at("y"), params.get("button").and_then(Value::as_str).unwrap_or("left").to_owned())),
                     Some("mouseReleased") => st.pressed = None,
-                    // The button stays down across a drag's moves: release it where the pointer is.
                     Some("mouseMoved") => st.pressed.iter_mut().for_each(|p| (p.0, p.1) = (at("x"), at("y"))),
                     _ => {}
                 }
@@ -578,8 +569,6 @@ fn dispatch_next_step(att: &SessionAttachment, app: &mut App, st: &mut InputStat
             let (Some((fx, fy)), Some((tx, ty))) = (st.saved_from, st.saved_pos) else {
                 return Some(Outcome::fail(failure_code::OPERATION_FAILED, "Missing drag endpoints."));
             };
-            // Enqueue each step sequentially (never pipelined fire-and-forget) so any InputGuard
-            // refusal aborts cleanly and releases `SetInterceptDrags(false)` (`review-rd294.md` #8).
             let mut seq = Vec::with_capacity(12);
             seq.push(InputStep::SendInput { method: "Input.dispatchMouseEvent", params: json!({ "type": "mouseMoved", "x": fx.round(), "y": fy.round() }) });
             seq.push(InputStep::SendInput { method: "Input.dispatchMouseEvent", params: json!({ "type": "mousePressed", "x": fx.round(), "y": fy.round(), "button": "left", "buttons": 1, "clickCount": 1 }) });

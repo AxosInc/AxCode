@@ -1,13 +1,9 @@
-//! Only describe what the failed request proved. A failed response can follow a successful admission.
 
 use opencode_kit::wire_error::{WireError, WireKind};
 
-/// What an error says when it proves nothing about the prompt (a read that didn't parse, say).
 pub const NO_RECEIPT: &str = "no delivery receipt";
 
 pub fn words(error: &WireError) -> &'static str {
-    // Something between the app and OpenCode answered (`opencode_kit::wire_error`): a captive
-    // portal or a proxy. It isn't a refusal by OpenCode, so it never reads as one.
     match &error.kind {
         WireKind::Redirected { .. } => return "the network sent it to a sign-in page",
         WireKind::NotOpenCode { what, .. } if what.contains("text/html") => return "the network answered with a web page, not OpenCode",

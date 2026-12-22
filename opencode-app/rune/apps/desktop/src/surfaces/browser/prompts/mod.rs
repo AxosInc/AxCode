@@ -1,10 +1,3 @@
-//! In-pane browser overlays and modal key isolation for JS dialogs, permission prompts,
-//! HTTP auth challenges, and blocked pop-ups (`packages/gui-plugins/src/browser/{prompts,
-//! prompt-keys,page-prompts}.ts`).
-//!
-//! Drawn natively over `ui.browserSurface` inside `browser::view::surface` so page modals get
-//! first-class Rune focus/key isolation without inflating `contract.json` or adding fields to
-//! `struct App`.
 
 mod app_link;
 mod keys;
@@ -30,20 +23,15 @@ pub(super) const AUTH_PASS_KEY: &str = "browser-auth-pass";
 pub(super) const AUTH_CANCEL_KEY: &str = "browser-auth-cancel";
 pub(super) const AUTH_SUBMIT_KEY: &str = "browser-auth-submit";
 
-/// Per-window UI buffers for the active browser page prompt or HTTP auth challenge.
 #[derive(Default)]
 pub struct PromptUiState {
-    /// Last visible browser tab id in the side panel (re-arms `InputGuard` on reveal/switch).
     pub visible_tab: Option<u64>,
-    /// `(tab_id, dialog_id)` currently synced into `prompt_input` & `stop_dialogs`.
     pub dialog_target: Option<(u64, u64)>,
     pub prompt_input: TextEdit,
     pub stop_dialogs: bool,
-    /// `(tab_id, auth_id)` currently synced into `auth_user` & `auth_pass`.
     pub auth_target: Option<(u64, u64)>,
     pub auth_user: TextEdit,
     pub auth_pass: TextEdit,
-    /// `(tab_id, request_id)` for the active site permission bar (`prompts.tsx:467` focus handoff).
     pub perm_target: Option<(u64, u64)>,
 }
 
@@ -59,8 +47,6 @@ impl Feature<App> for BrowserFeature {
     fn register(&self, builder: &mut KernelBuilder<App>) {
         builder.register_slot(&BROWSER_PROMPTS);
         builder.register_slot(&super::extensions::BROWSER_EXTENSIONS);
-        // Page JS dialogs and HTTP auth challenges isolate keys inside the MODAL band so shell
-        // shortcuts cannot leak behind them (`prompt-keys.ts`).
         builder.register_overlay(
             OverlayRegistration::new("browser-page-prompt")
                 .with_key_in(crate::overlays::key_band::MODAL, keys::modal_key),
@@ -77,7 +63,6 @@ impl Feature<App> for BrowserFeature {
     }
 }
 
-/// Whether `key` is a control owned by an open in-pane browser modal.
 pub(super) fn is_modal_key(key: Option<&str>) -> bool {
     matches!(
         key,
@@ -110,16 +95,12 @@ fn is_perm_key(key: Option<&str>) -> bool {
     )
 }
 
-/// Immediately clears credentials from `PromptUiState` once submitted or cancelled (`prompts.tsx:320`).
 pub(super) fn clear_auth_fields(s: &mut App) {
     let ui = s.kernel.slots.get_mut(&BROWSER_PROMPTS);
     ui.auth_user = TextEdit::default();
     ui.auth_pass = TextEdit::default();
 }
 
-/// Ticks prompt arming/timeout timers, syncs modal `TextEdit` fields, and interrupts DevTools
-/// calls blocked behind an open page dialog (`dialog-machine.ts`). Returns `(changed, next_wake)`
-/// so the caller arms at most one deduplicated wake across all browser timers.
 pub fn poll(s: &mut App, tx: &mut Tx, now: rune::time::Instant) -> (bool, Option<rune::time::Instant>) {
     let (mut changed, wake) = s.workspace_panes.browser.host.tick_prompts(now);
     changed |= super::extensions::poll(s);
@@ -157,8 +138,6 @@ pub fn poll(s: &mut App, tx: &mut Tx, now: rune::time::Instant) -> (bool, Option
     (changed, wake)
 }
 
-/// Syncs prompt/auth `TextEdit` state and keyboard focus when the active tab's dialog or auth
-/// challenge opens, changes, or closes (`page-prompts.ts:212`).
 pub fn sync_ui(s: &mut App, tx: &mut Tx) {
     let tab_id = (s.side_open() && !s.narrow())
         .then(|| s.active_browser_tab_id())
@@ -209,8 +188,6 @@ pub fn sync_ui(s: &mut App, tx: &mut Tx) {
                     let len = ui.prompt_input.text.len();
                     ui.prompt_input.set_selection(0, len);
                 }
-                // Match `page-prompts.ts:212`: take focus when the page had it or a human tab opened it,
-                // never auto-focusing Accept (`PROMPT_OK_KEY`) so a held Enter/Space cannot auto-confirm.
                 if in_browser || (!agent && !user_elsewhere) {
                     focus_target = Some(match kind {
                         DialogKind::Prompt => PROMPT_INPUT_KEY,
@@ -255,8 +232,6 @@ pub fn sync_ui(s: &mut App, tx: &mut Tx) {
         Some((tid, pid, agent, keep_profile)) => {
             if ui.perm_target != Some((tid, pid)) {
                 ui.perm_target = Some((tid, pid));
-                // Match `prompts.tsx:467` & `page-prompts.ts:213` (`bar = page && !agent`): never
-                // pull keyboard focus on an agent-driven tab, and only focus the first (deny) button.
                 if !agent && !has_dialog && !has_auth && (in_browser || !user_elsewhere) {
                     focus_target = Some(if keep_profile { "browser-perm-never" } else { "browser-perm-block" });
                 }

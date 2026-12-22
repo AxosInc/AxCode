@@ -1,4 +1,3 @@
-//! Storybook stage for `Files/Link tips`: a reply whose links say where they go on hover.
 
 use rune::{El, Play, col};
 

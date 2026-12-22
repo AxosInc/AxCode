@@ -1,13 +1,7 @@
-//! Download filename sanitization, bidi stripping, executable-type detection, and URL allow-list
-//! shared identically by `browser-pane` (app) and `opencode-browser-engine` (sidecar).
 
-/// Maximum character count for a sanitized download filename (preserving the trailing extension).
 pub const MAX_DOWNLOAD_NAME_CHARS: usize = 120;
-/// Maximum character count for a reported download MIME type.
 const MAX_DOWNLOAD_MIME_CHARS: usize = 128;
 
-/// Returns `true` for Unicode bidirectional formatting controls and BOM/ZWNBSP that can spoof
-/// filenames (for example `invoice_\u{202E}fdp.exe`).
 pub fn is_bidi_control(c: char) -> bool {
     matches!(
         c,
@@ -20,20 +14,7 @@ pub fn is_bidi_control(c: char) -> bool {
     )
 }
 
-/// Sanitizes an untrusted download filename (`suggested_name`) for safe UI display and cross-OS
-/// filesystem storage:
-/// - Bounds input scanning before allocating,
-/// - Strips Unicode bidi overrides/isolates/marks (`U+202A..=U+202E`, `U+2066..=U+2069`,
-///   `U+200E`, `U+200F`, `U+061C`, `U+FEFF`),
-/// - Replaces filesystem-unsafe characters (`< > : " / \ | ? *`) and control characters with `_`,
-/// - Drops leading spaces and trailing dots/spaces,
-/// - Preserves at most the trailing `MAX_DOWNLOAD_NAME_CHARS` (120) characters (keeping the real
-///   extension intact),
-/// - Replaces empty, `"."`, or `".."` with `"file"`,
-/// - Prefixes `_` onto Windows reserved device names (`CON`, `NUL.txt`, `COM1`, `COM¹`, etc.).
 pub fn sanitize_download_name(raw: &str) -> String {
-    // Bound work on hostile multi-megabyte `Content-Disposition` filenames while keeping the tail
-    // (where the extension lives).
     let bounded = tail_bytes(raw, 4096);
     let cleaned: String = bounded
         .chars()
@@ -60,8 +41,6 @@ pub fn sanitize_download_name(raw: &str) -> String {
         let mut out = String::with_capacity(tail.len().min(MAX_DOWNLOAD_NAME_CHARS) + 1);
         out.push('_');
         if tail.chars().count() >= MAX_DOWNLOAD_NAME_CHARS {
-            // Drop the first character after prefixing `_` (e.g. `CON...exe` -> `_ON...exe`)
-            // so the trailing extension is never truncated.
             for c in tail.chars().skip(1) {
                 out.push(c);
             }
@@ -73,7 +52,6 @@ pub fn sanitize_download_name(raw: &str) -> String {
     tail.to_owned()
 }
 
-/// Sanitizes and bounds a reported download MIME type for wire transport and UI display.
 pub fn sanitize_download_mime(raw: &str) -> String {
     let clean: String = raw
         .chars()
@@ -88,8 +66,6 @@ pub fn sanitize_download_mime(raw: &str) -> String {
     }
 }
 
-/// Returns `true` when `name` ends in an OS executable, script, installer, bundle, shortcut, or
-/// disk-image extension that must never be written silently or suggested un-neutralized.
 pub fn is_dangerous_download_extension(name: &str) -> bool {
     let clean = sanitize_download_name(name);
     let Some((stem, ext)) = clean.rsplit_once('.') else {
@@ -101,7 +77,6 @@ pub fn is_dangerous_download_extension(name: &str) -> bool {
     let ext = ext.to_ascii_lowercase();
     matches!(
         ext.as_str(),
-        // Windows executables, installers, scripts, shortcuts, disk images
         "exe"
             | "bat"
             | "cmd"
@@ -156,7 +131,6 @@ pub fn is_dangerous_download_extension(name: &str) -> bool {
             | "img"
             | "vhd"
             | "vhdx"
-            // macOS bundles, installers, scripts, internet/terminal launchers
             | "app"
             | "dmg"
             | "pkg"
@@ -172,7 +146,6 @@ pub fn is_dangerous_download_extension(name: &str) -> bool {
             | "inetloc"
             | "webloc"
             | "fileloc"
-            // Linux / Unix scripts, packages, desktop launchers
             | "sh"
             | "bash"
             | "zsh"
@@ -186,7 +159,6 @@ pub fn is_dangerous_download_extension(name: &str) -> bool {
     )
 }
 
-/// Returns `true` when `mime` denotes a directly-executable binary, installer, or OS shell script.
 pub fn is_dangerous_download_mime(mime: &str) -> bool {
     let base = mime.split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
     matches!(
@@ -214,20 +186,10 @@ pub fn is_dangerous_download_mime(mime: &str) -> bool {
     )
 }
 
-/// Returns `true` when either the sanitized filename extension or the MIME type is executable.
 pub fn is_dangerous_download(name: &str, mime: &str) -> bool {
     is_dangerous_download_extension(name) || is_dangerous_download_mime(mime)
 }
 
-/// Strict allow-list for download URLs (`can_download`, `on_before_download`, and `SaveImage`).
-///
-/// Allows only:
-/// - `http:` / `https:` without embedded credentials,
-/// - `data:` URLs,
-/// - `blob:` URLs whose inner origin is `null/` or credential-free `http:`/`https:`.
-///
-/// Unconditionally rejects `file:`, `oc-preview:`, `chrome-extension:`, `chrome:`, `devtools:`,
-/// credentialed `http(s):`, `blob:chrome-extension:`, `blob:oc-preview:`, and `blob:file:`.
 pub fn download_url_allowed(url: &str) -> bool {
     let trimmed = url.trim();
     if trimmed.is_empty() {

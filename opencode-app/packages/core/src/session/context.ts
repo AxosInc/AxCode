@@ -9,7 +9,6 @@ import { CodeModeAgents } from "../codemode/agents.js"
 import { CodeModeApi } from "../codemode/api.js"
 import { CodeModeInstructions } from "../codemode/instructions.js"
 import { CodeModeTool } from "../codemode/tool.js"
-import { Config } from "../config.js"
 import { Database } from "../database/database.js"
 import { Environment } from "../environment/index.js"
 import { FileAccess } from "../file-access.js"
@@ -34,7 +33,6 @@ import { modelTools } from "../tool/model-policy.js"
 import { WebSearch } from "../websearch.js"
 import { SessionCwd } from "./cwd.js"
 import { SessionCwdInstructions } from "./cwd-instructions.js"
-import { SessionAutoJb } from "./auto-jb.js"
 import { AgentNotFoundError } from "./error.js"
 import { SessionHistory } from "./history.js"
 import { InstructionEntry } from "./instruction-entry.js"
@@ -70,7 +68,7 @@ export interface Interface {
   /** Selects the Session, agent, instructions, and tools used by subsequent work. */
   readonly select: (sessionID: SessionSchema.ID) => Effect.Effect<Selection, AgentNotFoundError>
   /** Resolves the model and active history for that selection. */
-  readonly load: (selection: Selection) => Effect.Effect<Loaded, SessionRunnerModel.Error>
+  readonly load: (selection: Selection, override?: Model.Ref) => Effect.Effect<Loaded, SessionRunnerModel.Error>
   readonly resolveModel: (
     session: SessionSchema.Info,
     request: { readonly kind: SessionRequestKind; readonly agent: Agent.ID },
@@ -117,9 +115,6 @@ const layer = Layer.effect(
     const api = yield* CodeModeApi.Service
     const agentRunner = yield* CodeModeAgents.Service
     const websearch = yield* WebSearch.Service
-    const config = yield* Effect.serviceOption(Config.Service)
-    const fs = yield* FSUtil.Service
-    const autoJb = { config, fs }
 
     const resolveModel = (
       session: SessionSchema.Info,
@@ -240,21 +235,18 @@ const layer = Layer.effect(
       }
     })
 
-    const load = Effect.fn("SessionContext.load")(function* (selection: Selection) {
-      const model = yield* resolveModel(selection.session, { kind: "primary", agent: selection.agent.id })
-      // The per-model file is resolved here rather than in `select`: only `load` knows which model the step will use.
-      const autoJbFile = SessionAutoJb.make(
-        {
-          ref: model.ref,
-          sessionID: selection.session.id,
-          directory: selection.session.location.directory,
-        },
-        autoJb,
+    const load = Effect.fn("SessionContext.load")(function* (selection: Selection, override?: Model.Ref) {
+      const model = yield* resolveModel(
+        override ? { ...selection.session, model: override } : selection.session,
+        { kind: "primary", agent: selection.agent.id },
       )
+      // `selection.instructions` already carries the Auto JB source for the selected model; combining a
+      // second copy here would either duplicate the key or diverge from what `InstructionState.prepare`
+      // committed before this load.
       const history = yield* SessionHistory.entriesForRunner(
         db,
         selection.session.id,
-        Instructions.combine([selection.instructions, autoJbFile]),
+        selection.instructions,
         model.ref,
       )
       return {
@@ -294,9 +286,6 @@ export const node = makeLocationNode({
     CodeModeAgents.node,
     CodeModeApi.node,
     Model.node,
-    // `load` asks for Config to resolve the per-model Auto JB file. Without it in the graph the option is empty and
-    // every model silently carries no file, which is how a configured jailbreak can look switched on and do nothing.
-    Config.node,
     Database.node,
     Environment.node,
     FileAccess.node,

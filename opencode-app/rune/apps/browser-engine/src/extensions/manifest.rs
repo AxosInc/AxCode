@@ -1,5 +1,3 @@
-//! Extension manifest parsing (from verified hashed bytes), match patterns, private-URL
-//! redaction, bounded `_locales` loading, and magic-byte/dimension-verified icon loading.
 
 #![forbid(unsafe_code)]
 
@@ -18,16 +16,6 @@ const MAX_MESSAGES_BYTES: u64 = 1024 * 1024;
 const MAX_LIST_ITEMS: usize = 256;
 const MAX_ITEM_CHARS: usize = 256;
 
-/// Single deny-by-default allow-list of Chromium C++ API permissions permitted to reach
-/// Chromium's `Extension::permissions_data()` (`compatibility.ts:14-33` + `policy.ts:93-95`,
-/// excluding APIs implemented or stubbed by our own Rust host and excluding `proxy`,
-/// `webRequest*` — which observes all `Default` agent-tab traffic/tabIds in CEF 156 unlike
-/// Electron 44 MV3 SW — and `declarativeNetRequestFeedback`, whose `onRuleMatchedDebug` leaks
-/// agent-tab URLs/tabIds under `Extensions.loadUnpacked`).
-///
-/// DENY BY DEFAULT: every non-host-pattern permission outside this exact 16-item list is
-/// stripped from Chromium's staged manifest (both required and optional), refused at
-/// `permissions.request`, and asserted absent in Chromium's `ExtensionPrefs` post-load.
 pub const ALLOWED_CHROMIUM_PERMS: &[&str] = &[
     "activeTab",
     "alarms",
@@ -47,38 +35,26 @@ pub const ALLOWED_CHROMIUM_PERMS: &[&str] = &[
     "unlimitedStorage",
 ];
 
-/// Permissions implemented safely by our own extension host (stripped from Chromium C++ so child
-/// frames / native Chromium APIs can never bypass our host, while still reported as supported).
 pub const SHIMMED_SUPPORTED_PERMS: &[&str] = &[
     "contextMenus",
     "notifications",
     "webNavigation",
 ];
 
-/// Returns `true` iff `perm` is on the deny-by-default Chromium C++ API allow-list.
 pub fn is_allowed_chromium_perm(perm: &str) -> bool {
     ALLOWED_CHROMIUM_PERMS.contains(&perm.trim())
 }
 
-/// Returns `true` iff `perm` is supported in this browser (either native Chromium allow-listed or
-/// implemented by our own extension host shim).
 pub fn is_supported_permission(perm: &str) -> bool {
     let p = perm.trim();
     ALLOWED_CHROMIUM_PERMS.contains(&p) || SHIMMED_SUPPORTED_PERMS.contains(&p)
 }
 
-/// Native Chromium permissions still refused at load because they can bypass the extension host
-/// boundary outside our C++ permission-stripping sandbox (`debugger` attaches CDP to any tab;
-/// `proxy` MITMs all traffic). Checked on required `permissions` only (and stripped from
-/// `optional_permissions` by deny-by-default).
 pub const DISALLOWED_REQUIRED_PERMS: &[&str] = &[
     "debugger",
     "proxy",
 ];
 
-/// Disallowed top-level manifest keys stripped from Chromium's staged `manifest.json` so an
-/// extension cannot mutate `Default/Preferences` or activate native Chrome features via
-/// `manifest_permissions` without declaring an entry in `"permissions"` (READER-7 C-S1).
 const STRIPPED_MANIFEST_KEYS: &[&str] = &[
     "chrome_settings_overrides",
     "chrome_url_overrides",
@@ -97,17 +73,6 @@ const STRIPPED_MANIFEST_KEYS: &[&str] = &[
     "trial_tokens",
 ];
 
-/// Deny-by-default manifest sanitizer for Chromium:
-/// - In `"permissions"`: retains ONLY entries in [`ALLOWED_CHROMIUM_PERMS`] after `.trim()`
-///   (MV3 host permissions live strictly in `"host_permissions"`, never in `"permissions"`).
-/// - In `"optional_permissions"` and `"optional_host_permissions"`: strips ALL entries so Chromium
-///   C++ can never grant any optional permission or host permission at runtime.
-/// - Removes disallowed top-level manifest keys ([`STRIPPED_MANIFEST_KEYS`]) that grant
-///   `manifest_permissions` or mutate `Default/Preferences`.
-/// - Strips `_favicon*` entries from `web_accessible_resources[*].resources` (since `"favicon"` is
-///   stripped from `"permissions"`, Chromium refuses to load extensions like Vimium otherwise).
-///
-/// Returns `(stripped_any, sanitized_bytes)` or `None` on malformed JSON.
 pub fn strip_disallowed_perms_from_manifest(bytes: &[u8]) -> Option<(bool, Vec<u8>)> {
     let text = std::str::from_utf8(bytes).ok()?;
     let mut val: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
@@ -175,8 +140,6 @@ pub struct ExtensionManifest {
 }
 
 impl ExtensionManifest {
-    /// Parses `ExtensionManifest` strictly from already-hashed `manifest.json` bytes (zero
-    /// re-read TOCTOU). Refuses non-MV3 manifests, themes, and disallowed required permissions.
     pub fn from_verified_bytes(dir: &Path, bytes: &[u8]) -> Option<Self> {
         let raw = std::str::from_utf8(bytes).ok()?;
         let val: Value = serde_json::from_str(raw.trim_start_matches('\u{feff}')).ok()?;
@@ -194,8 +157,6 @@ impl ExtensionManifest {
         }
         let default_locale = obj.get("default_locale").and_then(Value::as_str);
 
-        // Fail closed on oversized, non-string, empty, or control/bidi entries — NEVER silently
-        // truncate `permissions` or `host_permissions` (`review-rd274.md` Round-2 §3).
         let permissions = checked_string_array(obj.get("permissions"))?;
         if permissions
             .iter()
@@ -204,11 +165,8 @@ impl ExtensionManifest {
             return None;
         }
 
-        // MV3 host permissions come strictly from `host_permissions` (never promote MV2-style URL
-        // patterns placed inside `"permissions"`, which Chromium 156 ignores; `review-rd274.md` §6).
         let hosts = checked_string_array(obj.get("host_permissions"))?;
 
-        // Parse `_locales/<locale>/messages.json` at most ONCE (bounded <= 1 MiB, symlink-free).
         let locale_messages = load_locale_messages(dir, default_locale);
         let name = resolve_display_name(raw_name, locale_messages.as_ref());
 
@@ -291,7 +249,6 @@ impl ExtensionManifest {
         self.permissions.iter().any(|p| p == perm)
     }
 
-    /// Whether this extension registers network filter rules (`filter-startup.ts`).
     pub fn is_filter_extension(&self) -> bool {
         self.has_permission("declarativeNetRequest")
             || self.has_permission("declarativeNetRequestWithHostAccess")
@@ -304,12 +261,10 @@ impl ExtensionManifest {
     }
 }
 
-/// Whether `url` uses any extension scheme (`chrome-extension:`, `blob:chrome-extension:`, etc.).
 pub fn is_extension_scheme(url: &str) -> bool {
     browser_policy::extension_origin(url)
 }
 
-/// Extension-supplied text on a browser-owned surface fits one line and cannot reorder bidi labels.
 pub fn extension_label(text: &str) -> String {
     let mut out = String::new();
     for ch in text.chars().take(256) {
@@ -336,7 +291,6 @@ fn is_disallowed_ui_char(ch: char) -> bool {
         )
 }
 
-/// Internal preview, artifact, and local file URLs that extensions must never observe.
 pub fn is_private_url(url: &str) -> bool {
     let mut cur = url.trim();
     while cur.len() >= 5 && cur.as_bytes()[..5].eq_ignore_ascii_case(b"blob:") {
@@ -369,11 +323,8 @@ pub fn is_valid_ext_id(id: &str) -> bool {
     id.len() == 32 && id.bytes().all(|b| (b'a'..=b'p').contains(&b))
 }
 
-/// Chromium's built-in PDF viewer component extension ID (`review-rd274.md` N4).
 pub const PDF_EXTENSION_ID: &str = "mhjfbmdgcfjbbpaeojofohoefgiehjai";
 
-/// Returns `true` when `url` targets Chromium's built-in PDF viewer component extension
-/// (directly or wrapped in `blob:`/`filesystem:`, case-insensitive).
 pub fn is_pdf_extension_url(url: &str) -> bool {
     let mut s = url.trim();
     loop {
@@ -579,8 +530,6 @@ fn resolve_display_name(raw: &str, messages: Option<&HashMap<String, String>>) -
     extension_label(raw)
 }
 
-/// Chrome match-pattern matching restricted strictly to web (`http`/`https`) targets
-/// (never matches `chrome-extension://` or `file://` URLs; `review-rd274.md` §6).
 pub fn matches_host(patterns: &[String], input: &str) -> bool {
     let Some((scheme, rest)) = input.split_once("://") else {
         return false;
@@ -635,8 +584,6 @@ pub fn matches_host(patterns: &[String], input: &str) -> bool {
     })
 }
 
-/// Validates a security-relevant manifest string array without silent truncation (identical
-/// fail-closed bounds to `crates/browser-extensions/src/manifest.rs`).
 pub(crate) fn checked_string_array(v: Option<&Value>) -> Option<Vec<String>> {
     let Some(v) = v.filter(|v| !v.is_null()) else {
         return Some(Vec::new());
@@ -659,8 +606,6 @@ pub(crate) fn checked_string_array(v: Option<&Value>) -> Option<Vec<String>> {
     Some(out)
 }
 
-/// Extracts the 32-char extension ID from a `chrome-extension://<id>/...` OR wrapped
-/// `blob:chrome-extension://<id>/...` CDP target URL (`review-rd274.md` Round-2 §1a).
 pub fn extension_id_from_target_url(url: &str) -> Option<&str> {
     let mut cur = url.trim();
     while cur.len() >= 5 && cur.as_bytes()[..5].eq_ignore_ascii_case(b"blob:") {
@@ -696,7 +641,6 @@ fn host_covers(pattern: &str, host: &str) -> bool {
     pat_host == target_host
 }
 
-/// Linear-backtracking glob match (`*` matches any substring), bounded on length.
 pub fn glob_match(pattern: &str, text: &str) -> bool {
     if pattern.len() > MAX_ITEM_CHARS || text.len() > 4096 {
         return false;

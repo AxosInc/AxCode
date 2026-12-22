@@ -1,11 +1,15 @@
 export * as SessionRunnerLLM from "./llm.js"
 
-import { Message } from "@axcode/ai/effect"
+import { AIError, Message } from "@axcode/ai/effect"
+import type { ConfigModel } from "@axcode/schema/config/model"
+import { Model } from "@axcode/schema/model"
 import { and, desc, eq, inArray, sql } from "drizzle-orm"
-import { Cause, Effect, Exit, FiberMap, Layer } from "effect"
+import { Cause, Effect, Exit, FiberMap, Layer, Option, Result } from "effect"
 import { Database } from "../../database/database.js"
+import { Budget } from "../../budget.js"
 import { Bus } from "../../bus.js"
 import { CodeModeAgents } from "../../codemode/agents.js"
+import { Config } from "../../config.js"
 import { Environment } from "../../environment/index.js"
 import { Flag } from "../../flag.js"
 import { LocationLifecycle } from "../../location-lifecycle.js"
@@ -32,6 +36,7 @@ import { Snapshot } from "../../snapshot.js"
 import { makeLocationNode } from "@axcode/util/effect/app-node"
 import { aiClient } from "../../effect/app-node-platform.js"
 import { StepFailedError } from "../error.js"
+import { SessionRunnerFallback } from "./fallback.js"
 import { SessionRunnerRetry } from "./retry.js"
 import { SessionStep } from "./step.js"
 import { PersistentPty } from "../../persistent-pty/index.js"
@@ -49,6 +54,7 @@ const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const bus = yield* Bus.Service
+    const config = yield* Config.Service
     const flags = yield* Flag.Service
     const lifecycle = yield* LocationLifecycle.Service
     const store = yield* SessionStore.Service
@@ -100,10 +106,7 @@ const layer = Layer.effect(
                   if (next._tag !== "Control") return next
                   const item = next.item
                   if (item.type === "compaction")
-                    yield* bus.publishAll([
-                      [SessionEvent.InboxDelivered, { sessionID, inboxID: item.id }],
-                      [SessionEvent.Compaction.Started, { sessionID, reason: "manual", inputID: item.id }],
-                    ])
+                    yield* bus.publish(SessionEvent.InboxDelivered, { sessionID, inboxID: item.id })
                   if (item.type === "move")
                     yield* restore(
                       Effect.gen(function* () {
@@ -141,17 +144,32 @@ const layer = Layer.effect(
                     })
                     // Preview updates without admitting them after the already-delivered compaction marker.
                     const history = yield* SessionHistory.preview(db, sessionID, selected.instructions, model.ref)
+                    const compactionContext = {
+                      session: selected.session,
+                      agent: selected.agent,
+                      tools: selected.tools,
+                      model,
+                      initial: history.initial,
+                      messages: history.messages,
+                    }
+                    yield* bus.publish(
+                      SessionEvent.Compaction.Started,
+                      { sessionID, reason: "manual", inputID },
+                      { metadata: { preview: compaction.preview(compactionContext) } },
+                    )
+                    const session = yield* store.get(sessionID)
+                    if (session) {
+                      const decision = Budget.decide({
+                        usage: session,
+                        budget: Config.latest(yield* config.entries(), "budget"),
+                        agent: selected.agent.id,
+                      })
+                      if (!decision.ok) return yield* Effect.fail(new StepFailedError({ error: decision.error }))
+                    }
                     return yield* compaction.compact({
                       reason: "manual",
                       inputID,
-                      context: {
-                        session: selected.session,
-                        agent: selected.agent,
-                        tools: selected.tools,
-                        model,
-                        initial: history.initial,
-                        messages: history.messages,
-                      },
+                      context: compactionContext,
                     })
                   }).pipe(
                     Effect.catch((error) =>
@@ -242,16 +260,54 @@ const layer = Layer.effect(
       interruption: DrainInput["interruption"],
     ) {
       const sessionID = first.session.id
+      const entries = yield* config.entries()
+      const configuredModel = entries.reduce<ConfigModel.Selection | undefined>((current, entry) => {
+        if (entry.type !== "document") return current
+        return entry.info.agents?.[first.agent.id]?.model ?? current
+      }, undefined)
+      const chain = SessionRunnerFallback.chain(configuredModel ?? Config.latest(entries, "model"))
+      const tried: Model.Ref[] = [first.model.ref]
+      let override: Model.Ref | undefined
       let assistantMessageID = SessionMessage.ID.create()
-      const retry = yield* SessionRunnerRetry.make(bus, sessionID)
+      let retry = yield* SessionRunnerRetry.make(bus, sessionID)
       let initial: SessionContext.Loaded | undefined = first
       let recoverOverflow = true
       let recoverContinuation = true
       let retryAttempt: number | undefined
+      let retryBlocked: AIError | undefined
       while (true) {
         // Reuse boundary preparation once; retries refresh context without delivering more input.
-        const loaded = initial ?? (yield* prepareContext(sessionID).pipe(Effect.flatMap(context.load)))
-        initial = undefined
+        let loaded: SessionContext.Loaded
+        if (initial) {
+          loaded = initial
+          initial = undefined
+        } else {
+          while (true) {
+            const selected = yield* prepareContext(sessionID)
+            const result = yield* Effect.result(context.load(selected, override))
+            if (Result.isSuccess(result)) {
+              loaded = result.success
+              break
+            }
+            const fallback =
+              override === undefined
+                ? undefined
+                : SessionRunnerFallback.decide({ chain, tried, retryable: true })
+            if (!fallback) return yield* result.failure
+            override = fallback
+            tried.push(fallback)
+            retry = yield* SessionRunnerRetry.make(bus, sessionID)
+          }
+        }
+        const session = yield* store.get(sessionID)
+        if (session) {
+          const decision = Budget.decide({
+            usage: session,
+            budget: Config.latest(entries, "budget"),
+            agent: loaded.agent.id,
+          })
+          if (!decision.ok) return yield* new StepFailedError({ error: decision.error })
+        }
         const estimate = SessionCompaction.estimatePrompt(loaded)
         const compacted = yield* compaction.compact({ reason: "auto", context: loaded, estimate })
         if (compacted.status === "failed") return yield* new StepFailedError({ error: compacted.error })
@@ -295,12 +351,13 @@ const layer = Layer.effect(
             })),
           )
         const activeCwd = yield* cwd.current(sessionID)
+        retryBlocked = undefined
         const endsTurnTool =
           (yield* flags.enabled("codemode_agents")) &&
           CodeModeAgents.sessionMarker(loaded.session.id, loaded.session.metadata)?.structured === true
             ? CodeModeAgents.OUTPUT_TOOL
             : undefined
-        const outcome = yield* steps
+        const exit = yield* steps
           .attempt({
             isLocationClosed: lifecycle.isClosed,
             interruption,
@@ -317,14 +374,22 @@ const layer = Layer.effect(
             ...(endsTurnTool === undefined ? {} : { endsTurnTool }),
             retryAttempt,
             retry: (cause, error, proposed) =>
-              retry.decide({
-                cause,
-                error,
-                agent: loaded.agent.id,
-                model: loaded.model.ref,
-                hook: prepared.retry,
-                retry: proposed,
-              }),
+              retry
+                .decide({
+                  cause,
+                  error,
+                  agent: loaded.agent.id,
+                  model: loaded.model.ref,
+                  hook: prepared.retry,
+                  retry: proposed,
+                })
+                .pipe(
+                  Effect.tap((decision) =>
+                    Effect.sync(() => {
+                      if (!decision.retry && SessionRunnerRetry.isRetryable(cause)) retryBlocked = cause
+                    }),
+                  ),
+                ),
             recoverContinuation,
             recoverOverflow: Effect.suspend(() =>
               recoverOverflow
@@ -334,8 +399,26 @@ const layer = Layer.effect(
                 : Effect.succeed(false),
             ),
           })
-          .pipe(Effect.provideService(Environment.CurrentWorkingDirectory, activeCwd))
+          .pipe(Effect.provideService(Environment.CurrentWorkingDirectory, activeCwd), Effect.exit)
         retryAttempt = undefined
+        if (Exit.isFailure(exit)) {
+          const error = Option.getOrUndefined(Exit.findErrorOption(exit))
+          const retryable =
+            (error instanceof AIError && SessionRunnerRetry.isRetryable(error)) ||
+            (error instanceof StepFailedError && retryBlocked !== undefined)
+          if (retryable) {
+            const next = SessionRunnerFallback.decide({ chain, tried, retryable: true })
+            if (next) {
+              override = next
+              tried.push(next)
+              retry = yield* SessionRunnerRetry.make(bus, sessionID)
+              assistantMessageID = SessionMessage.ID.create()
+              continue
+            }
+          }
+          return yield* Effect.failCause(exit.cause)
+        }
+        const outcome = exit.value
         const completed = yield* SessionStep.Outcome.$match(outcome, {
           Completed: Effect.fnUntraced(function* (outcome) {
             // The Session is about to go idle, which leaves the background summary time to finish.
@@ -463,6 +546,7 @@ export const node = makeLocationNode({
   layer,
   deps: [
     Bus.node,
+    Config.node,
     Environment.node,
     Flag.node,
     LocationLifecycle.node,

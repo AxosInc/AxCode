@@ -11,6 +11,8 @@ import { DialogServer } from "@/servers/connect/dialog"
 import { LocationProvider } from "@/workspaces/location"
 import { SettingsGeneral } from "./general/general"
 import { SettingsAppearance } from "./appearance/appearance"
+import { SettingsInterface } from "./interface/interface"
+import { SettingsBackground } from "./background/background"
 import { SettingsAmbience } from "./ambience/ambience"
 import { SettingsPets } from "./pets/pets"
 import { experimentalSettingsAvailable, SettingsExperimental } from "./experimental/experimental"
@@ -18,6 +20,7 @@ import { SettingsKeybinds } from "./keybinds/keybinds"
 import { SettingsNotifications } from "./notifications/notifications"
 import { SettingsProviders } from "./providers/providers"
 import { SettingsModels } from "./models/models"
+import { SettingsLocal } from "./local/local"
 import { SettingsServerGeneral, SettingsServerList } from "./servers/servers"
 import { SettingsServerSwitcher } from "./servers/switcher"
 import { SettingsServerUnavailable } from "./servers/unavailable"
@@ -44,6 +47,8 @@ import "@/settings/settings.css"
 const rootClientTabs = [
   { value: "general", icon: pageIcons.general, label: "settings.tab.preferences" },
   { value: "appearance", icon: pageIcons.appearance, label: "settings.general.section.appearance" },
+  { value: "interface", icon: pageIcons.interface, label: "settings.interface.title" },
+  { value: "background", icon: pageIcons.background, label: "settings.background.title" },
   { value: "ambience", icon: pageIcons.ambience, label: "settings.tab.ambience" },
   { value: "pets", icon: pageIcons.pets, label: "settings.tab.pets" },
   { value: "notifications", icon: pageIcons.notifications, label: "settings.tab.notifications" },
@@ -53,6 +58,7 @@ const rootClientTabs = [
 const serverTabs = [
   { value: "providers", icon: pageIcons.providers, label: "settings.providers.title" },
   { value: "models", icon: pageIcons.models, label: "settings.models.title" },
+  { value: "local", icon: pageIcons.local, label: "settings.tab.local" },
   { value: "extensions", icon: pageIcons.extensions, label: "settings.tab.extensions" },
   { value: "automation", icon: pageIcons.automation, label: "settings.tab.automation" },
   { value: "auto-jb", icon: pageIcons["auto-jb"], label: "settings.autoJb.title" },
@@ -61,10 +67,10 @@ const serverTabs = [
   { value: "workspaces", icon: pageIcons.workspaces, label: "settings.tab.workspaces" },
 ] as const
 
-// The heading of each per-server page, which its unreachable state keeps.
 const serverPages = {
   providers: { title: "settings.providers.title", description: "settings.providers.description" },
   models: { title: "settings.models.title", description: "settings.models.description" },
+  local: { title: "settings.local.title", description: "settings.local.description" },
   extensions: { title: "settings.tab.extensions", description: "settings.extensions.description" },
   automation: { title: "settings.tab.automation", description: "settings.automation.description" },
   "auto-jb": { title: "settings.autoJb.title", description: "settings.autoJb.tabDescription" },
@@ -192,7 +198,6 @@ function RootSettings() {
 
   const multiple = createMemo(() => inventory().length > 1)
 
-  // The selected server while its pages can load; an unreachable one shows its pages' unavailable state instead.
   const reachable = createMemo(() => {
     const entry = surface.server()
 
@@ -234,7 +239,6 @@ function RootSettings() {
             icon: pageIcons.servers,
             label: language.t(multiple() ? "settings.tab.servers" : pageLabels.servers),
           },
-          // Pairing is a built-in plugin page, but it belongs with Servers rather than with other plugins' pages.
           ...pluginTabs((page) => page.id === "pairing"),
         ],
       },
@@ -270,6 +274,12 @@ function RootSettings() {
       </SettingsPanel>
       <SettingsPanel value="appearance">
         <SettingsAppearance />
+      </SettingsPanel>
+      <SettingsPanel value="interface">
+        <SettingsInterface />
+      </SettingsPanel>
+      <SettingsPanel value="background">
+        <SettingsBackground />
       </SettingsPanel>
       <SettingsPanel value="ambience">
         <SettingsAmbience />
@@ -336,6 +346,9 @@ function RootSettings() {
                 headerAction={<SettingsServerSwitcher />}
                 onConsumeTarget={() => setState("modelProvider", undefined)}
               />
+            </SettingsPanel>
+            <SettingsPanel value="local">
+              <SettingsLocal headerAction={<SettingsServerSwitcher />} />
             </SettingsPanel>
             <SettingsPanel value="extensions">
               <SettingsExtensions

@@ -1,8 +1,3 @@
-//! `Qr`: QR codes as Desktop's pairing dialog draws them (`@axcode/util/qr`): the text's UTF-8
-//! bytes in byte mode at error correction level L, in the smallest version that fits, with the
-//! mask whose penalty is lowest; and the code as an icon (`renderSVG(value, { border: 4 })`) of
-//! its dark modules inside a 4-module quiet zone, which `ui.icon` draws crisp at any size in the
-//! icon's color. Encoding keeps nothing: the icon is interned once per text.
 
 #![forbid(unsafe_code)]
 
@@ -13,10 +8,8 @@ use rune_psychoscript::{JsError, JsResult};
 
 use crate::js::{arg_str, method, record};
 
-/// The quiet zone, in modules.
 pub const BORDER: usize = 4;
 
-/// A pure encoded QR matrix (`size × size` row-major dark modules) and its interned host icon name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Encoded {
     pub size: usize,
@@ -24,7 +17,6 @@ pub struct Encoded {
     pub icon: String,
 }
 
-/// Populates the JS `Qr` service object (`Qr.Encode(text)`).
 pub fn build(ctx: &mut HostCtx<'_>, obj: Val) -> JsResult<()> {
     method(ctx, obj, "Encode", |ctx, args| {
         let text = arg_str(ctx, args, 0)?;
@@ -47,15 +39,12 @@ pub fn build(ctx: &mut HostCtx<'_>, obj: Val) -> JsResult<()> {
     Ok(())
 }
 
-/// Encodes `text`'s UTF-8 bytes in byte mode at error correction level L, returning its `size × size`
-/// module matrix and interning its crisp SVG icon under the host icon pool.
 pub fn encode(text: &str) -> Option<Encoded> {
     let (size, modules) = encode_matrix(text)?;
     let icon = intern_icon(text, size, &modules);
     Some(Encoded { size, modules, icon })
 }
 
-/// Byte mode only, as Desktop's encoder writes it (the crate's own would mix in shorter modes).
 pub fn encode_matrix(text: &str) -> Option<(usize, Vec<bool>)> {
     let code = (1..=40).find_map(|v| {
         let mut bits = Bits::new(Version::Normal(v));
@@ -72,7 +61,6 @@ pub fn encode_matrix(text: &str) -> Option<(usize, Vec<bool>)> {
     Some((width, modules))
 }
 
-/// The code's icon name: one path of its dark modules, interned under a name its text decides.
 pub fn intern_icon(text: &str, width: usize, modules: &[bool]) -> String {
     let name = format!("qr-{:016x}", fnv(text));
     let mut path = String::with_capacity(width * width * 8);

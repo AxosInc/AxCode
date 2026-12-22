@@ -1,9 +1,3 @@
-//! A project's Extensions (`packages/app/src/settings/workspaces/project-extensions.tsx`):
-//! MCPs, Plugins, Skills and LSPs under pill tabs. Each of the first three lists what the
-//! project's folder adds to the server's own ("Added to this project", or empty copy), then
-//! "Shared with all projects" folded under its count. Console-managed MCPs and virtual skills
-//! link to Console and show "Replaces OpenCode Console" when overridden locally
-//! (`anomalyco/opencode#63125`).
 
 use opencode_i18n::t;
 use opencode_kit::integration::{McpServer, McpStatus};
@@ -36,7 +30,6 @@ pub enum Tab {
     Lsps,
 }
 
-/// A language server the configuration names (`configuredLanguageServers`).
 #[derive(Clone, Debug)]
 pub struct Lsp {
     pub name: String,
@@ -44,22 +37,16 @@ pub struct Lsp {
     pub extensions: Vec<String>,
 }
 
-/// `(server_skills, project_skills)` loaded for a project's Extensions tab.
 pub type SkillPairs = (Vec<SkillInfo>, Vec<SkillInfo>);
 
 #[derive(Default)]
 pub struct State {
     pub dir: String,
     pub tab: Tab,
-    /// "Shared with all projects" unfolded.
     pub shared: bool,
-    /// (the server's, the folder's), loading (`None`), or failed (`Some(Err(()))`).
     plugins: Option<Result<(Vec<String>, Vec<String>), ()>>,
-    /// (the server's, the folder's)
     skills: Option<SkillPairs>,
-    /// Console-managed MCP sources for this project folder.
     sources: ConsoleSources,
-    /// The folder's configured servers, whether LSP is off, or a failed read.
     lsps: Option<Result<(bool, Vec<Lsp>), ()>>,
 }
 
@@ -72,14 +59,12 @@ impl State {
         lsps: Result<(bool, Vec<Lsp>), ()>,
     ) {
         self.plugins = Some(plugins);
-        // A failed read keeps the lists already read, as Desktop's location data does.
         self.skills = skills.or(self.skills.take());
         self.sources.apply(sources);
         self.lsps = Some(lsps);
     }
 }
 
-/// Reads the folder's and the server's extensions.
 pub fn load(s: &mut dyn SettingsHost, dir: &str) {
     if s.settings_pages().project.extensions.dir != dir {
         s.settings_pages_mut().project.extensions = State { dir: dir.to_owned(), ..State::default() };
@@ -90,7 +75,6 @@ pub fn load(s: &mut dyn SettingsHost, dir: &str) {
     s.spawn_job(SettingsJob::ActiveServer(SettingsRequest::LoadProjectExtensions { dir: dir.to_owned() }));
 }
 
-/// Refreshes project extensions when `plugin.updated` or `config.updated` arrives for this folder.
 pub fn on_updated(s: &mut dyn SettingsHost, event_dir: Option<&str>) {
     if !s.settings_open() {
         return;
@@ -107,8 +91,6 @@ pub fn on_updated(s: &mut dyn SettingsHost, event_dir: Option<&str>) {
     s.spawn_job(SettingsJob::ActiveServer(SettingsRequest::LoadProjectExtensions { dir }));
 }
 
-/// The language servers a configuration's documents name, a later document's entry over an
-/// earlier one's and `lsp: false` (or `true`) replacing them all.
 pub fn configured_lsps_entries(entries: &[Value]) -> (bool, Vec<Lsp>) {
     let mut disabled = false;
     let mut servers: Vec<Lsp> = Vec::new();
@@ -347,7 +329,6 @@ fn names(mut v: Vec<String>) -> Vec<String> {
     v
 }
 
-/// Pill tabs, as Extensions' (`tabs-v2` pill).
 fn tabs<H: SettingsHost + 'static>(p: &Pal, on: Tab) -> El {
     let mut list = row().key("settings-project-extensions-tabs").role("tablist").focus_group().gap(6.0).pb(8.0);
     for (tab, id, label) in [

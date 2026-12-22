@@ -1,5 +1,3 @@
-//! Keep late results from taking a pick out from under the pointer. Record only the identities
-//! and sections from the last answer, never old actions, labels, or session records.
 
 use std::collections::HashMap;
 
@@ -33,8 +31,6 @@ impl Order {
                 Highlight::Chosen { key, .. } if rows.iter().any(|e| &e.key == key) => old.get(key.as_str()).map(|&i| group_no(keys[i].1)),
                 _ => None,
             };
-            // Additions to sections above a chosen row wait. Others follow the survivors in
-            // their section. New sections follow in source order; deleted rows are never kept.
             rows.retain(|r| old.contains_key(r.key.as_str()) || anchor.is_none_or(|g| group_no(r.group) >= g));
             rows.sort_by_key(|r| (group_no(r.group), old.get(r.key.as_str()).copied().unwrap_or(usize::MAX)));
         }

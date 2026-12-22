@@ -1,12 +1,3 @@
-//! OpenTelemetry traces for a local Motel: OTLP/HTTP JSON to 127.0.0.1 only, posted by one
-//! background thread. The UI thread only pushes finished spans onto a channel; when nothing
-//! listens the batch is dropped. Attributes carry ids, counts, sizes and timings, never
-//! message text or image data. `OPENCODE_RUNE_OTEL=0` turns it off; tests send only with `=1`.
-//!
-//! `session.open` runs from the click to the first frame that paints the session's messages.
-//! Its children come from the page reader (`fetch`, `parse`, `images`), the opening gate
-//! (`hold`), the frame that paints it (`first_paint`, `layout`), and after it the older page
-//! (`history`) and image decodes (`images.decode`).
 use std::cell::RefCell;
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -47,7 +38,6 @@ fn record(parent: Ctx, name: &'static str, (start, end): (Instant, Instant), att
     otlp_lite::record(parent, name, (to_otlp(start), to_otlp(end)), attrs);
 }
 
-/// After this, a late older page or decode no longer joins the open's trace.
 const FOLLOW: Duration = Duration::from_secs(30);
 
 fn on() -> bool {
@@ -63,7 +53,6 @@ pub fn enabled() -> bool {
     }
 }
 
-/// Correlate a lost reply with server admission without recording prompt text or raw URLs.
 pub fn send_receipt(session: &str, id: &str, outcome: &'static str, status: u16) {
     if on() {
         Span::root("prompt.delivery").attr("session.id", session).attr("message.id", id)
@@ -71,13 +60,10 @@ pub fn send_receipt(session: &str, id: &str, outcome: &'static str, status: u16)
     }
 }
 
-/// One page read, measured on the reader thread.
 #[derive(Clone, Debug, Default)]
 pub struct Read {
-    /// `disk`, or `server`.
     pub source: &'static str,
     pub fetch: Option<(Instant, Instant)>,
-    /// Request to the response's first byte, and its body.
     pub first_byte: Option<Instant>,
     pub bytes: usize,
     pub json: Option<(Instant, Instant)>,
@@ -99,17 +85,12 @@ thread_local! {
     static PAINTED: RefCell<Option<(String, usize)>> = const { RefCell::new(None) };
 }
 
-/// The live reader's first byte, body size and JSON parse start, for the page worker's `Read`.
 pub fn note_read(first_byte: Instant, bytes: usize, json: Instant) {
     READ.with(|r| *r.borrow_mut() = Some((first_byte, bytes, json)));
 }
 
 pub fn take_read() -> Option<(Instant, usize, Instant)> { READ.with(|r| r.borrow_mut().take()) }
 
-/// Lifecycle of `session.open`'s root span: open for a direct click, open for a launch-restored
-/// session (which waits for a server page and may settle as `"cached"` when its disk copy already
-/// painted), or settled once the root span ended (staying alive for `history.paint` or a late
-/// commit span).
 enum RootPhase {
     Direct { root: Span },
     Restored { root: Span, live: bool, painted: bool },
@@ -226,7 +207,6 @@ impl OpenTrace {
                     }
                     RootPhase::Restored { live, painted, .. } => {
                         if rows == 0 || !open.committed || !*live {
-                            // A restored session's disk copy is up from the first frames, before its commit.
                             *painted |= rows > 0;
                         } else if let Some(root) = open.phase.take_root() {
                             effects.push(OpenEffect::RecordFrame { ctx: open.ctx, name: "first_paint", rows });
@@ -258,7 +238,6 @@ fn step_open(event: OpenEvent<'_>) -> Vec<OpenEffect> {
     OPEN.with(|o| o.borrow_mut().step(event))
 }
 
-/// A click on session `id` (UI thread). `held`: the opening gate keeps the old page up.
 pub fn open_begin(id: &str, held: bool) {
     if !on() { return; }
     let root = Span::root("session.open").attr("session.id", id).attr("held", held);
@@ -280,15 +259,12 @@ pub fn startup<R>(name: &'static str, f: impl FnOnce() -> R) -> R {
     result
 }
 
-/// First thing in `main`: a restored session's open is timed from here.
 pub fn launched() { LAUNCHED.get_or_init(Instant::now); }
 
-/// One of the first server reads at launch (any thread), for the restored session's trace.
 pub fn launch_read(path: &'static str, start: Instant) {
     LAUNCH_READS.lock().unwrap_or_else(|e| e.into_inner()).push((path, start, Instant::now()));
 }
 
-/// Launch reconnected to the session open at last quit; `cached` messages painted from disk.
 pub fn open_restored(id: &str, cached: usize) {
     if !on() { return; }
     let start = LAUNCHED.get().copied().unwrap_or_else(Instant::now);
@@ -299,12 +275,10 @@ pub fn open_restored(id: &str, cached: usize) {
         record(ctx, "launch.first_frame", (start, *end), vec![("restored_session", (shown.as_deref() == Some(id)).into()), ("rows", (*rows as i64).into())]);
     }
     for (path, a, b) in LAUNCH_READS.lock().unwrap_or_else(|e| e.into_inner()).drain(..) { record(ctx, "launch.read", (a, b), vec![("path", path.into())]); }
-    // on_ready connects after the cached launch frame; an unchanged server page need not draw.
     let painted = PAINTED.with(|p| p.borrow().as_ref().is_some_and(|(shown, rows)| shown == id && *rows > 0));
     let _ = step_open(OpenEvent::BeginRestored { id: id.to_owned(), root, ctx, started: start, painted });
 }
 
-/// A page for `id` reached the app; `shown` is the UI thread's time merging it.
 pub fn page(id: &str, history: bool, read: &Read, shown: (Instant, Instant)) {
     let effects = step_open(OpenEvent::Page { id, history, server: read.source == "server", shown_end: shown.1, now: Instant::now() });
     for effect in effects {
@@ -335,7 +309,6 @@ pub fn page(id: &str, history: bool, read: &Read, shown: (Instant, Instant)) {
                 record(parent, "show", shown, vec![("messages", n(read.messages)), ("thread", "main".into())]);
                 if !read.prepared.is_empty() {
                     let (images, since) = (read.prepared.clone(), read.images.map_or(shown.0, |i| i.0));
-                    // Decodes run on Rune's image worker; this thread only waits on their handles.
                     drop(std::thread::Builder::new().name("otel-decode-wait".into()).spawn(move || {
                         let decoded = images.iter().filter(|i| i.wait().is_ok()).count();
                         record(parent, "images.decode", (since, Instant::now()), vec![("count", n(images.len())), ("decoded", n(decoded)), ("thread", "rune-images".into())]);
@@ -347,7 +320,6 @@ pub fn page(id: &str, history: bool, read: &Read, shown: (Instant, Instant)) {
     }
 }
 
-/// The opening gate let the route change: `loading` when its hold ran out first.
 pub fn committed(id: &str, loading: bool) {
     for effect in step_open(OpenEvent::Committed { id, loading, now: Instant::now() }) {
         match effect {
@@ -360,13 +332,10 @@ pub fn committed(id: &str, loading: bool) {
     }
 }
 
-/// `on_frame_encoded`: the newest drawn frame's timing.
 pub fn encoded(f: &rune::FrameEncoded) {
     if f.outcome() == rune::FrameOutcome::Drawn { FRAME.with(|x| *x.borrow_mut() = Some((f.at(), f.update_ms(), f.encode_ms()))); }
 }
 
-/// After a drawn frame: `shown` is the session on screen with its messages, if any. Ends
-/// `session.open` on the first that paints the opening session, then times the older page's.
 pub fn drawn(shown: Option<(&str, usize)>, (at, update_ms, encode_ms): (Instant, Option<f64>, Option<f64>)) {
     if FIRST_FRAME.get().is_none() {
         let end = Instant::now();
@@ -400,25 +369,18 @@ pub fn drawn(shown: Option<(&str, usize)>, (at, update_ms, encode_ms): (Instant,
 }
 
 thread_local! {
-    /// By window id: the oldest streamed text it shows that no frame has drawn yet, when the
-    /// hub heard it, and its session.
     static STREAMED: RefCell<std::collections::HashMap<String, (Instant, String)>> = RefCell::default();
 }
 
-/// Window `window` took a text delta of session `sid` that its view shows (`data`, a stream
-/// event the hub stamped).
 pub fn streamed(window: &str, sid: &str, data: &Value) {
     let Some(heard) = opencode_kit::client::heard_at(data).filter(|_| on()) else { return };
     STREAMED.with(|s| { s.borrow_mut().entry(window.to_owned()).or_insert_with(|| (heard, sid.to_owned())); });
 }
 
-/// After window `window` drew a frame at `at`: `stream.paint` runs from the hub hearing the
-/// oldest delta the frame shows to the frame, so a window that draws late shows as late.
 pub fn stream_drawn(window: &str, at: Instant) {
     let Some((heard, sid)) = STREAMED.with(|s| s.borrow_mut().remove(window)) else { return };
     Span::root("stream.paint").at(to_otlp(heard)).attr("window", window).attr("session.id", sid.as_str())
         .attr("latency_ms", ms(at.saturating_duration_since(heard))).end_at(to_otlp(at));
 }
 
-/// The last `encoded` frame, for `drawn`.
 pub fn last_frame() -> Option<(Instant, Option<f64>, Option<f64>)> { FRAME.with(|x| x.borrow_mut().take()) }

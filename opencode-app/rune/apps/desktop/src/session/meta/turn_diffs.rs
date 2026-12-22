@@ -1,6 +1,3 @@
-//! Changed files' diffs (Desktop's `turn-diffs.ts`): each finished run's diff, read once from
-//! `GET /api/session/:id/diff?from=<the run's first prompt>` when its row first asks, kept for
-//! the window's life and read again only on Retry.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -16,11 +13,9 @@ enum State {
     Failed,
 }
 
-/// By session and first prompt.
 #[derive(Default)]
 pub struct TurnDiffs {
     states: HashMap<(String, String), State>,
-    /// Asked for while drawing, read on the next poll.
     wanted: RefCell<Vec<(String, String)>>,
     waker: Option<rune::Waker>,
 }
@@ -59,7 +54,6 @@ impl TurnDiffs {
 }
 
 impl App {
-    /// Starts reading the diffs drawing asked for; true when one landed or failed at once.
     pub fn poll_turn_diffs(&mut self) -> bool {
         let wanted = std::mem::take(&mut *self.turn_diffs.wanted.borrow_mut());
         let mut changed = false;

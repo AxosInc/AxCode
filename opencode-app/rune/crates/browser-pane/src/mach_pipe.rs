@@ -1,5 +1,3 @@
-//! Zero-copy cross-process `IOSurface` pipe over macOS Mach ports (`IOSurfaceCreateMachPort` /
-//! `IOSurfaceLookupFromMachPort`).
 
 use std::collections::HashMap;
 use std::ffi::{CString, c_char, c_void};
@@ -25,7 +23,6 @@ const MACH_RCV_MSG: i32 = 0x0000_0002;
 const MACH_RCV_TIMEOUT: i32 = 0x0000_0100;
 const TASK_BOOTSTRAP_PORT: i32 = 4;
 
-// Mach IPC C FFI bindings.
 #[allow(unsafe_code)]
 unsafe extern "C" {
     fn mach_task_self() -> MachPort;
@@ -58,7 +55,6 @@ unsafe extern "C" {
     fn mach_msg_destroy(msg: *mut MachMsgHeader);
 }
 
-// IOSurface framework C FFI bindings.
 #[allow(unsafe_code)]
 #[link(name = "IOSurface", kind = "framework")]
 unsafe extern "C" {
@@ -66,7 +62,6 @@ unsafe extern "C" {
     fn IOSurfaceLookupFromMachPort(port: MachPort) -> *mut c_void;
 }
 
-// CoreFoundation C FFI bindings.
 #[allow(unsafe_code)]
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
@@ -120,11 +115,9 @@ struct FrameRecvMsg {
     trailer_b: [u8; 32],
 }
 
-// Calls Mach task_get_special_port FFI.
 #[allow(unsafe_code)]
 fn bootstrap_port() -> Result<MachPort, String> {
     let mut bp: MachPort = 0;
-    // SAFETY: `mach_task_self()` returns this task's port and `&mut bp` is a valid writable `MachPort`.
     let kr = unsafe { task_get_special_port(mach_task_self(), TASK_BOOTSTRAP_PORT, &mut bp) };
     if kr == 0 {
         Ok(bp)
@@ -141,7 +134,6 @@ pub struct MachReceiver {
 }
 
 impl MachReceiver {
-    // Allocates a Mach receive port and receives IOSurface frames via FFI.
     #[allow(unsafe_code)]
     pub fn start(
         surfaces: Arc<Mutex<HashMap<u64, NativeSurface>>>,
@@ -155,8 +147,6 @@ impl MachReceiver {
         let c_name = CString::new(service_name.as_str()).map_err(|e| e.to_string())?;
         let bp = bootstrap_port()?;
         let mut recv_port: MachPort = 0;
-        // SAFETY: `&mut recv_port` is a valid writable `MachPort`, `bp` is this task's bootstrap
-        // port, and `c_name` is a live NUL-terminated C string.
         unsafe {
             let task = mach_task_self();
             let kr = mach_port_allocate(task, MACH_PORT_RIGHT_RECEIVE, &mut recv_port);
@@ -181,10 +171,6 @@ impl MachReceiver {
             .spawn(move || {
                 while !stop_flag.load(Ordering::Relaxed) {
                     let mut rmsg = FrameRecvMsg::default();
-                    // SAFETY: `FrameRecvMsg` is `#[repr(C)]` starting with `msg.header` and
-                    // consists only of integer/byte fields, so `&mut rmsg.msg.header` points to a
-                    // writable `size_of::<FrameRecvMsg>()`-byte buffer; `recv_port` stays live
-                    // until `Drop` joins this thread.
                     let kr = unsafe {
                         mach_msg(
                             &mut rmsg.msg.header,
@@ -207,22 +193,13 @@ impl MachReceiver {
                         && rmsg.msg.port_desc.name != 0
                         && rmsg.msg.port_desc.name != MACH_PORT_DEAD;
                     if !is_frame {
-                        // SAFETY: `mach_msg` returned `KERN_SUCCESS`, so `rmsg.msg.header` starts a
-                        // complete kernel-delivered Mach message inside `rmsg`; `mach_msg_destroy`
-                        // releases any port rights or OOL descriptors in the rejected message.
                         unsafe {
                             mach_msg_destroy(&mut rmsg.msg.header);
                         }
                         continue;
                     }
                     let port = rmsg.msg.port_desc.name;
-                    // SAFETY: the received message was verified above to be complex with one port
-                    // descriptor carrying a `MACH_MSG_TYPE_PORT_SEND` right, and `port` is neither
-                    // `MACH_PORT_NULL` nor `MACH_PORT_DEAD`; `IOSurfaceLookupFromMachPort` accepts
-                    // any valid Mach send right and returns an owned `IOSurfaceRef` or null.
                     let io_surface = unsafe { IOSurfaceLookupFromMachPort(port) };
-                    // SAFETY: `port` is the single `MACH_MSG_TYPE_PORT_SEND` right transferred into
-                    // this task by the validated port descriptor above and is deallocated once here.
                     unsafe {
                         let _ = mach_port_deallocate(mach_task_self(), port);
                     }
@@ -235,8 +212,6 @@ impl MachReceiver {
                             ColorInfo::default(),
                         )
                     };
-                    // SAFETY: `io_surface` is a non-null owned `IOSurfaceRef` returned by
-                    // `IOSurfaceLookupFromMachPort`, and `from_iosurface` retained its own reference.
                     unsafe {
                         CFRelease(io_surface);
                     }
@@ -259,7 +234,6 @@ impl MachReceiver {
 }
 
 impl Drop for MachReceiver {
-    // Releases owned Mach port rights via FFI.
     #[allow(unsafe_code)]
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
@@ -267,8 +241,6 @@ impl Drop for MachReceiver {
             h.join().ok();
         }
         if self.recv_port != 0 {
-            // SAFETY: `self.handle` has been joined so no thread uses `self.recv_port`; this
-            // releases the send and receive rights created in `start`.
             unsafe {
                 let task = mach_task_self();
                 let _ = mach_port_deallocate(task, self.recv_port);
@@ -279,14 +251,11 @@ impl Drop for MachReceiver {
     }
 }
 
-/// Looks up a registered `MachReceiver` service name in the user's bootstrap namespace.
-#[allow(unsafe_code)] // Calls Mach bootstrap_look_up FFI.
+#[allow(unsafe_code)]
 pub fn lookup_service(service_name: &str) -> Result<MachPort, String> {
     let c_name = CString::new(service_name).map_err(|e| e.to_string())?;
     let bp = bootstrap_port()?;
     let mut port: MachPort = 0;
-    // SAFETY: `bp` is this task's bootstrap port, `c_name` is a live NUL-terminated C string, and
-    // `&mut port` is a valid writable `MachPort`.
     let kr = unsafe { bootstrap_look_up(bp, c_name.as_ptr(), &mut port) };
     if kr == 0 && port != 0 {
         Ok(port)
@@ -295,11 +264,7 @@ pub fn lookup_service(service_name: &str) -> Result<MachPort, String> {
     }
 }
 
-/// Sends an `IOSurfaceRef` to a `MachReceiver` port without copying pixels.
-///
-/// # Safety
-/// `io_surface` must be a valid `IOSurfaceRef`.
-#[allow(unsafe_code)] // Creates and sends a Mach IOSurface port right via FFI.
+#[allow(unsafe_code)]
 pub unsafe fn send_iosurface_frame(
     remote_port: MachPort,
     tab_id: u64,
@@ -311,7 +276,6 @@ pub unsafe fn send_iosurface_frame(
     if remote_port == 0 || io_surface.is_null() {
         return false;
     }
-    // SAFETY: the caller guarantees `io_surface` is a valid `IOSurfaceRef`, checked non-null above.
     let surface_port = unsafe { IOSurfaceCreateMachPort(io_surface) };
     if surface_port == 0 {
         return false;
@@ -338,9 +302,6 @@ pub unsafe fn send_iosurface_frame(
         width,
         height,
     };
-    // SAFETY: `FrameSendMsg` is `#[repr(C)]` starting with `header`, `msgh_size` equals its byte
-    // size, and `surface_port` is a valid send right created above; `MACH_MSG_TYPE_COPY_SEND`
-    // leaves this task's own send right intact regardless of whether or where `mach_msg` fails.
     let kr = unsafe {
         mach_msg(
             &mut msg.header,
@@ -353,17 +314,10 @@ pub unsafe fn send_iosurface_frame(
         )
     };
     if kr != 0 {
-        // SAFETY: if `mach_msg` failed during `ipc_kmsg_send` and pseudo-received the message back
-        // into `msg`, `mach_msg_destroy` releases the extra copied-out send rights; if `mach_msg`
-        // failed earlier, `msg` still carries `MACH_MSG_TYPE_COPY_SEND`, which `mach_msg_destroy`
-        // leaves untouched.
         unsafe {
             mach_msg_destroy(&mut msg.header);
         }
     }
-    // SAFETY: `surface_port` is the single send right created by `IOSurfaceCreateMachPort` above;
-    // because `port_desc` used `MACH_MSG_TYPE_COPY_SEND`, `mach_msg` never consumed it, so
-    // deallocating it once here neither double-releases nor leaks the right.
     unsafe {
         let _ = mach_port_deallocate(mach_task_self(), surface_port);
     }

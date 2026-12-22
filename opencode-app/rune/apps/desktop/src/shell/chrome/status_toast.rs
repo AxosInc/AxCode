@@ -1,7 +1,3 @@
-//! Desktop host adapter for `opencode_ui::toast` (`crates/opencode-ui`).
-//!
-//! Defines desktop-only toast actions (rewind undo, deferred undo, onboarding tips, crash recovery
-//! buttons, and plugin buttons) and implements [`ToastHost`] for [`App`].
 
 pub use opencode_ui::toast::{
     ActionMeta, ComposerClearance, DURATION, FailureNotice, ToastButton, ToastHost, dismiss,
@@ -17,15 +13,12 @@ use crate::App;
 use crate::palette::Pal;
 use crate::rewind::UndoRewind;
 
-/// Built-in recovery toast buttons (`crate::crash_notice`): first is primary neutral, rest ghost.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NativeButton {
     OpenSkippedSession,
     ExportLogs,
 }
 
-/// A plugin toast's button (`ToastAction` with `run`): it closes the toast, then runs `run` in its
-/// plugin or opens `url`. `secondary` is Desktop's ghost button, the rest its neutral one.
 #[derive(Clone)]
 pub struct PluginButton {
     pub label: String,
@@ -47,17 +40,12 @@ impl std::fmt::Debug for PluginButton {
     }
 }
 
-/// Desktop-specific toast action payloads carried by `opencode_ui::toast`.
 #[derive(Clone, Debug)]
 pub enum DesktopToastAction {
     UndoRewind(UndoRewind),
-    /// Puts back what the toast says was done (`crate::undo`): its offer goes with the toast.
     Undo,
-    /// A tip's Install (`crate::tips`): the tip is done and its page opens.
     Tip(crate::tips::queue::Tip),
-    /// Built-in recovery button (`crate::crash_notice`).
     Native(NativeButton),
-    /// Plugin toast button.
     Plugin(PluginButton),
 }
 
@@ -146,14 +134,12 @@ impl ToastHost for App {
     }
 
     fn custom_action_blocks_escape(&self, action: &DesktopToastAction) -> bool {
-        // A tip isn't a failure: it stays until its own × (Sonner's toasts take no Escape).
         matches!(action, DesktopToastAction::Tip(_))
     }
 
     fn on_custom_action(&mut self, id: u64, action: DesktopToastAction, tx: &mut Tx) {
         match action {
             DesktopToastAction::Undo => {
-                // The offer is taken before its toast goes, which would withdraw it.
                 crate::undo::pressed(self, id, tx);
                 dismiss_id(self, id);
             }
@@ -207,7 +193,6 @@ impl ToastHost for App {
     }
 }
 
-/// Converts plugin toast buttons into shared `opencode_ui::toast::ToastButton` items.
 pub fn plugin_buttons(buttons: Vec<PluginButton>) -> Vec<ToastButton<DesktopToastAction>> {
     buttons
         .into_iter()
@@ -222,7 +207,6 @@ pub fn plugin_buttons(buttons: Vec<PluginButton>) -> Vec<ToastButton<DesktopToas
         .collect()
 }
 
-/// Non-modal next-launch notice after an unexpected close (`crate::crash_notice`).
 pub fn crash_notice(
     s: &mut App,
     title: String,
@@ -264,7 +248,6 @@ pub fn crash_notice(
     id
 }
 
-/// Shows `"Reverted"` with an `"Undo"` button bound to `undo`.
 pub fn rewound(s: &mut App, undo: UndoRewind) -> u64 {
     let e = Entry {
         action: Some(ToastAction::Custom(DesktopToastAction::UndoRewind(undo))),
@@ -273,7 +256,6 @@ pub fn rewound(s: &mut App, undo: UndoRewind) -> u64 {
     show(s, e, Some(DURATION))
 }
 
-/// Shows `title` with an `Undo` button for [`crate::undo::SECS`] s; its id, which the offer goes by.
 pub fn undoable(s: &mut App, title: &str) -> u64 {
     let e = Entry {
         action: Some(ToastAction::Custom(DesktopToastAction::Undo)),
@@ -282,8 +264,6 @@ pub fn undoable(s: &mut App, title: &str) -> u64 {
     show(s, e, Some(crate::undo::SECS))
 }
 
-/// Shows `tip` until the person closes it or presses Install (`tips/model.ts`: `persistent`,
-/// one action); its id.
 pub fn tip(s: &mut App, tip: crate::tips::queue::Tip) -> u64 {
     let e = Entry {
         action: Some(ToastAction::Custom(DesktopToastAction::Tip(tip))),
@@ -292,15 +272,11 @@ pub fn tip(s: &mut App, tip: crate::tips::queue::Tip) -> u64 {
     show(s, e, None)
 }
 
-/// A call titled `what` failed with `wire`: why and what next, the server's words quoted where
-/// it gave them, built from the typed error (`crate::errors`).
 pub fn failed_wire(s: &mut App, what: &str, wire: &opencode_kit::wire_error::WireError) {
     let server = crate::servers::runtime::label(crate::servers::runtime::active(s));
     error(s, &crate::errors::UserError::from_wire(what, &server, wire));
 }
 
-/// A read or write that failed (`Incoming::Failed`): a write shows Desktop's toast for it, said
-/// from the typed error; a read stays in the debug bar, since the app retries those itself.
 pub fn from_wire(s: &mut App, e: opencode_kit::wire_error::WireError) {
     if e.method == "GET" {
         *s.diag.status = e.to_string();
@@ -311,7 +287,6 @@ pub fn from_wire(s: &mut App, e: opencode_kit::wire_error::WireError) {
     error(s, &crate::errors::UserError::from_wire(title, &server, &e));
 }
 
-/// Shows `e`: what happened, why and what to do, with Copy details, until dismissed.
 pub fn error(s: &mut App, e: &crate::errors::UserError) {
     let status_summary = e.description().replace('\n', " ");
     fail_details(

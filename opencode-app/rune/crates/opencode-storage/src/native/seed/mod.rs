@@ -1,24 +1,3 @@
-//! First-run migration from Official Desktop (`drafts.sqlite`, `opencode.settings`,
-//! `window-state-<id>.json`) on a fresh profile, in two halves: [`collect`] reads Desktop's rows
-//! (it needs no database of ours, so a new profile's open runs it before the database exists and
-//! builds the first `BootPacket` from what it read), [`commit`] writes them.
-//!
-//! Safety invariants:
-//! 1. **Zero writes to Official Desktop's folder:** `drafts.sqlite` is read in place only while
-//!    nobody writes it (no `-wal`, no rollback journal: opened `immutable`, so no lock and no
-//!    `-shm`, and thrown away if the file changed during the read); otherwise it (+ `-wal`; never
-//!    `-shm`) is read via plain shared file reads into memory with the WAL's committed frames
-//!    applied (`image`), thrown away if either file changed during the read, and verified with
-//!    `PRAGMA integrity_check`. When that fails, both files are copied into a scratch directory
-//!    inside OUR profile, recovered and verified there, and deleted on drop.
-//! 2. **Explicit allow-list + credential scrubbing:** only approved settings, zoom, window frames,
-//!    tabs, drafts + attachment blobs, prompt history, and strictly allow-listed, userinfo-stripped
-//!    HTTP server entries are imported (never passwords, tokens, `ssh.servers`, `bundledCliVersion`,
-//!    or plugin stores such as `plugin.browser/sitePermissions` or `plugin.pairing`).
-//! 3. **Atomic settle + bounded retries:** migrated data, rebuilt boot record, and the settled
-//!    header flags (`groups | FLAG_SEED_SETTLED`) commit in one SQLite transaction. A crash before
-//!    commit or a transient locked/torn read leaves migration unsettled and retries up to
-//!    `MAX_SEED_ATTEMPTS` launches; once settled, migration never runs again.
 
 mod drafts;
 mod image;
@@ -44,45 +23,29 @@ use self::snapshot::{
 };
 use super::{boot_record, schema, sql};
 
-/// Maximum windows imported from an Official Desktop profile.
 const MAX_SEED_WINDOWS: usize = 32;
-/// Maximum value size for any single allow-listed `state` row (1 MiB).
 const MAX_STATE_VALUE_BYTES: usize = 1024 * 1024;
-/// Maximum total bytes across all copied `state` values (8 MiB).
 const MAX_TOTAL_STATE_BYTES: usize = 8 * 1024 * 1024;
-/// Bounded number of launches that retry after a transient lock / torn copy before settling.
 pub(crate) const MAX_SEED_ATTEMPTS: u32 = 5;
-/// Internal storage metadata namespace (ignored by fresh-DB checks).
 pub(crate) const META_NS: &str = "rune.storage";
 pub(crate) const ATTEMPTS_KEY: &str = "official_seed_attempts";
 
-/// Allow-listed keys copied verbatim from Official's `opencode.global.dat` (`server` is normalized
-/// and scrubbed separately via [`scrub_server_json`]).
 const GLOBAL_ALLOW: &[&str] = &["language", "layout", "tips.queue", "settings.v3"];
-/// Allow-listed keys copied from each `opencode.window.<id>.dat` namespace (consumed by Rune).
 const WINDOW_ALLOW: &[&str] = &["tabs", "tabs.recent", "tabs.info", "tabs.closed", "lastActiveUrl"];
 
-/// Outcome of a first-run seed attempt.
 pub(crate) enum SeedOutcome {
-    /// No Official Desktop database existed in any candidate folder; flags settled atomically.
     NoSource,
-    /// Migrated rows + boot record + settled flags committed in one atomic transaction.
     Seeded {
         rows: Vec<(String, String, String)>,
         dropped_drafts: usize,
         source_dir: PathBuf,
         report: Vec<String>,
     },
-    /// Official database existed but could not be read/verified/committed cleanly.
-    /// When `exhausted` is false, `FLAG_SEED_SETTLED` remains unset so the next launch retries.
     Failed { exhausted: bool, report: String },
 }
 
-/// The tabs (`tabs`, `tabs.info`) of the window Desktop wrote last, read via a private scratch
-/// copy so Official Desktop's folder is never written to.
 pub fn recent_tabs_in(dirs: &[PathBuf]) -> Option<(Value, Value)> {
     let scratch = std::env::temp_dir().join(format!("opencode-rune-seed-{}", std::process::id()));
-    // Read in place when nobody writes the database; from a copy when it was written to meanwhile.
     let res = [true, false].into_iter().find_map(|in_place| {
         let PickResult::Picked(_, snap) = pick_dir(dirs, &scratch, in_place) else { return Some(None) };
         let res = recent_tabs_from(snap.conn());
@@ -92,7 +55,6 @@ pub fn recent_tabs_in(dirs: &[PathBuf]) -> Option<(Value, Value)> {
     res.flatten()
 }
 
-/// Legacy single-file helper kept safe via a private read (the image in memory, or the scratch copy; never writes `-shm` beside `db`).
 pub fn recent_tabs(db: &Path) -> Option<(Value, Value)> {
     let dir = db.parent()?;
     let scratch = std::env::temp_dir().join(format!("opencode-rune-seed-{}", std::process::id()));
@@ -141,8 +103,6 @@ fn derived_last_active_url(win_rows: &[(String, String)], surviving_tabs: &[Tab]
     Some(json!(href).to_string())
 }
 
-/// Strips embedded `user:pass@` userinfo from an `http://` or `https://` URL.
-/// Rejects non-HTTP(S) schemes, whitespace/control chars, and empty hosts.
 fn strip_url_userinfo(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
@@ -162,13 +122,6 @@ fn strip_url_userinfo(raw: &str) -> Option<String> {
     Some(format!("{scheme_lower}://{host_port}{suffix}"))
 }
 
-/// Strictly allow-lists and normalizes Official's `opencode.global.dat / server` JSON:
-/// - Keeps `lastProjectID`, `usedProjectIDs`, `hostnames`, `projects`, `hidden`.
-/// - Normalizes legacy bare-string and flat `{ url }` `StoredServer` entries as well as modern
-///   `{ type: "http", http: { url, username }, displayName, label }` entries.
-/// - Copies ONLY explicitly allow-listed fields (`type`, `displayName`, `label`, `http.url` with
-///   userinfo stripped, `http.username`) so no passwords, tokens, passphrases, or unlisted nested
-///   objects can ever pass through.
 fn scrub_server_json(raw: &str) -> Option<(String, HashSet<String>)> {
     let root = serde_json::from_str::<Value>(raw).ok()?;
     let obj = root.as_object()?;
@@ -183,7 +136,6 @@ fn scrub_server_json(raw: &str) -> Option<(String, HashSet<String>)> {
         let mut clean_list = Vec::with_capacity(list.len());
         for entry in list {
             let clean_entry = match entry {
-                // Legacy bare-string StoredServer (`persistence.ts:19-30`)
                 Value::String(raw_url) => {
                     let Some(url) = strip_url_userinfo(raw_url) else { continue };
                     imported_urls.insert(url.trim_end_matches('/').to_owned());
@@ -191,7 +143,6 @@ fn scrub_server_json(raw: &str) -> Option<(String, HashSet<String>)> {
                 }
                 Value::Object(em) => {
                     let kind = em.get("type").and_then(Value::as_str);
-                    // Only import HTTP servers (or legacy flat objects with no `type` and a `url`).
                     if let Some(t) = kind && t != "http" {
                         continue;
                     }
@@ -233,7 +184,6 @@ fn scrub_server_json(raw: &str) -> Option<(String, HashSet<String>)> {
     Some((Value::Object(out).to_string(), imported_urls))
 }
 
-/// Returns how many prior failed seed attempts are recorded in `rune.storage`.
 pub(crate) fn prior_attempts(conn: &Connection) -> u32 {
     conn.query_row("SELECT value FROM state WHERE name = ?1 AND key = ?2", [META_NS, ATTEMPTS_KEY], |r| r.get::<_, String>(0))
         .optional()
@@ -267,10 +217,6 @@ fn record_attempt(conn: &mut Connection, settle_flags: u32, now_ms: i64, why: St
     SeedOutcome::Failed { exhausted, report: format!("seed from Desktop deferred ({why}); {suffix}") }
 }
 
-/// On a retry launch (`prior_attempts > 0`), detects untouched blank default rows written by a
-/// prior locked launch (a single empty Home window with no closed tabs / no URL, or an empty
-/// default `server` row) only when the incoming bundle actually carries replacements.
-/// Never overwrites any real user work (open tabs, closed tabs, non-home route, settings, servers).
 fn clear_blank_retry_defaults(tx: &Transaction<'_>, bundle: &SeedBundle) -> rusqlite::Result<()> {
     if bundle.window_count > 0 {
         let win_ids: Option<Vec<String>> = tx
@@ -424,8 +370,6 @@ fn collect_bundle(dir: &Path, snap: &snapshot::Snapshot) -> Result<SeedBundle, S
         push_capped(&mut global_rows, &mut state_bytes, "opencode.global.dat".into(), "zoom".into(), json!(z).to_string());
     }
 
-    // Pass 1 over windows: load allow-listed window state rows and collect open session IDs so
-    // `load_session_docs` queries ONLY open sessions (never full historical sessions).
     let mut per_window: Vec<(String, String, Vec<(String, String)>)> = Vec::with_capacity(window_ids.len());
     let mut open_sessions: HashSet<String> = HashSet::new();
     for wid in &window_ids {
@@ -464,7 +408,6 @@ fn collect_bundle(dir: &Path, snap: &snapshot::Snapshot) -> Result<SeedBundle, S
     let mut frames: Vec<(String, WindowFrame)> = Vec::new();
     let mut dropped_drafts = 0usize;
 
-    // Pass 2 over windows: convert drafts per window (tracking dropped drafts strictly per window).
     for (wid, ns, mut win_rows) in per_window {
         let mut surviving_tabs: Vec<Tab> = Vec::new();
         let mut win_dropped = 0usize;
@@ -575,26 +518,17 @@ fn collect_bundle(dir: &Path, snap: &snapshot::Snapshot) -> Result<SeedBundle, S
     })
 }
 
-/// What the seed read from Official Desktop, before any of it is written: the first half of the
-/// seed, which needs no database of ours. On a new profile the open reads it before it makes the
-/// database, so the first frame is built from it ([`Collected::packet`]) without waiting for the
-/// file, its schema or the commit.
 pub(crate) enum Collected {
-    /// No Official Desktop database in any candidate folder.
     NoSource,
-    /// One was there and couldn't be read or verified cleanly.
     Failed(String),
     Bundle { dir: PathBuf, bundle: Box<SeedBundle> },
 }
 
 impl Collected {
-    /// The boot packet the database will hold once this is committed into a new profile: the
-    /// same entries `boot_record::rebuild` writes from the rows. None when there is nothing to seed.
     pub(crate) fn packet(&self) -> Option<crate::BootPacket> {
         let Collected::Bundle { bundle, .. } = self else { return None };
         let mut cache = crate::cache::Cache { complete: true, ..Default::default() };
         for (name, key, value) in bundle.global_rows.iter().chain(&bundle.window_rows) {
-            // An existing row wins in the commit (`ON CONFLICT DO NOTHING`): the first of a key here.
             if matches!(cache.get(name, key), crate::Lookup::Ready(None)) {
                 cache.set(name, key.clone(), Some(value.as_str().into()));
             }
@@ -609,9 +543,6 @@ impl Collected {
     }
 }
 
-/// Reads what the seed takes from the newest Official Desktop database among `dirs`: in place
-/// when nobody is writing it, else (or when it was written to during the read) from a verified
-/// copy under `scratch_parent`.
 pub(crate) fn collect(dirs: &[PathBuf], scratch_parent: &Path) -> Collected {
     let mut failed = String::new();
     for in_place in [true, false] {
@@ -622,7 +553,6 @@ pub(crate) fn collect(dirs: &[PathBuf], scratch_parent: &Path) -> Collected {
         };
         let bundle = collect_bundle(&dir, &snap);
         let held = snap.held();
-        // Drop (and delete a scratch copy) before anything is written into Rune's DB.
         drop(snap);
         match bundle {
             Ok(bundle) if held => return Collected::Bundle { dir, bundle: Box::new(bundle) },
@@ -633,8 +563,6 @@ pub(crate) fn collect(dirs: &[PathBuf], scratch_parent: &Path) -> Collected {
     Collected::Failed(failed)
 }
 
-/// Writes what [`collect`] read inside ONE atomic transaction (migrated rows, drafts, blobs,
-/// frames, boot record, and `settle_flags` commit together).
 pub(crate) fn commit(conn: &mut Connection, collected: Collected, settle_flags: u32, now_ms: i64) -> SeedOutcome {
     let (dir, bundle) = match collected {
         Collected::NoSource => {
@@ -656,9 +584,6 @@ pub(crate) fn commit(conn: &mut Connection, collected: Collected, settle_flags: 
         if is_retry {
             clear_blank_retry_defaults(&tx, &bundle)?;
         }
-        // If this is a retry and Rune already holds user windows (user opened tabs on Launch 1),
-        // skip Official's window rows, frames, and per-window draft docs/blobs so no orphan
-        // `opencode.window.*` rows bloat the boot record or pin blobs forever.
         let import_windows = !is_retry
             || tx
                 .query_row("SELECT 1 FROM state WHERE name = 'opencode.settings' AND key = 'windowIds'", [], |_| Ok(()))
@@ -704,8 +629,6 @@ pub(crate) fn commit(conn: &mut Connection, collected: Collected, settle_flags: 
         boot_record::rebuild(&tx)?;
         schema::set_flags(&tx, settle_flags)?;
 
-        // Opt-in crash-recovery proof hook (strictly requires RUNE_DIRS_ROOT so it can never fire
-        // on a real user profile): terminates before tx.commit() so SQLite rolls back atomically.
         if std::env::var_os("RUNE_DIRS_ROOT").is_some_and(|v| !v.is_empty())
             && std::env::var_os("RUNE_TEST_SEED_CRASH_BEFORE_COMMIT").is_some_and(|v| v == "1")
         {

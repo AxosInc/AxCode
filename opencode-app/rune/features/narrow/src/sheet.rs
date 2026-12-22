@@ -1,5 +1,3 @@
-//! The narrow window's two drawers (`opencode_ui::sheet`): the titlebar's tabs and the
-//! session's More, each on screen while its [`Presence`] says so.
 
 use rune::{Cx, Drag, El, Phase, Tx};
 use opencode_ui::palette::Pal;
@@ -7,8 +5,6 @@ use opencode_ui::palette::Pal;
 use crate::host::NarrowHost;
 use crate::machine::{MoreEvent, Presence, TabsEvent};
 
-/// Corvu's bottom drawer has two snap points (closed/open). A drag is owned by a specific
-/// handle, not whichever drawer happens to exist when the finger comes up.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) enum Pull {
     #[default]
@@ -66,7 +62,6 @@ fn dismiss_more<H: NarrowHost + 'static>(s: &mut H, tx: &mut Tx) {
     dismiss_more_dyn(s, tx);
 }
 
-/// Both drawers, over the whole window (`Drawer.Portal`), while the window is narrow.
 pub fn layer<H: NarrowHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> Vec<El> {
     if !crate::narrow(s) {
         return Vec::new();

@@ -1,9 +1,3 @@
-//! A Whisper header: no box, no border, no colour; a faint label on the tabs' own spine (their
-//! avatars' start edge), its disclosure triangle hung in the gutter before it (shown on hover, or
-//! while folded), so the label never moves. Folded, it counts its tabs and shows whether one works
-//! or waits, in the tabs' own end slot. A press folds it, a drag carries the section anywhere in
-//! the list, a double press or Rename section names it in place, and a right-click opens its menu.
-//! A tab dragged over it lights it: an accent wash and ring, its label bright.
 
 use super::*;
 use crate::tabs::sections::{self as sec, Drop, FIELD, LIVE, SECTIONS, Section, naming};
@@ -11,22 +5,14 @@ use opencode_i18n::t;
 use rune::{Drag, Key};
 use rune_kit::shell::TabItemStatus;
 
-/// `text-[11.5px] font-medium`, a touch open: quieter than a tab's title.
 const LABEL: TextStyle = TextStyle::new(11.5, 520.0).lh(16.0).tracking(0.12);
-/// A folded section's count, in even figures.
 const COUNT: TextStyle = TextStyle::new(11.5, 500.0).lh(16.0).features("\"tnum\"");
-/// The disclosure triangle's quarter turn.
 const TURN: Spring = Spring::new(0.2, 0.0);
-/// The triangle coming and going with the pointer.
 const SHOW: Spring = Spring::new(0.14, 0.0);
-/// The triangle's 12 pt box, centred on the header's start edge: its ink hangs in the gutter,
-/// 6 pt clear of the label.
 const HANG: f32 = 6.0;
-/// The header's height, and the name field's inside it.
 const H: f32 = 26.0;
 const FIELD_H: f32 = 24.0;
 
-/// What a folded section's tabs are doing, most pressing first.
 fn mark(s: &App, tabs: &[usize]) -> Option<TabItemStatus> {
     let statuses: Vec<TabItemStatus> = tabs.iter().filter_map(|&i| s.tabs.get(i)).filter_map(|t| crate::view::tab_strip::status(s, t)).collect();
     [TabItemStatus::Busy, TabItemStatus::Attention].into_iter().find(|m| statuses.contains(m)).or_else(|| (!statuses.is_empty()).then_some(TabItemStatus::Unread))
@@ -159,8 +145,6 @@ pub(super) fn header(s: &App, p: &Pal, section: &Section, tabs: &[usize]) -> El 
     head
 }
 
-/// The name field: a quiet well the width of a tab's pill under a hairline accent ring, the name
-/// selected so typing replaces it, its text on the label's spine.
 fn name_field(p: &Pal, field: &rune::TextEdit) -> El {
     let input = session_view::style::field(field, LABEL)
         .key(FIELD)

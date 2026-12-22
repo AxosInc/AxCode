@@ -1,6 +1,3 @@
-//! What every format's translation shares: a page as a Vello scene, what it left out, and the
-//! colour syntax display lists use. After BetterOffice's native viewer (`scene_shared.rs`,
-//! Apache-2.0).
 
 use std::collections::BTreeMap;
 
@@ -8,7 +5,6 @@ use vello::Scene;
 use vello::kurbo::{Affine, Rect, Stroke};
 use vello::peniko::{Color, Fill};
 
-/// Display-list items a translation could not draw, by kind and by reason.
 #[derive(Clone, Debug, Default)]
 pub struct Skipped {
     pub counts: BTreeMap<String, usize>,
@@ -26,7 +22,6 @@ impl Skipped {
     }
 }
 
-/// One page, slide or sheet frame: its scene in CSS px from its top-left corner, paper included.
 pub struct PageScene {
     pub scene: Scene,
     pub width: f64,
@@ -52,15 +47,12 @@ where
     stroke.with_dashes(0.0, dashes)
 }
 
-/// A display list's colour (`#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()`, `transparent`)
-/// at `opacity`.
 pub fn color(value: &str, opacity: f32) -> Result<Color, String> {
     let (red, green, blue, alpha) = parse_color(value)?;
     let alpha = (f32::from(alpha) * opacity.clamp(0.0, 1.0)).round() as u8;
     Ok(Color::from_rgba8(red, green, blue, alpha))
 }
 
-/// A spreadsheet colour: `#rrggbb` or `#rrggbbaa` only.
 pub fn strict_color(value: &str) -> Result<Color, String> {
     let hex = value.strip_prefix('#').ok_or_else(|| format!("invalid XLSX color {value}"))?;
     if hex.len() != 6 && hex.len() != 8 {

@@ -1,18 +1,3 @@
-//! The live app's motion log: every drawn frame of real use is watched for the glitches the
-//! motion gate looks for on fixtures, and each one seen is appended as one JSON line to
-//! `motion.jsonl` in the app's log folder (`~/Library/Logs/opencode-rune` on macOS; see
-//! `crate::dirs`).
-//!
-//! It runs in debug builds, and in a release build started with `--motion-log` ([`wanted`]);
-//! otherwise it makes nothing at all. It runs from `App::on_frame_drawn`, so it costs nothing while
-//! the window is idle and never asks for a frame. The UI thread only takes Rune's light snapshot
-//! (`Runtime::motion_elements`) and hands it to a thread of its own, which keeps the visible
-//! elements in a ring capped in frames and bytes, and a cheap scan of the last four looks for a still edge that steps at least
-//! 2 pt in one frame and stops, or a second element under one key (`#dup`). Only then does it
-//! build a [`Recording`] of the ring and run the gate's own [`check`], which decides; a finding of
-//! `jump`, `offset-jump`, `appear-then-jump` or `twice` on a frame with no user input is logged.
-//! Flights (`Tx::launch`) are followed from launch to rest by [`flights`], which logs the ones
-//! that start in the wrong place, head the wrong way, snap at the end or fly at the wrong size.
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -33,25 +18,18 @@ mod flights;
 
 const FRAMES: usize = 24;
 const BYTES: usize = 4 << 20;
-/// Frames of values a line carries.
 const CONTEXT: usize = 20;
 const EVENTS: usize = 16;
 const ROTATE_AT: u64 = 4 << 20;
-/// Lines per minute at most, so a glitch that repeats every frame can't flood the disk.
 const PER_MINUTE: usize = 20;
-/// Frames waiting for the watch thread at most.
 const QUEUE: usize = 8;
-/// Ids whose paths the watch thread keeps before it starts over.
 const PATHS: usize = 50_000;
 const AXES: [&str; 4] = ["x", "y", "w", "h"];
 const LOGGED: [&str; 4] = ["jump", "offset-jump", "appear-then-jump", "twice"];
 
-/// The server events the app has taken, for the log's context. Kept in `App`, written where live
-/// events land.
 #[derive(Default)]
 pub struct Events {
     seq: u64,
-    /// The latest event types, a run of one type counted once.
     recent: VecDeque<(String, u32)>,
 }
 
@@ -100,8 +78,6 @@ fn shown(e: &ElementInfo) -> bool {
 }
 
 impl Sample {
-    /// The visible elements, parents remapped to the nearest one kept, without the fields the
-    /// checks don't read.
     fn take(els: &[ElementInfo], ms: f64, input: bool, event: bool, load: bool) -> Sample {
         let mut kept = vec![u32::MAX; els.len()];
         let mut out = Vec::new();
@@ -137,7 +113,6 @@ impl Sample {
     }
 }
 
-/// The ring and what it already reported. Pure: [`Watch::push`] returns the lines to write.
 #[derive(Default)]
 pub struct Watch {
     ring: VecDeque<Sample>,
@@ -148,10 +123,6 @@ pub struct Watch {
 }
 
 impl Watch {
-    /// One drawn frame: its elements, the window, whether user input landed in it, whether it
-    /// landed a load in place (`Tx::settle`, as the gate's loads), the app's events and the
-    /// wall-clock milliseconds. Returns a JSON line for each glitch it shows. Elements seen for
-    /// the first time go to [`Watch::mount`] first.
     pub fn push(&mut self, els: &[ElementInfo], window: Window, input: bool, load: bool, events: &Events, ms: f64) -> Vec<Value> {
         let viewport = window.size;
         let event = events.seq != self.event_seq;
@@ -180,13 +151,10 @@ impl Watch {
         lines
     }
 
-    /// An element drawn for the first time, which may be a flight's destination.
     pub fn mount(&mut self, path: &str, key: Option<&str>) {
         self.flights.mount(path, key);
     }
 
-    /// The frame before the latest has an edge that was still, stepped at least the jump
-    /// threshold, and stopped: the shape `check` reports as a jump. Most frames end here.
     fn jumped(&self) -> bool {
         let n = self.ring.len();
         if n < 4 || self.ring[n - 2].input { return false; }
@@ -246,24 +214,18 @@ impl Watch {
     }
 }
 
-/// One drawn frame as the UI thread hands it to the watch thread.
 pub struct Frame {
     seq: u64,
     els: Vec<MotionElement>,
-    /// Paths and keys of ids not sent before.
     paths: Vec<(NodeId, String, Option<String>)>,
-    /// The paths sent before are forgotten.
     reset: bool,
     window: Window,
     input: bool,
     load: bool,
-    /// The app's events, when they changed.
     events: Option<(u64, Vec<(String, u32)>)>,
     ms: f64,
 }
 
-/// Node ids are counters, so a multiply spreads them well enough, and costs less than SipHash
-/// on every element of every frame.
 #[derive(Default)]
 pub struct IdHasher(u64);
 
@@ -281,12 +243,9 @@ impl Hasher for IdHasher {
     }
 }
 
-/// The UI thread's half: the light snapshot of each drawn frame, and paths only the first time
-/// an id shows.
 #[derive(Default)]
 pub struct Feed {
     seq: u64,
-    /// Lists the watch thread is done with, so a frame doesn't allocate one.
     spare: Vec<Vec<MotionElement>>,
     sent: HashSet<NodeId, BuildHasherDefault<IdHasher>>,
     event_seq: u64,
@@ -314,7 +273,6 @@ impl Feed {
     }
 }
 
-/// The watch thread's half: the paths, the ring and the file.
 pub struct Worker {
     seq: u64,
     paths: HashMap<NodeId, (String, Option<String>)>,
@@ -325,12 +283,9 @@ pub struct Worker {
     minute: (f64, usize),
 }
 
-/// The log file: opened at the first glitch and kept open, its size counted here, so a line costs
-/// one append (no folder, size or open call each time).
 enum LogFile {
     Closed,
     Open { file: std::io::BufWriter<std::fs::File>, len: u64 },
-    /// It couldn't be opened: nothing more is tried this run.
     Failed,
 }
 
@@ -339,8 +294,6 @@ impl Worker {
         Worker { seq: 0, paths: HashMap::new(), events: Events::default(), watch: Watch::default(), path, file: LogFile::Closed, minute: (0.0, 0) }
     }
 
-    /// Takes one frame and returns the lines it shows. A frame dropped on the way empties the
-    /// ring, so two frames apart never read as one step.
     pub fn take(&mut self, f: &mut Frame) -> Vec<Value> {
         if f.seq != self.seq + 1 { self.watch = Watch { dups: std::mem::take(&mut self.watch.dups), ..Watch::default() }; }
         self.seq = f.seq;
@@ -355,7 +308,6 @@ impl Worker {
         self.watch.push(&els, f.window, f.input, f.load, &self.events, f.ms)
     }
 
-    /// The visible elements as the checks read them, parents remapped to the nearest one kept.
     fn infos(&self, els: &[MotionElement]) -> Vec<ElementInfo> {
         let mut kept = vec![usize::MAX; els.len()];
         let mut out = Vec::new();
@@ -406,29 +358,19 @@ impl Worker {
         }
         if let LogFile::Open { file, len } = &mut self.file {
             let text = format!("{line}\n");
-            // Each line lands whole as it's found: a crash after it keeps it.
             if file.write_all(text.as_bytes()).and_then(|()| file.flush()).is_ok() { *len += text.len() as u64; }
         }
     }
 }
 
-/// Whether this run keeps the motion log: always in a debug build; in a release build only when
-/// started with `--motion-log` or with `OPENCODE_MOTION_LOG=1` set (a user reporting a glitch;
-/// Export logs packs `motion.jsonl`).
-/// Off, it costs nothing: no buffer, no thread, no work per frame.
 pub fn wanted() -> bool {
     static WANTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *WANTED.get_or_init(|| cfg!(debug_assertions) || rune::extra_args().iter().any(|a| a == "--motion-log") || std::env::var_os("OPENCODE_MOTION_LOG").is_some_and(|v| v == "1"))
 }
 
-/// The live app's log: the feed on the UI thread, and a thread that watches and writes, started
-/// on the first live frame. A frame the thread hasn't room for is dropped, never waited on.
 pub enum Log {
-    /// Not kept this run ([`wanted`]): every frame returns at once.
     Off,
-    /// Kept, before the first live frame: nothing made yet.
     Waiting,
-    /// The watch thread runs.
     On { feed: Feed, tx: SyncSender<Frame>, back: Receiver<Vec<MotionElement>>, last: Option<Instant> },
 }
 
@@ -439,7 +381,6 @@ impl Default for Log {
 }
 
 impl Log {
-    /// `App::on_frame_drawn`: live sessions only, never a fixture.
     pub fn frame(&mut self, rt: &Runtime<App>) {
         if matches!(self, Log::Off) || !rt.state.live() { return; }
         if matches!(self, Log::Waiting) {
@@ -471,7 +412,6 @@ impl Log {
         let ms = wall + now.saturating_duration_since(at).as_secs_f64() * 1000.0;
         feed.spare.extend(back.try_iter());
         if let Err(TrySendError::Full(f) | TrySendError::Disconnected(f)) = tx.try_send(feed.frame(rt, input, ms)) {
-            // What it carried for the first time goes again with the next one.
             for (id, ..) in &f.paths { feed.sent.remove(id); }
             if f.events.is_some() { feed.event_seq = 0; }
             feed.spare.push(f.els);
@@ -479,11 +419,9 @@ impl Log {
     }
 }
 
-/// `2026-10-27T21:40:05.123Z` for wall-clock milliseconds.
 pub(crate) fn iso(ms: f64) -> String {
     let ms = ms.max(0.0) as i64;
     let (days, rem) = (ms.div_euclid(86_400_000), ms.rem_euclid(86_400_000));
-    // Howard Hinnant's civil_from_days.
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;
@@ -495,4 +433,3 @@ pub(crate) fn iso(ms: f64) -> String {
     let y = yoe + era * 400 + i64::from(m <= 2);
     format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.{:03}Z", rem / 3_600_000, rem / 60_000 % 60, rem / 1000 % 60, rem % 1000)
 }
-

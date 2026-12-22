@@ -1,13 +1,9 @@
-//! What hovering a link in Markdown shows: where it goes, shortened. Web links show their host
-//! and path, files their path in the session's folder, and a bare word that isn't a file there
-//! says it points nowhere, as a click would (`links.rs`).
 
 use std::cell::RefCell;
 
 use super::links::{Link, classify, is_bare_word, link_directory};
 use crate::FilesHost;
 
-/// The open session's folder, and its bare-word files once its file list has loaded.
 #[derive(Default)]
 struct Scope {
     dir: String,
@@ -20,7 +16,6 @@ thread_local! {
     static SCOPE: RefCell<Scope> = RefCell::default();
 }
 
-/// Before the view builds: the folder links in the open session resolve against.
 pub fn prepare(host: &dyn FilesHost) {
     let sid = host.active_session_id();
     let dir = sid.map_or_else(|| host.draft_directory().to_owned(), |sid| link_directory(host, sid));
@@ -37,12 +32,10 @@ pub fn prepare(host: &dyn FilesHost) {
     });
 }
 
-/// The tip for `href` in a reply, or in a file at `base` in the open session's folder.
 pub fn tip(href: &str, base: &str) -> Option<String> {
     SCOPE.with_borrow(|sc| label(href, base, &sc.dir, &sc.home, sc.bare.as_deref()))
 }
 
-/// Where `href` goes, shortened; `bare` lists the folder's bare-word files when known.
 pub fn label(href: &str, base: &str, dir: &str, home: &str, bare: Option<&[String]>) -> Option<String> {
     let out = match classify(href, base, dir, home) {
         Link::Web(url) => web(&url),
@@ -68,7 +61,6 @@ pub fn label(href: &str, base: &str, dir: &str, home: &str, bare: Option<&[Strin
     (!out.is_empty()).then_some(out)
 }
 
-/// `https://www.example.com/a/b?q#x` → `www.example.com/a/b`; other schemes as written.
 fn web(url: &str) -> String {
     let lower = url.get(..8).unwrap_or(url).to_ascii_lowercase();
     let Some(rest) = ["https://", "http://"]

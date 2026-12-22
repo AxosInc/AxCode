@@ -1,4 +1,3 @@
-//! Palette entry construction, ranking, filtering, and keyboard list navigation.
 
 use std::collections::HashMap;
 
@@ -11,36 +10,24 @@ use rune::{Chord, Key, KeyEvent};
 
 use crate::{PaletteCommand, SwitcherHost, SwitcherMode, project_or_dir, quick_open, search_index, servers, session_index, shown};
 
-/// `ENTRY_LIMIT`: the empty query's commands, files and recent sessions; `DialogSessionSearch`'s
-/// recent sessions (`RECENT_LIMIT`); and a query's local session matches (`ENTRY_LIMIT * 10`).
 pub const RECENT: usize = 5;
 pub const RECENT_SESSIONS: usize = 10;
 pub const MATCHES: usize = 50;
 
-/// The palette's opening rows over a session, in this order (`palette.ts:57-60,160-165`): New
-/// session, Previous and Next session, then every `featured` command, then Toggle review.
 pub const COMMON: [&str; 3] = ["session.new", "previous-tab", "next-tab"];
 pub const COMMON_VIEW: [&str; 1] = ["side"];
 
-/// The opening rows on Home (`HomeCommandPalette`).
 pub const HOME_COMMON: [&str; 5] = ["settings", "previous-tab", "next-tab", "previous-unread", "next-unread"];
 
-/// Search commands' own entry: the commands-only palette doesn't list itself.
 pub const COMMAND_SEARCH_ID: &str = "commands";
 
 #[derive(Clone, Debug, PartialEq, Hash)]
 pub enum Action {
-    /// A session on the server the window works against.
     Session(String),
-    /// A session on another server (`⇧⌘F` searches them all).
     RemoteSession { server: ServerKey, id: String },
-    /// A project's folder on a server, where Quick Open starts a new session.
     Project { server: ServerKey, directory: String },
-    /// A command's id in the host command catalog.
     Command(&'static str),
-    /// A workspace file's path, from the session's folder.
     File(String),
-    /// A Settings row or page, by its settings search id (`settings/palette.ts`).
     Setting(String),
 }
 
@@ -49,43 +36,28 @@ pub struct Entry {
     pub key: String,
     pub action: Action,
     pub title: String,
-    /// A session's project id, for its icon.
     pub project: String,
-    /// A session's project, a command's description.
     pub description: String,
-    /// A command's keymap entry, whose chord the row shows.
     pub hint: Option<Bind>,
-    /// A plugin command's chord, which has no keymap entry.
     pub chord: Option<Chord>,
     pub group: &'static str,
     pub updated: Option<i64>,
-    /// The session is open as a tab.
     pub open: bool,
-    /// The session is archived: its row dims (`shell/commands/dialog.tsx:261`, `:267`).
     pub archived: bool,
 }
 
-/// Which of a server's sessions a search lists (`createServerSessionEntries`' `includeArchived`,
-/// `shell/commands/palette.ts:272-274`, `:386`, `:435-441`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Listed {
-    /// The sessions that aren't archived: the palette, and a session search with nothing typed
-    /// (its recent rows never list an archived session).
     Active,
-    /// The archived ones alone (the Inbox's former Archived search).
     Archived,
-    /// Both: a typed session search also finds archived sessions
-    /// (`session-search.tsx:30`, anomalyco/opencode#66356).
     Both,
 }
 
 impl Listed {
-    /// What the list shows for `q` typed in `mode`.
     pub(crate) fn of(mode: SwitcherMode, q: &str) -> Listed {
         if q.trim().is_empty() && mode != SwitcherMode::Archived { Listed::Active } else { Listed::asked(mode) }
     }
 
-    /// What a server is asked for in `mode` (it is asked once something is typed).
     pub(crate) fn asked(mode: SwitcherMode) -> Listed {
         match mode {
             SwitcherMode::Archived => Listed::Archived,
@@ -94,7 +66,6 @@ impl Listed {
         }
     }
 
-    /// Whether a session that is `archived` or not is among them.
     pub(crate) fn has(self, archived: bool) -> bool {
         match self {
             Listed::Active => !archived,
@@ -114,15 +85,11 @@ pub enum Move {
     Last,
 }
 
-/// `needle`'s letters appear in `hay` in order, as the server's fuzzy file search matches them.
 fn subsequence(hay: &str, needle: &str) -> bool {
     let mut letters = hay.chars();
     needle.chars().all(|c| letters.any(|h| h == c))
 }
 
-/// `matchesCommandPaletteEntry`: a case-insensitive substring of the title, description, id or,
-/// for commands, the group name (the server matches sessions by title, so "Session" must not
-/// match every session).
 pub fn matches(e: &Entry, q: &str) -> bool {
     let q = q.trim().to_lowercase();
     if q.is_empty() {
@@ -143,8 +110,6 @@ pub fn matches(e: &Entry, q: &str) -> bool {
     [e.title.as_str(), e.description.as_str(), id, group].iter().any(|t| t.to_lowercase().contains(&q))
 }
 
-/// `rankCommandPaletteEntries`: commands lead, then projects, sessions (open tabs first, then the
-/// newest), settings and files.
 pub fn rank(mut entries: Vec<Entry>) -> Vec<Entry> {
     let kind = |e: &Entry| match e.action {
         Action::Command(_) => 0,
@@ -162,8 +127,6 @@ pub fn rank(mut entries: Vec<Entry>) -> Vec<Entry> {
     entries
 }
 
-/// `searchListMove`: arrows step and wrap, ⌘ or ⌥ with them jump sections, Home and End go to
-/// the ends. Shift and Ctrl leave the key to the field.
 pub fn move_for(ev: &KeyEvent) -> Option<Move> {
     if ev.mods.shift || ev.mods.ctrl {
         return None;
@@ -178,8 +141,6 @@ pub fn move_for(ev: &KeyEvent) -> Option<Move> {
     }
 }
 
-/// `searchListTarget`: the row a move lands on, given each row's section. A section move lands
-/// on a section's first row; up goes to the start of the current section first.
 pub fn target(sections: &[&str], index: usize, mv: Move) -> Option<usize> {
     let count = sections.len();
     if count == 0 {
@@ -209,30 +170,22 @@ pub fn target(sections: &[&str], index: usize, mv: Move) -> Option<usize> {
     })
 }
 
-/// The project name a row shows: the project's, or the directory's last part.
 pub fn project_label(host: &dyn SwitcherHost, s: &SessionInfo) -> String {
     project_or_dir(host.project_for_session(s), &s.directory)
 }
 
-/// Loaded root sessions and `extra` server matches, newest metadata winning, newest first.
 pub fn merged_roots<'a>(sessions: &'a [SessionInfo], extra: &'a [SessionInfo]) -> Vec<&'a SessionInfo> {
     let mut by_id: HashMap<&str, &SessionInfo> = HashMap::new();
-    // Strictly newer wins so live-updated `sessions` records win equal-timestamp ties over
-    // cached `extra` snapshots (such as Home's selected-project cache).
     for s in sessions.iter().filter(|s| s.parent.is_none()).chain(extra) {
         if by_id.get(s.id.as_str()).is_none_or(|old| s.updated > old.updated) {
             by_id.insert(&s.id, s);
         }
     }
     let mut all: Vec<&SessionInfo> = by_id.into_values().collect();
-    // `compareSessionTime` (`shell/layout/helpers.ts`): newest `updated ?? created` first,
-    // then by id, a code unit at a time.
     all.sort_by(|a, b| b.active_ms().cmp(&a.active_ms()).then_with(|| a.id.encode_utf16().cmp(b.id.encode_utf16())));
     all
 }
 
-/// Convenience wrapper over [`merged_roots`] reading the host's loaded sessions and ordering by
-/// the host's recency timestamp (`SwitcherHost::session_active_ms`).
 pub fn merged_roots_for<'a>(host: &'a dyn SwitcherHost, extra: &'a [SessionInfo]) -> Vec<&'a SessionInfo> {
     let mut all = merged_roots(host.sessions(), extra);
     all.sort_by(|a, b| {
@@ -243,8 +196,6 @@ pub fn merged_roots_for<'a>(host: &'a dyn SwitcherHost, extra: &'a [SessionInfo]
     all
 }
 
-/// The session whose folder the palette searches for files: Desktop lists files only where
-/// the palette opens over a session (`DialogCommandPalette`), not on Home.
 pub(crate) fn files_session(host: &dyn SwitcherHost) -> Option<&str> {
     match host.switcher().mode {
         SwitcherMode::All => host.active_session_id(),
@@ -252,8 +203,6 @@ pub(crate) fn files_session(host: &dyn SwitcherHost) -> Option<&str> {
     }
 }
 
-/// The list: the typed query's matches; while it's searched with none yet, the rows on screen
-/// before it (`shown.rs`).
 pub fn entries(host: &dyn SwitcherHost) -> Vec<Entry> {
     let sw = host.switcher();
     let q = sw.query();
@@ -264,25 +213,19 @@ pub fn entries(host: &dyn SwitcherHost) -> Vec<Entry> {
     sw.order.borrow_mut().present(q, rows, &sw.active)
 }
 
-/// The highlighted row's key: the one picked under this query, else the first.
 pub fn active(host: &dyn SwitcherHost, entries: &[Entry]) -> Option<String> {
     host.switcher().active.resolve(entries.iter().map(|e| e.key.as_str()))
 }
 
-/// What shows where the rows would be when there are none.
 pub(crate) fn empty(host: &dyn SwitcherHost) -> shown::Empty {
     let sw = host.switcher();
     sw.shown.empty(sw.query(), searching(host), sw.failed_now())
 }
 
-/// A search for the typed query is still out: the server's sessions (live, after its pause)
-/// or the folder's files.
 pub(crate) fn searching(host: &dyn SwitcherHost) -> bool {
     let sw = host.switcher();
     let q = sw.query();
-    // A source that hasn't heard the typed query yet is about to search it.
     let sessions = asks_sessions(host, q) && (sw.sessions.query() != Some(q) || sw.sessions.loading());
-    // A large list's index is still building for a typed query.
     let index = sw.mode != SwitcherMode::Commands && !q.trim().is_empty() && search_index::is_building(host);
     let files = files_session(host).is_some() && {
         let clean = parse_path_and_line(q).0;
@@ -291,15 +234,11 @@ pub(crate) fn searching(host: &dyn SwitcherHost) -> bool {
     sessions || index || files || servers::remotes_searching(host, q)
 }
 
-/// Whether the server's session search asks about `q`: live, not on commands alone, and
-/// typed or the archived list (archived sessions aren't loaded, so it lists the newest with
-/// no query).
 pub(crate) fn asks_sessions(host: &dyn SwitcherHost, q: &str) -> bool {
     let mode = host.switcher().mode;
     mode != SwitcherMode::Commands && host.live_server().is_some() && (!q.is_empty() || mode == SwitcherMode::Archived)
 }
 
-/// Everything matching `q`: commands, sessions, settings and files.
 pub(crate) fn matches_for(host: &dyn SwitcherHost, q: &str) -> Vec<Entry> {
     let sw = host.switcher();
     let all = host.palette_commands();
@@ -326,16 +265,13 @@ pub(crate) fn matches_for(host: &dyn SwitcherHost, q: &str) -> Vec<Entry> {
         _ => opencode_i18n::t!("command.category.session"),
     };
     let listed = Listed::of(sw.mode, q);
-    // A project's tasks live in its inbox.
     let sessions = session_index::session_matches(host, q, group, listed);
     match sw.mode {
         SwitcherMode::Sessions | SwitcherMode::Archived => return searched_sessions(host, q, group, listed, sessions),
-        // Projects ahead of the sessions (`DialogSessionSearch`'s `items`).
         SwitcherMode::QuickOpen => return quick_open::projects(host, q).into_iter().chain(searched_sessions(host, q, group, listed, sessions)).collect(),
         SwitcherMode::All | SwitcherMode::Commands => {}
     }
     let all_sessions = if !host.switcher().remotes.is_empty() {
-        // Merge every online visible server's sessions (`createAllServerSessionEntries`, `opencode#67779`).
         let tag = servers::own_tag(host);
         let mut combined: Vec<Entry> = sessions
             .into_iter()
@@ -348,7 +284,6 @@ pub(crate) fn matches_for(host: &dyn SwitcherHost, q: &str) -> Vec<Entry> {
         sessions
     };
     if q.is_empty() {
-        // `preferredCommandEntries` over a session; Home's first five (`HomeCommandPalette`).
         let common: Vec<Entry> = if host.is_home() {
             HOME_COMMON.iter().filter_map(|id| all.iter().find(|c| c.id == *id)).map(command).collect()
         } else {
@@ -368,10 +303,8 @@ pub(crate) fn matches_for(host: &dyn SwitcherHost, q: &str) -> Vec<Entry> {
     rank(found)
 }
 
-/// The session search's rows: every server's, newest first, or the first few with no query.
 fn searched_sessions(host: &dyn SwitcherHost, q: &str, group: &'static str, listed: Listed, sessions: Vec<Entry>) -> Vec<Entry> {
     if !host.switcher().remotes.is_empty() {
-        // Every server's sessions, newest first (`session-search.tsx:73-79`).
         let tag = servers::own_tag(host);
         let mut all_rows: Vec<Entry> = sessions
             .into_iter()
@@ -387,8 +320,6 @@ fn searched_sessions(host: &dyn SwitcherHost, q: &str, group: &'static str, list
     rank(sessions)
 }
 
-/// Settings' rows for the query (`createSettingsPaletteEntries`): the settings search's best
-/// five, servers and projects left out, a title starting with the query first.
 fn settings_entries(host: &dyn SwitcherHost, q: &str) -> Vec<Entry> {
     let value = q.trim().to_lowercase();
     let mut found = host.palette_settings(q);
@@ -412,7 +343,6 @@ fn settings_entries(host: &dyn SwitcherHost, q: &str) -> Vec<Entry> {
         .collect()
 }
 
-/// `recentFileEntries`: the files open in the side panel, the shown one first.
 fn recent_files(host: &dyn SwitcherHost) -> Vec<Entry> {
     let Some(sid) = files_session(host) else { return Vec::new() };
     let Some((active_key, all_keys)) = host.side_tab_keys(sid) else { return Vec::new() };
@@ -423,10 +353,6 @@ fn recent_files(host: &dyn SwitcherHost) -> Vec<Entry> {
     paths.into_iter().take(RECENT).map(file_entry).collect()
 }
 
-/// The server's files for the query (`file.searchFiles`). Until it answers this query, the
-/// files it found before whose letters still come in order (its search is fuzzy), in its
-/// order, then the folder's known files that contain the query, so rows hold their places
-/// between keystrokes.
 fn found_files(host: &dyn SwitcherHost, q: &str) -> Vec<Entry> {
     let Some(sid) = files_session(host) else { return Vec::new() };
     let clean = parse_path_and_line(q).0;

@@ -1,12 +1,8 @@
-//! CEF's helper process executable on macOS (`Helper`, `Helper (GPU)`, `Helper (Renderer)`, etc.)
-//! and Linux (single executable for all subprocesses). On Windows, CEF's sandboxed `bootstrap.exe`
-//! runs both the browser and subprocesses through `RunWinMain` in `opencode-browser-engine.dll`.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 use cef::args::Args;
 
 fn main() {
-    // Chromium applies its crash fallback switches after CEF's before-launch callback.
     #[cfg(target_os = "linux")]
     if std::env::args().any(|a| a == "--type=gpu-process") {
         let switch = |prefix: &str| {
@@ -24,8 +20,6 @@ fn main() {
 
     let args = Args::new();
 
-    // macOS Seatbelt V2 sandbox: MUST initialize `libcef_sandbox.dylib` BEFORE loading
-    // `Chromium Embedded Framework.framework` (`tests/cefsimple/process_helper_mac.cc`).
     #[cfg(target_os = "macos")]
     let _sandbox = {
         let mut sandbox = cef::sandbox::Sandbox::new();

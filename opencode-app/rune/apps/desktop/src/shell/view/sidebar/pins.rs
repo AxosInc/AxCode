@@ -1,4 +1,3 @@
-//! Shared muted-tab indicator helpers for sidebar tabs and pinned items.
 
 use rune_kit::shell::TabItemStatus;
 
@@ -6,7 +5,6 @@ use super::*;
 use opencode_i18n::t;
 
 pub(crate) fn muted_mark(p: &Pal) -> El {
-    // `MutedIcon`, tab-nav.tsx.
     static BELL: Icon = Icon {
         name: "sidebar-muted",
         view: 16.0,
@@ -15,8 +13,6 @@ pub(crate) fn muted_mark(p: &Pal) -> El {
     icon(&BELL, 14.0).key("muted").color(p.icon_faint).help(t!("sidebar.recent.muted"))
 }
 
-/// Accessible description for a muted `role("tab")`: preserves both `"Muted"` and any underlying
-/// status (`Needs attention`, `Unread`, `Failed`, `Working`) that the muted bell replaced visually.
 pub(crate) fn muted_description(mark: Option<TabItemStatus>) -> String {
     let words = super::super::tab_strip::tab_words();
     let status = match mark {
@@ -32,8 +28,6 @@ pub(crate) fn muted_description(mark: Option<TabItemStatus>) -> String {
     }
 }
 
-/// The kit's decorated element wraps the entire tab. Reserve a column beside the
-/// pill so its title and close button keep their own space.
 pub(crate) fn marked_slot(slot: El, mark: El, status: Option<TabItemStatus>) -> El {
     slot.description(muted_description(status))
         .pr(22.0)

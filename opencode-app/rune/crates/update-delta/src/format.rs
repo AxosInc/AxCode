@@ -1,13 +1,3 @@
-//! Wire format (`ocpatch-v1`) for bundle-level binary delta patches.
-//!
-//! Layout:
-//! - 8-byte magic: `OCPTCH01`
-//! - 4-byte little-endian manifest byte length (`<= 4 MiB`)
-//! - UTF-8 JSON [`PatchManifest`]
-//! - Single Zstd frame containing concatenated raw payloads in exact `manifest.entries` order:
-//!   - `Copy` / `Symlink`: 0 bytes
-//!   - `Patch`: `payload_size` uncompressed `bidiff` bytes
-//!   - `Replace`: `size` raw file bytes
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -25,7 +15,6 @@ pub const MAX_DIRS: usize = 4_096;
 pub const MAX_TOTAL_OUTPUT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 pub const MAX_TOTAL_PAYLOAD_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 pub const MAX_SYMLINK_HOPS: usize = 16;
-/// Maximum Zstd window log allowed when decoding patches (2^25 = 32 MiB; `diff` writes 2^23 = 8 MiB).
 pub const MAX_WINDOW_LOG: u32 = 25;
 pub const DIFF_WINDOW_LOG: u32 = 23;
 pub const DEFAULT_FILE_MODE: u32 = 0o644;
@@ -34,8 +23,6 @@ fn default_mode() -> u32 {
     DEFAULT_FILE_MODE
 }
 
-/// Masks a file mode from a patch manifest to portable non-world-writable permissions:
-/// always `rw-r--r--` plus execute bits only when requested (`0o644 | (mode & 0o111)`).
 pub fn safe_file_mode(mode: u32) -> u32 {
     0o644 | (mode & 0o111)
 }
@@ -67,8 +54,6 @@ pub enum Entry {
         path: String,
         source: String,
         base_size: u64,
-        /// Expected SHA-256 of the installed base file; inspected on output hash mismatch to
-        /// distinguish a locally modified install from a corrupt patch stream.
         base_sha256: String,
         size: u64,
         sha256: String,
@@ -107,9 +92,6 @@ pub fn validate_sha256(hex: &str, field: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Portable single path segment check (matching `crates/browser-pane/src/unpack.rs::safe_name`):
-/// excludes dot components, control characters, Windows metacharacters, trailing dots/spaces, and
-/// DOS reserved device names.
 pub fn safe_name(name: &str) -> bool {
     if name.is_empty()
         || name == "."
@@ -146,7 +128,6 @@ pub fn validate_rel_path(path: &str, field: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Validates a single symlink target syntax and bounds without following other symlinks.
 pub fn validate_symlink_syntax(link_path: &str, target: &str) -> Result<(), String> {
     if target.is_empty() || target.starts_with('/') || target.contains(['\0', '\\', ':']) || target.chars().any(char::is_control) {
         return Err(format!("invalid symlink target for {link_path}: {target}"));
@@ -172,8 +153,6 @@ pub fn validate_symlink_syntax(link_path: &str, target: &str) -> Result<(), Stri
     Ok(())
 }
 
-/// Resolves `link_path` -> `target` through the full manifest symlink table (up to
-/// `MAX_SYMLINK_HOPS`) and ensures the physical destination stays strictly inside the bundle root.
 fn resolve_symlink_within_root(
     link_path: &str,
     target: &str,
@@ -297,7 +276,6 @@ pub fn validate_manifest(manifest: &PatchManifest) -> Result<(), String> {
         }
     }
 
-    // No entry (file or symlink) may ever be a parent directory of another entry or directory.
     for entry in &manifest.entries {
         let lower = entry.path().to_ascii_lowercase();
         if ancestors_ci.contains(&lower) {
@@ -305,7 +283,6 @@ pub fn validate_manifest(manifest: &PatchManifest) -> Result<(), String> {
         }
     }
 
-    // Verify every symlink resolves strictly inside the bundle root even across chained symlinks.
     for entry in &manifest.entries {
         if let Entry::Symlink { path, target } = entry {
             resolve_symlink_within_root(path, target, &symlinks_ci)?;

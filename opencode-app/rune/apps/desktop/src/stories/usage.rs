@@ -1,9 +1,3 @@
-//! The storybook's Usage dialog (`Dialogs/Usage`) and `--scene usage`, rendered by the built-in
-//! `usage` plugin (`plugins/usage/`) with Desktop's story data
-//! (`usage/dialog.standalone.stories.tsx`): an Acme workspace with OpenCode Go, an Anthropic
-//! budget and a shared pool; a per-model budget the model in use reached; the model budget or
-//! the workspace's reached; out of credits; no budgets; and signed out.
-//! `--playground Dialogs/Usage --variant <name> --whole-window --snap out.png`.
 
 use rune::{El, Play, col};
 use serde_json::{Value, json};
@@ -122,7 +116,6 @@ fn setup(s: &mut App) {
     });
 }
 
-/// The dialog alone, centred on the stage.
 fn view(s: &App, p: &Pal) -> El {
     let card = crate::plugin_host::dialog_card(s, p, [1280.0, 640.0]).map(|(_, el)| el);
     col().key("story-usage").w_full().h(640.0).center().fill(p.bg_base).children(card)
@@ -132,8 +125,6 @@ rune_register::register!(crate::stories::STORY_LIST: Story = [
     Story { path: "Dialogs/Usage", scene: |s| stage(s, view), knobs: &[], keys: KEYS, variants: VARIANTS },
 ]);
 
-// `--scene usage`: the Default dialog over the app, to see it in a short window, where its
-// content scrolls.
 rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
     ("usage", setup),
 ]);

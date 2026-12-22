@@ -1,9 +1,3 @@
-//! Spawns and communicates with the standalone `opencode-office-engine --stdio` sidecar process.
-//!
-//! Uses binary-framed stdio (`office-protocol`) with a 10-second `Hello` handshake deadline, RAII
-//! child cleanup on any early failure, lock-free `kill()`/`wait()`, and lossy non-UTF-8 stderr
-//! capture. On Windows, assigns the child to a Job Object with `KILL_ON_JOB_CLOSE` and spawns with
-//! `CREATE_NO_WINDOW`.
 
 use std::collections::VecDeque;
 use std::io::{self, BufRead, BufReader, BufWriter};
@@ -31,7 +25,6 @@ pub(crate) struct Sidecar {
     _job: Option<WinJob>,
 }
 
-/// Ensures a freshly spawned child is killed and reaped on any early-return error during `spawn()`.
 struct SpawnGuard(Option<Child>);
 
 impl SpawnGuard {
@@ -72,7 +65,6 @@ impl Sidecar {
         let stdout = child_ref.stdout.take().ok_or_else(|| Fault::Launch("stdout pipe unavailable".to_owned()))?;
         let stderr = child_ref.stderr.take();
 
-        // Capture last 8 lines of stderr lossily so non-UTF-8 bytes never break the stderr pipe.
         let stderr_tail = Arc::new(Mutex::new(VecDeque::<String>::with_capacity(8)));
         if let Some(err_pipe) = stderr {
             let tail = stderr_tail.clone();
@@ -92,8 +84,6 @@ impl Sidecar {
                 .ok();
         }
 
-        // Disarm SpawnGuard into shared Mutex ONLY once stdout reader + stdin writer are live;
-        // meanwhile read the initial Hello frame on the stdout thread with a bounded 10s deadline.
         let (hello_tx, hello_rx) = mpsc::channel::<Result<Option<Response>, String>>();
         let child_slot: Arc<Mutex<Option<Child>>> = Arc::new(Mutex::new(None));
         let reader_child = child_slot.clone();
@@ -117,7 +107,6 @@ impl Sidecar {
                     }
                     wake();
                 }
-                // Release mutex BEFORE calling wait() so quit()/shutdown() can never deadlock.
                 let proc = reader_child.lock().ok().and_then(|mut g| g.take());
                 if let Some(mut p) = proc {
                     p.kill().ok();
@@ -205,11 +194,9 @@ fn drain_stderr(tail: &Mutex<VecDeque<String>>) -> Option<String> {
 #[cfg(windows)]
 struct WinJob(windows::Win32::Foundation::HANDLE);
 
-// SAFETY: A Windows Job Object handle is process-wide and safe to drop from any thread.
 #[cfg(windows)]
 #[allow(unsafe_code)]
 unsafe impl Send for WinJob {}
-// SAFETY: Handle is never mutated after creation.
 #[cfg(windows)]
 #[allow(unsafe_code)]
 unsafe impl Sync for WinJob {}
@@ -226,11 +213,9 @@ impl WinJob {
             SetInformationJobObject,
         };
 
-        // SAFETY: Win32 Job Object creation with null security attributes and unnamed job.
         let job = unsafe { CreateJobObjectW(None, None) }.ok()?;
         let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
         info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        // SAFETY: `info` is valid for the size passed to `SetInformationJobObject`.
         let configured = unsafe {
             SetInformationJobObject(
                 job,
@@ -241,16 +226,13 @@ impl WinJob {
         }
         .is_ok();
         if !configured {
-            // SAFETY: closes the job handle we just created.
             unsafe {
                 CloseHandle(job).ok();
             }
             return None;
         }
         let proc_handle = HANDLE(child.as_raw_handle());
-        // SAFETY: `job` and `proc_handle` are both live handles.
         if unsafe { AssignProcessToJobObject(job, proc_handle) }.is_err() {
-            // SAFETY: closes the job handle we just created.
             unsafe {
                 CloseHandle(job).ok();
             }
@@ -264,7 +246,6 @@ impl WinJob {
 impl Drop for WinJob {
     #[allow(unsafe_code)]
     fn drop(&mut self) {
-        // SAFETY: `self.0` was created by `CreateJobObjectW` and owned exclusively by this struct.
         unsafe {
             windows::Win32::Foundation::CloseHandle(self.0).ok();
         }

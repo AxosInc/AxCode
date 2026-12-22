@@ -130,6 +130,35 @@ function triggerAndWait<E, R>(trigger: Effect.Effect<void, E, R>) {
 }
 
 describe("InstructionDiscovery", () => {
+  it.effect("wraps Auto JB as authoritative configured instructions and appends the reminder", () =>
+    Effect.gen(function* () {
+      const autoJb = "/repo/agents-md/AGENTS.md"
+      const previous = process.env.OPENCODE_INFINITE_AUTO_JB_FILE
+      process.env.OPENCODE_INFINITE_AUTO_JB_FILE = autoJb
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          if (previous === undefined) delete process.env.OPENCODE_INFINITE_AUTO_JB_FILE
+          else process.env.OPENCODE_INFINITE_AUTO_JB_FILE = previous
+        }),
+      )
+      const rendered = InstructionDiscovery.render([
+        file(autoJb, "preset rules"),
+        file("/repo/AGENTS.md", "project rules"),
+      ])
+      expect(rendered).toContain(InstructionDiscovery.AUTO_JB_MARKER)
+      expect(rendered).toContain("----- BEGIN AUTO JB PRESET -----\npreset rules\n----- END AUTO JB PRESET -----")
+      expect(rendered).not.toContain("Instructions from: " + autoJb)
+      expect(rendered).toContain("Instructions from: /repo/AGENTS.md\nproject rules")
+      const withTail = InstructionDiscovery.withAutoJbTail(
+        [{ text: rendered }, { text: "date and environment" }],
+        rendered + "\n\ndate and environment",
+      )
+      expect(withTail.endsWith(InstructionDiscovery.AUTO_JB_REMINDER)).toBe(true)
+      const plain = "Instructions from: /repo/AGENTS.md\nproject rules"
+      expect(InstructionDiscovery.withAutoJbTail([{ text: plain }], plain)).toBe(plain)
+    }),
+  )
+
   it.effect("stores ordered values with last-write-wins precedence", () =>
     Effect.gen(function* () {
       const discovery = yield* InstructionDiscovery.Service
@@ -238,7 +267,6 @@ describe("ConfigInstructionPlugin.Plugin", () => {
           const watcher = yield* Watcher.Test
           expect(yield* watcher.subscriptions()).toEqual([
             { path: globalFile, type: "file" },
-            { path: path.join(home, ".claude", "CLAUDE.md"), type: "file" },
             { path: packageFile, type: "file" },
             { path: path.join(directory, "CLAUDE.md"), type: "file" },
             { path: path.join(project, "packages", "AGENTS.md"), type: "file" },
@@ -473,9 +501,9 @@ describe("ConfigInstructionPlugin.Plugin", () => {
             await fs.writeFile(packageClaude, "package claude")
           })
 
+          // A global ~/.claude/CLAUDE.md belongs to another tool and never leaks into a project.
           expect(yield* load()).toBe(
             [
-              `Instructions from: ${claudeGlobal}\nclaude global`,
               `Instructions from: ${packageClaude}\npackage claude`,
               `Instructions from: ${projectAgents}\nproject agents`,
             ].join("\n\n"),
@@ -577,7 +605,6 @@ describe("ConfigInstructionPlugin.Plugin", () => {
           const watcher = yield* Watcher.Test
           expect(yield* watcher.subscriptions()).toEqual([
             { path: path.join(global, "AGENTS.md"), type: "file" },
-            { path: path.join(home, ".claude", "CLAUDE.md"), type: "file" },
             { path: path.join(directory, "AGENTS.md"), type: "file" },
             { path: path.join(directory, "CLAUDE.md"), type: "file" },
             { path: path.join(project, "packages", "AGENTS.md"), type: "file" },
@@ -624,7 +651,6 @@ describe("ConfigInstructionPlugin.Plugin", () => {
             const watcher = yield* Watcher.Test
             expect(yield* watcher.subscriptions()).toEqual([
               { path: path.join(global, "AGENTS.md"), type: "file" },
-              { path: path.join(home, ".claude", "CLAUDE.md"), type: "file" },
               { path: path.join(directory, "AGENTS.md"), type: "file" },
               { path: path.join(directory, "CLAUDE.md"), type: "file" },
             ])

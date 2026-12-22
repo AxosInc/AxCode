@@ -1,7 +1,3 @@
-//! High-signal links from the active session for the browser New tab page
-//! (`packages/gui-plugins/src/browser/session-links.ts`, `opencode#67580`): incremental session
-//! cache, enrichment from visits and open tabs, GitHub PR status overlay, and built-in JS
-//! service bindings.
 
 mod classify;
 
@@ -197,8 +193,6 @@ fn parse_visits(ctx: &mut HostCtx<'_>, val: Val) -> Vec<VisitInput> {
     out
 }
 
-/// Attaches `Browser.SessionLinks(sid, visits)` and `Browser.SessionLinkKey(url)` for the
-/// built-in browser plugin.
 pub(super) fn service_methods(ctx: &mut HostCtx<'_>, obj: Val) -> JsResult<()> {
     method(ctx, obj, "SessionLinkKey", |ctx, args| {
         require_builtin_browser(ctx, "Browser.SessionLinkKey")?;

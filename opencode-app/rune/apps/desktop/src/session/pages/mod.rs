@@ -1,6 +1,3 @@
-//! Latest-page prefetch into a bounded in-memory cache (as Desktop keeps none on disk; a restored
-//! tab's first screen comes from the storage's session preview). Two read lanes keep a foreground
-//! click independent of speculative reads. Neither lane writes to the server or to a file.
 use crate::pickers::PickerHost as _;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, PoisonError, mpsc::{Receiver, Sender, channel}};
@@ -29,29 +26,18 @@ pub use early::Early;
 pub use machines::{History, Key, LATEST, OpenEvent, Opening};
 use machines::{HOLD, Histories, HistoryEffect, HistoryEvent, Stall};
 
-/// Session-page prefetch pool, each session's history above its latest page, and older pages
-/// on scroll.
 #[derive(Default)]
 pub struct State {
     pool: Option<Pages>,
-    /// Each session's history, by (server, session) (`machines::History`).
     histories: Histories,
-    /// The session whose timeline stands near its top, told by its scroll viewport.
     near_top: std::rc::Rc<std::cell::RefCell<String>>,
-    /// Shared waker slot so `watch_top` closures built before `State::set` still wake the window.
     wake: std::rc::Rc<std::cell::RefCell<Option<Waker>>>,
-    /// The calm "still trying" toast (`machines::Stall`).
     stall: Stall,
     stall_after: Option<Duration>,
-    /// Sessions whose boot preview was an island above the latest page (its place's turn, not
-    /// the way to the end; `restore::preview`), by the island's last message: history fills
-    /// the gap under it before it reads above it.
     gaps: std::collections::HashMap<String, String>,
-    /// The newest pages read again that do not reach what is loaded yet (`bridge`).
     bridges: HashMap<String, bridge::Held>,
 }
 
-/// How long the server may stay silent before the app says so.
 const STALL_AFTER: Duration = Duration::from_secs(30);
 
 impl State {
@@ -61,7 +47,6 @@ impl State {
         self.pool = Some(pages);
     }
 
-    /// `App::rest`: keeps only pages, histories, gaps, and bridges for sessions `keep` names.
     pub fn rest(&mut self, keep: &dyn Fn(&str) -> bool) {
         let server = self.server().to_owned();
         if let Some(pool) = &self.pool && let QueueState::Running(q) = &mut *pool.shared.0.lock().unwrap_or_else(PoisonError::into_inner) {
@@ -72,7 +57,6 @@ impl State {
         self.bridges.retain(|id, _| keep(id));
     }
 
-    /// Drops one closed session's prefetched page, history, gap, and bridge immediately.
     pub fn forget(&mut self, id: &str) {
         let server = self.server().to_owned();
         if let Some(pool) = &self.pool && let QueueState::Running(q) = &mut *pool.shared.0.lock().unwrap_or_else(PoisonError::into_inner) {
@@ -83,7 +67,6 @@ impl State {
         self.bridges.remove(id);
     }
 
-    /// The user messages of the pages in the reader's cache, which a tab shows when it opens.
     pub fn user_message_ids(&self) -> Vec<String> {
         let Some(pool) = &self.pool else { return Vec::new() };
         let guard = pool.shared.0.lock().unwrap_or_else(PoisonError::into_inner);
@@ -95,11 +78,8 @@ impl State {
         self.pool.is_some()
     }
 
-    /// The server the pool reads (its base URL; empty for a fixture's).
     pub(crate) fn server(&self) -> &str { self.pool.as_ref().map_or("", |p| p.server.as_str()) }
 
-    /// For session `id`'s timeline scroll viewport: standing near its top, the next poll reads
-    /// the page before it.
     pub fn watch_top(&self, id: &str) -> impl Fn(rune::ScrollPos) + 'static {
         let (near, wake, id) = (self.near_top.clone(), self.wake.clone(), id.to_owned());
         move |at| {
@@ -108,39 +88,32 @@ impl State {
             if is && *n != id {
                 *n = id.clone();
                 drop(n);
-                // The scroll may have stopped on this frame; poll without waiting for another.
                 let wake = wake.borrow().clone();
                 if let Some(wake) = wake { wake(); }
             } else if !is && *n == id { n.clear(); }
         }
     }
 
-    /// Whether `id`'s transcript has a gap under its boot preview still to read.
     pub fn gap(&self, id: &str) -> bool {
         self.gaps.contains_key(id)
     }
 
-    /// Whether `id`'s first read is done: its latest page and the history behind it landed.
     pub fn first_read_done(&self, id: &str) -> bool {
         matches!(self.histories.get(self.server(), id), Some(History::Idle { .. } | History::Loading { .. } | History::Failed { .. } | History::Exhausted))
     }
 
-    /// The session whose timeline stands near its top; empty when none does.
     pub fn near_top(&self) -> std::cell::Ref<'_, String> {
         self.near_top.borrow()
     }
 
-    /// An older page for `id` has taken longer than the opening hold: show that it's coming.
     pub fn loading_older(&self, id: &str) -> bool {
         matches!(self.histories.get(self.server(), id), Some(History::Loading { slow: true, .. }))
     }
 
-    /// Whether a page before `id`'s oldest loaded message is still to read.
     pub fn more_above(&self, id: &str) -> bool {
         matches!(self.histories.get(self.server(), id), Some(History::Idle { .. } | History::Loading { .. } | History::Failed { .. }))
     }
 
-    /// Whether session `id`'s history state is awaiting a `Before(cursor)` page.
     pub(super) fn awaits_history(&self, id: &str, cursor: &str) -> bool {
         self.histories.awaits(self.server(), id, cursor)
     }
@@ -152,16 +125,12 @@ pub struct Page {
     pub key: Key,
     pub messages: Vec<Message>,
     pub cursor: Option<String>,
-    /// Its messages' ids, kinds and times, in the server's order (context_window).
     pub stubs: Vec<crate::context_window::Stub>,
-    /// How many messages the read asked for: a page with fewer is the session's first.
     pub asked: usize,
     pub history: bool,
-    /// Which read it answers (`history` for every one but the newest page's).
     pub read_of: bridge::ReadOf,
     pub images: Vec<crate::attachments::PreparedImage>,
     pub(crate) bytes: usize,
-    /// How the reader got it, for the open's trace.
     pub read: crate::telemetry::Read,
 }
 
@@ -169,7 +138,6 @@ pub struct Page {
 struct Job { key: Key, cursor: Option<String>, limit: usize, foreground: bool, one: bool }
 
 
-/// Whether the open lane's reads are getting answers, or since when they began failing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum LaneHealth { #[default] Healthy, Stalled { since: Instant } }
 enum LaneHealthEvent { TransientFailure(Instant), Answered, Forgiven }
@@ -194,11 +162,9 @@ struct Queue {
     active: HashSet<(Key, Option<String>)>,
     ready: VecDeque<Arc<Page>>,
     failed: HashMap<Key, Instant>,
-    /// When the open lane's reads began failing to get an answer; cleared by one that does.
     health: LaneHealth,
 }
 
-/// Lifecycle of the shared reader queue: running until [`Pages`] drops.
 enum QueueState { Running(Box<Queue>), Stopped }
 enum QueueEvent { Stop, Health(LaneHealthEvent) }
 
@@ -218,14 +184,9 @@ impl QueueState {
     }
 }
 
-/// Per-request fetch options for session message pages.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FetchOpts {
-    /// True for explicit opened-session/history reads (opts into `media:` refs); false for
-    /// speculative prefetches so unvisited projects are never activated on the server.
     pub explicit_open: bool,
-    /// True only on single-message fallback (`limit=1` or `/message/<id>`) after a multi-message
-    /// page exceeded the standard 32 MiB inline budget.
     pub single_message: bool,
 }
 
@@ -237,10 +198,7 @@ pub struct Pages {
     shared: Shared,
     pub results: Receiver<PageResult>,
     wake: Option<Waker>,
-    /// The server it reads (its base URL; empty for a fixture's or a test's).
     server: String,
-    /// What the web's lanes read with: a page has no threads to wait on the queue, so each
-    /// request starts a task that reads what's queued.
     #[cfg(target_arch = "wasm32")]
     lanes: Option<(Fetch, Sender<PageResult>, Waker, Arc<rune::ImageCache>)>,
 }
@@ -253,7 +211,6 @@ impl Drop for Pages {
 }
 
 impl Pages {
-    /// In-process delivery for deterministic stories/tests; no server or worker is started.
     pub(crate) fn fixture(ready: Option<Arc<Page>>) -> (Self, Sender<PageResult>) {
         let (send, results) = channel();
         let mut q = Queue::default();
@@ -285,7 +242,6 @@ impl Pages {
         }
     }
 
-    /// How long the open lane has gone without an answer from the server, if it has.
     pub fn stalled_for(&self) -> Option<Duration> {
         match &*self.shared.0.lock().unwrap_or_else(PoisonError::into_inner) {
             QueueState::Running(q) => q.health.stalled_for(now()),
@@ -293,12 +249,10 @@ impl Pages {
         }
     }
 
-    /// Starts the silence over, as when the event stream comes back.
     pub fn forgive(&self) {
         self.shared.0.lock().unwrap_or_else(PoisonError::into_inner).step(QueueEvent::Health(LaneHealthEvent::Forgiven));
     }
 
-    /// Memory is ready before the worker wakes the app, so a click racing that wake can paint.
     pub fn peek(&self, id: &str) -> Option<Arc<Page>> {
         let mut guard = self.shared.0.lock().unwrap_or_else(PoisonError::into_inner);
         let QueueState::Running(q) = &mut *guard else { return None };
@@ -312,7 +266,6 @@ impl Pages {
         self.enqueue(Job { key, foreground, cursor: None, limit: LATEST, one: false });
     }
 
-    /// The `limit` messages before `cursor`.
     pub fn history(&self, key: Key, cursor: String, limit: usize) {
         self.enqueue(Job { key, foreground: false, cursor: Some(cursor), limit, one: false });
     }
@@ -330,8 +283,6 @@ impl Pages {
             old.limit = old.limit.max(job.limit);
             if job.key.updated > old.key.updated { old.key = job.key; }
         } else {
-            // A pointer sweeping the list cannot leave an unbounded speculative backlog, and must
-            // never evict an explicit history/bridge read.
             if speculative
                 && q.jobs.iter().filter(|j| !j.foreground && j.cursor.is_none()).count() >= ENTRIES
                 && let Some(i) = q.jobs.iter().position(|j| !j.foreground && j.cursor.is_none())
@@ -391,8 +342,6 @@ impl crate::App {
         let ready = opening.received() && self.transcripts.get(&id).is_some_and(|t| self.composer_ext.attach.transcript_ready(t));
         if ready {
             *self.opening = None;
-            // Mount the finished transcript at its end, or where it was read, without
-            // resetting input or focus.
             session_view::jump::settle(self, tx);
             self.land_place(&id, tx);
             if let Some(page) = self.pages.pool.as_ref().and_then(|p| p.peek(&id)) { self.schedule_history(&page, tx); }
@@ -406,7 +355,6 @@ impl crate::App {
         false
     }
 
-    /// The session on screen with its messages painted (not held, not loading), for traces.
     pub fn painted_session(&self) -> Option<(&str, usize)> {
         let crate::Route::Session { id, .. } = &*self.route else { return None };
         if self.opening.is_some() { return None; }
@@ -417,7 +365,6 @@ impl crate::App {
         self.opening.as_ref().is_some_and(|o| o.id == id && o.loading())
     }
 
-    /// The held transcript is read-only; the route and composer already belong to the target.
     pub(crate) fn displayed_session<'a>(&'a self, id: &'a str) -> Option<&'a str> {
         match self.opening.as_ref().filter(|o| o.id == id && !o.loading()) {
             Some(o) => match &o.from { crate::Route::Session { id: from, .. } => Some(from), _ => None },
@@ -442,24 +389,19 @@ impl crate::App {
     }
 
     pub fn prefetch_session(&self, key: &str) {
-        // A draft tab has no session to read yet, and another server's tab reads as it opens.
         let id = match self.tab(key) {
             Some(t) if t.is_draft() || t.server != *crate::servers::runtime::active(self) => return,
             Some(t) => t.id.as_str(),
             None => key,
         };
-        // A session near the pointer or the keyboard: what its screen draws from plugins starts ahead.
         crate::plugin_host::dormant::near_session(self, id);
         self.prefetch_page(id);
     }
 
-    /// Reads session `id`'s newest page on the speculative lane, as launch warms the newest
-    /// sessions: no one is near it, so nothing else starts for it.
     pub fn prefetch_page(&self, id: &str) {
         if let Some(pages) = &self.pages.pool { pages.request(self.page_key(id), false); }
     }
 
-    /// Runs before Rune's list focus traversal; start the next highlighted row's read now.
     pub fn prefetch_navigation(&self, ids: &[String], index: usize, ev: &rune::KeyEvent) -> bool {
         use rune::Key;
         if ids.is_empty() { return false; }
@@ -492,7 +434,6 @@ impl crate::App {
     }
 
     pub(super) fn merge_joined(&mut self, page: &Page, tx: &mut rune::Tx) {
-        // A page this window read goes into the server's copy, for its other windows too.
         crate::windows::peer::touch(self);
         if let Some(o) = &mut *self.opening && o.id == page.key.id && !page.history { o.step(OpenEvent::Received); }
         if self.queue.starts.has(&page.key.id) {
@@ -505,13 +446,9 @@ impl crate::App {
         let first = !self.transcripts.contains_key(id);
         let t = self.transcripts.entry(id.clone()).or_insert_with(|| model::Transcript { session: id.clone(), messages: vec![] });
         let mut messages = page.messages.clone();
-        // Memory and older history must never rewind a live delta or local echo.
         if page.history || stale { messages.retain(|m| !t.messages.iter().any(|old| old.id() == m.id())); }
         crate::attachments::reconcile(&mut self.composer_ext.attach.echoes, t, &messages);
         let delivered: Vec<_> = messages.iter().map(|m| m.id().to_owned()).collect();
-        // The latest page landing on a boot preview it doesn't reach: the preview was the
-        // place's turn (`restore::preview`), and the messages between it and the page are still
-        // to read. They come first, newest page first, each under the preview.
         let cold = self.launch.cold_transcript.as_ref().is_some_and(|c| c.id == *id);
         if cold && !page.history && added == page.messages.len()
             && let (Some(last), Some(next)) = (t.messages.last(), page.messages.first())
@@ -522,8 +459,6 @@ impl crate::App {
         if page.history {
             match self.pages.gaps.get(id.as_str()).cloned() {
                 Some(island) => {
-                    // Under the island what's newer than its last message, in the page's order;
-                    // above it, as below, what's older. A page reaching the island closes the gap.
                     let under = t.messages.iter().position(|m| m.id() == island).map_or(0, |i| i + 1);
                     let closed = page.cursor.is_none() || page.messages.iter().any(|m| m.id() <= island.as_str());
                     let (newer, mut older): (Vec<_>, Vec<_>) = messages.into_iter().partition(|m| m.id() > island.as_str());
@@ -535,7 +470,6 @@ impl crate::App {
                     }
                 }
                 None => {
-                    // Cursor order, not ID order: a steered prompt can have an older ID than history.
                     messages.append(&mut t.messages);
                     t.messages = messages;
                 }
@@ -548,24 +482,16 @@ impl crate::App {
         }
         self.settle_inbox(id, &delivered);
         if cold { self.launch.cold_transcript = None; }
-        // A timeline read up from its end (a place kept from the last run) isn't carried to it.
         if first || cold { session_view::jump::settle(self, tx); }
-        // A place coming back whose row this page brought lands in this commit
-        // (`session_view::returning`); one still further up waits on for the next.
         if !self.land_place(id, tx) {
             self.timeline_fx.ends.progress(id);
         }
         if page.history {
-            // A page whose oldest raw server message didn't move strictly earlier (or repeated its
-            // own cursor) stops paging instead of looping (`history-machine.ts` `stalled`). Tracking
-            // raw server `stubs` keeps paging across pages of non-rendered message types (`synthetic`,
-            // `system`, `idle`) and when history re-enters on an already-populated shared transcript.
             let id = id.clone();
             if let bridge::ReadOf::Before(sent) = &page.read_of {
                 let oldest = crate::context_window::oldest_position(&page.stubs);
                 self.step_history(&id, HistoryEvent::Landed { sent, cursor: page.cursor.clone(), oldest, added }, tx);
             }
-            // Where the page leaves the reader is reported next frame; read on only from there.
             let mut near = self.pages.near_top.borrow_mut();
             if *near == *id { near.clear(); }
             drop(near);
@@ -578,14 +504,12 @@ impl crate::App {
     fn schedule_history(&mut self, page: &Page, tx: &mut rune::Tx) {
         let id = &page.key.id;
         if self.route == crate::Route::here(id.clone()) && !page.history && let Some(cursor) = &page.cursor {
-            // Give the latest page its first frame before expanding history.
             let id = id.clone();
             let oldest = crate::context_window::oldest_position(&page.stubs);
             self.step_history(&id, HistoryEvent::Latest { key: page.key.clone(), cursor, oldest, now: Instant::now() }, tx);
         }
     }
 
-    /// Steps `id`'s history and carries out what it asks for. True when what shows changed.
     fn step_history(&mut self, id: &str, event: HistoryEvent<'_>, tx: &mut rune::Tx) -> bool {
         let server = self.pages.server().to_owned();
         let effects = self.pages.histories.step(&server, id, event);
@@ -613,8 +537,6 @@ impl crate::App {
         let mut changed = self.read_shown_session(tx);
         for result in results {
             if let Ok(page) = &result {
-                // A prefetched page for a highlighted result warms the page cache, not the
-                // current view. Redraw only for a receipt it settled, or a page shown below.
                 changed |= self.judge_sends_by_page(&page.key.id, &page.messages);
                 self.check_sends();
             }
@@ -626,7 +548,6 @@ impl crate::App {
                 }
                 Err((key, bridge::ReadOf::Newest, error)) if self.opening.as_ref().is_some_and(|o| o.id == key.id) => {
                     *self.diag.status = error.to_string();
-                    // What the timeline's loading row says: why, from the typed error (`crate::errors`).
                     let server = crate::servers::runtime::label(crate::servers::runtime::active(self));
                     let why = crate::errors::UserError::from_wire("Couldn't load this session", &server, &error).description().replace('\n', " ");
                     if let Some(o) = &mut *self.opening {
@@ -642,14 +563,11 @@ impl crate::App {
                 }
                 Err((key, bridge::ReadOf::Newest, error)) if self.route == crate::Route::here(key.id.clone()) => {
                     self.pages.bridges.remove(&key.id);
-                    // A busy server is waited out; only silence that lasts is told (below).
                     if error.transient() { eprintln!("opencode-rune: session read failed: {error}"); continue; }
                     crate::status_toast::failed_wire(self, "Couldn't load this session", &error);
                     changed = true;
                 }
                 Err((key, bridge::ReadOf::Before(cursor), error)) => {
-                    // Always settle an in-flight bridge or history read even after switching tabs,
-                    // so `History::Filling` / `Loading` never hang until timeout.
                     if self.pages.bridges.get(&key.id).is_some_and(|h| h.awaits(&cursor)) {
                         self.pages.bridges.remove(&key.id);
                     }
@@ -665,7 +583,6 @@ impl crate::App {
         }
         changed |= self.poll_open(tx);
         changed |= self.tell_stall();
-        // Each timed history (the first page's wait, a slow or stuck older page).
         let timed = self.pages.histories.timed(self.pages.server());
         let server = if timed.is_empty() { String::new() } else { self.pages.server().to_owned() };
         for id in timed {
@@ -676,10 +593,7 @@ impl crate::App {
         changed | self.load_older(tx)
     }
 
-    /// Says once, calmly, that the server has stayed silent, and takes it back when it answers.
     fn tell_stall(&mut self) -> bool {
-        // A connection drop or an unsent prompt already has an inline status. A slow page
-        // read from the same outage must not also cover the composer with a waiting toast.
         let silent = if self.unsent.waiting_for_link() || crate::reconnect::down(self) { None } else { self.pages.pool.as_ref().and_then(Pages::stalled_for) };
         let after = self.pages.stall_after.unwrap_or(STALL_AFTER);
         match (silent, self.pages.stall) {
@@ -696,25 +610,17 @@ impl crate::App {
         }
     }
 
-    /// The event stream is back: the silence is over, whatever the open session's read says.
     pub(crate) fn stream_back(&mut self) {
         if let Some(pool) = &self.pages.pool { pool.forgive(); }
         self.tell_stall();
     }
 
-    /// A place coming back whose row is older than what's loaded (`session_view::returning`)
-    /// reads on up to it, a page at a time, as a reader scrolling up would.
     pub(crate) fn read_toward_place(&mut self, id: &str, tx: &mut rune::Tx) {
         if self.pages.pool.is_some() {
             self.step_history(id, HistoryEvent::NearTop { now: Instant::now() }, tx);
         }
     }
 
-    /// Reads the page before the open session's oldest message once its timeline nears the
-    /// top. It lands above what's on screen without moving it: the virtual list holds its
-    /// first visible row (Rune `VirtualList::anchor_delta`).
-    /// Reads the page before `id`'s oldest loaded message, as the reader's scroll to the top
-    /// would (Find opened on a message not loaded yet). Nothing while one is on its way.
     pub(crate) fn read_older(&mut self, id: &str, tx: &mut rune::Tx) -> bool {
         if self.pages.pool.is_none() { return false; }
         self.step_history(id, HistoryEvent::NearTop { now: Instant::now() }, tx)

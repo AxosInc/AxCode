@@ -1,6 +1,3 @@
-//! Kernel-registered state for plugin composer ghost text (explicit state machine per plugin,
-//! sanitized single-line, cleared on edit, submit, route switch, and plugin reload) and plugin
-//! composer attachments (strictly plugin-owned, unified with `features/annotations`).
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -48,7 +45,6 @@ pub struct ComposerAttachmentPatch {
     pub preview: Option<String>,
 }
 
-/// Monotonic id generator for plugin-created composer attachments.
 static NEXT_ATTACHMENT_ID: AtomicU64 = AtomicU64::new(1);
 
 fn sanitize_ghost_text(raw: &str) -> String {
@@ -72,7 +68,6 @@ pub fn current_route_key(app: &App) -> String {
     }
 }
 
-/// Explicit state machine for one plugin's composer ghost text entry.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum GhostPhase {
     #[default]
@@ -113,7 +108,6 @@ pub struct GhostTextStore {
 }
 
 impl GhostTextStore {
-    /// Steps the ghost-text store; returns `true` when visible ghost text changed.
     pub fn step(&mut self, event: GhostEvent) -> bool {
         let before = self.active().map(|(t, k)| (t.to_owned(), k));
         match event {
@@ -161,7 +155,6 @@ impl GhostTextStore {
         }
     }
 
-    /// Most recently set active ghost text `(text, kind)`, if any.
     pub fn active(&self) -> Option<(&str, &'static str)> {
         self.entries
             .values()
@@ -178,17 +171,14 @@ impl GhostTextStore {
     }
 }
 
-/// Kernel-registered slot storing per-plugin inline composer ghost text.
 pub(crate) static COMPOSER_GHOST: Slot<GhostTextStore> = Slot::new();
 
-/// Clears all plugin ghost text when the user edits or submits composer text.
 pub fn on_composer_edit(app: &mut App) {
     if app.kernel.slots.untracked(&COMPOSER_GHOST).active().is_some() {
         app.kernel.slots.get_mut(&COMPOSER_GHOST).step(GhostEvent::ClearAll);
     }
 }
 
-/// Clears ghost text if the active session/draft route changed since it was set.
 pub fn poll_route(app: &mut App) -> bool {
     let store = app.kernel.slots.untracked(&COMPOSER_GHOST);
     if store.active().is_none() {
@@ -201,7 +191,6 @@ pub fn poll_route(app: &mut App) -> bool {
     false
 }
 
-/// Reaps a plugin's ghost text on stop or hot reload.
 pub fn reap_plugin(app: &mut App, plugin: &str, keep_vm: Option<u64>) {
     if app.kernel.slots.untracked(&COMPOSER_GHOST).entries.contains_key(plugin) {
         app.kernel.slots.get_mut(&COMPOSER_GHOST).step(GhostEvent::ReapPlugin {
@@ -211,7 +200,6 @@ pub fn reap_plugin(app: &mut App, plugin: &str, keep_vm: Option<u64>) {
     }
 }
 
-/// Active ghost text for `ComposerHost::composer_ghost_text`.
 pub fn active_ghost_text(app: &App) -> Option<(&str, &str)> {
     let store = app.kernel.slots.get(&COMPOSER_GHOST);
     if store.route_key != current_route_key(app) {
@@ -220,14 +208,10 @@ pub fn active_ghost_text(app: &App) -> Option<(&str, &str)> {
     store.active()
 }
 
-/// Version stamp for `composer_dock` memoization.
 pub fn ghost_version(app: &App) -> u64 {
     app.kernel.slots.untracked(&COMPOSER_GHOST).version()
 }
 
-/// Maps plugin attachment string ids to `(owner_plugin, Pending.key)` and tracks same-turn
-/// queued attach/detach requests so chained plugin calls return accurate booleans while enforcing
-/// strict plugin ownership isolation.
 #[derive(Default)]
 pub struct ComposerAttachmentStore {
     pub id_to_entry: HashMap<String, (String, u64)>,
@@ -235,7 +219,6 @@ pub struct ComposerAttachmentStore {
     pub in_flight_removed: RefCell<HashSet<(String, String)>>,
 }
 
-/// Kernel-registered slot tracking plugin composer attachment ids.
 pub(crate) static COMPOSER_ATTACHMENTS: Slot<ComposerAttachmentStore> = Slot::new();
 
 pub fn next_attachment_id() -> String {
@@ -243,7 +226,6 @@ pub fn next_attachment_id() -> String {
     format!("att-{n}")
 }
 
-/// True when attachment `id` exists in the composer, is owned by `plugin`, and has not been detached.
 pub fn attachment_exists(app: &App, plugin: &str, id: &str) -> bool {
     let store = app.kernel.slots.untracked(&COMPOSER_ATTACHMENTS);
     if store.in_flight_removed.borrow().contains(&(plugin.to_owned(), id.to_owned())) {

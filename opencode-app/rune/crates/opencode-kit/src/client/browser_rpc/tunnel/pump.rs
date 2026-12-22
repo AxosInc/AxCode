@@ -1,4 +1,3 @@
-//! Bidirectional stream & WebSocket upgrade pumping helpers for [`super::proxy::TunnelProxy`].
 
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpStream};

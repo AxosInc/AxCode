@@ -244,7 +244,6 @@ export function normalize(input: unknown): Result {
     marketplace: Info.fields.marketplace,
     panel: Info.fields.panel,
     remote: Info.fields.remote,
-    auto_jb: Info.fields.auto_jb,
   }
   Object.entries(nativeAtomic).forEach(([key, schema]) => {
     if (!own(input, key)) return
@@ -303,7 +302,7 @@ function normalizeMcp(input: Record<string, unknown>, encoded: Record<string, un
         }
         if (name === "servers" && !isDirectLegacyMcp(value)) {
           Object.entries(
-            decodeMap(expandServerTimeouts(value), ConfigMCP.Server, path, diagnostics, decodeEncoded),
+            decodeMap(expandServerTimeouts(value), ConfigMCP.ServerInput, path, diagnostics, decodeEncoded),
           ).forEach(([key, server]) => setOwn(nativeServers, key, server))
           return
         }

@@ -1,7 +1,3 @@
-//! The `tab-badges` scene: sidebar tabs whose projects are easy to get wrong, from Kit's own
-//! tabs (Oct 30). A repo whose sessions keep an old project ID, a worktree under a folder of
-//! worktrees that was once opened as a project, two repos under a parent folder (`~/code`) that
-//! was once opened, each with the server's own icon, and a subfolder holding another app's icon.
 
 use std::path::{Path, PathBuf};
 
@@ -11,15 +7,11 @@ use serde_json::{Value, json};
 use crate::App;
 use crate::tabs::Tab;
 
-/// The Rune app's icon, written two folders down in the repos below as an embedded app repo has it: an ICNS
-/// holding only the representation the icon finder takes from the app's (`icns_png`: the 256 px
-/// PNG), 57 KB where the whole `icon.icns` was 1.4 MB of the exe.
 const STRAY_ICON: &[u8] = include_bytes!("../../../assets/stray-icon.icns");
 
 const SIGNAL_SVG: &str = "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiI+PHJlY3Qgd2lkdGg9IjE2IiBoZWlnaHQ9IjE2IiBmaWxsPSIjMTExIi8+PGNpcmNsZSBjeD0iOCIgY3k9IjgiIHI9IjQiIGZpbGw9IiNmZjdhMWEiLz48L3N2Zz4=";
 const PICKS_SVG: &str = "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiI+PHJlY3Qgd2lkdGg9IjE2IiBoZWlnaHQ9IjE2IiBmaWxsPSIjMTMxMDEwIi8+PHJlY3QgeD0iNCIgeT0iMyIgd2lkdGg9IjgiIGhlaWdodD0iMTAiIGZpbGw9IiNmZmYiLz48cmVjdCB4PSI2IiB5PSI3IiB3aWR0aD0iNCIgaGVpZ2h0PSI0IiBmaWxsPSIjNWE1ODU4Ii8+PC9zdmc+";
 
-/// Where the scene's folders live: real ones, so a directory walk has something to find.
 pub(crate) fn root() -> PathBuf {
     std::env::temp_dir().join("rune-desktop-tab-badges")
 }
@@ -38,7 +30,6 @@ fn project(id: &str, dir: &str, icon: Option<&str>) -> Value {
     p
 }
 
-/// The scene's sessions: (id, title, project ID, directory).
 pub(crate) fn sessions(root: &str) -> [(&'static str, &'static str, &'static str, String); 4] {
     [
         ("ses_badge_beacon", "BEACON", "beac0001", format!("{root}/beacon")),
@@ -57,14 +48,10 @@ pub(crate) fn scene(s: &mut App) {
     stray_icon(&root.join("beacon"));
     stray_icon(&root.join("signal"));
     let projects = json!([
-        // `~/code`, opened once: every repo below sits inside it.
         project("c0de0000", &r, None),
-        // The folder of worktrees, opened once.
         project("w0rk0000", &format!("{r}/worktrees"), None),
-        // The repo, its sessions still on the project ID it had before it moved.
         project("beac0002", &format!("{r}/beacon"), None),
         project("beac0001", &format!("{r}/old/beacon-rewrite"), None),
-        // Repos now in a folder of another name, each with the server's icon.
         project("s1gn0001", &format!("{r}/voice"), Some(SIGNAL_SVG)),
         project("p1ck0001", &format!("{r}/signal-ios-picks"), Some(PICKS_SVG)),
     ]);
@@ -79,4 +66,3 @@ pub(crate) fn scene(s: &mut App) {
 }
 
 rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [("tab-badges", scene)]);
-

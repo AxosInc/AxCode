@@ -1,5 +1,3 @@
-//! Non-generic viewport pointer, drag, wheel, scrollbar, and quote handlers with thin `El`
-//! callback adapters.
 
 use opencode_ui::keymap::{logo_held, modifier_label};
 use rune::{
@@ -30,8 +28,6 @@ pub(super) struct ViewportInput {
     pub cols_cap: u16,
     pub rows_cap: u16,
     pub reports: bool,
-    /// Where the text starts in the handling element: the viewport's padding, or zero on the
-    /// screen text itself.
     pub origin: (f32, f32),
 }
 
@@ -63,7 +59,6 @@ fn handle_drag(host: &mut dyn TerminalSurfaceHost, input: &ViewportInput, d: &mu
         let Some(t) = ops::terminal_tab_mut(host, &input.ws_key, &input.tab_id) else {
             return;
         };
-        // A press takes control of a shared terminal at this pane's size (interacted).
         if matches!(d.phase, Phase::Down) {
             t.session.interact();
         }
@@ -91,9 +86,6 @@ fn handle_drag(host: &mut dyn TerminalSurfaceHost, input: &ViewportInput, d: &mu
         }
         let mut held = false;
         match d.phase {
-            // Shift+press (without Ctrl/⌘/Alt) moves the end of the selection there, and dragging
-            // keeps moving it; on a link it clears the selection and the release opens the link,
-            // as Desktop's click handler does whatever is selected (`terminal.tsx:312-340`).
             Phase::Down
                 if mods.shift
                     && !primary_link_mod(mods)
@@ -122,7 +114,6 @@ fn handle_drag(host: &mut dyn TerminalSurfaceHost, input: &ViewportInput, d: &mu
                 if (d.dx.hypot(d.dy)) > 3.0
                     && let TextDrag::Selecting { anchor } = t.drag
                 {
-                    // Alt drags a block, as in Windows Terminal, iTerm2 and Ghostty.
                     t.session.select(SelectionOp::Range {
                         start: GridPoint::Screen { col: anchor.0, row: anchor.1 },
                         end: GridPoint::Viewport { col, row },
@@ -135,17 +126,12 @@ fn handle_drag(host: &mut dyn TerminalSurfaceHost, input: &ViewportInput, d: &mu
                 let extending = t.drag == TextDrag::Extending;
                 t.drag = TextDrag::Idle;
                 t.edge_scroll = None;
-                // Ctrl+click (⌘-click on macOS) or Shift+click follows a link: the cell's OSC 8
-                // target, else an address (or a file reference with Ctrl/⌘) under the pointer.
-                // Shift routes web links to the system browser (`terminal-key-event.ts:44,51`).
                 let follow = !mods.alt && (primary_link_mod(mods) || mods.shift);
                 if !extending && d.clicks == 1 && d.dx.hypot(d.dy) <= 3.0 && follow {
                     follow_link = true;
                 }
             }
         }
-        // A drag held at or past the text's top or bottom edge scrolls the terminal
-        // ([`poll_edge_scroll`]) until it moves back inside or lets go.
         if held {
             let dir = edge::edge_dir(d.y - input.origin.1, f32::from(input.rows_cap) * input.cell_h);
             t.edge_scroll = match t.edge_scroll {
@@ -164,10 +150,6 @@ fn handle_drag(host: &mut dyn TerminalSurfaceHost, input: &ViewportInput, d: &mu
     }
 }
 
-/// Steps every terminal's due edge scroll: [`edge::LINES`] toward the edge, then the selection's
-/// end to the edge row's far cell (the top row's first, the bottom row's last), as ghostty-web's
-/// auto-scroll interval does (`selection-manager.ts:797-829`). The session runs the scroll before
-/// the selection, so the edge row is the one the scroll brought into view.
 pub(crate) fn poll_edge_scroll(host: &mut dyn TerminalSurfaceHost, tx: &mut Tx) -> bool {
     let now = tx.clock();
     let mut stepped = false;
@@ -234,8 +216,6 @@ fn handle_wheel(host: &mut dyn TerminalSurfaceHost, input: &ViewportInput, ev: W
         return true;
     }
     t.scroll_px_accum -= (lines as f32) * step;
-    // The alternate screen has no scrollback: a pager or editor that didn't ask for the
-    // mouse scrolls by arrow keys (xterm's alternate scroll, `?1007`), as every terminal does.
     if snap.alt_screen {
         let key = if lines > 0 { GhosttyKey::ArrowUp } else { GhosttyKey::ArrowDown };
         for _ in 0..lines.unsigned_abs().min(50) {
@@ -243,7 +223,6 @@ fn handle_wheel(host: &mut dyn TerminalSurfaceHost, input: &ViewportInput, ev: W
         }
         return true;
     }
-    // Natural scrolling: positive `dy` moves content down, revealing older lines (`-lines`).
     t.session.scroll(ScrollOp::Delta(-lines));
     true
 }
@@ -252,8 +231,6 @@ fn handle_secondary_press(host: &mut dyn TerminalSurfaceHost, input: &ViewportIn
     let (lx, ly, _, _) = input.cell(p.x, p.y);
     let forwarded = {
         let Some(t) = ops::terminal_tab_mut(host, &input.ws_key, &input.tab_id) else { return };
-        // A program reading the mouse gets the right button (press and release together: the
-        // release isn't heard apart); otherwise the terminal's menu.
         if t.session.snapshot().mouse_tracking && !tx.mods().shift {
             for kind in [MouseKind::Press, MouseKind::Release] {
                 t.session.send_mouse(MouseInput {
@@ -351,20 +328,15 @@ fn handle_scrollbar_drag(
 }
 
 fn handle_quote_press(host: &mut dyn TerminalSurfaceHost, ws_key: &str, tab_id: &str, cell: (f32, f32), tx: &mut Tx) {
-    // The button's click opens the quote's comment editor; with Alt held it skips the comment,
-    // as its tooltip says (`quote.tsx`: `skipComment: event.altKey`).
     let comment = !tx.mods().alt;
     let (text, place) = {
         let Some(t) = ops::terminal_tab_mut(host, ws_key, tab_id) else { return };
         let Some(text) = t.session.selected_text() else { return };
-        // The editor opens beside the rows the quote came from (`quote.tsx`'s anchor): read
-        // where they are before the selection goes.
         let place = comment.then(|| super::quote::place(&t.session.snapshot(), cell.0, cell.1)).flatten();
         t.quote_source.set(place.as_ref().map(|(source, _)| *source));
         t.session.select(SelectionOp::Clear);
         (text, place.map(|(_, place)| place))
     };
-    // A selection whose rows can't be read still opens its editor, at the composer.
     let place = comment.then(|| place.unwrap_or_else(|| super::quote::QuotePlace { bounds: super::VIEWPORT_KEY, origin: super::quote::ORIGIN_KEY, boxes: Vec::new(), single: true }));
     host.quote_terminal_selection(&text, place, tx);
 }
@@ -384,10 +356,6 @@ pub(super) fn attach_viewport_handlers<H: TerminalSurfaceHost + 'static>(outer: 
         .on_hover_change(move |app: &mut H, inside: bool, _tx: &mut Tx| handle_hover_change(app, &wk_leave, &tid_leave, inside))
 }
 
-/// The screen text's own drag: it is a focusable element (the terminal's Tab stop), and a press
-/// goes to the topmost focusable element under it, so the viewport's `on_drag` never hears a
-/// press that starts on the text. Selecting, a double-click's word, Shift+click and Ctrl+click on
-/// a link start here; the viewport keeps its own for presses in its padding.
 pub(super) fn attach_text_drag<H: TerminalSurfaceHost + 'static>(text: El, input: ViewportInput) -> El {
     text.on_drag(move |app: &mut H, d: &mut Drag, tx: &mut Tx| handle_drag(app, &input, d, tx))
 }
@@ -430,7 +398,6 @@ fn scrollbar_shell(p: &Pal, track_h: f32, thumb_y: f32, thumb_h: f32) -> El {
         )
 }
 
-/// Floating Quote button matching Desktop's `TerminalQuote` toolbar.
 pub(super) fn render_quote_bar<H: TerminalSurfaceHost + 'static>(p: &Pal, ws_key: &str, tab_id: &str, cell: (f32, f32)) -> El {
     let (wk, tid) = (ws_key.to_owned(), tab_id.to_owned());
     let button = quote_button_shell(p)

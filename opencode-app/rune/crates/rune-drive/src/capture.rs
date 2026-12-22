@@ -1,11 +1,9 @@
-//! `ui.captureImage`: the runtime's frame rendered offscreen and read back as a PNG.
 
 use base64::Engine as _;
 use rune::Runtime;
 use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
 use serde_json::{Value, json};
 
-/// The GPU, made on the first capture: a run that never captures never opens one.
 pub(crate) struct Pixels {
     gpu: Gpu,
     renderer: Renderer,
@@ -13,15 +11,12 @@ pub(crate) struct Pixels {
 }
 
 impl Pixels {
-    /// Fails, rather than panicking, when no GPU adapter (or software rasterizer) is available,
-    /// so the request gets an error and the app keeps serving.
     pub(crate) fn new() -> Result<Pixels, String> {
         let gpu = Gpu::try_new(Gpu::instance(), None).map_err(|error| format!("ui.captureImage: no GPU to render with: {error}"))?;
         let renderer = Renderer::try_new(&gpu.device, OFFSCREEN_FORMAT).map_err(|error| format!("ui.captureImage: cannot make a renderer: {error}"))?;
         Ok(Pixels { gpu, renderer, target: None })
     }
 
-    /// The current frame as `Frontend.CapturedImageFrame`.
     pub(crate) fn capture<S: 'static>(&mut self, rt: &mut Runtime<S>, size: (f32, f32), scale: f32) -> Result<Value, String> {
         let (width, height) = ((size.0 * scale).round().max(1.0) as u32, (size.1 * scale).round().max(1.0) as u32);
         if self.target.as_ref().is_none_or(|t| (t.width, t.height) != (width, height)) {

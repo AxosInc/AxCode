@@ -1,28 +1,18 @@
-//! Numbers, plural categories and lists as Desktop's `Intl.NumberFormat`, `Intl.PluralRules`
-//! and `Intl.ListFormat` give them, from the symbols, rules and separators `sync.ts` reads out of
-//! Desktop's own Electron. Chromium's ICU data is cut down, so some locales write these as en-US
-//! or root does there, and so do these.
 
 use crate::{PluralCategory, t};
 
-/// `n` with the locale's digits, grouping and minus.
 pub fn integer(n: i64) -> String {
     signed(n < 0, local(&group(&n.unsigned_abs().to_string())))
 }
 
-/// `n` rounded half away from zero to at most `max_fraction` fraction digits, trailing zeros
-/// dropped, as `Intl.NumberFormat(locale, { maximumFractionDigits })` writes it.
 pub fn decimal(n: f64, max_fraction: u8) -> String {
     fraction_digits(n, 0, max_fraction)
 }
 
-/// `decimal` with at least `min_fraction` fraction digits, zeros added, as
-/// `Intl.NumberFormat(locale, { minimumFractionDigits, maximumFractionDigits })` writes it.
 pub fn fraction_digits(n: f64, min_fraction: u8, max_fraction: u8) -> String {
     if !n.is_finite() {
         return n.to_string();
     }
-    // The shortest digits that read back as `n`, as Intl rounds from.
     let shortest = n.abs().to_string();
     let (whole, fraction) = shortest.split_once('.').unwrap_or((&shortest, ""));
     let keep = fraction.len().min(max_fraction as usize);
@@ -49,7 +39,6 @@ pub fn fraction_digits(n: f64, min_fraction: u8, max_fraction: u8) -> String {
     signed(n < 0.0, local(&body))
 }
 
-/// `items` as `Intl.ListFormat(locale, { style: "long", type: "conjunction" })` joins them.
 pub fn list<S: AsRef<str>>(items: &[S]) -> String {
     let Some((last, rest)) = items.split_last() else { return String::new() };
     let last = last.as_ref();
@@ -73,18 +62,14 @@ pub fn list<S: AsRef<str>>(items: &[S]) -> String {
     out + end + last
 }
 
-/// `n`'s CLDR category in the current locale, as `Intl.PluralRules(locale).select(n)`.
 pub fn plural_category(n: u64) -> PluralCategory {
     category(t!("intl.plural"), n)
 }
 
-/// `n`'s category under the rules the locale's relative times use.
 pub(crate) fn relative_category(n: u64) -> PluralCategory {
     category(t!("intl.relative.plural"), n)
 }
 
-/// A rule table's category for `n`: a letter for each of 0–199, then 1000000's; past 199 the
-/// last two digits decide, but for whole millions.
 fn category(table: &str, n: u64) -> PluralCategory {
     let at = match n {
         0..200 => n as usize,
@@ -101,8 +86,6 @@ fn category(table: &str, n: u64) -> PluralCategory {
     }
 }
 
-/// ASCII digits split into the locale's groups (`1,234,567`, Indian `12,34,567`), unless there
-/// are too few to group (Spanish leaves `1234`).
 fn group(digits: &str) -> String {
     let (primary, secondary) = match t!("intl.number.grouping").split_once(',') {
         Some((p, s)) => (p.parse().unwrap_or(3), s.parse().unwrap_or(3)),
@@ -129,7 +112,6 @@ fn group(digits: &str) -> String {
     groups.join(separator)
 }
 
-/// ASCII digits in the locale's own.
 fn local(text: &str) -> String {
     let digits: Vec<char> = t!("intl.number.digits").chars().collect();
     if digits.len() != 10 || digits[0] == '0' {

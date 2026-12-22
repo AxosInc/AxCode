@@ -1,13 +1,3 @@
-//! Where the outbox keeps its prompts: one row each in `opencode.sqlite` (the storage crate's
-//! Tier 0, committed with a full sync), written and read on the storage thread. The UI thread
-//! only hands over what changed; nothing here touches a file, and the web build backs the same
-//! calls with IndexedDB.
-//!
-//! A hand-off's write travels with its row: the storage thread gives it to the window's writer
-//! the moment the row is durable, so the network never waits on the UI thread and never sees a
-//! prompt the next launch wouldn't check for. What comes back (a read, a row that couldn't be
-//! saved, a writer that was gone) waits in the server's mailbox for the next window that polls
-//! that server.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -18,16 +8,11 @@ use rune::Waker;
 
 use super::{Log, Sent, row};
 
-/// Where the outbox's prompts are kept.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) enum Store {
-    /// In memory only: a fixture, a story, a run that doesn't save, or storage that couldn't open.
     #[default]
     Memory,
-    /// Server `server`'s rows are being read. New prompts are written meanwhile; none is handed
-    /// over until the older ones are in, so the outbox keeps their order.
     Reading { server: String },
-    /// Read: every change lands in the database.
     Open { server: String },
 }
 
@@ -40,33 +25,22 @@ impl Store {
     }
 }
 
-/// Whether a prompt has a row in the database.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Row {
-    /// None yet (a fixture's prompt, an outbox in memory, or one whose first row failed).
     #[default]
     None,
-    /// Written, or on its way to the storage thread: later steps change its columns.
     Written,
 }
 
-/// What the storage thread reports back to the UI thread.
 pub(super) enum Mail {
-    /// The server's stored prompts, oldest first; an error leaves the outbox in memory.
     Read(Result<Vec<Sent>, String>),
-    /// A row couldn't be committed (`handoff`: the write that waited on it never went).
     NotSaved { id: String, handoff: Option<u32> },
-    /// Hand-off `handoff`'s row is durable, but the window's writer was gone.
     NotSent { id: String, handoff: u32 },
 }
 
-/// How a hand-off's write waits for its row.
 pub(super) enum Forward {
-    /// It's on the write lane already, making its request; `gate` lets it post once the row is
-    /// durable (or drops it).
     #[cfg(not(target_arch = "wasm32"))]
     Gate { gate: std::sync::mpsc::SyncSender<bool>, handoff: u32 },
-    /// It goes to `writer` once the row is durable (a page has one thread: the lane can't wait).
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     After { writer: std::sync::mpsc::Sender<Write>, write: Box<Write>, handoff: u32 },
 }
@@ -80,14 +54,11 @@ impl Forward {
         }
     }
 
-    /// The row is durable (`true`) or couldn't be saved: the write goes, or never does.
     fn settle(self, saved: bool, to: &str, id: String) {
         match self {
             #[cfg(not(target_arch = "wasm32"))]
             Forward::Gate { gate, handoff } => {
                 if gate.send(saved).is_err() && saved {
-                    // The writer lane dropped while waiting for the row commit: return the prompt
-                    // to Waiting so the next pump sends it on the new writer.
                     post(to, Mail::NotSent { id, handoff });
                 }
             }
@@ -103,7 +74,6 @@ impl Forward {
 #[derive(Default)]
 struct Mailbox {
     mail: Vec<(String, Mail)>,
-    /// The windows of each server, woken when its mail comes.
     wakers: Vec<(String, Waker)>,
 }
 
@@ -122,7 +92,6 @@ fn post(server: &str, mail: Mail) {
     wake.iter().for_each(|w| w());
 }
 
-/// Window `waker` polls `server`'s outbox: it's woken when mail for it comes.
 pub(super) fn listen(server: &str, waker: Option<Waker>) {
     let Some(waker) = waker else { return };
     let mut m = mailbox();
@@ -131,7 +100,6 @@ pub(super) fn listen(server: &str, waker: Option<Waker>) {
     }
 }
 
-/// The mail waiting for `server`, oldest first.
 pub(super) fn take(server: &str) -> Vec<Mail> {
     let mut m = mailbox();
     if !m.mail.iter().any(|(s, _)| s == server) {
@@ -142,9 +110,6 @@ pub(super) fn take(server: &str) -> Vec<Mail> {
     mine.into_iter().map(|(_, mail)| mail).collect()
 }
 
-/// Builds a storage-thread read of server `base`'s prompts, taking in the rows an import left
-/// under the file hash of its journal (`outbox-<sha256>.json`: this server's, or an older build's
-/// per-window one, `window`'s).
 pub(super) fn read_op(base: &str, window: &str) -> StorageOp {
     let adopt = [format!("server\n{base}"), format!("{window}\n{base}")]
         .map(|scope| format!("sha256:{}", opencode_storage::chunk::blob_id(scope.as_bytes())))
@@ -162,8 +127,6 @@ pub(super) fn read_op(base: &str, window: &str) -> StorageOp {
     })
 }
 
-/// Orders a server's prompts across launches: later than any stored before, with headroom for
-/// queue-first prompts inserted ahead of waiting entries.
 pub(super) fn next_seq() -> i64 {
     static LAST: AtomicI64 = AtomicI64::new(0);
     let now = opencode_platform::wall_ms().saturating_mul(1000);
@@ -178,9 +141,6 @@ pub(super) fn next_seq() -> i64 {
 }
 
 impl Log {
-    /// Builds the storage operation to land prompt `id` as it is now: its first row (with its
-    /// bytes), the columns a step changed, or its removal once the server has it. `forward` goes
-    /// to its writer once the row is durable. In memory, returns `None`.
     pub(super) fn persist_op(&mut self, id: &str, forward: Option<Forward>) -> Option<StorageOp> {
         let server = self.store.server().map(str::to_owned)?;
         let s = self.sent.iter_mut().find(|s| s.id == id)?;
@@ -209,7 +169,6 @@ impl Log {
                 if let Some(f) = forward {
                     f.settle(false, &to, row_id.clone());
                 }
-                // A later step's row failing leaves the last durable one, which still holds it.
                 if first || handoff.is_some() {
                     post(&to, Mail::NotSaved { id: row_id, handoff });
                 }
@@ -219,7 +178,6 @@ impl Log {
         if first {
             let build = {
                 let snapshot = s.clone();
-                // Its draft goes with its first row only.
                 s.left_draft = super::LeftDraft::None;
                 let (server, s) = (server.clone(), snapshot);
                 Box::new(move || row::build(server, s)) as opencode_storage::OutboxBuild
@@ -231,14 +189,12 @@ impl Log {
         Some(Box::new(move |st: &Storage| st.outbox().update(&server, &id, update, Some(done))))
     }
 
-    /// Lands prompt `id` using the configured process-wide storage runner.
     pub(super) fn persist(&mut self, id: &str, forward: Option<Forward>) {
         if let Some(op) = self.persist_op(id, forward) {
             storage::with_storage(op);
         }
     }
 
-    /// Builds the storage delete operation when prompt `s` leaves the outbox.
     pub(super) fn forget_op(&mut self, s: &mut Sent) -> Option<StorageOp> {
         let server = self.store.server().map(str::to_owned)?;
         if std::mem::take(&mut s.row) == Row::Written {
@@ -248,7 +204,6 @@ impl Log {
         None
     }
 
-    /// Prompt `s` left the outbox (sent elsewhere, edited back, deleted): its row goes.
     pub(super) fn forget(&mut self, s: &mut Sent) {
         if let Some(op) = self.forget_op(s) {
             storage::with_storage(op);

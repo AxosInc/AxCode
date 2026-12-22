@@ -1,5 +1,3 @@
-//! The servers Settings lists (`settings/servers/inventory.ts`): every server reported by
-//! [`SettingsHost::servers_inventory`], with its name, connection, health, and availability.
 
 use opencode_kit::servers::{HttpBase, ServerKey};
 use opencode_servers::ServerConn;
@@ -8,7 +6,6 @@ use opencode_servers::settings::{self, Input};
 pub use crate::host::{ServerEntry as Server, ServerKind as Kind};
 use crate::host::SettingsHost;
 
-/// Fallback entry representing the local sidecar server when a minimal host lists none.
 pub(crate) fn fallback_own() -> Server {
     let conn = ServerConn::Sidecar { http: HttpBase::new(""), display_name: None, label: None };
     let availability = settings::availability(Input {
@@ -27,7 +24,6 @@ pub(crate) fn fallback_own() -> Server {
     }
 }
 
-/// Every server in the host's Settings inventory.
 pub fn list(s: &dyn SettingsHost) -> Vec<Server> {
     let mut items = s.servers_inventory();
     if items.is_empty() {
@@ -36,7 +32,6 @@ pub fn list(s: &dyn SettingsHost) -> Vec<Server> {
     items
 }
 
-/// The server per-server pages show: Settings' own pick while it's listed, else the first server.
 pub fn selected(s: &dyn SettingsHost) -> Server {
     let all = list(s);
     let key = &s.settings_pages().server.key;

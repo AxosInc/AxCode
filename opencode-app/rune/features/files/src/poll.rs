@@ -1,4 +1,3 @@
-//! Non-generic frame polling, background read landing, and keyboard dispatch for the Files panel.
 
 use std::collections::BTreeSet;
 
@@ -12,7 +11,6 @@ use crate::{
     ops, trace, video, watch,
 };
 
-/// Landing a positive path check changes a visible reply's plain code to a link.
 pub fn poll_reply_links(host: &dyn FilesHost, tx: &mut Tx) -> bool {
     if !host.files_untracked().replies.land(host.active_session_id()) {
         return false;
@@ -22,7 +20,6 @@ pub fn poll_reply_links(host: &dyn FilesHost, tx: &mut Tx) -> bool {
     true
 }
 
-/// Lands the folder listings, file loads and finds the panel asked for.
 pub fn poll_files(host: &mut dyn FilesHost, tx: &mut Tx) -> bool {
     let mut changed = false;
     if host.files().sessions.values().any(|ws| ws.paths.is_building()) {
@@ -44,14 +41,12 @@ pub fn poll_files(host: &mut dyn FilesHost, tx: &mut Tx) -> bool {
         tx.instant();
         changed = true;
     }
-    // A picture's size is known once it decodes: its stage lays out again.
     if host.files().sessions.values().any(|ws| ws.images.values().any(image::FileImage::lands)) {
         for ws in host.files_mut().sessions.values_mut() {
             changed |= ws.images.values_mut().fold(false, |any, i| i.landed() | any);
         }
     }
     changed |= video::poll(host, tx);
-    // A session that comes on screen reads what changed while it was off.
     let session = host.active_session_id().map(str::to_owned);
     if session != host.files().shown_session {
         host.files_mut().shown_session = session.clone();
@@ -59,8 +54,6 @@ pub fn poll_files(host: &mut dyn FilesHost, tx: &mut Tx) -> bool {
             watch::shown(host, &sid);
         }
     }
-    // When the Files tree becomes visible again (panel opened, switched back, sidebar opened,
-    // narrow tree opened, or session changed), retry failed loads or run a throttled refresh.
     let tree_shown = host.files_tree_shown_session();
     if tree_shown != host.files().shown_tree {
         let armed = tree_shown.as_ref().is_none_or(|sid| {
@@ -77,9 +70,7 @@ pub fn poll_files(host: &mut dyn FilesHost, tx: &mut Tx) -> bool {
             }
         }
     }
-    // A file tab that comes to show arms its watch again (Desktop's tab `focus` syncs it).
     let shown = host.active_file_tab().and_then(|(sid, path)| Some((sid, path?)));
-    // It counts as shown once its watch could be asked (its session's folder may come later).
     if shown != host.files().shown {
         let armed = shown
             .as_ref()
@@ -88,7 +79,6 @@ pub fn poll_files(host: &mut dyn FilesHost, tx: &mut Tx) -> bool {
             host.files_mut().shown = shown;
         }
     }
-    // Sync active file's live find query if open.
     if let Some((sid, Some(path))) = host.active_file_tab()
         && host
             .files()
@@ -150,8 +140,6 @@ pub fn poll_files(host: &mut dyn FilesHost, tx: &mut Tx) -> bool {
     changed
 }
 
-/// Merges one successfully listed directory's direct children into `ws`, pruning removed files
-/// and removed subdirectories (along with their cached descendants). Returns `(tree_changed, files_changed)`.
 fn merge_dir_entries(ws: &mut SessionFiles, rel_dir: &str, entries: Vec<(String, bool)>) -> (bool, bool) {
     fn parent_of(p: &str) -> &str {
         p.rsplit_once('/').map_or("", |(dir, _)| dir)
@@ -195,7 +183,6 @@ fn merge_dir_entries(ws: &mut SessionFiles, rel_dir: &str, entries: Vec<(String,
     (files_changed || dirs_changed, files_changed)
 }
 
-/// Applies a completed [`DirBatch`] from a background worker onto its session.
 fn apply_dir_batch(host: &mut dyn FilesHost, batch: DirBatch, tx: &mut Tx) -> bool {
     let now = Instant::now();
     let tree_visible = host.files_tree_shown_session().as_deref() == Some(batch.session_id.as_str());
@@ -212,7 +199,6 @@ fn apply_dir_batch(host: &mut dyn FilesHost, batch: DirBatch, tx: &mut Tx) -> bo
     for (rel_dir, maybe_entries) in batch.results {
         match maybe_entries {
             None => {
-                // Failed listing: preserve existing entries and never mark `rel_dir` as listed.
                 if rel_dir.is_empty()
                     && !ws.tree_load.is_ready()
                     && let TreeLoadEffect::WakeAfter(d) = ws.tree_load.step(TreeLoadEvent::Failed(now))
@@ -237,8 +223,6 @@ fn apply_dir_batch(host: &mut dyn FilesHost, batch: DirBatch, tx: &mut Tx) -> bo
         }
     }
 
-    // After a full tree refresh where root succeeded, drop collapsed folders from `listed_dirs`
-    // so re-expanding them later fetches their current children fresh from disk.
     if batch.is_refresh && root_succeeded {
         ws.listed_dirs.retain(|d| d.is_empty() || ws.expanded_dirs.contains(d));
     }
@@ -262,8 +246,6 @@ fn apply_dir_batch(host: &mut dyn FilesHost, batch: DirBatch, tx: &mut Tx) -> bo
     false
 }
 
-/// Fires due scheduled trailing refreshes and automatic root-load retries without mutating
-/// tracked state or requesting wakes while idle.
 fn poll_tree_timers(host: &mut dyn FilesHost, tx: &mut Tx) {
     let now = Instant::now();
     let mut due_refreshes = Vec::new();
@@ -322,10 +304,6 @@ fn poll_tree_timers(host: &mut dyn FilesHost, tx: &mut Tx) {
     }
 }
 
-/// A read that came back (`content`): shown in place of what showed, keeping where the view is,
-/// unless a newer read superseded it. A refresh that fails keeps the text that shows, with no
-/// error, and reads again on the next ask (Desktop's `stale`); a failure or a missing file that
-/// a later change already outdated isn't shown at all: the next read is on its way.
 fn land_read(host: &mut dyn FilesHost, landed: content::Landed, tx: &mut Tx) -> bool {
     let (sid, path) = (landed.sid.clone(), landed.path.clone());
     let again = match host.files_mut().reads.land(&landed) {
@@ -382,7 +360,6 @@ fn land_read(host: &mut dyn FilesHost, landed: content::Landed, tx: &mut Tx) -> 
         };
         let ws = pane.sessions.entry(sid.clone()).or_default();
         match picture {
-            // A picture read again keeps its zoom and its decoded pixels while the new ones decode.
             Some(mut p) => {
                 if let Some(old) = ws.images.remove(&path) {
                     p.carry_from(old);
@@ -441,7 +418,6 @@ fn land_read(host: &mut dyn FilesHost, landed: content::Landed, tx: &mut Tx) -> 
     true
 }
 
-/// Keys for the open file while a Files tab shows: its find, selection and copy.
 pub fn key_files(host: &mut dyn FilesHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Some((sid, active_path)) = host.active_file_tab() else {
         return false;
@@ -510,7 +486,6 @@ pub fn key_files(host: &mut dyn FilesHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
                     && ev.key == Key::Enter
             });
         if let Some(find_enter) = rendered_find_enter {
-            // The rendered text keeps its own selection and matches.
             if find_enter {
                 markdown::file_find_step(host, &sid, &path, !ev.mods.shift, tx);
                 return true;

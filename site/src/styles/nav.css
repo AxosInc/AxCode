@@ -1,0 +1,132 @@
+.nav {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  height: 3.85rem;
+  padding-inline: var(--edge);
+  border-bottom: 1px solid transparent;
+  transition: background-color var(--t-base) var(--ease), border-color var(--t-base) var(--ease);
+}
+
+.nav[data-stuck="true"] {
+  background: var(--glass-strong);
+  border-bottom-color: var(--line);
+  backdrop-filter: blur(20px) saturate(140%);
+}
+
+.nav__mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-family: var(--font-mono);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  flex-shrink: 0;
+}
+
+.nav__mark .caret {
+  width: 0.42em;
+  height: 0.92em;
+}
+
+.nav__links {
+  display: flex;
+  align-items: center;
+  gap: clamp(0.9rem, 2.2vw, 1.9rem);
+  margin-inline: auto;
+}
+
+.nav__links a {
+  position: relative;
+  padding-block: 0.35rem;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  text-transform: lowercase;
+  color: var(--ink-2);
+  transition: color var(--t-fast) var(--ease);
+}
+
+.nav__links a::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  transition: transform var(--t-base) var(--ease);
+}
+
+.nav__links a:hover {
+  color: var(--ink);
+}
+
+.nav__links a:hover::after,
+.nav__links a[aria-current="page"]::after {
+  transform: scaleX(1);
+}
+
+.nav__links a[aria-current="page"] {
+  color: var(--ink);
+}
+
+.nav__cta {
+  height: 2.375rem;
+  padding-inline: 0.95rem;
+  font-size: 0.8125rem;
+  flex-shrink: 0;
+}
+
+@media (max-width: 860px) {
+  .nav {
+    gap: 0.85rem;
+    height: 3.85rem;
+  }
+
+  .nav__links {
+    gap: 0.95rem;
+  }
+
+  .nav__links a {
+    font-size: 0.75rem;
+  }
+
+  .nav__optional {
+    display: none;
+  }
+}
+
+@media (max-width: 430px) {
+  .nav__links a:not(.nav__keep) {
+    display: none;
+  }
+
+  .nav__links {
+    margin-inline-start: auto;
+  }
+}
+
+@media (max-width: 350px) {
+  .nav {
+    gap: 0.6rem;
+  }
+
+  .nav__mark > span:not(.caret) {
+    display: none;
+  }
+
+  .nav__links {
+    gap: 0.8rem;
+  }
+
+  .nav__cta {
+    padding-inline: 0.8rem;
+  }
+}

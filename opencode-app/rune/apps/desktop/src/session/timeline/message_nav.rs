@@ -1,5 +1,3 @@
-//! Desktop host adapter for `opencode-feature-history::message_nav` (`features/history`) and
-//! kernel feature registration for `HistoryFeature`.
 
 pub use opencode_feature_history::message_nav::*;
 
@@ -93,9 +91,6 @@ impl MessageNavHost for App {
     }
 
     fn before_jump_open(&mut self) -> bool {
-        // Replacing an open or dispatching palette inherits its focus-return origin
-        // (`packages/ui/src/context/dialog-machine.ts:5-8,166-181`,
-        // `packages/app/src/session/commands/use-session-commands.tsx:286-292`).
         let restore = self.composer.focused || self.kernel.slots.get(&crate::switcher::SWITCHER).restore_composer();
         self.close_fork_dialog(false);
         self.close_picker(false);
@@ -133,7 +128,6 @@ impl App {
     }
 }
 
-/// Kernel feature registration for session timeline message navigation, Jump to message, Rewind, and Fork.
 pub struct HistoryFeature;
 
 impl Feature<App> for HistoryFeature {
@@ -184,7 +178,6 @@ impl Feature<App> for HistoryFeature {
             .section("session")
             .when(App::can_fork_session),
         );
-        // `use-session-commands.tsx:674-681`, before the message keys as Desktop registers it.
         builder.add_command(
             CommandEntry::<App>::from_key(
                 "session.jumpToMessage",
@@ -198,7 +191,6 @@ impl Feature<App> for HistoryFeature {
             .bind_id(Bind::JumpToMessage.id())
             .when(|s| s.active_session_id().is_some()),
         );
-        // `use-session-commands.tsx:636-653`: offered over any open session.
         builder.add_command(
             CommandEntry::<App>::from_key(
                 "message.previous",
@@ -235,8 +227,6 @@ impl Feature<App> for HistoryFeature {
                         Vec::new()
                     }
                 })
-                // Visually in DIALOG (above `overlay.diagram`), kept in `key_band::MID` after
-                // `glitch`/`demo`/`overlay.diagram` to preserve existing key precedence.
                 .with_key_in(crate::overlays::key_band::MID, |s, ev, tx| s.fork_key(ev, tx))
                 .after_key("overlay.diagram")
                 .with_dismiss(|s, _| crate::fork::close(s, true)),
@@ -252,8 +242,6 @@ impl Feature<App> for HistoryFeature {
                     }
                 })
                 .above(crate::fork::FORK_OVERLAY_ID)
-                // Visually above `history.fork`, kept in `key_band::MID` after `history.fork` to
-                // preserve existing key order (mutually exclusive in practice).
                 .with_key_in(crate::overlays::key_band::MID, |s, ev, tx| s.jump_key(ev, tx))
                 .after_key(crate::fork::FORK_OVERLAY_ID)
                 .with_dismiss(|s, _| jump::close(s, true)),
@@ -263,21 +251,16 @@ impl Feature<App> for HistoryFeature {
             "history.message_nav",
             |s, _, tx| poll(s, tx),
         );
-        // Known: `tick.stream` delivers revert settlements/events before timeout checks.
         builder
             .schedule(crate::tick::stage::INGEST_STREAM, "history.rewind", |s, _, tx| {
                 crate::rewind::revert_timeouts(s, tx)
             })
             .after("tick.stream");
-        // Known: runs after `tick.stream` for fork settlements; precaution: shares `sessions` and
-        // `App::toast` with `history.rewind`.
         builder
             .schedule(crate::tick::stage::INGEST_STREAM, "history.fork", |s, _, tx| {
                 crate::fork::poll(s, tx)
             })
             .after("history.rewind");
-        // Known: reads `prompt_ids` (depends on `session.revert` from `history.rewind`) and
-        // `displayed_session_id` (which `history.fork` can update).
         builder
             .schedule(crate::tick::stage::INGEST_STREAM, "history.jump", |s, _, tx| {
                 jump::poll(s, tx)

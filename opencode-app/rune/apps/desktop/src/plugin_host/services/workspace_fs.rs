@@ -1,7 +1,3 @@
-//! Contract 1.15 `Workspace` filesystem mutations, bounded binary reads, and native Save-As:
-//! `CreateDirAsync`, `DeleteFileAsync`, `RenameFileAsync`, `ReadBytesAsync`, `SaveFileAsAsync`.
-//! Every filesystem operation enforces pre-syscall confinement (`confine_path` / `confine_parent` +
-//! `pinned_local_root` + `App::persists`) and refuses root deletion or symlink escapes.
 
 #![forbid(unsafe_code)]
 
@@ -45,7 +41,6 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
         })?;
     }
 
-    // Wrap Workspace.ReadBytesAsync so the stashed Vec<u8> returns as a native JS `Uint8Array`.
     let holder = ctx.new_object(1);
     let stash = vmx.half.bytes_stash.clone();
     let v_vm = vmx.clone();
@@ -185,7 +180,6 @@ fn delete_file(ctx: &mut HostCtx<'_>, args: &[Val], done: Completer) -> JsResult
 
 #[cfg(not(target_arch = "wasm32"))]
 fn delete_confined(root: &str, raw_path: &str, recursive: bool) -> Result<(), String> {
-    // Parent-only confinement: canonicalizes ONLY parent, never following a leaf symlink.
     let (canon_root, final_target) =
         opencode_plugin_runtime::watcher::confine_parent(root, raw_path, false)?;
     if final_target == canon_root {
@@ -207,8 +201,6 @@ fn delete_confined(root: &str, raw_path: &str, recursive: bool) -> Result<(), St
     }
     #[cfg(windows)]
     {
-        // Windows directory junctions report is_dir() + reparse point without is_symlink(); remove_dir
-        // unlinks a junction directly without traversing into its target.
         use std::os::windows::fs::MetadataExt as _;
         const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
         if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 && meta.is_dir() {
@@ -266,7 +258,6 @@ fn is_case_only_same_dir_rename(src: &Path, dst: &Path) -> bool {
     if a == b || !a.eq_ignore_ascii_case(b) {
         return false;
     }
-    // Verify both names resolve to the exact same filesystem entry on case-insensitive volumes.
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt as _;
@@ -277,8 +268,6 @@ fn is_case_only_same_dir_rename(src: &Path, dst: &Path) -> bool {
     }
     #[cfg(windows)]
     {
-        // On Windows NTFS/ReFS (default case-insensitive), two entries in the same directory
-        // differing only in ASCII case refer to the same entry when dst exists.
         true
     }
     #[cfg(not(any(unix, windows)))]
@@ -289,7 +278,6 @@ fn is_case_only_same_dir_rename(src: &Path, dst: &Path) -> bool {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn rename_confined(root: &str, from: &str, to: &str, overwrite: bool) -> Result<(), String> {
-    // Parent-only confinement on BOTH source and destination: never follows leaf symlinks.
     let (_, src_final) = opencode_plugin_runtime::watcher::confine_parent(root, from, false)?;
     let (_, dst_final) = opencode_plugin_runtime::watcher::confine_parent(root, to, true)?;
     if std::fs::symlink_metadata(&src_final).is_err() {
@@ -348,7 +336,6 @@ fn read_bytes_confined(root: &str, rel: &str) -> Option<Vec<u8>> {
     if !canon.starts_with(&canon_root) {
         return None;
     }
-    // Check metadata.is_file() BEFORE opening so a FIFO/named pipe cannot block forever.
     let pre_meta = std::fs::metadata(&canon).ok()?;
     if !pre_meta.is_file() || pre_meta.len() > MAX_READ_BYTES {
         return None;

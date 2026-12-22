@@ -1,8 +1,3 @@
-//! Policy-first link routing into the embedded browser pane matching official `origin/dev`
-//! `b9a60d9d` (`packages/app/src/runtime/plugin/{app-links.ts,render.tsx}`,
-//! `packages/gui-plugins/src/browser/{refusal-notice.ts,refusal-bar.tsx,notice-actions.ts}`),
-//! plus the host-owned 500 ms guarded app-link review lifecycle (60 s expiring 128-bit CSPRNG
-//! token + live `fits()` full-visibility check).
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Duration;
@@ -19,7 +14,6 @@ use rune::{PointerButton, Tx};
 
 use crate::App;
 
-/// Where a clicked web or app-scheme link originated.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkSource {
     Chat,
@@ -27,49 +21,26 @@ pub enum LinkSource {
     Terminal,
 }
 
-/// Host-owned single-use app-scheme review bound to one browser tab and the exact URL displayed
-/// on the native 500 ms guarded review bar (`prompts/app_link.rs`), matching official
-/// `notice-actions.ts:16-50` (60 s expiring random token) and `refusal-bar.tsx:18-63` (`fits()`
-/// live full-visibility downgrade to Copy).
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Clone, Debug)]
 pub struct AppLinkReview {
-    /// 128-bit CSPRNG hex token (never exposed to plugins).
     pub token: String,
     pub tab_id: u64,
     pub url: String,
     pub source: AppSchemeSource,
     pub action: AppSchemeAction,
-    /// Single-use Open authorization expires 60 s after creation (`notice-actions.ts:21-25`),
-    /// downgrading the notice to Copy-only.
     pub expires_at: Instant,
-    /// Tab URL at the moment the review was created; navigation immediately invalidates the bar.
     pub tab_url: String,
-    /// Last drawn rect `[x, y, w, h]` of the bar reported by `El::on_drawn_layout_tx`.
     pub last_rect: Option<[f32; 4]>,
-    /// Last drawn viewport rect `[x, y, w, h]` of the target box (`max_h = 80`), window rect, and
-    /// full target text size `[w, h]` for official's `fits()` check (`refusal-bar.tsx:22-26`).
     pub target_box_rect: Option<[f32; 4]>,
     pub window_rect: Option<[f32; 4]>,
     pub target_text_size: Option<[f32; 2]>,
-    /// True ONLY when the entire target URL fits unclipped inside the target box AND inside the
-    /// window viewport (`fits()`). Starts `false` until layouts confirm full visibility; any clip
-    /// downgrades the action to Copy-only.
     pub target_fits: bool,
-    /// When the bar became visible and stationary in the focused window (`None` while hidden or
-    /// moving; resets whenever `target_fits` transitions to `true`, matching `refusal-bar.tsx:63`).
     pub visible_since: Option<Instant>,
-    /// Timestamp of a pointer-down on the Open/Copy or Dismiss button (only recorded when
-    /// `visible_since` has already elapsed 500 ms, matching `activation-delay.ts:13-53`).
     pub action_pressed_at: Option<Instant>,
     pub dismiss_pressed_at: Option<Instant>,
-    /// True once the bar has been drawn on screen; switching tabs or closing the side panel after
-    /// visibility immediately kills the review.
     pub was_visible: bool,
-    /// True once the owning tab was observed not loading (`!tab.loading`). Prevents initial
-    /// `about:blank` or mid-load tab state from destroying a conversation review before it draws.
     pub saw_settled: bool,
-    /// True once `tx.wake_after` was armed for the 60 s TTL expiry so idle bars flip to Copy.
     pub ttl_wake_scheduled: bool,
 }
 
@@ -91,24 +62,6 @@ fn random_review_token() -> Option<String> {
 }
 
 impl App {
-    /// Routes a web or app-scheme URL clicked in a session through `browser_policy` and
-    /// `Settings > Browser` (`Open links in OpenCode`).
-    ///
-    /// - `http:` / `https:` without credentials: opens in the embedded browser pane when
-    ///   `browser_links_enabled()` is on, a session is active, the window is wide, the browser
-    ///   pane is available (an engine can run — not `Unsupported` or `Fault::NotPublished`), and
-    ///   no modifier (`Shift`/`Ctrl`/`Cmd`/`Alt`) or middle-click forced the system browser;
-    ///   otherwise opens in the OS default browser (live runs only).
-    /// - `http:` / `https:` with credentials (`user:pass@host`): refused (never opened).
-    /// - `file:`: never handed to the OS browser (`ours.md` §4).
-    /// - `mailto:` (matching official `app-links.ts:22-29` + `render.tsx:212`, stricter RFC 3986
-    ///   char set & RFC 6068 key allow-list): opens directly in the OS mail client (whose compose
-    ///   window displays every recipient) when all query keys are in `{to, cc, bcc, subject, body}`;
-    ///   any other key copies only; any forbidden RFC 3986 character is refused.
-    /// - Other app-scheme links (`slack:`, `obsidian:`, `vscode:`, etc.): strict RFC 3986 chars
-    ///   required; conversation editor schemes (`PAGE_ONLY`) and non-open `obsidian:` copy only;
-    ///   allowed 18 conversation `APPS` open the native 500 ms guarded review bar (60 s CSPRNG
-    ///   token + `fits()` visibility downgrade to Copy); denied schemes are silently refused.
     pub fn route_web_or_app_link(
         &mut self,
         sid: Option<&str>,
@@ -120,9 +73,6 @@ impl App {
         self.route_web_or_app_link_inner(sid, href, source, shift_override, true, false, tx);
     }
 
-    /// Routes a web/app link initiated by a third-party plugin or tool call (`Links:Open`):
-    /// refuses all `artifact://` and same-server `/api/experimental/artifacts/...` links so
-    /// untrusted plugins or tools can never mint artifact preview grants (`notes/review-rd281.md`).
     pub fn route_plugin_web_or_app_link(
         &mut self,
         sid: Option<&str>,
@@ -163,8 +113,6 @@ impl App {
                 return;
             }
         }
-        // Artifact links (`artifact://<id>/<path>` or same-server `/api/experimental/artifacts/<id>/view/...`)
-        // open directly in an isolated preview tab when a session is active (built-in/user only).
         if allow_artifacts && let Some(sid) = sid {
             let was = crate::panels::panes_shown(self);
             if self.try_open_artifact_link(sid, trimmed) {
@@ -186,10 +134,6 @@ impl App {
             if destination_origin(trimmed).is_none() {
                 return;
             }
-            // Match official (`packages/app/src/runtime/plugin/render.tsx:229`): Shift, Ctrl, Cmd,
-            // Alt, or middle-click bypasses the pane and opens in the OS default browser. Terminal
-            // clicks pass `shift_override = Some(shift)` because Ctrl/Cmd is the terminal link
-            // activation gesture there.
             let modifier_external = shift_override.unwrap_or_else(|| {
                 let m = tx.mods();
                 m.shift || m.ctrl || m.cmd || m.alt || m.logo
@@ -202,8 +146,6 @@ impl App {
                 && self.browser_links_enabled()
                 && !self.browser_unsupported_for_links();
             if open_in_pane {
-                // Land the tab switch immediately when the side region is already open;
-                // fly open on SIDE_SPRING when it was closed (matching files/review/terminal).
                 self.show_pane_tab(tx, |s| {
                     #[cfg(not(target_arch = "wasm32"))]
                     if agent {
@@ -234,10 +176,7 @@ impl App {
         if agent {
             return;
         }
-        // Non-HTTP(S) scheme: validate the ORIGINAL string without trimming away unsafe characters.
         match classify_app_link(href, AppSchemeSource::Conversation) {
-            // Matching official `app-links.ts:22-29` & `render.tsx:212`: safe `mailto:` opens
-            // directly in the OS mail client (which displays every recipient in its compose window).
             Some(AppSchemeAction::Mail) => {
                 if self.live() {
                     crate::open_in::open_external(tx, href);
@@ -289,7 +228,6 @@ impl App {
             if classify_app_link(href, source).is_none() {
                 return false;
             }
-            // Never fall back to another session's focused browser tab (`review-rd-tools.md` §2).
             let existing_in_session = self.active_browser_tab_for_session(sid).or_else(|| {
                 self.workspace_panes
                     .browser
@@ -321,8 +259,6 @@ impl App {
         let Some(tab) = self.workspace_panes.browser.host.tab(tab_id) else {
             return false;
         };
-        // Defense-in-depth (Finding 4): page-origin app links are permitted ONLY on default,
-        // non-agent, non-preview tabs (never `RemoteServer`, `Private`, `Artifact`, or `Preview`).
         if source == AppSchemeSource::Page
             && (!matches!(tab.context, browser_pane::ContextKind::Default)
                 || tab.prompts.agent_driven
@@ -336,9 +272,6 @@ impl App {
         let Some(mut action) = classify_app_link(href, source) else {
             return false;
         };
-        // Match official (`refusal-notice.ts:52-54`, `chromium.ts:377,399,424,871,887,907`):
-        // page-initiated editor schemes (`vscode:`, `cursor:`, `zed:`, `jetbrains:`) downgrade to
-        // Copy unless the host recorded direct user pointer/key input to this document.
         if source == AppSchemeSource::Page
             && !tab.prompts.document_input
             && browser_policy::is_page_only_app_scheme(href)
@@ -378,7 +311,6 @@ impl App {
         true
     }
 
-    /// Drains page-origin `EngineMsg::AppLinkBlocked` notices and prunes/expires active reviews.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn poll_app_link_reviews(&mut self) -> bool {
         let mut changed = false;
@@ -405,9 +337,6 @@ impl App {
             && self.active_browser_tab_id() == Some(tab_id)
     }
 
-    /// Tears down any review whose tab closed, navigated, started loading, switched tabs,
-    /// switched sessions, closed the side panel, or lost window focus, and downgrades any review
-    /// whose 60 s token TTL expired (`notice-actions.ts:21-25`) to Copy-only.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn sync_app_link_reviews(&mut self) -> bool {
         if self.workspace_panes.browser.active_app_reviews.borrow().is_empty() {
@@ -427,11 +356,6 @@ impl App {
             let Some(tab) = self.workspace_panes.browser.host.tab(tab_id) else {
                 return false;
             };
-            // Match official (`pane.ts:470-481`, `chromium.ts:886-890`): a committed navigation
-            // (`tab.url != r.tab_url`) clears a settled notice, while a freshly opened
-            // `about:blank` or already mid-load tab does NOT destroy a conversation review while
-            // its in-flight load finishes (`!r.saw_settled`). Page-origin reviews always clear on
-            // URL change or a new load after settling.
             if r.source == AppSchemeSource::Conversation && !r.saw_settled {
                 r.tab_url = tab.url.clone();
             } else if tab.url != r.tab_url
@@ -461,8 +385,6 @@ impl App {
         changed
     }
 
-    /// Tracks the drawn screen rect of an active review bar so the 500 ms activation timer starts
-    /// ONLY once the bar is visible AND stationary in the focused window.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn observe_app_link_review_layout(&mut self, token: &str, rect: [f32; 4], tx: &mut Tx) {
         tx.live_only();
@@ -526,9 +448,6 @@ impl App {
         }
     }
 
-    /// Records pointer-down (`Phase::Down`) on the Open/Copy or Dismiss button so the 500 ms
-    /// activation guard is enforced when the press BEGINS (matching official `activation-delay.ts:13-53`),
-    /// never allowing a press started before 500 ms and released after 500 ms to activate.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn note_app_link_pointer(
         &mut self,
@@ -559,8 +478,6 @@ impl App {
         }
     }
 
-    /// Re-evaluates `fits()` whenever the window viewport resizes while a review bar is active,
-    /// so shrinking a window past the target box immediately downgrades Open to Copy.
     pub(crate) fn observe_app_link_window_rect(&mut self, win_rect: [f32; 4], tx: &mut Tx) -> bool {
         #[cfg(target_arch = "wasm32")]
         {
@@ -607,8 +524,6 @@ impl App {
         }
     }
 
-    /// Live `fits()` viewport-box observation (`refusal-bar.tsx:18-61`), including window viewport
-    /// clipping so a short or narrow window downgrades Open to Copy.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn observe_app_link_target_box(
         &mut self,
@@ -620,7 +535,6 @@ impl App {
         self.update_app_link_target_fit(token, Some(rect), win_rect, None, tx);
     }
 
-    /// Live `fits()` full target-text observation (`refusal-bar.tsx:18-61`).
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn observe_app_link_target_text(&mut self, token: &str, rect: [f32; 4], tx: &mut Tx) {
         self.update_app_link_target_fit(token, None, None, Some([rect[2], rect[3]]), tx);
@@ -666,8 +580,6 @@ impl App {
                 };
                 if next_fits != review.target_fits {
                     review.target_fits = next_fits;
-                    // Restart the 500 ms activation delay whenever the button flips between Copy
-                    // and Open (`refusal-bar.tsx:63`).
                     review.visible_since = Some(Instant::now());
                     review.action_pressed_at = None;
                     review.dismiss_pressed_at = None;
@@ -683,7 +595,6 @@ impl App {
         }
     }
 
-    /// Clears all active app-link reviews immediately (called on window blur).
     pub(crate) fn clear_app_link_reviews(&mut self) {
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -694,8 +605,6 @@ impl App {
         }
     }
 
-    /// Handles a native click/key activation (`El::on_press_tx`) on the review bar's Open/Copy
-    /// button. Never reachable from hover, timers, signals, third-party plugins, or MCP tools.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn confirm_app_link_review(&mut self, token: &str, tx: &mut Tx) {
         self.sync_app_link_reviews();
@@ -748,7 +657,6 @@ impl App {
         tx.instant();
     }
 
-    /// Handles a native click/key activation (`El::on_press_tx`) on the review bar's Dismiss button.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn dismiss_app_link_review(&mut self, token: &str, tx: &mut Tx) {
         self.sync_app_link_reviews();

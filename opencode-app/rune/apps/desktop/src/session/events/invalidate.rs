@@ -1,4 +1,3 @@
-//! SSE catalog and resource invalidations (`packages/client/src/solid/data.ts:346-356,1460-1588`).
 
 use rune::Tx;
 use serde_json::Value;
@@ -6,8 +5,6 @@ use serde_json::Value;
 use crate::{App, Source};
 
 impl App {
-    /// Invalidates and schedules refreshes for server-scoped catalogs, slash commands, mentions,
-    /// extensions, and terminal shell detection on `*.updated` / `credential.*` SSE events.
     pub(super) fn invalidate_catalogs_on_event(&mut self, ty: &str, data: &Value, mut tx: Option<&mut Tx>) -> bool {
         if !matches!(
             ty,
@@ -39,9 +36,6 @@ impl App {
             "agent.updated" => Some(crate::connect::PickerList::Agents),
             _ => None,
         } {
-            // Scope catalog invalidation and debounced refetches per directory
-            // (`packages/app/src/runtime/server/sync.tsx:163`,
-            // `packages/client/src/solid/data.ts:346-356,1460-1528`).
             if crate::connect::picker_reads::on_updated(self, list, loc, server_dir.as_deref(), now, tx.as_deref_mut()) {
                 changed = true;
             }
@@ -50,7 +44,6 @@ impl App {
             }
         }
         if matches!(ty, "credential.updated" | "credential.switched" | "integration.updated") {
-            // `packages/client/src/solid/data.ts:1489-1520, 1572-1588`
             if crate::connect::on_credential_or_integration_updated(
                 self,
                 loc,
@@ -63,8 +56,6 @@ impl App {
             }
         }
         if ty == "command.updated" {
-            // Refresh composer slash commands on both location-scoped and locationless deferred
-            // plugin registrations (`packages/client/src/solid/data.ts:1522-1540`, `opencode#66813`).
             self.kernel.slots.get_mut(&crate::add_menu::ADD_MENU).slash.invalidate(&server, loc);
             changed = true;
         }
@@ -75,7 +66,6 @@ impl App {
             changed = true;
         }
         if ty == "reference.updated" {
-            // `packages/client/src/solid/data.ts:1569-1571`
             self.kernel.slots.get_mut(&crate::mentions::MENTIONS).invalidate_catalog(&server, loc);
             changed = true;
         }
@@ -84,8 +74,6 @@ impl App {
             crate::settings::pages::project_extensions::on_updated(self, loc);
         }
         if matches!(ty, "config.updated" | "shell-select.updated") {
-            // Re-read `GET /api/config` + `GET /api/config/shell` on next terminal launch
-            // (`packages/core/src/shell/select.ts:190-200`).
             let base = match &*self.source {
                 Source::Live { server, .. } => Some(server.base.as_str()),
                 Source::Fixture => None,

@@ -1,4 +1,3 @@
-//! Pure headless prompt draft data types shared by queue, fork, and rewind state machines.
 
 use std::ops::Range;
 
@@ -6,7 +5,6 @@ use opencode_kit::client::PathAttachment;
 use opencode_kit::model::{Attachment, PromptComment};
 use serde_json::{Value, json};
 
-/// A prompt as typed: its text and its `@` pills (byte range, id).
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Entry {
     pub text: String,
@@ -37,7 +35,6 @@ impl Entry {
     }
 }
 
-/// Captured composer draft with caret, file/path attachments, and quote comments.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SavedDraft {
     pub entry: Entry,
@@ -48,7 +45,6 @@ pub struct SavedDraft {
 }
 
 impl SavedDraft {
-    /// The same words, pills, files, paths and quotes, wherever the caret is.
     pub fn same_words(&self, other: &SavedDraft) -> bool {
         self.entry == other.entry && self.files == other.files && self.paths == other.paths && self.quotes == other.quotes
     }

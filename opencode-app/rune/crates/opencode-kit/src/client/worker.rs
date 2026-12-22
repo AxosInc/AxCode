@@ -1,5 +1,3 @@
-//! The connection's threads: the fetch worker answering `Request`s, the writer running
-//! `Write`s and the event stream, each waking the window when something lands.
 
 use std::ops::ControlFlow;
 #[cfg(not(target_arch = "wasm32"))]
@@ -14,70 +12,34 @@ use super::{Incoming, Request, Server, Write, encode_component, list};
 use crate::model;
 use crate::wire_error::{WireError, WireKind};
 
-/// Official `connectTimeout = 2_000` (`packages/client/src/solid/connection.ts:32`): how long
-/// TCP connect + HTTP headers may take before aborting and retrying.
 pub(super) const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
-/// Official `reconnectDelay = 1_000` (`packages/client/src/solid/connection.ts:33`): flat 1 s
-/// delay between failed or dropped stream attempts, and the minimum uptime that resets `attempt`.
 pub(super) const RECONNECT_DELAY_MS: u64 = 1_000;
-/// Official `SEQUENCE_HANDOFF_MS = 250` (`packages/client/src/solid/data.ts:329-348`): how long a
-/// session's serial write lane waits for a blocking `/shell` or `/command` execution POST before
-/// releasing the lane so subsequent writes are not starved while the command runs.
 #[cfg(not(target_arch = "wasm32"))]
 const SEQUENCE_HANDOFF_MS: u64 = 250;
 
-/// Page size of [`SESSION_INDEX_PATH`] (`HOME_SESSION_PAGE_LIMIT = 500`,
-/// `packages/app/src/home/sessions/index.ts:9`).
 pub const SESSION_INDEX_LIMIT: usize = 500;
 
-/// Bounded root-session index read (`packages/app/src/home/sessions/index.ts:9-28`:
-/// `HOME_SESSION_PAGE_LIMIT = 500`, `order: "desc"`, `parentID: null`). Also passes
-/// `archived=false` (matching `packages/app/src/shell/titlebar/recent-sessions.tsx:306`):
-/// archiving advances `time.updated`, so omitting it lets recently archived sessions crowd
-/// active roots out of the 500-row page; Inbox and Search fetch archived sessions separately.
 pub const SESSION_INDEX_PATH: &str = "/api/session?parentID=null&archived=false&order=desc&limit=500";
 
-/// Lifecycle of one `/api/event` stream worker, matching `packages/client/src/solid/connection.ts`:
-/// - `connectTimeout = 2_000` (`CONNECT_TIMEOUT`), `reconnectDelay = 1_000` (`RECONNECT_DELAY_MS`),
-///   `defaultIdleTimeout = 45_000` (`EVENTS_IDLE`).
-/// - Readiness gated on `server.connected`; distinguishes initial open (`Incoming::Opened`) from
-///   reconnects (`Incoming::Reconnected`).
-/// - Resets `attempt` to 0 only after a connection lasted at least `RECONNECT_DELAY_MS`.
-/// - Retries every `RECONNECT_DELAY_MS` with no exponential cap or 30 s reach-watcher parking;
-///   deliberate resyncs (`wake_reconnects` / `streams::verify`) interrupt the wait immediately.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum StreamState {
-    /// First attempt of a fresh stream, awaiting HTTP headers and `server.connected`.
-    /// Handshake emits `Incoming::Opened`.
     Initial,
-    /// Subsequent attempt (after a failure, drop, or `streams::verify` takeover), awaiting HTTP
-    /// headers and `server.connected`. Handshake emits `Incoming::Reconnected`.
     Reconnecting {
         attempt: u32,
-        /// Failure last reported to the window; an identical consecutive failure skips `wake()`.
         last_error: Option<WireError>,
     },
-    /// `server.connected` received at `connected_at`; forwarding events to the inbox.
     Open { connected_at: rune::time::Instant, attempt: u32 },
-    /// Waiting `RECONNECT_DELAY_MS` before opening the next connection.
     Waiting {
         attempt: u32,
         last_error: WireError,
     },
-    /// Terminated (inbox closed or superseded by a newer epoch in `streams::verify`).
     Closed,
 }
 
 pub(super) enum StreamEvent {
-    /// A non-heartbeat SSE `data:` frame parsed from the stream; `connected` is true iff its
-    /// `type` is `"server.connected"`.
     Frame { connected: bool, now: rune::time::Instant },
-    /// The connection attempt failed, timed out, returned an unexpected response, rejected
-    /// handshake, or ended (EOF).
     Failed { error: WireError, now: rune::time::Instant },
-    /// The retry sleep elapsed or was interrupted early by `wake_reconnects()`.
     WaitElapsed,
-    /// The inbox closed or a newer `streams::verify` epoch took over.
     Closed,
 }
 
@@ -88,15 +50,10 @@ pub(super) enum Handshake {
 }
 
 pub(super) enum StreamEffect {
-    /// Forward `Incoming::Opened` or `Incoming::Reconnected` to `inbox`.
     DeliverHandshake(Handshake),
-    /// Forward the current SSE frame to `inbox`.
     DeliverFrame,
-    /// First event was not `server.connected`; close this response and feed `StreamEvent::Failed`.
     RejectHandshake(WireError),
-    /// Report `Incoming::StreamDown(error)` to `inbox`, waking the window iff `wake`.
     ReportDown { error: WireError, wake: bool },
-    /// Wait `delay_ms`, interruptible by `wake_reconnects()`, then feed `StreamEvent::WaitElapsed`.
     Wait { delay_ms: u64 },
 }
 
@@ -124,8 +81,6 @@ pub(super) fn stream_step(state: &mut StreamState, event: StreamEvent) -> Effect
             Effects::one(StreamEffect::DeliverFrame)
         }
         (StreamState::Open { connected_at, attempt }, StreamEvent::Failed { error, now }) => {
-            // Reset attempt counter only when the stream stayed connected >= reconnectDelay
-            // (`packages/client/src/solid/connection.ts:158-159`).
             let base = if now.duration_since(connected_at) >= Duration::from_millis(RECONNECT_DELAY_MS) { 0 } else { attempt };
             let next_attempt = base.saturating_add(1);
             *state = StreamState::Waiting { attempt: next_attempt, last_error: error.clone() };
@@ -163,10 +118,6 @@ fn handshake_error() -> WireError {
     )
 }
 
-/// How long the event stream may stay silent before it's dropped and reopened, as Desktop's
-/// `defaultIdleTimeout`. The server writes a heartbeat every 15 s. A connection that died while
-/// the Mac slept just goes quiet, and without a limit its read blocks forever: no reconnect, so
-/// no resync, and sessions that finished meanwhile stay running.
 const EVENTS_IDLE: Duration = Duration::from_secs(45);
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -179,15 +130,10 @@ pub(super) fn wake_reconnects() {
     RETRY.1.notify_all();
 }
 
-/// Starts the worker, writer and event threads (the first loads already happened). Returns the
-/// request and write senders and the inbox.
 pub fn connect(server: Server, wake: Waker) -> (Sender<Request>, Sender<Write>, Receiver<Incoming>) {
     connect_with_idle(server, wake, EVENTS_IDLE)
 }
 
-/// [`connect`], dropping and reopening the event stream once it has been silent for `idle`
-/// (heartbeats included) instead of [`EVENTS_IDLE`]: a slow or dead link (a tunnel that still
-/// accepts but never answers) is noticed sooner.
 pub fn connect_with_idle(server: Server, wake: Waker, idle: Duration) -> (Sender<Request>, Sender<Write>, Receiver<Incoming>) {
     let (inbox_tx, inbox) = channel();
     let (req_tx, write_tx) = spawn_workers(&server, &inbox_tx, &wake);
@@ -203,16 +149,12 @@ pub fn connect_with_idle(server: Server, wake: Waker, idle: Duration) -> (Sender
     (req_tx, write_tx, inbox)
 }
 
-/// The event stream, reopened with backoff after each drop, until `inbox` closes (or, after a
-/// network change or a wake, until a fresh thread takes it over: `streams::verify`).
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn read_events(server: &Server, idle: Duration, inbox_tx: &Sender<Incoming>, wake: &Waker) {
     let stream = super::streams::Stream::new(server.clone(), idle, inbox_tx.clone(), wake.clone());
     run_stream(&stream, stream.epoch(), false);
 }
 
-/// Reads `stream` as `epoch` for as long as that's the thread that speaks for it; `resumed` when
-/// it takes over from an earlier read (its first open is a reconnect, and resyncs).
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn run_stream(stream: &super::streams::Stream, epoch: u64, resumed: bool) {
     let (server, inbox_tx, wake) = (&stream.server, &stream.inbox, &stream.wake);
@@ -238,7 +180,6 @@ pub(super) fn run_stream(stream: &super::streams::Stream, epoch: u64, resumed: b
         for effect in stream_step(&mut state, StreamEvent::Failed { error: e, now: rune::time::Instant::now() }) {
             match effect {
                 StreamEffect::ReportDown { error, wake: news } => {
-                    // Sent either way: a closed inbox is how this thread learns its window went.
                     if inbox_tx.send(Incoming::StreamDown(error)).is_err() {
                         stream_step(&mut state, StreamEvent::Closed);
                         return;
@@ -260,12 +201,6 @@ pub(super) fn run_stream(stream: &super::streams::Stream, epoch: u64, resumed: b
         }
     }
 }
-/// Fail-open new-session prompt gate on the owning `Server`'s write thread (`<= 1 s` hard ceiling).
-///
-/// Invariant: no prompt is ever held longer than `PROMPT_GATE_TIMEOUT_MS` (1 s), dropped,
-/// duplicated, reordered, or sent to another server regardless of window close, tab switch,
-/// server switch, app quit, or panic. Dropping or sending on `release` wakes `recv_timeout`
-/// immediately and posts the prompt straight onto this worker's own `Server`.
 #[cfg(not(target_arch = "wasm32"))]
 fn wait_after_create(inbox_tx: &Sender<Incoming>, wake: &Waker, info: &crate::model::SessionInfo) {
     let (tx, rx) = std::sync::mpsc::channel::<()>();
@@ -285,12 +220,10 @@ fn wait_after_create(inbox_tx: &Sender<Incoming>, wake: &Waker, info: &crate::mo
 #[cfg(target_arch = "wasm32")]
 fn wait_after_create(_inbox_tx: &Sender<Incoming>, _wake: &Waker, _info: &crate::model::SessionInfo) {}
 
-/// Whether a held write may go: its gate's answer (`false` when the gate is gone), or at once.
 fn released(gate: &mut Option<std::sync::mpsc::Receiver<bool>>) -> bool {
     gate.take().is_none_or(|g| g.recv().unwrap_or(false))
 }
 
-/// Delivers the settlement of a handed-off `/shell` or `/command` execution POST to the inbox.
 fn deliver_exec_result(
     result: Result<(), WireError>,
     prompt_id: Option<(String, String)>,
@@ -314,13 +247,6 @@ fn deliver_exec_result(
     wake();
 }
 
-/// Runs a long-running execution POST (`POST /shell` or `POST /command`) on its own task and
-/// releases the session write lane after `SEQUENCE_HANDOFF_MS` (250 ms) on native targets (or immediately
-/// on `wasm32`), matching `packages/client/src/solid/data.ts:329-348`.
-///
-/// Returns `None` once handed off (the spawned task delivers `PromptAccepted` / `SendFailed` /
-/// `Failed` + `wake()` when it settles), or `Some(result)` if spawning failed and the work ran
-/// inline on the lane instead.
 fn handoff_exec(
     work: impl FnOnce() -> Result<(), WireError> + Send + 'static,
     prompt_id: Option<(String, String)>,
@@ -350,7 +276,6 @@ fn handoff_exec(
     None
 }
 
-/// The fetch and write threads, answering into `inbox_tx`.
 pub(super) fn spawn_workers(server: &Server, inbox_tx: &Sender<Incoming>, wake: &Waker) -> (Sender<Request>, Sender<Write>) {
     let (req_tx, req_rx) = channel::<Request>();
     let (write_tx, write_rx) = channel::<Write>();
@@ -367,8 +292,6 @@ pub(super) fn spawn_workers(server: &Server, inbox_tx: &Sender<Incoming>, wake: 
                     };
                     #[cfg(target_arch = "wasm32")]
                     let mut gate: Option<std::sync::mpsc::Receiver<bool>> = None;
-                    // Every gated write but a plain send waits for its row first: they change the server
-                    // before they post the prompt (a session made, a revert committed).
                     if !matches!(w, Write::Send { .. }) && !released(&mut gate) {
                         return ControlFlow::Continue(());
                     }
@@ -386,14 +309,11 @@ pub(super) fn spawn_workers(server: &Server, inbox_tx: &Sender<Incoming>, wake: 
                         }
                         _ => None,
                     };
-                    // A dock's reply: its request, so the dock hears it was taken.
                     let request_id = match &w {
                         Write::Permission { request, .. } => Some(request.clone()),
                         Write::Form { form, .. } | Write::CancelForm { form, .. } => Some(form.clone()),
                         _ => None,
                     };
-                    // A rename, delete, archive or restore: its answer goes back to the machine that
-                    // sent it (`client.session.write`), failures included.
                     let session_write = match &w {
                         Write::Rename { session, title } => Some(serde_json::json!({ "kind": "rename", "sessionID": session, "title": title })),
                         Write::Delete(session) => Some(serde_json::json!({ "kind": "delete", "sessionID": session })),
@@ -418,7 +338,6 @@ pub(super) fn spawn_workers(server: &Server, inbox_tx: &Sender<Incoming>, wake: 
                             Ok(())
                         }),
                         Write::Send { session, prompt } => {
-                            // A send makes its request while its row commits, and posts it once it has.
                             let request = server.prepare(&session, &prompt);
                             if !released(&mut gate) {
                                 return ControlFlow::Continue(());
@@ -446,15 +365,12 @@ pub(super) fn spawn_workers(server: &Server, inbox_tx: &Sender<Incoming>, wake: 
                             Err(e) => Err(e),
                             Ok(mut info) => {
                                 wait_after_create(&inbox_tx, &wake, &info);
-                                // The reply to the create came before the switches.
                                 if let Some(agent) = &prompt.agent {
                                     info.agent.clone_from(agent);
                                 }
                                 if let Some(m) = &prompt.model {
                                     info.model = m.clone();
                                 }
-                                // Promote the draft tab before posting so a long-running `/command`
-                                // never leaves the tab stuck on "Starting..." or stalls the lane.
                                 inbox_tx.send(Incoming::Created(info.clone())).ok();
                                 wake();
                                 if prompt.command.is_some() && ticket.is_none() {
@@ -525,7 +441,6 @@ pub(super) fn spawn_workers(server: &Server, inbox_tx: &Sender<Incoming>, wake: 
                         Write::Metadata { session, metadata } => server.set_metadata(&session, metadata),
                         Write::Background { session, quiet } => server.background(&session).or_else(|e| if quiet { Ok(()) } else { Err(e) }),
                         Write::Compact { session, id, model } => server.compact(&session, &id, model.as_ref()),
-                        // `command.config.reload.done` and `.failed` (`composer/commands.tsx:75-82`).
                         Write::Reload => server.write("POST", "/api/location/reload", None)
                             .map(|_| { inbox_tx.send(Incoming::Status("Configuration reloaded".into())).ok(); }),
                         Write::OpenProject { directory, start_session } => server.open_project(&directory).and_then(|(location, projects)| {
@@ -596,16 +511,11 @@ pub(super) fn spawn_workers(server: &Server, inbox_tx: &Sender<Incoming>, wake: 
                     wake();
                     ControlFlow::Continue(())
         };
-        // Like packages/app/src/composer/submit.ts's inTurn: order one session's writes,
-        // not unrelated sessions. Queues borrow workers only while they have work; a slow
-        // HTTP request or durability gate holds its own lane, never the dispatcher.
         let mut lanes = std::collections::HashMap::new();
         if let Err(e) = rune::task::serve("opencode-write", write_rx, move |w| {
             let key = w.lane();
             let lane = lanes.entry(key).or_insert_with(|| rune::task::queue("opencode-write-session", handle.clone()));
             if let Err(error) = lane.send(w) {
-                // No worker available: retain the write and its receipt, even if this
-                // dispatcher must temporarily do the blocking work itself.
                 return handle(error.0);
             }
             ControlFlow::Continue(())
@@ -650,7 +560,6 @@ pub(super) fn spawn_workers(server: &Server, inbox_tx: &Sender<Incoming>, wake: 
                             Ok(v) => send(Incoming::Info(model::parse_session(v.get("data").unwrap_or(&v)))),
                             Err(e) => send(Incoming::Failed(e)),
                         },
-                        // A 404 miss (deleted, another server's) says so quietly; transient failures stay silent.
                         Request::Lookup(id) => match server.get(&format!("/api/session/{}", encode_component(&id))) {
                             Ok(v) => send(Incoming::Info(model::parse_session(v.get("data").unwrap_or(&v)))),
                             Err(e) if e.status() == Some(404) => send(Incoming::LookupMissing(id)),
@@ -683,7 +592,6 @@ pub(super) fn spawn_workers(server: &Server, inbox_tx: &Sender<Incoming>, wake: 
                             Ok(v) => send(Incoming::Inbox { session: id, items: list(&v) }),
                             Err(e) => send(Incoming::Failed(e)),
                         },
-                        // As Desktop's family sync, a failed read leaves the family as it was.
                         Request::Children(id) => match server.children(&id) {
                             Ok(sessions) => send(Incoming::Children { parent: id, sessions }),
                             Err(_) => true,
@@ -692,8 +600,6 @@ pub(super) fn spawn_workers(server: &Server, inbox_tx: &Sender<Incoming>, wake: 
                     if !ok {
                         return ControlFlow::Break(());
                     }
-                    // The channel blocks when idle. User-requested reads should drain without
-                    // a timer between them: opening a session queues several reads together.
                     ControlFlow::Continue(())
             })
         {

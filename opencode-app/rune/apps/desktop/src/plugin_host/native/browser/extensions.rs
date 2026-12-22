@@ -1,13 +1,3 @@
-//! Native JS bindings for MV3 browser extension management in `Settings › Browser › Extensions`.
-//!
-//! Security boundary (`notes/review-rd274.md` & `notes/review-rd280.md`):
-//! - EVERY sync and async method is strictly restricted to user actions in the bundled built-in
-//!   `browser` plugin (`scope.is_builtin_browser && scope.tool_sid.is_none() && scope.in_flight.is_empty()`).
-//!   Coding-agent MCP tools and third-party plugins are unconditionally refused.
-//! - Folder installs open a native OS directory picker via `Tx::open_folder`; JS never passes
-//!   arbitrary filesystem paths.
-//! - User-facing errors return stable catalog reason codes (`"manifest" | "download" | "load" |
-//!   "collision" | "expired" | "downgrade"`), never raw Rust strings.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -85,7 +75,6 @@ fn finish_stage_result(
                 if effs.is_empty() {
                     guard.staged = Some(staged);
                 } else {
-                    // Generation was superseded before staging completed: clean up the stale dir.
                     mgr.remove_staging_dir(&staged.staged_dir);
                 }
                 effs
@@ -504,7 +493,6 @@ fn approve_review(ctx: &mut HostCtx<'_>, args: &[Val], done: Completer) -> JsRes
                 });
                 return done.complete(failed_data(InstallFailure::Expired));
             };
-            // Unload any running copy first so Windows file handles inside `<root>/<id>` do not block rename.
             s.workspace_panes.browser.host.disable_extension_live(&staged.record.id);
             s.kernel
                 .slots

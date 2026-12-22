@@ -84,7 +84,7 @@ const request = Effect.fn(function* (
 })
 
 describe("OpenAIPlugin", () => {
-  it.effect("registers browser and headless ChatGPT OAuth methods", () =>
+  it.effect("registers browser, headless and Codex auth.json ChatGPT OAuth methods", () =>
     Effect.gen(function* () {
       yield* addPlugin()
       const integrations = yield* Integration.Service
@@ -99,7 +99,81 @@ describe("OpenAIPlugin", () => {
           type: "oauth",
           label: "Codex device code (legacy)",
         },
+        {
+          id: Integration.MethodID.make("codex-auth-json"),
+          type: "oauth",
+          label: "Codex auth.json (paste)",
+        },
       ])
+    }),
+  )
+
+  it.effect("imports a Codex CLI auth.json as a ChatGPT credential", () =>
+    Effect.gen(function* () {
+      yield* addPlugin()
+      const integrations = yield* Integration.Service
+      const credentials = yield* Credential.Service
+      const integrationID = Integration.ID.make("openai")
+      const methodID = Integration.MethodID.make("codex-auth-json")
+      const token = (claims: Record<string, unknown>) =>
+        `header.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.signature`
+      const access = token({
+        "https://api.openai.com/auth": { chatgpt_account_id: "acc_imported" },
+        exp: 2_000_000_000,
+      })
+      const attempt = yield* integrations.oauth.connect({ integrationID, methodID })
+      expect(attempt.mode).toBe("code")
+      yield* integrations.oauth.complete({
+        integrationID,
+        attemptID: attempt.attemptID,
+        code: JSON.stringify({
+          auth_mode: "chatgpt",
+          openai_api_key: null,
+          tokens: {
+            id_token: token({ email: "person@example.com" }),
+            access_token: access,
+            refresh_token: "refresh.imported",
+            account_id: "acc_imported",
+            expires_at: "2030-01-01T00:00:00Z",
+          },
+          last_refresh: "2026-12-11T22:56:13Z",
+          agent_identity: null,
+          personal_access_token: null,
+          bedrock_api_key: null,
+          _meta: { plan_type: "go" },
+        }),
+      })
+      expect((yield* credentials.list(integrationID))[0]).toEqual(
+        expect.objectContaining({
+          label: "Codex person@example.com",
+          value: Credential.OAuth.make({
+            type: "oauth",
+            methodID,
+            access,
+            refresh: "refresh.imported",
+            expires: 2_000_000_000_000,
+            metadata: { accountID: "acc_imported", email: "person@example.com" },
+          }),
+        }),
+      )
+    }),
+  )
+
+  it.effect("rejects an auth.json with no ChatGPT login", () =>
+    Effect.gen(function* () {
+      yield* addPlugin()
+      const integrations = yield* Integration.Service
+      const integrationID = Integration.ID.make("openai")
+      const attempt = yield* integrations.oauth.connect({
+        integrationID,
+        methodID: Integration.MethodID.make("codex-auth-json"),
+      })
+      const failure = yield* integrations.oauth.complete({
+        integrationID,
+        attemptID: attempt.attemptID,
+        code: JSON.stringify({ auth_mode: "apikey", openai_api_key: "sk-test" }),
+      }).pipe(Effect.flip)
+      expect(String(failure)).toContain("API key")
     }),
   )
 

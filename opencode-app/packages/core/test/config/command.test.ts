@@ -59,6 +59,7 @@ const it = testEffect(
       Job.node,
       SubagentJob.node,
       Agent.node,
+      Global.node,
     ]),
     [
       Mcp.node.replace(emptyMcpLayer),
@@ -239,9 +240,11 @@ Review files`,
             Command.Info.make({
               name: "review",
               description: "File review",
+              kind: "prompt",
+              source: "project",
             }),
-            Command.Info.make({ name: "empty" }),
-            Command.Info.make({ name: "nested/docs" }),
+            Command.Info.make({ name: "empty", kind: "prompt", source: "project" }),
+            Command.Info.make({ name: "nested/docs", kind: "prompt", source: "project" }),
           ])
           yield* command.execute({
             name: "nested/docs",
@@ -677,3 +680,98 @@ function sourceCases() {
     },
   ] as const
 }
+
+describe("ConfigCommandPlugin Claude Code installed plugins", () => {
+  it.live("loads namespaced commands from installed_plugins.json", () =>
+    Effect.gen(function* () {
+      const fs = yield* FSUtil.Service
+      const tmp = yield* fs.makeTempDirectoryScoped({ prefix: "axcode-claude-plugin-" })
+      const home = path.join(tmp, "home")
+      const project = path.join(tmp, "project")
+      const pluginDir = path.join(home, ".claude", "plugins", "cache", "sample", "sample", "1.0.0")
+      yield* fs.makeDirectory(path.join(pluginDir, "commands"), { recursive: true })
+      yield* fs.makeDirectory(path.join(pluginDir, ".claude", "commands", "deep"), { recursive: true })
+      yield* fs.makeDirectory(project, { recursive: true })
+      const manifest = {
+        version: 2,
+        plugins: {
+          "sample@sample": [
+            {
+              scope: "user",
+              installPath: pluginDir,
+              version: "1.0.0",
+            },
+          ],
+        },
+      }
+      yield* fs.writeFileString(
+        path.join(home, ".claude", "plugins", "installed_plugins.json"),
+        JSON.stringify(manifest),
+      )
+      yield* fs.writeFileString(
+        path.join(pluginDir, "commands", "review.md"),
+        "---\ndescription: Sample review\nargument-hint: <path>\n---\nReview the path.",
+      )
+      yield* fs.writeFileString(
+        path.join(pluginDir, ".claude", "commands", "deep", "audit.md"),
+        "---\ndescription: Deep audit\n---\nAudit deeply.",
+      )
+      yield* Effect.gen(function* () {
+        const command = yield* Command.Service
+        yield* ConfigCommandPlugin.Plugin.effect(
+          host({
+            command: {
+              list: () => Effect.die("unused command.list"),
+              transform: command.transform,
+              reload: command.reload,
+            },
+          }),
+        )
+        const review = yield* command.get("sample/review")
+        expect(review?.source).toBe("plugin")
+        expect(review?.plugin).toBe("sample")
+        expect(review?.argumentHint).toBe("<path>")
+        expect(review?.description).toBe("Sample review")
+        const nested = yield* command.get("sample/deep/audit")
+        expect(nested?.source).toBe("plugin")
+        expect(nested?.plugin).toBe("sample")
+      }).pipe(
+        Effect.provide(
+          AppNodeBuilder.build(
+            LayerNode.group([
+              Command.node,
+              Config.node,
+              Bus.node,
+              FSUtil.node,
+              AppProcess.node,
+              Global.node,
+              Location.node,
+              ShellSelect.node,
+              Mcp.node,
+              Session.node,
+              Job.node,
+              SubagentJob.node,
+              Agent.node,
+              Credential.node,
+              WellKnown.node,
+            ]),
+            [
+              Location.node.replace(
+                Layer.succeed(
+                  Location.Service,
+                  Location.Service.of(location({ directory: AbsolutePath.make(project) })),
+                ),
+              ),
+              Global.node.replace(Global.layerWith({ config: path.join(tmp, "config"), home })),
+              ShellSelect.node.replace(shellLayer),
+              Credential.node.replace(emptyCredentialNode),
+              WellKnown.node.replace(emptyWellknownNode),
+              SessionExecution.node.replace(SessionExecution.noopLayer),
+              offlineModels,
+            ],
+          ),
+        ),
+      )
+    }),
+  )
+})

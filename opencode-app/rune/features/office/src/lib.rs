@@ -1,8 +1,3 @@
-//! Word, Excel and PowerPoint previews for the Microsoft Office plugin, driven through the
-//! `Office` service and the `ui.officePages` and `ui.officeSheet` nodes. BetterOffice and Vello
-//! live in the standalone lazy-downloaded `opencode-office-engine` sidecar (`engine/`), so the
-//! desktop binary carries none of their code or fonts; rendered RGBA8 bitmaps upload straight to
-//! WGPU textures in `compositor.rs`.
 
 #[cfg(target_arch = "wasm32")]
 extern crate ureq_web as ureq;
@@ -22,19 +17,13 @@ pub use compositor::OfficeCompositor;
 pub use office_protocol::Kind;
 pub use registry::{Bitmap, SheetFrame};
 
-/// Maximum Office document size the sidecar protocol accepts (`256 MiB`, matching official
-/// `packages/app/src/workspaces/files/artifact.ts` `MAX_MEDIA_BYTES`).
 pub const MAX_BYTES: usize = office_protocol::MAX_BIN_BYTES;
 
-/// Host hooks the Office viewer needs from its embedding Rune app.
 pub trait OfficeHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback {}
 
-/// Process-wide configuration set by the host app at startup.
 #[derive(Clone, Copy)]
 pub struct OfficeEnv {
-    /// Returns the base cache directory under which optional CJK font packs live (`office-fonts/`).
     pub cache_dir: fn() -> Option<PathBuf>,
-    /// Optional wall-clock milliseconds since Unix epoch; falls back to `rune::time::SystemTime::now()`.
     pub wall_ms: Option<fn() -> i64>,
 }
 
@@ -51,14 +40,12 @@ struct EnvState {
 
 static ENV: Mutex<EnvState> = Mutex::new(EnvState { cache_dir: CacheDir::Unset, wall_ms: None });
 
-/// Configures the Office feature's cache directory resolver and optional wall-clock source.
 pub fn configure(env: OfficeEnv) {
     let mut state = ENV.lock().unwrap_or_else(|e| e.into_inner());
     state.cache_dir = CacheDir::Fn(env.cache_dir);
     state.wall_ms = env.wall_ms;
 }
 
-/// Sets a fixed base cache directory for optional CJK font packs (`<dir>/office-fonts`).
 pub fn set_cache_dir(dir: PathBuf) {
     let mut state = ENV.lock().unwrap_or_else(|e| e.into_inner());
     state.cache_dir = CacheDir::Fixed(dir);
@@ -82,13 +69,10 @@ pub(crate) fn wall_ms() -> i64 {
     rune::time::SystemTime::now().duration_since(rune::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
-/// Shuts down the office-engine sidecar cleanly when the app quits.
 pub fn quit() {
     engine::quit();
 }
 
-/// Takes the sidecar's and CJK font fetch's news, and runs any grid UI effects; true when a view
-/// should draw again.
 pub fn poll(app: &mut dyn OfficeHost, tx: &mut rune::Tx) -> bool {
     let changed = registry::poll() | cjk::poll();
     for effect in registry::take_ui() {

@@ -1,8 +1,3 @@
-//! Replies with ```` ```ui ```` outlines in them, for the fixture and the storybook.
-//!
-//! `--scene genui` opens the fixture session with a finished reply that mixes prose, a before
-//! and after outline, code and Mermaid. `--scene genui-stream` streams a plan into it. The
-//! story (Timeline › Generative UI) streams either one again on R; F finishes it.
 
 use opencode_kit::model::{Assistant, Message, Part};
 use rune::Play;
@@ -11,10 +6,8 @@ use serde_json::json;
 use crate::App;
 use crate::stories::{Trigger, replay, sid};
 
-/// Kit's question, above both replies.
 pub const ASK: &str = "Why does the Offline banner flash on hotel Wi-Fi, and what's the fix?";
 
-/// A finished reply: prose, a before and after, code, a diagram and the checks.
 pub const MIXED: &str = r#"It flashes because the sidebar shows **Offline** on the first failed retry, and on a hotel network the first retry fails almost every time. Waiting for a second failure fixes it:
 
 ```ui
@@ -55,7 +48,6 @@ box Checks
 I'll open the PR once the slow test passes; nothing changes on the server.
 "#;
 
-/// A reply that streams: a plan as steps, then the change people will see.
 pub const PLAN: &str = r#"Here's the reconnect work in the order I'll land it:
 
 ```ui
@@ -85,7 +77,6 @@ const ASK_ID: &str = "msg_zzgenui0";
 const MIXED_ID: &str = "msg_zzgenui1";
 const PLAN_ID: &str = "msg_zzgenui2";
 
-/// The ask and the finished mixed reply, at the end of session `id`.
 pub fn add_mixed(app: &mut App, id: &str) {
     let Some(t) = app.transcripts.get_mut(id) else { return };
     t.messages.push(Message::User { id: ASK_ID.into(), text: ASK.into() });
@@ -93,8 +84,6 @@ pub fn add_mixed(app: &mut App, id: &str) {
     t.messages.push(Message::Assistant(Assistant { id: MIXED_ID.into(), completed: Some(1), parts, ..Default::default() }));
 }
 
-/// Streams `text` as reply `reply` into the open session, a few words at a time, `step` seconds
-/// apart, as a model's deltas arrive.
 pub(crate) fn stream(s: &mut App, reply: &str, text: &str, step: f64) {
     let id = sid(s);
     s.running.insert(id.clone());
@@ -113,8 +102,6 @@ pub(crate) fn stream(s: &mut App, reply: &str, text: &str, step: f64) {
     s.wake_at_playback();
 }
 
-/// A model's deltas: two or three words at a time, a newline ending its own delta, so fence
-/// lines arrive in pieces the way they do from a real stream.
 pub fn chunks(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();

@@ -1,11 +1,7 @@
-//! The narrow titlebar's tabs (`titlebar.tsx:581-706`, `titlebar.css:32-107`): one trigger in
-//! place of Home, Search and the tab strip, showing the open tab's avatar, title and the tab
-//! count, which opens a drawer of every tab, New session, Home, Settings and Help.
 
 use opencode_i18n::t;
 use rune::{El, Icon, PointerPress, TextStyle, Tx, col, el, icon, row, text};
 
-/// `sessions-stack` (`packages/ui/src/icons/catalog.ts:393`, `titlebar.tsx:796,879`, `opencode#66594`).
 static SESSIONS_STACK: Icon = Icon {
     name: "sessions-stack",
     view: 16.0,
@@ -20,14 +16,11 @@ use opencode_ui::tab::TabExt;
 use crate::host::{NarrowHost, NarrowTab, NarrowTabStatus};
 use crate::machine::TabsEvent;
 
-/// The drawer's rows' 13 / 16 at 440.
 const ROW: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0);
-/// A tab's title in the drawer (`tab-title`: 530, `text-base`).
 const TITLE: TextStyle = TextStyle::new(13.0, 530.0).lh(16.0);
 
 pub const SHEET: &str = "narrow-tabs-sheet";
 
-/// Toggles the narrow tabs drawer open or closed.
 pub fn toggle_tabs_drawer(host: &mut dyn NarrowHost, tx: &mut Tx) {
     let open = !host.narrow_state().tabs.is_open();
     crate::tabs_drawer(host, TabsEvent::Changed { open }, tx);
@@ -68,8 +61,6 @@ fn open_tab_menu(host: &mut dyn NarrowHost, uid: &str, press: PointerPress, tx: 
     host.open_tab_menu(uid, press, tx);
 }
 
-/// `mobile-tabs-trigger`: 28 tall, `px-2 gap-2`, 6 pt corners; the layer-02 wash under the
-/// hover overlay while its drawer is open.
 pub fn trigger<H: NarrowHost + 'static>(s: &H, p: &Pal) -> El {
     let current = s.current_tab_uid();
     let tab = current.as_deref().and_then(|uid| s.narrow_tab(uid));
@@ -111,7 +102,6 @@ pub fn trigger<H: NarrowHost + 'static>(s: &H, p: &Pal) -> El {
     b
 }
 
-/// The drawer's contents (`mobile-tabs-drawer`): 8 below the handle, its sections 8 apart.
 pub fn drawer<H: NarrowHost + 'static>(s: &H, p: &Pal) -> El {
     let home = s.is_home_route();
     let current = s.current_tab_uid();
@@ -156,7 +146,6 @@ pub fn drawer<H: NarrowHost + 'static>(s: &H, p: &Pal) -> El {
         .mt(8.0)
         .gap(8.0)
         .min_h(0.0)
-        // The drawer's vertical tab strip: no bar, as Desktop hides it (`no-scrollbar`, `tab-strip.tsx:629`).
         .child(opencode_ui::scroller::scroller("narrow-tabs-scroll").hidden(col().w_full().shrink().min_h(0.0), tabs))
         .child(new.w_full())
         .child(
@@ -171,7 +160,6 @@ pub fn drawer<H: NarrowHost + 'static>(s: &H, p: &Pal) -> El {
         )
 }
 
-/// A drawer button: 28 tall, `px-2 gap-2`, 6 pt corners, `glyph` at `size` and `label`.
 fn button(key: &str, washed: Option<rune::Color>, glyph: &'static rune::Icon, size: f32, label: &str, ink: rune::Color, glyph_ink: rune::Color) -> El {
     row()
         .key(key.to_owned())
@@ -188,14 +176,10 @@ fn button(key: &str, washed: Option<rune::Color>, glyph: &'static rune::Icon, si
         .child(text(label.to_owned()).font(ROW).color(ink).truncate().shrink().min_w(0.0))
 }
 
-/// One tab in the drawer (`TitlebarTabStrip` vertical in `mobile-tabs-drawer`): 44 tall, `px-1.5
-/// gap-1.5`, its avatar and title at 530, the 44 pt close button always showing at its end, the
-/// open tab on the pressed wash.
 fn tab_row<H: NarrowHost + 'static>(s: &H, p: &Pal, t: &NarrowTab, current: Option<&str>) -> El {
     let uid = t.uid.clone();
     let active = current == Some(uid.as_str());
     let lead = if t.is_draft { icon(&ic::EDIT, 16.0).color(p.icon) } else { s.tab_avatar(p, &uid) };
-    // Mixed servers' tabs, in strip order, with no server badge (`TitlebarTabStrip`).
     let title = t.title.clone();
     let status = t.status.filter(|_| !active);
     let (select, close, middle, menu_uid) = (uid.clone(), uid.clone(), uid.clone(), uid.clone());
@@ -211,7 +195,6 @@ fn tab_row<H: NarrowHost + 'static>(s: &H, p: &Pal, t: &NarrowTab, current: Opti
         .center_y()
         .radius(6.0)
         .focus_inset(p)
-        // A middle click closes it, as the titlebar's tabs do (`TabNavItem`'s `auxclick`).
         .closable_tab(move |s: &mut H, tx: &mut Tx| close_tab(s, &middle, tx))
         .on_press_tx(move |s: &mut H, tx: &mut Tx| pick_tab(s, &select, tx))
         .children(active.then(|| wash(p.pressed, 6.0)))
@@ -247,13 +230,10 @@ fn tab_row<H: NarrowHost + 'static>(s: &H, p: &Pal, t: &NarrowTab, current: Opti
     r.on_secondary_press(move |s: &mut H, press: PointerPress, tx: &mut Tx| open_tab_menu(s, &menu_uid, press, tx))
 }
 
-/// `background: linear-gradient(over, over), base`'s overlay: the first child of an element
-/// filled with `base`, under its content.
 pub fn wash(over: rune::Color, radius: f32) -> El {
     el().key("wash").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius).fill(over)
 }
 
-/// The tab's mark in its 20 pt slot, 12 down, before the close button.
 fn status_mark(p: &Pal, st: NarrowTabStatus) -> El {
     let dot = |c| el().size(7.0, 7.0).radius(3.5).fill(c);
     let mark = match st {

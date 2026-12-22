@@ -1,4 +1,3 @@
-//! Desktop host adapter for `opencode-feature-inbox::send_failed` (`features/inbox`).
 
 pub use opencode_feature_inbox::send_failed::*;
 

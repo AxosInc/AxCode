@@ -1,17 +1,3 @@
-//! Permissions review summarizer, registrable-site grouping, strict downgrade detection, and the
-//! explicit install/review state machine (`enum InstallState` + `step`).
-//!
-//! Mirrors `packages/gui-plugins/src/browser/profile/review.ts` and `profile/index.ts:308-414`,
-//! with stricter guarantees:
-//! - Surfaces `proxy`, `declarativeNetRequest*`, `management`, `externally_connectable`, and
-//!   `web_accessible_resources` in grants and update deltas.
-//! - Preserves `*.` wildcards on two-label and three-label public/private suffixes (`*.co.uk`,
-//!   `*.github.io`, `*.s3.amazonaws.com`), and restricts `sites` to sanitized ASCII hostnames `<= 64`
-//!   chars.
-//! - `InstallState` prevents preempting `Swapping`, tags `Staging` with a monotonic generation so
-//!   late results from cancelled installs cannot hijack a newer review, enforces constant-time
-//!   single-use tokens with a 10-minute TTL (`REVIEW_TTL_MS`), and only lets `SwapSucceeded` /
-//!   `SwapFailed` transition out of `Swapping`.
 
 use std::cmp::Ordering;
 use std::collections::HashSet;
@@ -23,12 +9,10 @@ use crate::{
     ExtensionAccess, ExtensionSource, InstallFailure, InstallReview, ReviewedGrants, StoredExtension,
 };
 
-/// Default review token lifetime (10 minutes in milliseconds).
 pub const REVIEW_TTL_MS: u64 = 10 * 60 * 1000;
 
 const MAX_SITE_CHARS: usize = 64;
 
-/// Result of summarizing an extension's grants for the install review dialog (`review.ts:10-38`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AccessReview {
     pub grants: ReviewedGrants,
@@ -36,8 +20,6 @@ pub struct AccessReview {
     pub added: Option<ReviewedGrants>,
 }
 
-/// Summarizes an extension's manifest permissions and host patterns for user review, plus any
-/// newly requested grants when updating an existing installation (`review.ts:10-38`).
 pub fn review_access(manifest: &Manifest, previous: Option<&ReviewedGrants>) -> AccessReview {
     let hosts = review_hosts(manifest);
     let host_set: HashSet<&str> = hosts.iter().map(String::as_str).collect();
@@ -117,16 +99,10 @@ pub fn review_access(manifest: &Manifest, previous: Option<&ReviewedGrants>) -> 
     AccessReview { grants, sites, added }
 }
 
-/// Whether `new_version` is strictly older than `previous_version` (or either version is invalid,
-/// failing closed on malformed version strings).
 pub fn is_downgrade(previous_version: &str, new_version: &str) -> bool {
     matches!(compare_versions(new_version, previous_version), Some(Ordering::Less) | None)
 }
 
-/// Extracts a concise, sanitized (`<= 64` chars) site label from a Chrome host match pattern
-/// (`review.ts:17-29`). Preserves `*.` wildcards on public and private suffixes, preserves IPv6
-/// literals (`[::1]`) and loopback/IPv4 addresses, and sanitizes non-ASCII hosts instead of
-/// silently hiding them from the install review dialog.
 fn summarize_pattern_site(pattern: &str) -> Option<String> {
     let (_, rest) = pattern.split_once("://")?;
     let authority = rest.split('/').next()?;
@@ -167,8 +143,6 @@ fn summarize_pattern_site(pattern: &str) -> Option<String> {
         };
         return Some(cap_site_label(&label));
     }
-    // Non-ASCII / IDN or non-standard host pattern: strip control, bidi, and whitespace chars so
-    // it is still disclosed to the user rather than silently dropped.
     let sanitized: String = trimmed
         .chars()
         .filter(|&c| {
@@ -212,17 +186,12 @@ fn cap_site_label(site: &str) -> String {
     if chars.len() <= MAX_SITE_CHARS {
         return site.to_owned();
     }
-    // Preserve the right-most registrable end on char boundaries, matching `host-display.ts`.
     let tail_len = MAX_SITE_CHARS.saturating_sub(1);
     let tail: String = chars[chars.len() - tail_len..].iter().collect();
     format!("…{tail}")
 }
 
-/// Common two- and three-label public and private hosting suffixes so `*.co.uk`, `*.github.io`,
-/// `*.s3.amazonaws.com`, `a.github.io`, and `foo.co.uk` summarize accurately without a 200 KB PSL
-/// bundle (`review.ts:23-28`).
 const MULTI_LABEL_SUFFIXES: &[&str] = &[
-    // Public suffixes (2-label)
     "co.uk", "org.uk", "ac.uk", "gov.uk", "me.uk", "net.uk",
     "com.au", "net.au", "org.au", "edu.au", "gov.au",
     "co.jp", "ne.jp", "or.jp", "ac.jp", "go.jp",
@@ -236,7 +205,6 @@ const MULTI_LABEL_SUFFIXES: &[&str] = &[
     "com.hk", "org.hk", "com.tw", "org.tw", "com.sg", "org.sg",
     "com.mx", "org.mx", "com.ar", "com.tr", "com.pl", "com.ua",
     "com.es", "com.fr", "com.de", "com.my", "com.ph", "com.vn",
-    // Private multi-tenant hosting suffixes (2- and 3-label)
     "github.io", "gitlab.io", "pages.dev", "workers.dev", "r2.dev", "deno.dev",
     "vercel.app", "netlify.app", "herokuapp.com", "appspot.com", "web.app",
     "firebaseapp.com", "cloudfront.net", "amazonaws.com", "s3.amazonaws.com",
@@ -253,9 +221,6 @@ fn registrable_domain(host: &str) -> Option<String> {
     {
         return None;
     }
-    // If the host itself is a known multi-label public or private suffix (e.g. `co.uk`,
-    // `github.io`, `s3.amazonaws.com`), it is NOT a registrable single site — return `None`
-    // so wildcards (`*.co.uk`, `*.github.io`) stay visible as broad wildcards!
     if MULTI_LABEL_SUFFIXES.contains(&trimmed) {
         return None;
     }
@@ -283,8 +248,6 @@ fn registrable_domain(host: &str) -> Option<String> {
     Some(format!("{}.{}", labels[labels.len() - 2], labels[labels.len() - 1]))
 }
 
-/// Explicit state machine governing the one-at-a-time extension staging and permission review
-/// lifecycle (`AGENTS.md`: explicit `enum State` + `step(&mut InstallMachine, Event, now_ms) -> Effects`).
 #[derive(Clone, Debug, Default)]
 pub struct InstallMachine {
     pub state: InstallState,
@@ -309,13 +272,10 @@ impl InstallMachine {
 pub enum InstallState {
     #[default]
     Idle,
-    /// Download / unpack / local copy is running on a worker thread with monotonic `generation`.
     Staging {
         generation: u64,
         source: ExtensionSource,
     },
-    /// Staged copy verified and awaiting user confirmation via its single-use `token` within
-    /// `[created_at_ms, expires_at_ms)` (fails closed on clock rollback or overflow).
     Reviewing {
         token: String,
         created_at_ms: u64,
@@ -324,20 +284,16 @@ pub enum InstallState {
         record: Box<StoredExtension>,
         review: Box<InstallReview>,
     },
-    /// User approved the review token; atomic swap into managed directory is in flight (cannot be
-    /// preempted by `BeginStage` or `Cancel`).
     Swapping {
         staged_dir: PathBuf,
         record: Box<StoredExtension>,
     },
-    /// Last install attempt failed; carries reason for UI display until dismissed or retried.
     Failed {
         reason: InstallFailure,
         message: Option<String>,
     },
 }
 
-/// Input events driving [`InstallMachine`] / [`InstallState`].
 #[derive(Clone, Debug)]
 pub enum InstallEvent {
     BeginStage {
@@ -370,7 +326,6 @@ pub enum InstallEvent {
     },
 }
 
-/// Side effects returned by [`step`] for the caller to execute off the UI thread.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InstallEffect {
     RemoveStagingDir(PathBuf),
@@ -383,10 +338,6 @@ pub enum InstallEffect {
     RejectApproval(InstallFailure),
 }
 
-/// Pure state transition function for the extension install/review flow.
-/// Guarantees illegal states (double-approval, expired/clock-rolled-back/stale-token swap,
-/// non-monotonic generation reuse, preempting an in-flight swap, stale staging hijack, leaked
-/// staging dir) are impossible.
 pub fn step(machine: &mut InstallMachine, event: InstallEvent, now_ms: u64) -> Vec<InstallEffect> {
     step_machine(machine, event, now_ms)
 }

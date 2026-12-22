@@ -1,5 +1,3 @@
-//! Per-frame terminal polling: mount state machine syncing, worker event draining,
-//! `?1004` focus reports, theme updates, visual bell timeout, and phase-locked cursor blink.
 
 use std::cell::Cell;
 use std::sync::atomic::Ordering;
@@ -13,9 +11,6 @@ use crate::{
     TerminalSurfaceHost, TerminalTab, grid, mount, ops, panel_key, persist, side_ops,
 };
 
-/// Steps each session terminal's [`mount::Mount`]: a failed one leaves once it doesn't show,
-/// and showing it again, or the server reconnecting, attaches it anew. Quiet (and free of
-/// allocations) while every terminal is live.
 fn sync_terminal_mounts(host: &mut dyn TerminalSurfaceHost) -> bool {
     let Some((srv, observer)) = ops::live_terminals(host) else { return false };
     let failed = |t: &TerminalTab| matches!(t.session.status(), SessionStatus::Failed(_));
@@ -60,7 +55,6 @@ fn sync_terminal_mounts(host: &mut dyn TerminalSurfaceHost) -> bool {
     changed
 }
 
-/// A new attachment for terminal `id`, at the size its screen had.
 fn attach_terminal(host: &mut dyn TerminalSurfaceHost, srv: Server, wk: &str, id: &str, observer: bool) {
     let theme = host.terminal_theme(ops::terminal_dark(host));
     let waker = ops::terminal_waker(host);
@@ -81,8 +75,6 @@ fn attach_terminal(host: &mut dyn TerminalSurfaceHost, srv: Server, wk: &str, id
     }
 }
 
-/// Drains worker updates, visual bell flashes, exited/recovered PTYs, and phase-locked cursor blink edges.
-/// Zero heap allocations and `false` return on idle frames so `idle_poll` stays silent.
 pub fn poll_terminal(host: &mut dyn TerminalSurfaceHost, tx: &mut Tx) -> bool {
     if host.terminal().focus_claim.is_pending() {
         for effect in host.terminal_mut().focus_claim.step(FocusClaimEvent::Poll) {
@@ -99,7 +91,6 @@ pub fn poll_terminal(host: &mut dyn TerminalSurfaceHost, tx: &mut Tx) -> bool {
         return true;
     }
 
-    // A session whose strip holds terminal tabs loads its terminals, so the tabs can show.
     let stored_tabs = !host.is_story_stage()
         && match host.active_session_id() {
             Some(id) => host.session_has_terminal_tabs(id),
@@ -180,8 +171,6 @@ pub fn poll_terminal(host: &mut dyn TerminalSurfaceHost, tx: &mut Tx) -> bool {
 
     changed |= sync_terminal_mounts(host);
 
-    // Focus reports (`?1004`): the program hears its terminal gain and lose the keyboard, the
-    // window's included (vim's FocusGained reloads a file the agent changed).
     if !host.terminal().workspaces.is_empty() {
         let focus = if host.is_window_blurred() { None } else { side_ops::terminal_focus(host) };
         for (wk, ws) in &host.terminal().workspaces {

@@ -2,14 +2,9 @@ use super::*;
 use super::list::Fold;
 use crate::odometer::odometer;
 
-// ---------------------------------------------------------------------------------------------
-// An automation's sessions in a day group (`list.rs`): one quiet row, "Flow · 12 running ·
-// 400 done", that opens to their rows. Every fold opens and shuts together, remembered.
 
-/// The chevron's turn, as the inbox's Working header's.
 const TURN: Curve = Curve::tween(0.15, Easing::cubic(0.4, 0.0, 0.2, 1.0));
 
-/// `f`'s row in day group `day`, and its sessions' rows (`rows`) under it while open.
 pub(super) fn view(p: &Pal, day: &str, f: &Fold<'_>, open: bool, rows: Vec<El>, tier: Tier) -> El {
     let key = format!("fold-{day}-{}", f.name);
     let dot = || text("·").font(UI).color(p.faint);
@@ -59,8 +54,6 @@ pub(super) fn view(p: &Pal, day: &str, f: &Fold<'_>, open: bool, rows: Vec<El>, 
     fold
 }
 
-/// `n` sessions Flow made among the fixture's, a minute or so apart through today, the first
-/// `running` of them still working: Home on a day Flow runs.
 pub(crate) fn add_flow(s: &mut App, n: usize, running: usize) {
     let Some(base) = s.sessions.iter().find(|x| x.parent.is_none()).cloned() else { return };
     let tasks = ["r1-blood-b6-islands", "r1-rust-b1-logagg", "r1-blood-b5-ranges", "r1-blood-b7-tsvjoin", "envcheck-rust", "envcheck-blood-shipped"];

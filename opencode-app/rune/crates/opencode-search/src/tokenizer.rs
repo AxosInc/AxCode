@@ -1,4 +1,3 @@
-//! Document and query analysis shared by the in-memory and SQLite clients.
 
 use std::ops::Range;
 
@@ -15,7 +14,6 @@ pub enum Mode {
 pub struct Token {
     pub text: String,
     pub bytes: Range<usize>,
-    /// Alternative spelling at the previous token's position, not another word.
     pub colocated: bool,
 }
 
@@ -103,9 +101,6 @@ pub fn tokenize(text: &str, mode: Mode, mut emit: impl FnMut(Token)) {
     }
 }
 
-/// Quote the user's words rather than parse user input as FTS syntax. Keep the
-/// original script runs intact so the FTS tokenizer sees a phrase of bigrams,
-/// not a conjunction of disconnected overlapping tokens. Prefix only the unfinished word.
 pub fn fts_query(raw: &str) -> Option<String> {
     let words: Vec<_> = raw
         .split_whitespace()

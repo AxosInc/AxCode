@@ -1,19 +1,15 @@
-//! Rows for the long-prompt scenes (`--scene automations-long-prompt`): a prompt of many paragraphs, crons
-//! past the single-time shapes, a delivery line with logs, and a server with no name.
 
 use opencode_kit::model::{
     AutomationAction, AutomationInfo, AutomationOutcome, AutomationStatus, AutomationTarget,
     AutomationTime, AutomationTrigger,
 };
 
-/// A fixture project's ID and the folder an automation runs in.
 type Place = (&'static str, &'static str);
 const LUMEN: Place = ("6c756d656e000000", "/Users/demo/code/worktrees/lumen/reconnect-fix");
 const HARBOR: Place = ("686172626f720000", "/Users/demo/code/harbor");
 const OWNER: &str = "ses_fx0001aaaaaaaaaaaaaaaaaa";
 
 pub(super) const DIRS: [&str; 2] = [LUMEN.1, HARBOR.1];
-/// The row with the long prompt.
 pub(super) const LONG_ID: &str = "aut_usage";
 
 const LONG_PROMPT: &str = "Check the review bot's usage for the last four hours and compare it with the same window over the past week.\n\
@@ -37,7 +33,6 @@ Never pause the bot, change its limits or open a pull request from this automati
 \n\
 When the dashboard is unreachable, retry once after a minute. If it still fails, say that the check could not run and include the error text, so the next run is not read as a clean result.";
 
-/// One paragraph with no line breaks, which only folds once its wrapped height is measured.
 const PARAGRAPH: &str = "Total last month's model spend by project and compare it with the month before. Start from the billing export, not the dashboard, because the dashboard rounds each day and the rounding adds up over a month. Group the rows by project, then by model, and keep the request count beside the cost so a project that got cheaper per request but busier is not read as a regression. For any project whose spend moved by more than a fifth, say which model drove the change and whether the request count, the average prompt size or the price changed. If a project appears for the first time, list it apart from the rest with its first day of use. If a project stopped, say when its last request was. Close with the three projects that spent the most and the three that grew the most, in two short lists, and a single sentence on whether the total is on track for the quarter's budget. Keep everything in one message, and do not attach the export. When the export for the month is not complete yet, say which days are missing and stop there rather than comparing a partial month with a whole one, and try again on the next run.";
 
 fn row(id: &str, name: &str, (project, dir): Place, trigger: AutomationTrigger, action: AutomationAction, now_ms: i64, age: i64) -> AutomationInfo {
@@ -135,7 +130,6 @@ pub(super) fn long_rows(now_ms: i64) -> Vec<AutomationInfo> {
             run_count: 1_204,
             last_run_at: Some(now_ms - 6 * 60_000),
             last_outcome: Some(AutomationOutcome::Skipped),
-            // A session this window hasn't loaded: its link shows the ID cut short.
             session_id: Some("ses_fx9999zzzzzzzzzzzzzzzzzz".into()),
             ..row(
                 "aut_cache",

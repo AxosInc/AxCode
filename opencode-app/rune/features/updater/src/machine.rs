@@ -1,38 +1,17 @@
-//! The updater's lifecycle (`gui-plugins/src/updater/machine.ts`): one machine per app process
-//! that every window asks to check or install. Callers waiting on a check or an install are
-//! listed by waiter id in the phase that will answer them; `issued` and each phase's `attempt`
-//! fence platform results, so a stale result never moves the machine.
-//!
-//! Updates come in Desktop's two modes (`UpdateTarget`): `Restart`, which downloads and stages
-//! the release then restarts into it (macOS, Windows), and `External`, a release this install
-//! can't put in place by itself, whose download the user opens (`download-required`; Linux, where
-//! the AppImage, `.deb` and `.rpm` update by hand).
-//!
-//! The machine starts in `Starting` while the worker thread finds out whether this build updates
-//! at all (Desktop knows that at build time; here it reads the install and its signature, which
-//! stays off the UI thread). Checks asked meanwhile run once it's up.
 
 pub type Waiter = u64;
 pub type Attempt = u64;
 
-/// What a check found newer than the running build (`machine.ts` `UpdateTarget`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
-    /// Already published at the install path; this process still runs the previous image.
     Installed(String),
-    /// Download and stage it, then restart into it.
     Restart(String),
-    /// Offer its download, at `url`.
     External { version: String, url: String },
 }
 
-/// What windows see (`UpdaterState`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum View {
-    /// The worker is still finding out whether this build updates.
     Starting,
-    /// No updater runs in this build (a development build, a build the release's publisher
-    /// didn't sign).
     Disabled,
     Idle,
     Checking,
@@ -40,7 +19,6 @@ pub enum View {
     UpToDate,
     Installed(String),
     Ready(String),
-    /// A newer release to download by hand.
     DownloadRequired(String),
     Installing(String),
     Error(String),
@@ -49,31 +27,22 @@ pub enum View {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Meta {
     pub current: String,
-    /// The last attempt id issued; a result for any other attempt is stale.
     pub issued: Attempt,
-    /// The platform can open an external download (`canExternalInstall`).
     pub external: bool,
 }
 
-/// A silent check while an external download stays offered (`ExternalRefresh`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExternalRefresh {
     pub attempt: Attempt,
     pub waiters: Vec<Waiter>,
 }
 
-/// A silent check, then maybe a download of a newer release, while a staged update stays
-/// installable.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refresh {
     Checking { attempt: Attempt, waiters: Vec<Waiter> },
     Staging { attempt: Attempt, next: String, waiters: Vec<Waiter> },
 }
 
-/// The step an installation is at (`InstallingPlan`). A restart: a last check for a newer
-/// release, maybe its download, then the restart handoff; `Quitting` holds once the app quits
-/// into the update. An external install: a last check that its download is still current
-/// (`ExternalChecking`), then opening it (`Opening`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Plan {
     Checking { attempt: Attempt, waiters: Vec<Waiter> },
@@ -102,28 +71,21 @@ pub enum State {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
-    /// The worker made the platform updater: the running build's version, and the release an
-    /// earlier run staged (`ready`), if any, and whether it can open an external download.
     Started { current: String, persisted: Option<String>, external: bool },
-    /// This build has no updater.
     Unavailable,
     CheckRequested(Waiter),
     InstallRequested(Waiter),
     WaiterCancelled(Waiter),
-    /// The feed's current release when it differs from the running one, `None` when up to date.
     CheckSucceeded(Attempt, Option<Target>),
     CheckFailed(Attempt, String),
     StageSucceeded(Attempt),
     StageFailed(Attempt, String),
-    /// In-app staging failed on a platform with a manual download link (Linux): fall back to `DownloadRequired`.
     StageFallback(Attempt, String, String),
     RestartSucceeded(Attempt),
     RestartFailed(Attempt, String),
-    /// In-app install failed on a platform with a manual download link (Linux): report error and offer download.
     RestartFallback(Attempt, String, String),
     ExternalSucceeded(Attempt),
     ExternalFailed(Attempt, String),
-    /// An out-of-process update helper failed to put the staged bundle in place.
     ApplyFailed(String),
     Disposed,
 }
@@ -133,7 +95,6 @@ pub enum Effect {
     Check(Attempt),
     Stage(Attempt),
     Restart(Attempt),
-    /// Open the external download at the URL.
     External(Attempt, String),
     Cancel(Attempt),
     PersistSet(String),
@@ -146,7 +107,6 @@ pub enum Effect {
 
 pub type Transition = (State, Vec<Effect>);
 
-/// The starting state, until the worker says whether this build updates.
 pub fn init() -> State {
     State::Starting { waiters: Vec::new() }
 }
@@ -208,8 +168,6 @@ const NOT_READY: &str = "Update is not ready to install";
 const STOPPED: &str = "Updater stopped";
 const EXTERNAL_UNAVAILABLE: &str = "External installer is unavailable";
 
-// A persisted release the running build is was installed, so it's forgotten. Checks asked while
-// starting run now.
 fn starting(waiters: &[Waiter], event: Event) -> Transition {
     match event {
         Event::Started { current, persisted, external } => {
@@ -238,8 +196,6 @@ fn after_dispose(state: &State, event: Event) -> Transition {
     }
 }
 
-// Platform work still running is cancelled and every caller hears now. The restart handoff
-// is left to finish.
 fn dispose(state: &State) -> Transition {
     let last = view(state);
     let mut effects = Vec::new();
@@ -287,7 +243,6 @@ fn check_requested(state: &State, w: Waiter) -> Transition {
         State::Downloading { meta, attempt, version, waiters } => {
             (State::Downloading { meta: meta.clone(), attempt: *attempt, version: version.clone(), waiters: plus(waiters, w) }, Vec::new())
         }
-        // A staged update stays on screen while a silent check runs; later checks join it.
         State::Ready { meta, version, refresh: Some(refresh) } => {
             let refresh = match refresh {
                 Refresh::Checking { attempt, waiters } => Refresh::Checking { attempt: *attempt, waiters: plus(waiters, w) },
@@ -299,7 +254,6 @@ fn check_requested(state: &State, w: Waiter) -> Transition {
             let (meta, attempt) = issue(state);
             (State::Ready { meta, version: version.clone(), refresh: Some(Refresh::Checking { attempt, waiters: vec![w] }) }, vec![Effect::Check(attempt)])
         }
-        // An offered download stays on screen too.
         State::DownloadRequired { meta, version, url, refresh: Some(r) } => {
             let refresh = ExternalRefresh { attempt: r.attempt, waiters: plus(&r.waiters, w) };
             (State::DownloadRequired { meta: meta.clone(), version: version.clone(), url: url.clone(), refresh: Some(refresh) }, Vec::new())
@@ -309,16 +263,12 @@ fn check_requested(state: &State, w: Waiter) -> Transition {
             let refresh = ExternalRefresh { attempt, waiters: vec![w] };
             (State::DownloadRequired { meta, version: version.clone(), url: url.clone(), refresh: Some(refresh) }, vec![Effect::Check(attempt)])
         }
-        // An installation is underway: report it without checking again.
         _ => with_checks(state.clone(), vec![w], Vec::new()),
     }
 }
 
-// The installation claims the updater in the same event, so a check that starts meanwhile never
-// runs a second platform check. A silent check or download already running becomes its own.
 fn install_requested(state: &State, w: Waiter) -> Transition {
     match state {
-        // The app already quits into the update and nothing settles this step again.
         State::Installing { plan: Plan::Quitting, .. } => (state.clone(), vec![Effect::ResolveInstalls(vec![w])]),
         State::Installing { meta, version, plan, installs } => (State::Installing { meta: meta.clone(), version: version.clone(), plan: plan.clone(), installs: plus(installs, w) }, Vec::new()),
         State::Ready { meta, version, refresh: Some(refresh) } => {
@@ -333,7 +283,6 @@ fn install_requested(state: &State, w: Waiter) -> Transition {
             (State::Installing { meta, version: version.clone(), plan: Plan::Checking { attempt, waiters: Vec::new() }, installs: vec![w] }, vec![Effect::Check(attempt)])
         }
         State::DownloadRequired { meta, .. } if !meta.external => (state.clone(), vec![Effect::RejectInstalls(vec![w], EXTERNAL_UNAVAILABLE.into())]),
-        // A silent check already running becomes the install's last check.
         State::DownloadRequired { meta, version, url, refresh: Some(r) } => {
             let plan = Plan::ExternalChecking { url: url.clone(), attempt: r.attempt, waiters: r.waiters.clone() };
             (State::Installing { meta: meta.clone(), version: version.clone(), plan, installs: vec![w] }, Vec::new())
@@ -347,7 +296,6 @@ fn install_requested(state: &State, w: Waiter) -> Transition {
     }
 }
 
-// A caller that stops waiting leaves the shared work running for everyone else.
 fn waiter_cancelled(state: &State, w: Waiter) -> Transition {
     let mut next = state.clone();
     match &mut next {
@@ -418,15 +366,12 @@ fn refresh_settled(meta: &Meta, version: &str, refresh: &Refresh, state: &State,
     }
 }
 
-// The installation hands off only for a release it keeps or has just staged.
 fn restart_settled(meta: &Meta, version: &str, plan: &Plan, installs: &[Waiter], state: &State, event: Event) -> Transition {
     match (plan, event) {
         (Plan::Checking { waiters, .. }, Event::CheckSucceeded(_, target)) => {
             if keeps_staged(version, target.as_ref()) {
                 return restart(state, version, waiters.clone(), Vec::new());
             }
-            // A check that finds an external download instead cancels the restart, so the app
-            // never quits into a superseded staged update.
             let next = match target {
                 Some(Target::Restart(next)) => next,
                 external => {
@@ -439,7 +384,6 @@ fn restart_settled(meta: &Meta, version: &str, plan: &Plan, installs: &[Waiter],
             let plan = Plan::Staging { attempt, next, waiters: waiters.clone() };
             (State::Installing { meta, version: version.to_owned(), plan, installs: installs.to_vec() }, vec![Effect::Stage(attempt)])
         }
-        // The staged release still installs when the last-minute check or download fails.
         (Plan::Checking { waiters, .. }, Event::CheckFailed(_, message)) | (Plan::Staging { waiters, .. }, Event::StageFailed(_, message)) => {
             restart(state, version, waiters.clone(), vec![staged_refresh_failed(version, &message)])
         }
@@ -447,7 +391,6 @@ fn restart_settled(meta: &Meta, version: &str, plan: &Plan, installs: &[Waiter],
         (Plan::Restarting { .. }, Event::RestartSucceeded(_)) => {
             (State::Installing { meta: meta.clone(), version: version.to_owned(), plan: Plan::Quitting, installs: Vec::new() }, vec![Effect::ResolveInstalls(installs.to_vec())])
         }
-        // The app keeps running, so the user can retry (or download manually on Linux).
         (Plan::Restarting { .. }, Event::RestartFallback(_, url, message)) => (
             State::DownloadRequired { meta: meta.clone(), version: version.to_owned(), url, refresh: None },
             vec![
@@ -463,8 +406,6 @@ fn restart_settled(meta: &Meta, version: &str, plan: &Plan, installs: &[Waiter],
     }
 }
 
-// The external installer opens the current download only. Once it opened, or failed to, the
-// download stays offered: the app keeps running, so the user can open it again.
 fn external_settled(meta: &Meta, version: &str, plan: &Plan, installs: &[Waiter], state: &State, event: Event) -> Transition {
     let offered = |version: &str, url: &str| State::DownloadRequired { meta: meta.clone(), version: version.to_owned(), url: url.to_owned(), refresh: None };
     match (plan, event) {
@@ -481,14 +422,10 @@ fn external_settled(meta: &Meta, version: &str, plan: &Plan, installs: &[Waiter]
     }
 }
 
-// What a fresh check found when no staged update is kept.
 fn discovered(state: &State, target: Option<Target>, waiters: Vec<Waiter>) -> Transition {
     let m = meta(state);
     match target {
         Some(Target::Installed(version)) => with_checks(State::Installed { meta: m, version }, waiters, vec![Effect::PersistClear]),
-        // The engine already decided this is another build (by its SHA-256 when known), so a
-        // release with the running version's text still installs (`release:docs/protocol.md`,
-        // "Client rules" 4).
         Some(Target::Restart(version)) => {
             let (meta, attempt) = issue(state);
             (State::Downloading { meta, attempt, version, waiters }, vec![Effect::Stage(attempt)])
@@ -579,7 +516,6 @@ fn plus(waiters: &[Waiter], w: Waiter) -> Vec<Waiter> {
     out
 }
 
-// Answers `waiters` with what the next state shows, after the transition's other effects.
 fn with_checks(state: State, waiters: Vec<Waiter>, mut effects: Vec<Effect>) -> Transition {
     if !waiters.is_empty() {
         effects.push(Effect::ResolveChecks(waiters, view(&state)));

@@ -82,6 +82,7 @@ function submitInput(
   notify: Parameters<typeof createComposerSubmit>[0]["notify"] = {
     missingSelection() {},
     unqueueable() {},
+    unknownCommand() {},
     failed() {},
   },
   mode: "normal" | "shell" = "normal",

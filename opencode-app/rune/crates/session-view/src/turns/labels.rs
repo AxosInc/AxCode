@@ -1,18 +1,3 @@
-//! Activity group summary labels and rolling odometer counts as self-verbed train cars:
-//! `Read 2 files, 1 search` -> `Ran 1 command · Read 2 files, 1 search` ->
-//! `Edited a.rs, b.rs · Ran 2 commands · Read 2 files, 1 search`.
-//!
-//! Motion grammar (one unified `SLIDE` = Motion `{ visualDuration: 0.30, bounce: 0.0 }` clock):
-//! - Digits (`1 -> 2 -> 3`): vertical linear-masked `RollingText` wheels.
-//! - Suffix plurals (`file -> files`, `command -> commands`): `InlineSwap::extend(true)` keeps
-//!   the shared stem at 100% opacity and softly dissolves only the `s`/`es`.
-//! - Trailing clauses (`, 1 search`, `, b.rs`): zero-delay soft leading reveal (`16 pt` feather +
-//!   quick opacity dissolve so the comma never pops).
-//! - Priority-first train cars (`Edited ... · `, `Ran ... · `): each car carries its own verb and
-//!   its own trailing ` · ` separator when another car sits to its right. When a new car inserts
-//!   at the front, surviving cars change ZERO children and glide right as 100% rigid blocks while
-//!   the new car unrolls from `delay = 0.0` behind a `14 pt` linear edge locked to the gliding
-//!   neighbour's left edge — zero gap, zero doubling, zero renames.
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -31,8 +16,6 @@ const CAR_FEATHER: f32 = 14.0;
 const TAIL_FEATHER: f32 = 16.0;
 
 thread_local! {
-    /// Group keys already painted once, so initial mount lands at rest while subsequent train cars
-    /// and clauses reveal smoothly on live updates.
     static SEEN_GROUPS: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
 }
 
@@ -121,9 +104,6 @@ fn render_car<S: TimelineHost>(s: &S, p: &Pal, group_key: &str, car: &Car, trail
     }
 
     if seen_before && !reduced {
-        // Zero-delay edge-locked linear reveal on the exact same SLIDE spring driving the
-        // surviving car's horizontal glide: unrolls directly from the gliding car's left edge
-        // with zero gap and zero dimming hole.
         let wipe = Effect {
             reveal: Some(Reveal { edge: Edge::Leading, feather: CAR_FEATHER }),
             ..Effect::IDENTITY
@@ -137,8 +117,6 @@ fn render_car<S: TimelineHost>(s: &S, p: &Pal, group_key: &str, car: &Car, trail
     r
 }
 
-/// An activity label's words (`context-tool-group-title[data-activity]`): priority-ordered
-/// self-verbed train cars gliding on one unified 0.30 s zero-bounce spring.
 pub(super) fn activity_words<S: TimelineHost>(s: &S, p: &Pal, key: &str, a: &activity::Activity) -> El {
     let seen_before = SEEN_GROUPS.with(|g| {
         let mut set = g.borrow_mut();
@@ -165,7 +143,6 @@ pub(super) fn activity_words<S: TimelineHost>(s: &S, p: &Pal, key: &str, a: &act
     r
 }
 
-/// "Used 2 Thoughts" or "Updates" (`UsedTitle`).
 pub(super) fn used_words<S: TimelineHost>(s: &S, p: &Pal, key: &str, l: &Label) -> El {
     let words = |key: &'static str, words: &str| (!words.is_empty()).then(|| text(words.to_owned()).key(key).font(UI).color(p.muted));
     let count = |n: usize| {

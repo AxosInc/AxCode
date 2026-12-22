@@ -1,6 +1,3 @@
-//! The browser's history follows the app's (`apps/desktop/src/shell/nav/history.rs`, Desktop's titlebar history): every
-//! place the app goes is a browser entry with its own address (`?session=<id>`), so Back and
-//! Forward, a reload and a pasted address go where a web app's would.
 
 use std::cell::RefCell;
 
@@ -8,8 +5,6 @@ use opencode_desktop::{App, web_api};
 use wasm_bindgen::{JsCast, prelude::*};
 
 thread_local! {
-    /// The app's history index, the place it showed (session, Settings open) and the address of
-    /// the browser entry that stands for it.
     static SEEN: RefCell<Option<Seen>> = const { RefCell::new(None) };
 }
 
@@ -20,9 +15,6 @@ struct Seen {
     url: String,
 }
 
-/// After each poll: a move the app made since becomes the browser's too. A new place is a new
-/// entry; Back and Forward from the app's own keys move the browser's entry with them. A poll
-/// that finds the app where it was reads nothing of the page.
 pub(crate) fn sync(s: &App) {
     let index = web_api::nav_index(s);
     let session = web_api::active_session_id(s);
@@ -44,7 +36,6 @@ pub(crate) fn sync(s: &App) {
     });
 }
 
-/// The browser's Back and Forward step the app through its own history to the entry's place.
 pub(crate) fn listen(handle: rune::AppHandle<App>) {
     let Some(window) = web_sys::window() else { return };
     let on_pop = Closure::<dyn FnMut(web_sys::PopStateEvent)>::new(move |event: web_sys::PopStateEvent| {
@@ -52,7 +43,6 @@ pub(crate) fn listen(handle: rune::AppHandle<App>) {
         handle.update_if(move |s, tx| {
             let start = web_api::nav_index(s);
             while web_api::nav_index(s) != target && web_api::navigate(s, target > web_api::nav_index(s), tx) {}
-            // The browser is on that entry already.
             let seen = Seen {
                 index: web_api::nav_index(s),
                 session: web_api::active_session_id(s).map(str::to_owned),
@@ -67,8 +57,6 @@ pub(crate) fn listen(handle: rune::AppHandle<App>) {
     on_pop.forget();
 }
 
-/// The page's address for where the app is: its own query (the server and flags) with the
-/// session open, if any.
 fn address(s: &App) -> String {
     let Some(location) = web_sys::window().map(|w| w.location()) else { return String::new() };
     let Ok(params) = web_sys::UrlSearchParams::new_with_str(&location.search().unwrap_or_default()) else { return String::new() };

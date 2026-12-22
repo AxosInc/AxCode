@@ -1,4 +1,3 @@
-//! A window's per-server entries to one mixed-server [`WindowDoc`], and back.
 
 use std::collections::BTreeMap;
 
@@ -8,19 +7,14 @@ use serde_json::{Map, Value, json};
 use super::{Context, is_server_url};
 use crate::tabs::{ClosedTab, DraftTab, SessionTab, Tab, TabInfo, WindowDoc};
 
-/// What one window read before: its own file and, for the profile's first window, the shared
-/// files it fell back to for a server its own file had nothing for (`windows/store.rs` `load`).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Legacy<'a> {
-    /// `opencode.window.<id>.dat`.
     pub file: Option<&'a Value>,
-    /// The profile's first window, which reads `tabs.json` and `ui.json`.
     pub first: bool,
     pub tabs_json: Option<&'a Value>,
     pub ui_json: Option<&'a Value>,
 }
 
-/// One old tab as the old app read it (`tabs.rs` `parse`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OldTab {
     pub id: String,
@@ -29,7 +23,6 @@ pub struct OldTab {
     pub directory: String,
 }
 
-/// One old closed tab as the old app read it (`tabs.rs` `Closed::from_json`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OldClosed {
     pub id: String,
@@ -39,7 +32,6 @@ pub struct OldClosed {
     pub prompted: bool,
 }
 
-/// One server's old window entry, as the old app read it: what [`restore`] must give back.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Entry {
     pub tabs: Option<Vec<OldTab>>,
@@ -53,8 +45,6 @@ pub struct Entry {
 const ENTRY_KEYS: [&str; 5] = ["tabs", "route", "drafts", "side", "closedTabs"];
 
 impl Entry {
-    /// Reads an old entry: null reads as absent, an empty draft map or closed list as none, and
-    /// closed tabs as the old list kept them (one per session, at its latest close, the newest 100).
     pub fn parse(v: &Value) -> Entry {
         let some = |k: &str| v.get(k).filter(|x| !x.is_null()).cloned();
         Entry {
@@ -67,7 +57,6 @@ impl Entry {
         }
     }
 
-    /// The old entry's JSON, as the old app wrote it.
     pub fn to_json(&self) -> Value {
         let mut v = Map::new();
         if let Some(tabs) = &self.tabs {
@@ -92,7 +81,6 @@ impl Entry {
 fn old_tab(t: &Value) -> Option<OldTab> {
     let id = t["id"].as_str()?.to_owned();
     let directory = t["directory"].as_str().unwrap_or("").to_owned();
-    // Lists saved before drafts were tabs have no kind: they're all sessions.
     let draft = t["kind"].as_str() == Some("draft");
     let title = if draft { String::new() } else { t["title"].as_str().unwrap_or("").to_owned() };
     Some(OldTab { id, draft, title, directory })
@@ -125,8 +113,6 @@ fn closed_json(closed: &[OldClosed]) -> Value {
     closed.iter().map(|c| json!({ "index": c.index, "id": c.id, "title": c.title, "directory": c.directory, "prompted": c.prompted })).collect()
 }
 
-/// The file is still in the per-server shape: a server address at its top level, or nothing
-/// saved yet (the first window then still reads the shared files).
 pub fn is_legacy(file: Option<&Value>) -> bool {
     match file.and_then(Value::as_object) {
         None => true,
@@ -134,8 +120,6 @@ pub fn is_legacy(file: Option<&Value>) -> bool {
     }
 }
 
-/// Each server's entry as the old app read it, in migration order: the window's own entry, else
-/// for the first window `tabs.json`'s list and `ui.json`'s page (`windows/store.rs` `legacy`).
 pub fn entries(input: &Legacy<'_>, ctx: &Context) -> Vec<(String, Entry)> {
     let keys = |v: Option<&Value>| v.and_then(Value::as_object).into_iter().flatten().map(|(k, _)| k.clone()).filter(|k| is_server_url(k)).collect::<Vec<_>>();
     let mut urls = keys(input.file);
@@ -159,7 +143,6 @@ pub fn entries(input: &Legacy<'_>, ctx: &Context) -> Vec<(String, Entry)> {
         .collect()
 }
 
-/// `tabs.json` and `ui.json` for `url`, in a window entry's shape (`windows/store.rs` `legacy`).
 fn shared(input: &Legacy<'_>, url: &str) -> Value {
     let ui = input.ui_json.map(|u| &u[url]).unwrap_or(&Value::Null);
     let mut v = json!({ "route": ui["route"], "drafts": ui["drafts"], "side": ui["side"], "closedTabs": ui["closedTabs"] });
@@ -169,7 +152,6 @@ fn shared(input: &Legacy<'_>, url: &str) -> Value {
     v
 }
 
-/// Migrates one window. A file already in the new shape comes back as it is.
 pub fn migrate(input: &Legacy<'_>, ctx: &Context) -> Value {
     if let Some(file) = input.file.filter(|f| !is_legacy(Some(f))) {
         return file.clone();
@@ -199,9 +181,6 @@ pub fn migrate(input: &Legacy<'_>, ctx: &Context) -> Value {
     doc.to_json()
 }
 
-/// Adds one server's entry to the window: its tabs, closed tabs and drafts join the mixed lists
-/// (the first address of a server wins a tab both list), and the active one's page and panes
-/// become the window's.
 fn merge(doc: &mut WindowDoc, key: &ServerKey, e: &Entry, active: bool) {
     if let Some(tabs) = &e.tabs {
         let list = doc.tabs.get_or_insert_with(Vec::new);
@@ -233,7 +212,6 @@ fn merge(doc: &mut WindowDoc, key: &ServerKey, e: &Entry, active: bool) {
     if active {
         doc.side = e.side.clone();
         let route = e.route.as_ref().and_then(|r| route_of(key, r));
-        // The page's tab is the window's last tab (`tabs.recent`).
         doc.recent = route
             .as_ref()
             .and_then(|r| match r {
@@ -246,7 +224,6 @@ fn merge(doc: &mut WindowDoc, key: &ServerKey, e: &Entry, active: bool) {
     }
 }
 
-/// What the window doc says a server's old entry was, before the per-address overrides.
 fn derive(doc: &WindowDoc, key: &ServerKey, active: bool) -> Entry {
     let info = |k: &TabKey| doc.info(k).cloned().unwrap_or_default();
     let tabs = doc.tabs.as_ref().map(|tabs| {
@@ -290,7 +267,6 @@ fn derive(doc: &WindowDoc, key: &ServerKey, active: bool) -> Entry {
     }
 }
 
-/// Records each field `derived` gets wrong, as the old entry had it (`null`: it had none).
 fn overrides(record: &mut Map<String, Value>, e: &Entry, derived: &Entry) {
     let old = e.to_json();
     let field = |k: &str| old.get(k).cloned().unwrap_or(Value::Null);
@@ -314,8 +290,6 @@ fn overrides(record: &mut Map<String, Value>, e: &Entry, derived: &Entry) {
     }
 }
 
-/// Gives back each server address's old entry from a migrated window file, exactly as the old
-/// app read it: the inverse of [`migrate`].
 pub fn restore(doc: &Value) -> Vec<(String, Entry)> {
     let window = WindowDoc::from_json(doc);
     window
@@ -347,14 +321,10 @@ pub fn restore(doc: &Value) -> Vec<(String, Entry)> {
         .collect()
 }
 
-/// Desktop Beta's rows for a window (`drafts.sqlite`'s `tabs` and `tabs.info`) are already in
-/// the mixed-server shape: every tab keeps its own server, the sidecar's and every other's.
 pub fn from_beta(tabs: &Value, info: &Value) -> WindowDoc {
     WindowDoc::from_json(&json!({ "tabs": tabs, "tabs.info": info }))
 }
 
-/// An old draft key on server `key`: a draft tab's own id, or a session's. The key the
-/// new-session page used before drafts were tabs (`"new"`) has no tab.
 fn draft_key(key: &ServerKey, k: &str) -> Option<TabKey> {
     if k == "new" {
         return None;
@@ -365,7 +335,6 @@ fn draft_key(key: &ServerKey, k: &str) -> Option<TabKey> {
     Some(TabKey::session(key.clone(), k))
 }
 
-/// An old saved page (`restore.rs` `route_from`) as a route on server `key`.
 fn route_of(key: &ServerKey, v: &Value) -> Option<Route> {
     if let Some(id) = v["session"].as_str() {
         return Some(Route::Session { server: key.clone(), session_id: id.to_owned() });
@@ -379,7 +348,6 @@ fn route_of(key: &ServerKey, v: &Value) -> Option<Route> {
     (v.as_str() == Some("home")).then_some(Route::Home)
 }
 
-/// The inverse of [`route_of`].
 fn route_json(route: &Route) -> Option<Value> {
     Some(match route {
         Route::Home => json!("home"),

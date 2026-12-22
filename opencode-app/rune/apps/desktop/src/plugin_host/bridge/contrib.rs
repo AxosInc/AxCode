@@ -1,7 +1,3 @@
-//! The contribution registries the app's surfaces read: menu items and the app menu, link
-//! handlers, code block actions, MCP tools and settings search. The ones read off the app's
-//! state (MCP tools, which the MCP hub lists; code block actions, which markdown draws without
-//! the app) are mirrored by [`sync`] whenever contributions change.
 
 use std::cell::RefCell;
 use std::sync::Mutex;
@@ -22,20 +18,14 @@ struct CodeAction {
 }
 
 thread_local! {
-    /// The plugins' code block actions, mirrored by `sync`.
     static CODE_ACTIONS: RefCell<Vec<CodeAction>> = const { RefCell::new(Vec::new()) };
 }
 
-/// The plugins' MCP tools, mirrored by `sync`.
 static MCP_TOOLS: Mutex<Vec<McpTool>> = Mutex::new(Vec::new());
 
-/// Bumped each time the plugins' MCP tools change.
 static MCP_TOOLS_GENERATION: AtomicU64 = AtomicU64::new(0);
 
-/// Mirrors the plugins' code block actions and MCP tools, read off the app's state.
 pub fn sync(app: &App) {
-    // A window whose plugins never started (`--no-plugins`) has none to list, and mustn't empty
-    // the lists the process's other windows share.
     if !app.plugins.boot.is_started() {
         return;
     }
@@ -60,32 +50,23 @@ pub fn sync(app: &App) {
     }
 }
 
-/// The plugins' tools on the app's client MCP (`rune_mcp::tools::catalog`). Open connections
-/// announce changes through `ClientMcp::set_tools` when `mcp_tools_generation` moves.
 pub fn mcp_tools() -> Vec<McpTool> {
     MCP_TOOLS.lock().map(|t| t.clone()).unwrap_or_default()
 }
 
-/// Which list of plugin MCP tools `mcp_tools` returns: it changes when a plugin adds,
-/// removes or reloads one.
 pub fn mcp_tools_generation() -> u64 {
     MCP_TOOLS_GENERATION.load(Ordering::Relaxed)
 }
 
-/// Runs a plugin's MCP tool, or hands `call` back when no plugin has one by its name.
-/// `session` is the session the call came from.
 pub fn mcp_call(app: &mut App, session: &str, call: McpCall, tx: &mut Tx) -> Option<McpCall> {
     let directory = if call.directory.is_empty() { app.session(session).map(|s| s.directory.clone()).unwrap_or_default() } else { call.directory.clone() };
     super::commands::mcp_call(app, call, session, &directory, tx)
 }
 
-/// Follows `href` with the highest-priority plugin link handler that takes it; false when none
-/// does.
 pub fn open_link(app: &mut App, href: &str, tx: &mut Tx) -> bool {
     super::commands::open_link(app, href, tx)
 }
 
-/// Plugins' buttons for a code block's hover row, beside Copy (`TimelineHost::code_block_actions`).
 pub fn code_block_actions(p: &Pal, language: Option<&str>, source: &str) -> Vec<El> {
     CODE_ACTIONS.with(|actions| {
         let actions = actions.borrow();
@@ -114,17 +95,14 @@ pub fn code_block_actions(p: &Pal, language: Option<&str>, source: &str) -> Vec<
     })
 }
 
-/// Runs menu item `key` (`<plugin>.<id>`) on `target` (a server's id for `server.row`).
 pub fn run_menu_item(app: &mut App, key: &str, target: &str, tx: &mut Tx) {
     super::commands::run_menu_item(app, key, target, tx);
 }
 
-/// The `server.add` or `server.row` menu items, for Settings › Servers: `(key, title)`.
 pub fn server_menu_items(app: &App, menu: &str) -> Vec<(&'static str, String)> {
     super::commands::menu_items(app, menu).into_iter().map(|(key, title, ..)| (key, title)).collect()
 }
 
-/// One plugin-contributed app menu item sorted by `order` with optional `after` placement hint.
 #[derive(Clone, Debug)]
 pub struct MenubarEntry {
     pub menu: &'static str,
@@ -135,8 +113,6 @@ pub struct MenubarEntry {
     pub bind: Option<String>,
 }
 
-/// The app menu's plugin items, sorted by ascending `order`, wrapping dynamic `enabled`
-/// predicates in `cx::enter(app, ...)` when `app` is available.
 pub fn menubar_items_in(app: Option<&App>) -> Vec<MenubarEntry> {
     let mut items: Vec<_> = super::commands::menubar_items_in(app)
         .into_iter()
@@ -153,23 +129,18 @@ fn menu_name(target: &str) -> &'static str {
         "view" => "view",
         "go" => "go",
         "window" => "window",
-        // The app menu is macOS's alone (`desktop-menu.ts`): the in-window menu lists none of it.
         "app" => "app",
         _ => "help",
     }
 }
 
-/// Runs app menu item `key`; false when no plugin has it.
 pub fn run_menubar(app: &mut App, key: &str, tx: &mut Tx) -> bool {
     super::commands::run_menubar(app, key, tx)
 }
 
-/// One row settings search can find.
 #[derive(Clone, Debug)]
 pub struct SearchEntry {
-    /// The plugin's name.
     pub owner: String,
-    /// The page it's on: a host page (`general`, `plugins`, `servers`) or the plugin's own.
     pub page: String,
     pub id: String,
     pub title: String,
@@ -177,8 +148,6 @@ pub struct SearchEntry {
     pub keywords: String,
 }
 
-/// The settings search index plugins add: the running ones' settings rows, and every installed
-/// plugin's manifest entries (known without running it) that no running plugin registered itself.
 pub fn settings_search(app: &App) -> Vec<SearchEntry> {
     let mut out: Vec<SearchEntry> = Vec::new();
     for lp in &app.plugins.list {
@@ -208,9 +177,6 @@ pub fn settings_search(app: &App) -> Vec<SearchEntry> {
     out
 }
 
-/// `--plugin-index`: prints each plugin and what it added, the registries without a screen of
-/// their own (settings search, servers and their menus, MCP tools) too, for checking a plugin
-/// from the command line.
 pub(crate) fn print_index(app: &App) {
     crate::plugin_host::print_index(app);
     for e in settings_search(app) {

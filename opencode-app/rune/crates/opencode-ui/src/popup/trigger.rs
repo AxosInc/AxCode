@@ -1,40 +1,24 @@
-//! A menu button's press, as Kobalte's `Menu.Trigger` takes it (`@kobalte/core` menu trigger):
-//! [`El::press_on_down`] runs its press handler as a primary mouse button goes down and swallows
-//! that press's release, while keys, screen readers and taps still run it on the click. Kobalte's
-//! items select on the pointer's release from any press origin (`allowsDifferentPressOrigin`), so
-//! this machine keeps only whether a mouse press opened the menu, to pick the row under a release
-//! away from the trigger.
 
 use rune::{Drag, El, Phase, PointerButton, Tx};
 
 use super::PopupHost;
 
-/// Whether a held mouse press opened `anchor`'s drawn menu, so a release off the trigger picks the
-/// row under it (`allowsDifferentPressOrigin`).
 #[derive(Debug, Default, PartialEq, Eq)]
 pub enum Press {
     #[default]
     Idle,
-    /// A primary mouse press on the closed trigger opened `anchor`'s menu.
     Down { anchor: String },
 }
 
 pub enum Event<'a> {
-    /// A primary mouse button went down on a closed trigger.
     Down { anchor: &'a str },
-    /// The button came up; `on_trigger`: over the trigger.
     Up { on_trigger: bool },
-    /// The press was cancelled (the window lost the pointer, a system dialog took capture): it
-    /// chooses nothing and the menu stays as it is.
     Cancel,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Effect {
-    /// The press recorded `anchor`; its `on_press` (`El::press_on_down`) commits the open menu in
-    /// the same frame.
     Armed,
-    /// The release landed off the trigger: choose the menu row under it if `anchor` is still open.
     PickUnder { anchor: String },
     Nothing,
 }
@@ -56,8 +40,6 @@ pub fn step(state: &mut Press, event: Event<'_>) -> Effect {
     }
 }
 
-/// `el` as the menu button anchoring menus at `anchor` (its key): `open` builds and opens the
-/// menu ([`super::open`]), as its `on_press` did.
 pub fn menu_button<S: PopupHost + 'static>(el: El, anchor: impl Into<String>, open: impl Fn(&mut S, &mut Tx) + 'static) -> El {
     let anchor: String = anchor.into();
     let (pressed, clicked) = (anchor.clone(), anchor);
@@ -99,7 +81,6 @@ pub fn menu_button<S: PopupHost + 'static>(el: El, anchor: impl Into<String>, op
     })
 }
 
-/// [`menu_button`] as a builder step: `.menu_button(key, open)` where a trigger had `.on_press_tx(open)`.
 pub trait MenuButton {
     fn menu_button<S: PopupHost + 'static>(self, anchor: impl Into<String>, open: impl Fn(&mut S, &mut Tx) + 'static) -> El;
 }

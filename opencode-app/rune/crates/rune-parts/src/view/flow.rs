@@ -1,6 +1,3 @@
-//! How a `row` shares its column (t1197). Each pane is as wide as its words want; when they don't
-//! all fit, the tallest pane gets room first so the row's shared height stays low; and when even
-//! that would wrap a sentence past two lines, the row stacks instead of crushing its words.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -10,19 +7,11 @@ use rune::TextStyle;
 use super::{ARROW_SIZE, BODY, CHIP, DETAIL_GAP, FRAME_X, FRAME_Y, LABEL, MARK, PHONE, QUIET, ROW_GAP, TITLE, WHO, gap_between, measure, ruled, widest_word};
 use crate::outline::Node;
 
-/// A pane wanting more than this wraps rather than crowding the row.
 pub const PANE_MAX: f32 = 320.0;
-/// The narrowest a pane gets, however short its words.
 pub const PANE_MIN: f32 = 96.0;
-/// The most lines a sentence in a pane wraps to before the row stacks.
 const MAX_LINES: f32 = 2.0;
-/// Widths are tried this far apart.
 const STEP: f32 = 4.0;
 
-/// One pane of a row: the width that sets it on one line (`want`), the least it takes before a
-/// sentence wraps past two lines (`floor`), the most it grows to when the row has room to spare
-/// (a phone stays phone-sized; the rest share the column), and its height at each width
-/// from `floor` to `want`, [`STEP`] apart.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pane {
     pub want: f32,
@@ -32,7 +21,6 @@ pub struct Pane {
 }
 
 impl Pane {
-    /// The narrowest width that keeps this pane within `h` tall.
     fn width_for(&self, h: f32) -> f32 {
         self.heights.iter().position(|&x| x <= h + 0.5).map_or(self.want, |i| (self.floor + i as f32 * STEP).min(self.want))
     }
@@ -57,7 +45,6 @@ pub(super) fn pane(n: &Node) -> Pane {
     Pane { want, floor, max: if phone { PHONE } else { f32::INFINITY }, heights }
 }
 
-/// Each pane's width when the row fits `width` side by side, or `None` when it must stack.
 pub fn plan_row(panes: &[Pane], arrows: usize, width: f32) -> Option<Vec<f32>> {
     let chrome = arrows as f32 * ARROW_SIZE + (panes.len() + arrows).saturating_sub(1) as f32 * ROW_GAP;
     let room = width - chrome;
@@ -68,7 +55,6 @@ pub fn plan_row(panes: &[Pane], arrows: usize, width: f32) -> Option<Vec<f32>> {
         let caps: Vec<f32> = panes.iter().map(|p| p.max).collect();
         return Some(spread(panes.iter().map(|p| p.want).collect(), &caps, room));
     }
-    // The lowest shared height the room allows, then the spare shared out.
     let mut tall: Vec<f32> = panes.iter().flat_map(|p| p.heights.iter().copied()).collect();
     tall.sort_by(f32::total_cmp);
     let caps: Vec<f32> = panes.iter().map(|p| p.want).collect();
@@ -82,7 +68,6 @@ pub fn plan_row(panes: &[Pane], arrows: usize, width: f32) -> Option<Vec<f32>> {
     Some(w)
 }
 
-/// `w` plus an even share of what's left of `room`, none past its cap.
 fn spread(mut w: Vec<f32>, caps: &[f32], room: f32) -> Vec<f32> {
     for _ in 0..w.len() {
         let spare = room - w.iter().sum::<f32>();
@@ -105,8 +90,6 @@ thread_local! {
     static PLANS: RefCell<PlanCache> = RefCell::new(HashMap::new());
 }
 
-/// [`plan_row`] for a row node, kept per outline and width: a row is re-planned only when its
-/// lines, the width or the fonts change.
 pub(super) fn planned(n: &Node, width: f32) -> Option<Vec<f32>> {
     let key = (tree_hash(n), width.to_bits(), rune::text::font_epoch());
     if let Some(p) = PLANS.with_borrow(|m| m.get(&key).cloned()) {
@@ -127,12 +110,10 @@ fn tree_hash(n: &Node) -> u64 {
     n.kids.iter().fold(n.hash ^ (n.line as u64).rotate_left(32), |h, k| (h ^ tree_hash(k)).wrapping_mul(0x0100_0000_01b3))
 }
 
-/// What a part wants on one line, and its widest word, in points.
 fn natural(n: &Node) -> (f32, f32) {
     let p = &n.part;
     let line = |s: &str, f: TextStyle| (measure(s, f), widest_word(s, f));
     let side = |a: (f32, f32), extra: f32| (a.0 + extra, a.1 + extra);
-    // Chips and Markdown draw a touch wider than their raw words.
     let slack = |a: (f32, f32)| (a.0.ceil() + 2.0, a.1.ceil());
     let Some(spec) = n.spec() else {
         return if n.kids.is_empty() { slack(line(&n.words(), QUIET)) } else { framed(n, &p.name) };
@@ -179,7 +160,6 @@ fn framed(n: &Node, title: &str) -> (f32, f32) {
     (w + 2.0 * FRAME_X, word + 2.0 * FRAME_X)
 }
 
-/// About how tall a part draws `w` points wide, and the most lines any sentence in it wraps to.
 fn shape(n: &Node, w: f32) -> (f32, f32) {
     let p = &n.part;
     let wrap = |s: &str, f: TextStyle, w: f32| {
@@ -229,7 +209,6 @@ fn frame(n: &Node, title: &str, w: f32) -> (f32, f32) {
     (h + 2.0 * FRAME_Y, l)
 }
 
-/// Kids one under another, spaced as a frame spaces them.
 fn stacked(kids: &[Node], w: f32, top: f32) -> (f32, f32) {
     let mut prev = None;
     kids.iter().fold((top, 0.0f32), |(h, l), k| {

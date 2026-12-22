@@ -1,5 +1,3 @@
-//! New navigation experiment runtime, manual groups, Sessions list, Customize menu, and Tabs
-//! integration (`packages/app/src/shell/navigation/*`, `opencode#67793`).
 
 pub mod customize;
 pub mod groups;

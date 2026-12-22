@@ -1,26 +1,3 @@
-//! The boot record: everything the first frame is built from, in one row the writer keeps
-//! current, readable with one positioned file read before SQLite is opened at all.
-//!
-//! Measured on a Windows workstation (p50, warm / cold): a raw `CreateFileW` and one
-//! 128 KiB `ReadFile` cost 288 / 978 µs; `sqlite3_initialize` + `sqlite3_open_v2` + one row cost
-//! 2,581 / 2,645 µs (1,118 / 1,517 µs on a quieter run). So the record is read raw,
-//! and SQLite, still the source of truth, opens afterwards for everything else.
-//!
-//! Where it is: the `boot` table is created first in a new file, so its root is page 2
-//! (`FLAG_BOOT_PAGE2`). The record (one row, `id = 1`) starts there and continues on overflow
-//! pages: one read of the file's first 128 KiB gets the header, page 2 and, with today's 16 KiB
-//! pages, the overflow pages that lie in it; any other is one positioned read. (Files made
-//! before 4 KiB pages have 64 KiB ones: the record whole on page 2, up to about 64 KiB.)
-//!
-//! When it's trusted: the WAL holds no frames (the writer checkpoints when writes go quiet and
-//! at quit, so after a clean quit it's empty), the header's `application_id` equals the record's
-//! generation (both written in the same transaction; the first commit after it that changes what
-//! the record holds moves the header's on: [`unstamp`]), and the record's xxh3 matches. Otherwise
-//! the record comes from SQLite with the rest ([`FastBoot::UseSqlite`]). The one exception: when
-//! another process holds the file so SQLite can't open it, the first frame is painted from the
-//! last checkpoint's record ([`FastBoot::Checkpointed`]) rather than wait, and nothing is saved.
-//!
-//! The page and record layouts follow sqlite.org/fileformat2.html.
 
 
 use std::path::{Path, PathBuf};
@@ -96,7 +73,6 @@ pub fn rebuild(tx: &Connection) -> rusqlite::Result<usize> {
     }
     if let Some(loc) = super::journal::location(tx)? {
         w.push(Kind::Journal, "", "", &loc.encode());
-        // This run keeps that journal: its records are this run's to trust next launch.
         if super::journal::kept_instance() == Some(loc.instance) {
             w.push(Kind::JournalOwner, "", "", &loc.instance.to_le_bytes());
         }
@@ -108,16 +84,10 @@ pub fn rebuild(tx: &Connection) -> rusqlite::Result<usize> {
     let generation = tx.query_row("PRAGMA application_id", [], |r| r.get::<_, i64>(0)).map(|g| (g as u32).wrapping_add(1))?;
     let bytes = w.finish(generation);
     tx.prepare_cached("INSERT INTO boot (id, data) VALUES (1, ?1) ON CONFLICT (id) DO UPDATE SET data = excluded.data")?.execute([&bytes])?;
-    // application_id is a signed 32-bit header field: the same bits.
     tx.execute_batch(&format!("PRAGMA application_id = {}", generation as i32))?;
     Ok(bytes.len())
 }
 
-/// The transaction changes something the stored record summarizes without rebuilding it: the
-/// header's generation moves on with it, so the record no longer carries it and no raw read
-/// trusts the record until the next [`rebuild`] (`read_raw`: "stale record"). An empty WAL alone
-/// doesn't prove the record current: SQLite checkpoints when a connection closes, and so does
-/// any other program that opens the file, neither of which rebuilds the record.
 pub fn unstamp(tx: &Connection) -> rusqlite::Result<()> {
     let generation = tx.query_row("PRAGMA application_id", [], |r| r.get::<_, i64>(0)).map(|g| (g as u32).wrapping_add(1))?;
     tx.execute_batch(&format!("PRAGMA application_id = {}", generation as i32))
@@ -127,24 +97,18 @@ fn table_exists(c: &Connection, name: &str) -> rusqlite::Result<bool> {
 }
 
 impl BootPacket {
-    /// Where the draft journal is, as the record names it.
     pub(crate) fn journal_location(&self) -> Option<super::journal::Location> {
         self.of(Kind::Journal).next().and_then(|e| super::journal::Location::decode(self.bytes_of(e)))
     }
 
-    /// The journal instance the run that wrote this record kept, when it kept one.
     pub(crate) fn journal_owner(&self) -> Option<u64> {
         self.of(Kind::JournalOwner).next().and_then(|e| Some(u64::from_le_bytes(self.bytes_of(e).try_into().ok()?)))
     }
 
-    /// A shown draft's revision in the database; none when the record doesn't say.
     pub(crate) fn draft_rev(&self, key: &str) -> Option<u64> {
         self.of(Kind::DraftRev).find(|e| self.str_of(&e.a) == key).and_then(|e| Some(i64::from_le_bytes(self.bytes_of(e).try_into().ok()?) as u64))
     }
 
-    /// The drafts the journal holds that are newer than what the record shows: the first frame
-    /// shows them. Only drafts the record knows the revision of (shown ones); stage B decides
-    /// the rest against the database.
     pub(crate) fn apply_journal(&mut self, recovered: &[super::journal::Recovered]) {
         for r in recovered {
             if self.draft_rev(&r.key).is_some_and(|rev| r.seq > rev) {
@@ -154,7 +118,6 @@ impl BootPacket {
     }
 }
 
-/// The record from SQLite (stage A's fallback, and stage B).
 pub fn from_sqlite(conn: &Connection) -> rusqlite::Result<Option<Vec<u8>>> {
     conn.prepare_cached("SELECT data FROM boot WHERE id = 1")?.query_row([], |r| r.get(0)).optional()
 }
@@ -162,22 +125,13 @@ pub fn from_sqlite(conn: &Connection) -> rusqlite::Result<Option<Vec<u8>>> {
 #[derive(Debug, PartialEq, Eq)]
 pub enum FastBoot {
     Record(Vec<u8>),
-    /// The WAL holds frames, so the record on file is the last checkpoint's: possibly a few
-    /// writes behind. Used only when SQLite can't open the file (another process holds it).
     Checkpointed(Vec<u8>),
-    /// The file is there but this process may not read it (another process opened it without
-    /// sharing).
     Denied,
-    /// The fast path can't answer (no file, a WAL with frames, another layout, a stale or torn
-    /// record): the record comes from SQLite.
     UseSqlite(&'static str),
 }
 
-/// How much of the file's start the raw read takes in one read.
 const FIRST_READ: usize = 128 * 1024;
 
-/// Reads the boot record from `db` without SQLite: one `CreateFileW`, one read of the first two
-/// pages (and one per overflow page past them), and a size check of the WAL.
 pub fn read_raw(db: &Path) -> FastBoot {
     let wal_frames = wal_len(&PathBuf::from(format!("{}-wal", db.display()))) > 0;
     let file = match std::fs::File::open(db) {
@@ -185,7 +139,6 @@ pub fn read_raw(db: &Path) -> FastBoot {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return FastBoot::UseSqlite("no database file"),
         Err(_) => return FastBoot::Denied,
     };
-    // The first 128 KiB: the header, page 2 and, with small pages, most of a record's overflow.
     let mut first = vec![0u8; FIRST_READ];
     let Some(n) = read_some(&file, &mut first, 0) else { return FastBoot::UseSqlite("unreadable") };
     if n < 100 || &first[..16] != b"SQLite format 3\0" {
@@ -204,7 +157,6 @@ pub fn read_raw(db: &Path) -> FastBoot {
     if version & super::schema::FLAG_SEED_SETTLED == 0 {
         return FastBoot::UseSqlite("seed unsettled");
     }
-    // Pages smaller than 64 KiB: page 2 is already in the first read.
     if n < 2 * page_size {
         return FastBoot::UseSqlite("short read");
     }
@@ -217,8 +169,6 @@ pub fn read_raw(db: &Path) -> FastBoot {
     if wal_frames { FastBoot::Checkpointed(record) } else { FastBoot::Record(record) }
 }
 
-/// The WAL's length without opening it: `GetFileAttributesExW` reads the directory entry, where
-/// `std::fs::metadata` opens and closes a handle (an antivirus-scanned open on Windows).
 #[allow(unsafe_code)]
 pub(crate) fn wal_len(path: &Path) -> u64 {
     #[cfg(windows)]
@@ -226,10 +176,7 @@ pub(crate) fn wal_len(path: &Path) -> u64 {
         use std::os::windows::ffi::OsStrExt;
         use windows_sys::Win32::Storage::FileSystem::{GetFileAttributesExW, GetFileExInfoStandard, WIN32_FILE_ATTRIBUTE_DATA};
         let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
-        // SAFETY: an all-zero WIN32_FILE_ATTRIBUTE_DATA is a valid value of the plain C struct.
         let mut data: WIN32_FILE_ATTRIBUTE_DATA = unsafe { std::mem::zeroed() };
-        // SAFETY: `wide` is NUL-terminated and outlives the call; `data` is the struct the
-        // GetFileExInfoStandard level writes.
         let ok = unsafe { GetFileAttributesExW(wide.as_ptr(), GetFileExInfoStandard, (&raw mut data).cast()) };
         if ok == 0 {
             return 0;
@@ -259,9 +206,6 @@ pub(super) fn read_some(file: &std::fs::File, buf: &mut [u8], offset: u64) -> Op
     Some(done)
 }
 
-/// The `data` column of row 1 on table leaf page `page`, following its overflow chain.
-/// The boot row's `data` from page 2, following its overflow pages: from `first` (the file's
-/// start, already read) when they're in it, one positioned read each when not.
 fn leaf_blob(file: &std::fs::File, first: &[u8], page_size: usize, usable: usize) -> Option<Vec<u8>> {
     let page = first.get(page_size..2 * page_size)?;
     if page[0] != 0x0D || u16::from_be_bytes([page[3], page[4]]) == 0 {
@@ -277,7 +221,6 @@ fn leaf_blob(file: &std::fs::File, first: &[u8], page_size: usize, usable: usize
     let start = at + n + m;
     let local = local_size(payload, usable);
     let cell = page.get(start..start + local)?;
-    // The usual case: the whole record on the page, its value copied out once.
     if local == payload {
         let (from, len) = data_column(cell)?;
         return Some(cell.get(from..from + len)?.to_vec());
@@ -305,8 +248,6 @@ fn leaf_blob(file: &std::fs::File, first: &[u8], page_size: usize, usable: usize
     Some(bytes)
 }
 
-/// Where the `data` column lies in a `boot` record: its header of serial types, then the
-/// values; `id` (the rowid alias) is NULL.
 fn data_column(record: &[u8]) -> Option<(usize, usize)> {
     let (header, h) = varint(record)?;
     let header = usize::try_from(header).ok()?;
@@ -318,7 +259,6 @@ fn data_column(record: &[u8]) -> Option<(usize, usize)> {
     Some((header + serial_len(t0)?, usize::try_from((t1 - 12) / 2).ok()?))
 }
 
-/// How much of a table leaf cell's payload stays on the page (fileformat2 §1.6).
 pub(super) fn local_size(payload: usize, usable: usize) -> usize {
     let max = usable - 35;
     if payload <= max {
@@ -343,7 +283,6 @@ fn serial_len(t: u64) -> Option<usize> {
     })
 }
 
-/// A big-endian base-128 varint (up to 9 bytes): its value and length.
 pub(super) fn varint(b: &[u8]) -> Option<(u64, usize)> {
     let mut v: u64 = 0;
     for (i, byte) in b.iter().take(9).enumerate() {

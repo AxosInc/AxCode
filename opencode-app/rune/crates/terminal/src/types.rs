@@ -1,4 +1,3 @@
-//! Shared snapshot, cell, cursor, scrollback, selection, and input types for `crates/terminal`.
 
 use std::ffi::c_int;
 use std::sync::Arc;
@@ -160,17 +159,11 @@ pub struct TerminalSnapshot {
     pub title: String,
     pub pwd: String,
     pub bell_count: u64,
-    /// The find bar's matches, while it finds.
     pub find: Option<FindView>,
-    /// Finished commands on the rows in view (OSC 133): each its prompt's row and how it ended.
     pub marks: Vec<(u16, crate::CommandMark)>,
-    /// Bytes written to the terminal so far: a view tells a write from a scroll or a selection
-    /// by it.
     pub written: u64,
 }
 
-/// What finding shows: the matches in all, which one is selected (0 is the newest), and the
-/// cells of those in view.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FindView {
     pub total: usize,
@@ -178,7 +171,6 @@ pub struct FindView {
     pub hits: Vec<FindHit>,
 }
 
-/// One row's run of a match in view: columns `start..=end`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FindHit {
     pub row: u16,
@@ -188,7 +180,6 @@ pub struct FindHit {
 }
 
 impl TerminalSnapshot {
-    /// An empty screen of `cols` by `rows` in `theme`, before any output.
     pub fn blank(cols: u16, rows: u16, theme: &crate::theme::TerminalTheme) -> TerminalSnapshot {
         TerminalSnapshot {
             cols,
@@ -233,7 +224,6 @@ pub enum ScrollOp {
     Top,
     Bottom,
     Row(usize),
-    /// To the `n`th shell prompt above (negative) or below, from the shell's OSC 133 marks.
     Prompt(isize),
 }
 
@@ -269,10 +259,7 @@ pub enum SelectionOp {
     Line(GridPoint),
     All,
     Clear,
-    /// Moves the selection's end to the point (Shift+click): from whichever end stays put, so a
-    /// point before the selection grows it backwards.
     Extend(GridPoint),
-    /// Moves the selection's end by cells and rows (Shift+arrows), across line ends.
     Nudge { dx: i16, dy: i16 },
 }
 

@@ -1,13 +1,3 @@
-//! The Recent sidebar (Settings › Experimental › Organize vertical sidebar, Recent & Consolidated
-//! List; local and dev builds only; `recent-sessions.tsx`, #64668):
-//! - Both views surface open/non-empty unsent drafts in a Drafts section above sessions (as Inbox
-//!   does via `inbox::draft_ids`, `opencode#65525`) because neither view has a tab strip.
-//! - Under `Organize::Recent`: drafts, pinned sessions from `sidebar.recent`, then root sessions
-//!   active in the last 7 days by recency (at most 30 until Show more reveals 30 more).
-//! - Under `Organize::Consolidated` + `Navigation::List`: drafts, `PinnedArea` (`navigation.pins`)
-//!   above, then Recent organized by `recent_view` (Group by, Sort by, Direction, Show
-//!   Metadata/Empty groups, collapsible group headers with attention/unread dots, and View all ->
-//!   Sessions).
 
 use std::collections::HashSet;
 
@@ -22,12 +12,9 @@ use crate::session_menu::preferences::{self, Kind};
 use crate::session_menu::{Spot, Target};
 use opencode_i18n::t;
 
-/// `RECENT_WINDOW_MS` and `RECENT_VISIBLE_LIMIT`.
 const WINDOW_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 pub(crate) const VISIBLE: usize = 30;
 
-/// The pinned and recent sessions (`partitionRecentSessions`, `windowRecentSessions`), and
-/// whether Show more has more to show.
 fn partition(s: &App) -> (Vec<&SessionInfo>, Vec<&SessionInfo>, bool) {
     let here = crate::servers::runtime::active(s);
     if crate::servers::registry::is_hidden(s, here) {
@@ -64,8 +51,6 @@ fn window_recent<'a>(s: &App, mut recent: Vec<&'a SessionInfo>) -> (Vec<&'a Sess
     (recent, more)
 }
 
-/// Visible UIDs for `Organize::Recent` in exact top-to-bottom order (Drafts -> Pinned -> Recent),
-/// shared between `recent()` rendering and `App::nav_order()`.
 fn recent_uids_from(here: &opencode_kit::servers::ServerKey, drafts: &[&crate::tabs::Tab], pinned: &[&SessionInfo], recent: &[&SessionInfo]) -> Vec<String> {
     let mut out = Vec::with_capacity(drafts.len() + pinned.len() + recent.len());
     out.extend(drafts.iter().map(|t| t.uid()));
@@ -74,7 +59,6 @@ fn recent_uids_from(here: &opencode_kit::servers::ServerKey, drafts: &[&crate::t
     out
 }
 
-/// Visible session and draft UIDs for `Organize::Recent` (`App::nav_order()`).
 pub(crate) fn recent_visible_uids(s: &App) -> Vec<String> {
     let here = crate::servers::runtime::active(s);
     let drafts = draft_tabs(s);
@@ -82,7 +66,6 @@ pub(crate) fn recent_visible_uids(s: &App) -> Vec<String> {
     recent_uids_from(here, &drafts, &pinned, &recent)
 }
 
-/// The Recent list in `Organize::Recent`.
 pub(crate) fn recent(s: &App, p: &Pal) -> El {
     let here = crate::servers::runtime::active(s);
     let drafts = draft_tabs(s);
@@ -120,12 +103,8 @@ pub(crate) fn recent(s: &App, p: &Pal) -> El {
     col().key("sidebar-recent").w_full().grow(1.0).shrink().min_h(0.0).child(scroll)
 }
 
-/// The Recent group header button currently under the pointer (not its Group and sort button),
-/// so only hovering the heading button brightens the label (`recent-sessions.tsx:1201`, `opencode#66265`).
 pub(crate) static HOVERED_HEADER: opencode_kernel::Slot<Option<String>> = opencode_kernel::Slot::new();
 
-/// Visible UIDs for Consolidated List in exact top-to-bottom order
-/// (Drafts -> PinnedArea -> Recent groups), shared between `recent_consolidated()` and `App::nav_order()`.
 fn consolidated_uids_from(s: &App, drafts: &[&crate::tabs::Tab], groups: &[ViewGroup<&SessionInfo>]) -> Vec<String> {
     let here = crate::servers::runtime::active(s);
     let view = recent_view::current(s);
@@ -146,7 +125,6 @@ fn consolidated_uids_from(s: &App, drafts: &[&crate::tabs::Tab], groups: &[ViewG
     out
 }
 
-/// Visible session and draft UIDs for Consolidated List (`App::nav_order()`).
 pub(crate) fn consolidated_list_visible_uids(s: &App) -> Vec<String> {
     let drafts = draft_tabs(s);
     let (groups, _) = consolidated_groups(s);
@@ -182,7 +160,6 @@ fn consolidated_groups(s: &App) -> (Vec<ViewGroup<&SessionInfo>>, bool) {
         .collect();
     all.sort_by_key(|sesh| (std::cmp::Reverse(s.recent_page.time(sesh)), &sesh.id));
     let (mut visible, more) = window_recent(s, all.clone());
-    // Status grouping includes older sessions that need attention or are running (the old Inbox).
     if view.group_by == GroupBy::Status {
         let shown: HashSet<&str> = visible.iter().map(|i| i.id.as_str()).collect();
         for ses in all {
@@ -225,7 +202,6 @@ fn is_selected_session(s: &App, id: &str) -> bool {
     matches!(&*s.route, crate::Route::Session { id: cur, server } if server == here && s.root_of(cur) == id)
 }
 
-/// Collapsed group still keeps the currently viewed session visible (`shownRows`).
 fn shown_rows<'a>(s: &App, view: &recent_view::RecentView, group: &ViewGroup<&'a SessionInfo>) -> Vec<&'a SessionInfo> {
     if !view.is_collapsed(&group.key) {
         return group.rows.iter().map(|r| r.item).collect();
@@ -251,8 +227,6 @@ fn hidden_group_mark(s: &App, view: &recent_view::RecentView, group: &ViewGroup<
     unread.then_some(RecentStatus::Unread)
 }
 
-/// Consolidated navigation's List view (Drafts + `PinnedArea` + grouped/sorted Recent with
-/// `RecentViewMenu`).
 pub(crate) fn recent_consolidated(s: &App, p: &Pal) -> El {
     let drafts = draft_tabs(s);
     let view = recent_view::current(s);
@@ -341,14 +315,9 @@ fn group_header(
             .center_y()
             .radius(6.0)
             .focus_inset(p)
-            // Commit without `tx.instant()` so the chevron rotates smoothly over 150 ms (`CHEVRON`,
-            // `recent-sessions.tsx:1222-1225`, `opencode#66265`).
             .on_press_tx(move |s: &mut App, _tx: &mut Tx| {
                 recent_view::toggle_collapsed(s, &toggle_key);
             })
-            // Track pointer hover on the heading button itself so hovering the sibling Group and
-            // sort button keeps the heading label muted while keeping the chevron visible
-            // (`packages/app/src/shell/titlebar/recent-sessions.tsx:1201`, `opencode#66265`).
             .on_hover_change({
                 let key = button_key.clone();
                 move |s: &mut App, inside: bool, tx: &mut Tx| {
@@ -375,9 +344,6 @@ fn group_header(
             let dot_color = if m == RecentStatus::Attention { p.warning } else { p.accent };
             btn = btn.child(el().key("group-dot").size(6.0, 6.0).radius(3.0).fill(dot_color).a11y_hidden());
         }
-        // Under Consolidated the chevron shows with the pointer over the header or the keyboard's
-        // focus on the header's button, on a 150 ms fade (`recent-sessions.tsx:1222-1225`,
-        // `GroupHeader`'s `hoverReveal`, opencode#66265); otherwise it always shows.
         btn.child(if s.settings.navigation_prototype() {
             super::pinned_area::group_chevron(p, !collapsed, &button_key)
         } else {
@@ -395,14 +361,9 @@ fn group_header(
             .center_y()
             .child(text(label.to_owned()).font(UI_MED).color(p.muted).shrink().truncate())
     };
-    // Only the pointer lights the header (`group-hover/header`): the Group and sort button shows
-    // for the header's hover or its own focus (`recent-sessions.tsx:1231`), not for focus on
-    // the header's button.
     row().key(format!("recent-head-row-{group_key}")).w_full().h(24.0).center_y().hover_group_pointer().child(heading).child(sliders)
 }
 
-/// One section's rows, drawn as side tabs (`TabNavItem`, vertical): `pins` makes them the pinned
-/// list (in `Organize::Recent`), which a drag reorders.
 #[allow(clippy::too_many_arguments)]
 fn strip(
     s: &App,
@@ -483,8 +444,6 @@ fn strip(
     col().key(format!("{strip_key}-box")).w_full().h(h).child(strip.build(crate::palette::kit(p)))
 }
 
-/// A row's mark, as a side tab's (`useSessionTabAvatarState`); a muted session shows no unread
-/// dot (`recentRowUnread`).
 fn status(s: &App, id: &str, muted: bool) -> Option<TabItemStatus> {
     Some(match s.tab_status(id)? {
         crate::TabStatus::Busy => TabItemStatus::Busy,
@@ -495,7 +454,6 @@ fn status(s: &App, id: &str, muted: bool) -> Option<TabItemStatus> {
     })
 }
 
-/// A row's menu (`RecentSessionTab`'s `menu`).
 fn open_menu(
     s: &mut App,
     server: &opencode_kit::servers::ServerKey,
@@ -505,8 +463,6 @@ fn open_menu(
     press: rune::PointerPress,
     tx: &mut Tx,
 ) {
-    // `recent-sessions.tsx:1339-1372` (opencode#66576): Rename, Pin/Unpin, Mark read/unread, Mute,
-    // Hide, (Move up/down when pinned), ---, Copy >, Export…, ---, Archive, Delete….
     crate::session_menu::hydrate(s);
     let target = Target::on(server, id, Spot::Row);
     let read = crate::session_menu::lines(s, &target).into_iter().find_map(|line| match line {
@@ -587,12 +543,6 @@ fn open_menu(
     });
 }
 
-/// The open draft and every other draft tab still holding content, newest first — matching
-/// Inbox's `draft_ids` (`inbox.tsx` `drafts`, `opencode#65525`).
-///
-/// Official `packages/app/src/shell/titlebar/recent-sessions.tsx` has no drafts section because its
-/// tab strip keeps draft tabs visible; in Rune's Recent / Consolidated List sidebar there is no tab
-/// strip, so unsent drafts would otherwise be unreachable without blind `Ctrl+Tab` cycling.
 fn draft_tabs(s: &App) -> Vec<&crate::tabs::Tab> {
     crate::view::inbox::draft_ids(s)
         .into_iter()
@@ -600,7 +550,6 @@ fn draft_tabs(s: &App) -> Vec<&crate::tabs::Tab> {
         .collect()
 }
 
-/// The Drafts group shown above Pinned and Recent while any draft is open or holds content.
 fn drafts_section(s: &App, p: &Pal, drafts: &[&crate::tabs::Tab], consolidated: bool, nav_order: &[String]) -> El {
     col()
         .key("recent-drafts")
@@ -613,8 +562,6 @@ fn drafts_section(s: &App, p: &Pal, drafts: &[&crate::tabs::Tab], consolidated: 
         .child(drafts_strip(s, p, drafts, consolidated, nav_order))
 }
 
-/// Vertical side-tab strip for unsent drafts: first non-empty line (or "New session") as title,
-/// pencil/shortcut leading face, hover close button, and right-click Discard draft menu.
 fn drafts_strip(s: &App, p: &Pal, drafts: &[&crate::tabs::Tab], consolidated: bool, nav_order: &[String]) -> El {
     let here = crate::servers::runtime::active(s);
     let selected = match &*s.route {
@@ -687,7 +634,6 @@ fn open_draft_menu(s: &mut App, uid: &str, press: rune::PointerPress, tx: &mut T
     );
 }
 
-/// The pins the list shows, in order: the server's, unarchived.
 fn pinned_keys(s: &App) -> Vec<String> {
     let here = crate::servers::runtime::active(s).as_str().to_owned();
     partition(s).0.iter().map(|i| key(&here, &i.id)).collect()

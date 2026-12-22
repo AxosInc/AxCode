@@ -1,4 +1,3 @@
-//! Composer attachment encoding, image paste, file helpers, and thumbnail/file chip row (`p254`).
 
 use std::path::Path;
 
@@ -12,10 +11,8 @@ use crate::images::{Fetched, Strip, identity, opens};
 use crate::palette::Pal;
 use crate::user_parts::{CARD_SUBTITLE, CARD_TITLE};
 
-/// The server's cap on one inline attachment (20 MB).
 pub const MAX_BYTES: usize = 20 << 20;
 
-/// The MIME type by extension of media the model reads natively, else `None`.
 pub fn native_mime(path: &Path) -> Option<&'static str> {
     match path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
         Some("png") => Some("image/png"),
@@ -27,8 +24,6 @@ pub fn native_mime(path: &Path) -> Option<&'static str> {
     }
 }
 
-/// Like [`native_mime`], filtered to modalities the selected model reads natively
-/// (`attachments.ts:224-231`).
 pub fn native_mime_for(path: &Path, input: crate::pickers::AttachmentInput) -> Option<&'static str> {
     match native_mime(path)? {
         "application/pdf" if input.pdf => Some("application/pdf"),
@@ -37,8 +32,6 @@ pub fn native_mime_for(path: &Path, input: crate::pickers::AttachmentInput) -> O
     }
 }
 
-/// `attachmentMime`: native media by extension; otherwise text when the first 4 KB has no NUL
-/// and few control bytes, else binary.
 pub fn mime_for(path: &Path, head: &[u8]) -> &'static str {
     if let Some(m) = native_mime(path) {
         return m;
@@ -54,7 +47,6 @@ pub fn name_of(path: &Path) -> String {
     path.file_name().and_then(|n| n.to_str()).unwrap_or("file").to_owned()
 }
 
-/// Reads up to 4 KB from `path` for MIME sniffing.
 pub fn head(path: &Path) -> Result<Vec<u8>, String> {
     use std::io::Read;
     let mut buf = Vec::with_capacity(4096);
@@ -64,7 +56,6 @@ pub fn head(path: &Path) -> Result<Vec<u8>, String> {
     Ok(buf)
 }
 
-/// Loads a native image/PDF file small enough to travel inline.
 pub fn from_path(path: &Path) -> Result<Attachment, String> {
     let name = name_of(path);
     let mime = native_mime(path).ok_or_else(|| format!("{name} doesn't go inline"))?;
@@ -77,7 +68,6 @@ pub fn from_path(path: &Path) -> Result<Attachment, String> {
 
 pub use opencode_kit::prompt::{attachment_inputs as inputs, path_lines};
 
-/// Pastes files or an image from the clipboard into the host's composer attachments.
 pub fn paste<S: ComposerHost>(s: &mut S, content: &ClipboardContent, _: &mut Tx) -> bool {
     if !content.files().is_empty() && s.composer_paste_files(content.files()) {
         return true;
@@ -92,7 +82,6 @@ pub fn paste<S: ComposerHost>(s: &mut S, content: &ClipboardContent, _: &mut Tx)
     })
 }
 
-/// Deduplicating push helper for a host's `Vec<Attachment>`; returns `true` if inserted.
 pub fn push_unique(list: &mut Vec<Attachment>, a: Attachment) -> bool {
     if list.iter().any(|f| f.bytes == a.bytes && f.media == a.media) {
         return false;
@@ -101,7 +90,6 @@ pub fn push_unique(list: &mut Vec<Attachment>, a: Attachment) -> bool {
     true
 }
 
-/// Settles local prompt echoes against freshly fetched server messages.
 pub fn reconcile(echoes: &mut Vec<(String, String, String)>, t: &mut Transcript, fresh: &[Message]) {
     echoes.retain(|(session, id, body)| {
         if *session != t.session {
@@ -121,11 +109,8 @@ pub fn reconcile(echoes: &mut Vec<(String, String, String)>, t: &mut Transcript,
     });
 }
 
-/// Image and loading footprint (OpenCode 26f2522e60, `packages/app/src/composer/editor/editor.tsx`).
 const THUMB: (f32, f32) = (78.0, 52.0);
 
-/// Renders the composer's attachment chips: quote cards, image thumbnails, `160px` file
-/// cards, and in-progress uploads, each with a round hover remove button.
 pub fn chips<S: ComposerHost>(s: &S, p: &Pal) -> Option<El> {
     let quotes = s.composer_quote_chips(p);
     let files = s.composer_attachments();
@@ -172,19 +157,15 @@ pub fn chips<S: ComposerHost>(s: &S, p: &Pal) -> Option<El> {
                 .key(format!("path-{}", f.path))
                 .hover_group_focus()
                 .hover_motion(crate::style::INSTANT, crate::style::INSTANT)
-                // Official wraps composer file cards in `<Tooltip value={file.path} placement="top">` (`editor.tsx:848`).
                 .child(card(p, &f.name, type_label(&f.name)).help(f.path.clone()).help_above())
                 .child(remove),
         );
     }
-    // An upload's card and its cancel (`editor.tsx:880-899`).
     for (id, name, percent) in uploading {
         let gone = id.clone();
         let cancel = remove_button(p, &name, 160.0, move |s: &mut S| s.composer_cancel_upload(&gone)).label_static(opencode_i18n::t!("ui.promptInput.cancelUpload"));
         r = r.child(el().key(format!("uploading-{id}")).hover_group_focus().hover_motion(crate::style::INSTANT, crate::style::INSTANT).child(upload_card(p, &name, percent)).child(cancel));
     }
-    // One row that scrolls sideways with no bar (`editor.tsx:758-910`), and a 24 pt bg-base
-    // fade on each side that shows while chips hide under it (`attachments.css`).
     let fade = |key: &str, side: &'static std::thread::LocalKey<Live<f32>>, angle: f32| {
         let (left, right) = if angle > 0.0 { (Some(0.0), None) } else { (None, Some(0.0)) };
         side.with(|o| {
@@ -208,7 +189,6 @@ pub fn chips<S: ComposerHost>(s: &S, p: &Pal) -> Option<El> {
     Some(
         el().key("attachments")
             .w_full()
-            // The fades keep to the composer's rounded top corners.
             .clip_corners([10.0, 10.0, 0.0, 0.0])
             .child(strip)
             .child(fade("attachments-fade-left", &FADE_LEFT, std::f32::consts::FRAC_PI_2))
@@ -217,12 +197,10 @@ pub fn chips<S: ComposerHost>(s: &S, p: &Pal) -> Option<El> {
 }
 
 thread_local! {
-    /// Whether chips hide under the strip's left and right edges: one composer shows at a time.
     static FADE_LEFT: Live<f32> = Live::new(0.0);
     static FADE_RIGHT: Live<f32> = Live::new(0.0);
 }
 
-/// The round button on a chip's corner that shows on hover, for a chip `w` wide.
 pub fn remove_button<S: 'static>(
     p: &Pal,
     _name: &str,
@@ -248,9 +226,6 @@ pub fn remove_button<S: 'static>(
         .child(icon(&ic::XMARK_SMALL, 12.0).color(p.icon_contrast))
 }
 
-/// `AttachmentCard` (`attachment-card.css`): 160 wide, 8 in, its title over its subtitle 6
-/// apart (the subtitle's line at least 16 tall), on the hover overlay with a 0.5 hairline in
-/// `border-base`.
 pub fn card(p: &Pal, title: &str, subtitle: String) -> El {
     col()
         .key("card")
@@ -264,8 +239,6 @@ pub fn card(p: &Pal, title: &str, subtitle: String) -> El {
         .child(row().key("subtitle").w_full().min_h(16.0).center_y().child(text(subtitle).font(CARD_SUBTITLE).color(p.muted).truncate_fade()))
 }
 
-/// An upload's card (`editor.tsx:880-890`): its file's name over the progress ring and the
-/// percent 4 apart.
 pub fn upload_card(p: &Pal, title: &str, percent: u32) -> El {
     let subtitle = row()
         .key("subtitle")
@@ -287,15 +260,10 @@ pub fn upload_card(p: &Pal, title: &str, percent: u32) -> El {
         .child(subtitle)
 }
 
-/// `ProgressCircle`'s compact look (`progress-circle.css`): a 14 pt ring, 1.5 wide, its track
-/// `bg-layer-04` and the part done `icon-base` from twelve o'clock clockwise, which moves on
-/// `stroke-dashoffset 0.35s cubic-bezier(0.65, 0, 0.35, 1)`. Each half of the ring is a
-/// half-circle turning into a clip of its own, so the arc grows as the halves turn.
 pub fn progress_circle(p: &Pal, percent: u32) -> El {
     const SIZE: f32 = 14.0;
     const STROKE: f32 = 1.5;
     let r = SIZE / 2.0 - STROKE / 2.0;
-    // Clockwise from twelve o'clock, `from` to `to` turns.
     let arc = |from: f32, to: f32| -> Vec<[f32; 2]> {
         (0..=24).map(|i| {
             let t = std::f32::consts::TAU * (from + (to - from) * i as f32 / 24.0);
@@ -305,7 +273,6 @@ pub fn progress_circle(p: &Pal, percent: u32) -> El {
     let ring = |from: f32, to: f32, color: rune::Color| rune::Shape::new().view_box(SIZE, SIZE).stroke_with(arc(from, to), false, STROKE, rune::LineCap::Butt, color);
     let done = (percent.min(100) as f32) / 100.0;
     let curve = || rune::Curve::tween(0.35, rune::Easing::cubic(0.65, 0.0, 0.35, 1.0));
-    // A half turned `turn` of half a circle about the ring's centre, seen through the half at `x`.
     let half = |key: &'static str, x: f32, from: f32, turn: f32| {
         el().key(key).absolute(x, 0.0).size(SIZE / 2.0, SIZE).clip_soft(0.0).child(
             el().absolute(-x, 0.0).size(SIZE, SIZE).shape(ring(from, from + 0.5, p.icon)).rotate(turn * std::f32::consts::PI).rotate_motion(curve()),
@@ -319,9 +286,6 @@ pub fn progress_circle(p: &Pal, percent: u32) -> El {
         .child(half("progress-left", 0.0, 0.0, (done * 2.0 - 1.0).max(0.0)))
 }
 
-/// A file sent as context without a mention (`editor.tsx:802-830`): the card on the base
-/// surface (the hover overlay in dark, `attachment-card.css`), its subtitle the file's 12 pt
-/// icon, then its type and lines (`TypeScript:12-20`).
 pub fn context_card(p: &Pal, title: &str, icon: El, label: String) -> El {
     col()
         .key("card")
@@ -335,8 +299,6 @@ pub fn context_card(p: &Pal, title: &str, icon: El, label: String) -> El {
         .child(row().h(16.0).gap(4.0).center_y().child(icon).child(text(label).font(CARD_SUBTITLE).color(p.muted).truncate_fade().shrink().min_w(0.0)))
 }
 
-/// Desktop's `typeLabel` (`message-file.ts`): a source file's language by its extension, any
-/// other extension in capitals, and File without one (a dotfile has none).
 pub fn type_label(name: &str) -> String {
     let base = opencode_kit::path::basename(name);
     let ext = match base.rfind('.') {

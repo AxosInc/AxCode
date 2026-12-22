@@ -1,4 +1,3 @@
-//! Desktop host adapter for `opencode-feature-panels` (`features/panels`).
 
 pub use opencode_feature_panels::*;
 
@@ -139,7 +138,6 @@ impl PanelsHost for App {
         use rune::Tracked;
         let slots = &self.kernel.slots;
         let mut h = DefaultHasher::new();
-        // The strip's session and the routed one, which its panels list for.
         (self.panel_session_id(), self.active_session_id()).hash(&mut h);
         crate::servers::runtime::active(self).hash(&mut h);
         let server_base = match Tracked::untracked(&self.source) {
@@ -348,20 +346,13 @@ impl App {
         }
     }
 
-    /// The session whose side panel strip the routed session shows: its root's when a tab holds
-    /// that root, so a subagent's page shows its parent's tabs and a tab picked there is the
-    /// parent's too (official `session-layout.ts` `panelKey`, opencode#65957).
     pub fn panel_session_id(&self) -> Option<&str> {
         self.active_session_id().map(|id| self.panel_root(id))
     }
 
-    /// [`Self::panel_session_id`] for session `sid` of the server the window works against
-    /// (official `host-apis.tsx` `panelSessionID`: the root of the tab that holds it). A session
-    /// whose parents aren't loaded, or whose root has no tab, keeps its own.
     pub fn panel_root<'a>(&'a self, sid: &'a str) -> &'a str {
         let server = crate::servers::runtime::active(self);
         let tab = |id: &str| self.tabs.iter().any(|t| t.id == id && !t.is_draft() && t.server == *server);
-        // A tab's own session, the usual page, with no look at its family.
         if tab(sid) {
             return sid;
         }
@@ -369,7 +360,6 @@ impl App {
         if root != sid && tab(root) { root } else { sid }
     }
 
-    /// Whether session `sid`'s side panel is the one on the page (`AppEnv::panel_shows`).
     pub fn panel_shows(&self, sid: &str) -> bool {
         opencode_kernel::AppEnv::panel_shows(self, sid)
     }
@@ -418,8 +408,6 @@ impl App {
         shown_new_tab(self, session_id, pane, pane_active)
     }
 
-    /// A New tab page is drawn in place of the side region's active tab: the tab is still the
-    /// strip's active one, but nothing of it shows, so its own keys have nothing to act on.
     pub fn new_tab_covers_active(&self) -> bool {
         self.resolve_side_region().is_some_and(|reg| self.shown_new_tab(&reg.session_id, reg.active_pane, reg.active.as_deref()).is_some())
     }
@@ -610,17 +598,11 @@ impl App {
     }
 }
 
-/// Last observed stamp of every host input read by `plugin_host::services::watch::fire_watched`.
 #[derive(Default)]
 struct PluginWatchedStamp(std::cell::Cell<Option<u64>>);
 
 static PLUGIN_WATCHED_STAMP: Slot<PluginWatchedStamp> = Slot::new();
 
-/// Stamp of every host input watched by plugin signals (`plugin_host::services::watch`):
-/// `Sessions.Changed`, `Sessions.RoutedChanged`, `Browser.Changed`, `Models.Changed`,
-/// `Theme.Changed`, `I18n.Changed`, `App.LocaleChanged`, `Server.Connected`, `Servers.Changed`,
-/// `ctx.FocusChanged`, `Updater.StateChanged`, `editor.*.{Changed,FocusChanged}`,
-/// `Store.*.Changed`, `Diff.*.Changed`, and `Contracts.*.Changed`.
 fn plugin_watched_stamp(app: &App) -> u64 {
     use rune::Tracked;
     let stamp = |cell_id: u32, cell_ver: u64| (cell_id, cell_ver);
@@ -665,8 +647,6 @@ fn plugin_watched_stamp(app: &App) -> u64 {
         crate::plugin_host::epoch(),
     )
         .hash(&mut h);
-    // Editor focus can change through interior mutability (`editors::{focus,blur}`) before
-    // `requests::carry_out` bumps the plugin epoch; XOR makes the hash order-independent.
     let mut editor_focus = 0u64;
     for (key, edit) in app.plugins.editors.borrow().iter() {
         let mut eh = DefaultHasher::new();
@@ -674,9 +654,6 @@ fn plugin_watched_stamp(app: &App) -> u64 {
         editor_focus ^= eh.finish();
     }
     editor_focus.hash(&mut h);
-    // Lazily created signals (`Store`, `Contracts`, `editor`, `Browser.Changed`) register via
-    // `RefCell` without bumping `epoch()`; hashing each plugin's signal count ensures
-    // `fire_watched` baselines new signals before their first real mutation arrives.
     let (mut watches_composer_text, mut watches_composer_focus, mut watches_timeline_active, mut watches_comments, mut watches_custom_diff) =
         (false, false, false, false, false);
     for p in &app.plugins.list {
@@ -708,7 +685,6 @@ fn plugin_watched_stamp(app: &App) -> u64 {
     h.finish()
 }
 
-/// Kernel feature registration for the session side, split, and bottom panels engine.
 pub struct PanelsFeature;
 
 impl Feature<App> for PanelsFeature {
@@ -736,7 +712,6 @@ impl Feature<App> for PanelsFeature {
                 })
                 .above("overlay.panel_menus"),
         );
-        // After Copy project ID and before the message keys, as Desktop registers it (`use-session-commands.tsx:610`).
         builder.add_command(
             CommandEntry::<App>::from_key(
                 "side",
@@ -747,10 +722,6 @@ impl Feature<App> for PanelsFeature {
             .bind_id(Bind::SideToggle.id())
             .when(App::in_root_session),
         );
-        // A shortcut from the composer that moved the keyboard into the side region (its command
-        // may run a frame later) leaves the selected tab's label muted (`FocusMode::Quiet`).
-        // Known: `egg.poll` (in `INGEST_LOCAL`) and `notifications.poll` can focus the composer;
-        // precaution: `speech.poll` adjusts focus before composer focus sync.
         builder
             .schedule(crate::tick::stage::INGEST_DISPATCH, "panels.sync_composer", |s, _, _| {
                 let composing = s.composer.focused;
@@ -760,7 +731,6 @@ impl Feature<App> for PanelsFeature {
                     && side.focus.is_focused()
                     && s.terminal_focus().is_some();
                 let sync = SideFocusEvent::SyncComposer { composing, in_terminal };
-                // Written only when it changes: a write to the side state rebuilds every region reading it.
                 if s.kernel.slots.get(&SIDE).focus.would_change(sync) {
                     s.kernel.slots.get_mut(&SIDE).focus.sync_composer(composing, in_terminal);
                 }

@@ -1,5 +1,3 @@
-//! Local search, fuzzy-matching, path-indexing, file-ranking, and URL query-encoding primitives.
-//! Strictly headless: `#![forbid(unsafe_code)]`, zero UI, Rune, database, or network dependencies.
 
 #![forbid(unsafe_code)]
 

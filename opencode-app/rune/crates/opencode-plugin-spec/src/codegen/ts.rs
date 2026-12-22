@@ -1,8 +1,3 @@
-//! Generates TypeScript authoring declarations for Psychoscript JavaScript plugins:
-//! - `plugins/opencode.d.ts` (global ambient contract types, `task`, `require`, and ambient
-//!   `@axcode/plugin`, `@axcode/ui`, `@rune/signal` modules)
-//! - `plugins/types/ui.d.ts` and `plugins/types/plugin.d.ts` (path-mapped module stubs)
-//! - `plugins/tsconfig.json` (`allowJs` editor configuration)
 
 use super::model::{Contract, HALVES, Member, MemberKind, TypeDef, TypeKind, context_type};
 use super::sig::{self, parse_sig, split_top, unwrap_parens};
@@ -310,7 +305,6 @@ fn pascal_first(s: &str) -> String {
     }
 }
 
-/// `plugins/types/ui.d.ts`: re-exports the `Ui*` types without their prefix (`ui.Node`).
 pub fn ui_stub(c: &Contract) -> String {
     let mut o = stub_head("@axcode/ui");
     o.line("declare namespace ui {");
@@ -327,7 +321,6 @@ pub fn ui_stub(c: &Contract) -> String {
     o.finish()
 }
 
-/// `plugins/types/plugin.d.ts`.
 pub fn plugin_stub() -> String {
     let mut o = stub_head("@axcode/plugin");
     o.line("declare const plugin: PluginLibrary;");
@@ -344,7 +337,6 @@ fn stub_head(module: &str) -> Out {
     o
 }
 
-/// `plugins/tsconfig.json`: VS Code / `tsc` configuration for authoring JavaScript plugins.
 pub fn tsconfig() -> String {
     r#"{
   "compilerOptions": {

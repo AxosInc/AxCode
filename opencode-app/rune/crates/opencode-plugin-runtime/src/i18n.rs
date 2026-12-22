@@ -1,6 +1,3 @@
-//! `I18n`: a plugin's own catalogs (`locales/<id>.json`) in the interface language, and the
-//! app's number, date and list formats. Every read calls `on_read_locale`, so a host can record
-//! the language dependency for surface redraws.
 
 #![forbid(unsafe_code)]
 
@@ -17,12 +14,8 @@ use rune_psychoscript::{JsError, JsFn, JsResult, JsVal, Script};
 use crate::catalogs::Catalogs;
 use crate::js::{arg_f64, arg_str, arg_str_vec, arg_val, method, record, snapshot};
 
-/// Desktop's right-to-left languages (`RTL_LOCALES`).
 const RTL: &[&str] = &["ar", "he", "ur", "pa", "fa", "dv"];
 
-/// Populates the `I18n` service methods on `obj` (`T`, `Has`, `Locale`, `Direction`, `Plural`,
-/// `Number`, `Date`, `RelativeTime`, `RelativeDay`, `List`). The caller attaches the lazy
-/// `Changed` signal separately.
 pub fn build(
     ctx: &mut HostCtx<'_>,
     obj: Val,
@@ -151,10 +144,6 @@ pub fn build(
     Ok(())
 }
 
-/// `T` without arguments, `Number` (plain, or with one `style` or `notation`) and `Date`
-/// answered from maps in the VM: a render asks for the same few strings every time it runs,
-/// and a map lookup costs far less than a call into the host. [`clear_vm`] empties them when
-/// the interface language changes.
 const REMEMBERED: &str = r#"
 return (function(hostT, hostN, hostD) {
   let texts = new Map();
@@ -242,7 +231,6 @@ return (function(hostT, hostN, hostD) {
 #[derive(Clone)]
 struct I18nClear(JsFn);
 
-/// Puts the remembering `T`, `Number` and `Date` in front of the host's on service `obj`.
 fn remembered(ctx: &mut HostCtx<'_>, obj: Val) -> JsResult<()> {
     let k_t = ctx.key("T");
     let k_n = ctx.key("Number");
@@ -266,7 +254,6 @@ fn remembered(ctx: &mut HostCtx<'_>, obj: Val) -> JsResult<()> {
     Ok(())
 }
 
-/// Clears the remembered `I18n` strings cached inside `script`'s JS VM after a locale change.
 pub fn clear_vm(script: &Script) {
     script.with_ctx(|ctx| {
         if let Some(clear) = ctx.get_user_data::<I18nClear>() {
@@ -276,8 +263,6 @@ pub fn clear_vm(script: &Script) {
     });
 }
 
-/// The VM's strings `T` (without arguments), `Number` and `Date` made in the current language,
-/// by what they were made from: a surface that rebuilds asks for the same few again and again.
 #[derive(Default)]
 struct Texts {
     locale: String,
@@ -286,7 +271,6 @@ struct Texts {
 }
 
 impl Texts {
-    /// The string `make` gives for the key `key` writes, made once per language.
     fn get_or(
         &mut self,
         ctx: &mut HostCtx<'_>,
@@ -311,7 +295,6 @@ impl Texts {
     }
 }
 
-/// A `NumberFormat` off its JS object, read field by field.
 fn number_format(ctx: &mut HostCtx<'_>, obj: Val) -> JsResult<spec::NumberFormat> {
     let pick_str = |ctx: &mut HostCtx<'_>, field: &str| -> Option<String> {
         let k = ctx.key(field);
@@ -333,7 +316,6 @@ fn number_format(ctx: &mut HostCtx<'_>, obj: Val) -> JsResult<spec::NumberFormat
     Ok(f)
 }
 
-/// The interface language as a `LocaleInfo`: built once per language, then copied.
 pub fn locale_value(ctx: &mut HostCtx<'_>) -> JsResult<Val> {
     let l = opencode_i18n::locale();
     let mut h = std::hash::DefaultHasher::new();
@@ -390,9 +372,6 @@ fn translate_no_args(catalogs: &Catalogs, key: &str) -> String {
     fill_empty(&text)
 }
 
-/// Message `key` of the catalogs in the current language, else English, else the app's own
-/// messages (a plugin's `ctx.t` reaches the UI catalog, as Desktop's does), else the key, with
-/// `{{name}}`s filled from `args` and a `count` picking the plural form.
 fn translate(ctx: &mut HostCtx<'_>, catalogs: &Catalogs, key: &str, args: Option<Val>) -> String {
     let lang = opencode_i18n::locale().id();
     let k_count = ctx.key("count");
@@ -444,7 +423,6 @@ fn fill_empty(text: &str) -> String {
     out
 }
 
-/// `{{ name }}` placeholders filled from `args`; a missing one reads empty.
 fn fill(ctx: &mut HostCtx<'_>, text: &str, args: Option<Val>) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -473,8 +451,6 @@ fn fill(ctx: &mut HostCtx<'_>, text: &str, args: Option<Val>) -> String {
     out
 }
 
-/// `value` in `format`: the app's grouping and digits for decimals and percents; currency and
-/// compact as English writes them, with the language's separators.
 pub fn number(value: f64, format: &spec::NumberFormat) -> String {
     let style = format.style.unwrap_or_default();
     let notation = format.notation.unwrap_or_default();

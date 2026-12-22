@@ -1,4 +1,3 @@
-//! Explicit sidecar connection lifecycle state machine for [`crate::client::BrowserHost`].
 
 use std::collections::HashMap;
 #[cfg(feature = "engine")]
@@ -8,12 +7,9 @@ use std::sync::mpsc::Sender;
 use crate::installer::EngineStatus;
 use crate::protocol::HostMsg;
 
-/// Tabs a connect sent itself, by id: the address and size (width, height in points, scale)
-/// each opened at.
 #[cfg(feature = "engine")]
 pub(crate) type EarlyOpensMap = HashMap<u64, (String, (f32, f32, f32))>;
 
-/// Stage a connected engine was in before it stopped answering (`LiveStage::Hung`).
 #[cfg(feature = "engine")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum HungBefore {
@@ -21,7 +17,6 @@ pub(crate) enum HungBefore {
     Ready,
 }
 
-/// Whether a live socket connection reused a pre-existing socket or spawned a fresh engine.
 #[cfg(feature = "engine")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ConnectOrigin {
@@ -29,74 +24,44 @@ pub(crate) enum ConnectOrigin {
     Spawned,
 }
 
-/// Lifecycle of a live socket connection to the sidecar engine.
 #[cfg(feature = "engine")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LiveStage {
-    /// Socket attached (`Hello` queued), waiting for `EngineMsg::Ready`.
     Connecting,
-    /// `EngineMsg::Ready` received.
     Ready,
-    /// No answer within `CONNECT_DEADLINE` / `ANSWER_DEADLINE`; a late message restores `before`.
     Hung { before: HungBefore },
 }
 
-/// Phase of the engine sidecar connection protected by [`crate::client::BrowserHost::shared`].
-///
-/// Replaces separate `status`, `outbox`, `engine` (PID), `early`, and `conn_gen` primitives so
-/// a disconnected host cannot carry a live outbox or unconsumed early opens, can retain a child
-/// PID only in `HungDetached` (until the process exits or Retry kills it), and a stale connection
-/// generation cannot overwrite a newer one.
 pub(crate) enum EnginePhase {
-    /// No live outbox: absent, downloading, spawning before attach, lost/failed, shut down, or a
-    /// mock preview tab (`EngineStatus::Ready` without a sidecar).
     Disconnected(EngineStatus),
-    /// A pre-existing socket closed before answering `Ready` (the old engine was shutting down).
-    /// Reports `EngineStatus::Connecting` so the UI never flickers to `Failed`; the next `poll()`
-    /// spawns one fresh engine without reusing that socket.
     #[cfg(feature = "engine")]
     RetryFresh,
-    /// Disconnected via `Shutdown` or `Unprepare` while hung, with our spawned child process still
-    /// potentially alive until its watcher reports exit (`ProcessExited`) or Retry kills it (`EndHung`).
     #[cfg(feature = "engine")]
     HungDetached {
-        /// Connection generation that spawned `pid`, so a stale watcher from an earlier engine
-        /// cannot clear a newer engine's PID even if the OS recycles it.
         spawn_gen: u64,
         pid: u32,
-        /// The socket path this detached engine was listening on (may be a Windows fallback path).
         sock: PathBuf,
     },
-    /// Connected to a sidecar over its Unix socket.
     #[cfg(feature = "engine")]
     Connected {
         stage: LiveStage,
         origin: ConnectOrigin,
-        /// The socket path this engine is listening on (may be a Windows fallback path).
         sock: PathBuf,
         outbox: Sender<HostMsg>,
-        /// PID of the child this app spawned (`None` when attached to a pre-existing socket).
         pid: Option<u32>,
-        /// Tabs `wire_stream` sent behind `Hello`, drained once by `flush_pending_opens`.
         early: EarlyOpensMap,
     },
-    /// Synthetic outbox installed by `BrowserHost::capture_sent`, keeping arbitrary status.
     Captured {
         status: EngineStatus,
         outbox: Sender<HostMsg>,
     },
 }
 
-/// Shared connection generation and phase guarded by one mutex across UI and sidecar threads.
 pub(crate) struct SharedEngine {
     pub(crate) generation: u64,
     pub(crate) phase: EnginePhase,
-    /// Whether the host currently holds at least one backing engine tab.
     #[cfg(feature = "engine")]
     pub(crate) has_tabs: bool,
-    /// True while a ready engine has sat idle with zero tabs and has not yet confirmed a newly
-    /// opened tab. A clean `EMPTY_GRACE` exit while idle — even racing with a brand-new `OpenTab`
-    /// — returns to `Installed` instead of `Fault::Stopped`.
     #[cfg(feature = "engine")]
     pub(crate) idle_ready: bool,
 }
@@ -122,13 +87,10 @@ pub(crate) enum EngineEvent {
     LinkStatus { generation: u64, status: EngineStatus },
     #[cfg(feature = "engine")]
     InstallStatus(EngineStatus),
-    /// The start-up index read found no compatible engine published for this build.
     #[cfg(feature = "engine")]
     ProbeUnavailable(crate::installer::Fault),
-    /// A later index read found an engine for this platform.
     #[cfg(feature = "engine")]
     ProbePublished,
-    /// A quiet download installed the engine.
     #[cfg(feature = "engine")]
     Fetched,
     #[cfg(feature = "engine")]
@@ -163,10 +125,8 @@ pub(crate) enum EngineEffect {
     Wake,
     #[cfg(feature = "engine")]
     LostFirst,
-    /// Ready engine exited while idle (zero tabs, or unconfirmed race right at `EMPTY_GRACE`).
     #[cfg(feature = "engine")]
     IdleLost,
-    /// A pre-existing socket closed before `Ready`; the host should spawn a fresh engine once.
     #[cfg(feature = "engine")]
     RetryFresh,
 }
@@ -245,11 +205,6 @@ impl SharedEngine {
     pub(crate) fn step(&mut self, event: EngineEvent) -> EngineEffect {
         match event {
             EngineEvent::MockStatus(next) => {
-                // Accepted difference from the old separate `status`/`outbox` locks, which only
-                // overwrote `status` and left `outbox` intact: turning `Connected` into
-                // `Disconnected` is safe because `MockStatus` is only called by `set_mock_status`,
-                // `insert_mock_tab`, and `with_socket` (stories, fixtures, and fresh hosts), never
-                // on a live sidecar connection.
                 self.phase = match std::mem::replace(&mut self.phase, EnginePhase::Disconnected(EngineStatus::Unsupported)) {
                     EnginePhase::Captured { outbox, .. } => EnginePhase::Captured { status: next, outbox },
                     _ => EnginePhase::Disconnected(next),
@@ -449,9 +404,6 @@ impl SharedEngine {
                 self.phase = EnginePhase::Disconnected(status);
                 EngineEffect::Wake
             }
-            // Only before anything else started connecting or downloading: an idle host (including
-            // one that `prepare()` left at `NotInstalled`) learns that the index has no compatible
-            // engine, while a page that started a connect or download keeps its own outcome.
             #[cfg(feature = "engine")]
             EngineEvent::ProbeUnavailable(fault) => {
                 if !matches!(self.phase, EnginePhase::Disconnected(EngineStatus::Unchecked | EngineStatus::NotInstalled)) {
@@ -460,7 +412,6 @@ impl SharedEngine {
                 self.phase = EnginePhase::Disconnected(EngineStatus::Failed(fault.into()));
                 EngineEffect::Wake
             }
-            // Back to unknown, so the next page downloads the engine the index now lists.
             #[cfg(feature = "engine")]
             EngineEvent::ProbePublished => {
                 if !matches!(&self.phase, EnginePhase::Disconnected(s) if s.is_source_unavailable()) {
@@ -469,8 +420,6 @@ impl SharedEngine {
                 self.phase = EnginePhase::Disconnected(EngineStatus::Unchecked);
                 EngineEffect::Wake
             }
-            // Only a host that looked before and found none (`prepare`) changes: it starts the
-            // engine ahead of a page again. One that never looked finds it when a page opens.
             #[cfg(feature = "engine")]
             EngineEvent::Fetched => {
                 if !matches!(self.phase, EnginePhase::Disconnected(EngineStatus::NotInstalled)) {
@@ -517,9 +466,6 @@ impl SharedEngine {
                     return EngineEffect::None;
                 }
                 match &self.phase {
-                    // Attached to a pre-existing socket whose engine was already shutting down
-                    // (`EMPTY_GRACE`, `Unprepare`, or `shutdown_sidecar`) and closed before
-                    // sending `Ready`. Spawn one fresh engine instead of flashing `Fault::Stopped`.
                     EnginePhase::Connected { stage: LiveStage::Connecting, origin: ConnectOrigin::Reused, .. }
                         if matches!(fault, crate::installer::Fault::Stopped { .. }) =>
                     {
@@ -528,10 +474,6 @@ impl SharedEngine {
                         self.phase = EnginePhase::RetryFresh;
                         EngineEffect::RetryFresh
                     }
-                    // The engine exited after its idle minute (`EMPTY_GRACE`) with no tabs open,
-                    // or right as a brand-new tab was sent before it could confirm it. Return to
-                    // `Installed` so the next tab starts a fresh engine instead of showing a
-                    // stale crash banner.
                     EnginePhase::Connected { stage: LiveStage::Ready, .. }
                         if !self.has_tabs
                             || (self.idle_ready && matches!(fault, crate::installer::Fault::Stopped { .. })) =>
@@ -546,8 +488,6 @@ impl SharedEngine {
                         self.phase = EnginePhase::Disconnected(EngineStatus::Failed(fault.into()));
                         EngineEffect::LostFirst
                     }
-                    // The process's end arrives after the socket's: it names the cause (a lack of
-                    // memory) or how the engine ended.
                     EnginePhase::Disconnected(EngineStatus::Failed(f))
                         if matches!(f.fault, crate::installer::Fault::Stopped { ended: None, .. })
                             && matches!(
@@ -634,7 +574,6 @@ impl SharedEngine {
     }
 }
 
-/// Capabilities advertised by the running (or most recently run) engine's `Ready` message.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum EngineCaps {
     #[default]
@@ -753,7 +692,6 @@ impl EngineCaps {
     }
 }
 
-/// One-shot background update check per `BrowserHost`, started once the first page reaches `Ready`.
 #[cfg(feature = "engine")]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum UpdateCheck {

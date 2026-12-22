@@ -1,4 +1,3 @@
-//! `BrowserTab` JS handle builder and per-VM cached async wrappers.
 
 use opencode_plugin_runtime::js::{
     Data, HostCtx, JsError, JsResult, JsVal, Val, arg_opt_bool, arg_opt_decode, arg_opt_f64,
@@ -39,8 +38,6 @@ return (function(rawDevtools, rawSiteCookies, rawClearSite, rawClearCache) {
 });
 "#;
 
-/// Per-VM cached async wrapper functions for `BrowserTab` handles so `tab(ctx, id)` never
-/// allocates new `AsyncBridge` handler slots on repeated `Browser.Get` / `Browser.Tabs` calls.
 #[derive(Clone)]
 struct BrowserTabAsyncs {
     devtools: JsVal,
@@ -93,8 +90,6 @@ fn tab_asyncs(ctx: &mut HostCtx<'_>) -> JsResult<BrowserTabAsyncs> {
     Ok(built)
 }
 
-/// Queues `f` for page `id` on the next poll, if it's still open and owned by the caller's session.
-/// Marks the tab controlled before invoking `f` whenever an MCP tool or third-party plugin drives it.
 pub(super) fn later(
     ctx: &HostCtx<'_>,
     id: u64,
@@ -132,7 +127,6 @@ pub(super) fn read_tab<R>(
     })
 }
 
-/// Builds a `BrowserTab` JS handle for page `id`.
 pub(super) fn tab(ctx: &mut HostCtx<'_>, id: u64) -> JsResult<Val> {
     let asyncs = tab_asyncs(ctx)?;
     let obj = ctx.new_object(42);
@@ -191,8 +185,6 @@ pub(super) fn tab(ctx: &mut HostCtx<'_>, id: u64) -> JsResult<Val> {
     });
     method(ctx, obj, "Refusal", move |ctx, _| {
         let code = read_tab(ctx, id, "BrowserTab.Refusal", |app, id| {
-            // The engine and the address check know no workspace roots (files open as previews),
-            // so translate refusal codes to match what this session's folder actually allows.
             Ok(app.workspace_panes.browser.host.tab(id).and_then(|t| t.refusal.clone()).map(|code| {
                 let sid = app.browser_tab_session(id);
                 let offers = app.browser_offers_workspace(sid);

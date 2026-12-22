@@ -1,9 +1,3 @@
-//! The storybook (⌘⇧D), on Rune's `App::playground`: one story per component, grouped by type,
-//! each alone on a plain stage with only its knobs (the values ⌘⇧K tunes) and its triggers
-//! beside it. A story is a scene: a fresh fixture world, with its R step setting the component
-//! up and starting its motion, so a replay runs the same every time. The app as it was waits
-//! beside the playground untouched and comes back on Esc or ⌘⇧D, with the knobs as the stories
-//! left them. Answers and sends in a story go nowhere.
 
 #[cfg(feature = "stories")]
 pub mod composer;
@@ -36,7 +30,6 @@ use crate::palette::{Pal, pal};
 use crate::turns::{self, Block};
 use crate::{App, FIXTURE, Route, view};
 
-/// What a story's scene draws, and whether it only plays (its composer never takes the keys).
 #[derive(Clone, Copy)]
 pub struct Stage {
     view: fn(&App, &Pal) -> El,
@@ -49,39 +42,30 @@ impl Stage {
     }
 }
 
-/// A trigger beside a story: its letter, what it does, and its step.
 pub struct Trigger {
     pub key: char,
     pub label: &'static str,
     pub run: Step<App>,
 }
 
-/// The R trigger: sets the story up in its fresh world and starts its motion; it runs when the
-/// story is chosen and on each replay.
 pub const fn replay(run: Step<App>) -> Trigger {
     Trigger { key: 'r', label: "Replay", run }
 }
 
 #[derive(Clone, Copy)]
 pub struct Story {
-    /// "Group/Name".
     pub(crate) path: &'static str,
-    /// Sets up its stage in the fresh world, with [`stage`].
     pub(crate) scene: fn(&mut App),
-    /// The knobs beside it, which the keyboard reaches with → from the list.
     pub(crate) knobs: &'static [Group],
     pub(crate) keys: &'static [Trigger],
-    /// Each variant's name and the value of `App::variant` it sets (1 to 9 pick them).
     pub(crate) variants: &'static [(&'static str, usize)],
 }
 
 impl Story {
-    /// A story on the session stage.
     pub(crate) const fn session(path: &'static str, keys: &'static [Trigger]) -> Story {
         Story { path, scene: |s| stage(s, session_view), knobs: &[], keys, variants: &[] }
     }
 
-    /// A story on the composer stage.
     pub(crate) const fn composer(path: &'static str, keys: &'static [Trigger]) -> Story {
         Story { path, scene: |s| stage(s, composer_view), knobs: &[], keys, variants: &[] }
     }
@@ -95,7 +79,6 @@ impl Story {
     }
 }
 
-/// What the Composer story shows.
 const COMPOSER_VARIANTS: &[(&str, usize)] = &[("Empty", 0), ("Draft", 1), ("Queued", 2), ("Subagent running", 3), ("Long paste", 4)];
 
 const COMPOSER_KNOBS: &[Group] = &[Group::new("Composer", "stage", &[CAPSULE_FILL, CAPSULE_RADIUS, CAPSULE_RING])];
@@ -162,13 +145,11 @@ register!(STORY_LIST: Story = [
     Story::session("Timeline/Copy tick", COPY_KEYS).knobs(&[crate::copied::GROUP]),
 ]);
 
-/// Every story, in the storybook's order.
 pub fn stories() -> &'static [Story] {
     static ALL: OnceLock<Vec<Story>> = OnceLock::new();
     ALL.get_or_init(|| ordered(collect(&STORY_LIST), order::ORDER, |st| st.path))
 }
 
-/// `items` with those named in `order` first, in that order; the rest keep their place after them.
 pub(crate) fn ordered<T>(mut items: Vec<T>, order: &[&str], name: impl Fn(&T) -> &str) -> Vec<T> {
     items.sort_by_key(|i| order.iter().position(|n| *n == name(i)).unwrap_or(usize::MAX));
     items
@@ -176,7 +157,6 @@ pub(crate) fn ordered<T>(mut items: Vec<T>, order: &[&str], name: impl Fn(&T) ->
 
 const COPY_KEYS: &[Trigger] = &[replay(copy_last)];
 
-/// Copies the session's last reply, as pressing its Copy does.
 fn copy_last(s: &mut App, tx: &mut Play<App>) {
     s.finish_stream();
     *s.timeline_fx.copied = crate::copied::Copied::default();
@@ -198,12 +178,9 @@ const STEER_AGAIN: &str = "And keep the retry budget as it is";
 const QUEUED_TEXT: &str = "Then write up what changed in the PR description";
 const ARRIVED: &str = "msg_zzzzstory0000";
 
-// The playground.
 
-/// The window's storybook: each story a scene, its triggers, knobs and variants.
 pub fn playground() -> Playground<App> {
     let mut pg = Playground::<App>::new()
-        // The audit's headless release captures open stories too (`--playground`).
         .enabled(cfg!(debug_assertions) || crate::headless())
         .scenes(|name| name.contains('/'))
         .fresh(fresh)
@@ -236,9 +213,6 @@ pub fn playground() -> Playground<App> {
     pg
 }
 
-/// The groups folded in the list, kept in the app's database (`rune.dev` `storybook`, in the
-/// boot packet). Headless runs and tests neither read nor write them, so a capture's
-/// list never depends on what was folded at the desk.
 fn load_folds() -> Vec<String> {
     if crate::headless() {
         return Vec::new();
@@ -246,8 +220,6 @@ fn load_folds() -> Vec<String> {
     crate::storage::json(crate::storage::DEV, "storybook").and_then(|mut v| serde_json::from_value(v["folded"].take()).ok()).unwrap_or_default()
 }
 
-/// The story list's and side column's widths, beside the folds (Rune keeps them in a file of its
-/// own unless the app does). Zero leaves Rune's defaults.
 fn load_widths() -> (f32, f32) {
     let v = if crate::headless() { None } else { crate::storage::json(crate::storage::DEV, "storybook.widths") };
     let w = |k: &str| v.as_ref().and_then(|v| v[k].as_f64()).map_or(0.0, |w| w as f32);
@@ -268,14 +240,11 @@ fn save_folds(folded: &[String]) {
 
 pub type SceneEntry = (&'static str, fn(&mut App));
 
-/// The app's scenes, then a scene per story under its path.
 pub fn scenes() -> &'static [SceneEntry] {
     let all: Vec<_> = self::scenes::all().into_iter().chain(stories().iter().map(|st| (st.path, st.scene))).collect();
     Box::leak(all.into_boxed_slice())
 }
 
-/// A story's world: the fixture, opened on its session, with what stays the same between the
-/// app and its stories.
 fn fresh(real: &App) -> App {
     let mut w = App::empty();
     w.load_fixture(FIXTURE);
@@ -291,7 +260,6 @@ fn fresh(real: &App) -> App {
     w.settings.text_renderer = real.settings.text_renderer;
     w.settings.readability = real.settings.readability;
     *w.clock = *real.clock;
-    // Relative times read as the fixture has them, however long the app has run.
     *w.fixture_run.base_ms -= (*real.clock * 1000.0) as i64;
     *w.now_ms = *w.fixture_run.base_ms + (*real.clock * 1000.0) as i64;
     w.waker = real.waker.clone();
@@ -308,22 +276,18 @@ fn fresh(real: &App) -> App {
     w
 }
 
-/// What the stories tuned stays in the app.
 fn keep(stage: &App, real: &mut App) {
     real.diag.knobs = stage.diag.knobs.clone();
 }
 
-/// Sets up a story's stage: `view` alone on it.
 pub(crate) fn stage(s: &mut App, view: fn(&App, &Pal) -> El) {
     *s.fixture_run.stage = Some(Stage { view, watch: false });
 }
 
-/// [`stage`] for a story that only plays.
 pub(crate) fn watch(s: &mut App, view: fn(&App, &Pal) -> El) {
     *s.fixture_run.stage = Some(Stage { view, watch: true });
 }
 
-// Drawing.
 
 fn knobs_style(p: &Pal) -> rune_knobs::Style {
     if p.dark {
@@ -351,18 +315,15 @@ fn knobs_style(p: &Pal) -> rune_knobs::Style {
     }
 }
 
-/// The story's knobs, beside its stage; `active` with the keyboard on them.
 fn side(s: &App, knobs: &'static [Group], active: bool, cx: &mut Cx<App>) -> El {
     let p = pal(s.dark(cx));
     rune_knobs::inline(&s.diag.knobs, knobs, knobs_style(p), |s: &mut App| &mut s.diag.knobs, active)
 }
 
-/// The stage: the story's component alone on the window's ground.
 pub fn page(s: &App, p: &Pal, st: Stage) -> El {
     col().key("story-stage").w_full().h_full().fill(p.bg_deep).padding(24.0).center().child((st.view)(s, p))
 }
 
-/// A component's frame on the stage: the panel's surface, as wide as the timeline's column.
 pub(crate) fn frame(p: &Pal, key: &str) -> El {
     col().key(key).w_full().max_w(820.0).radius(10.0).fill(p.bg_base).box_shadow(Pal::ring_out(p.ring)).shadow(1.0, 2.0, p.shadow).clip_soft(0.0)
 }
@@ -375,30 +336,24 @@ pub(crate) fn header_view(s: &App, p: &Pal) -> El {
     frame(p, "story-header").child(view::story_header(s, p))
 }
 
-/// The header over the timeline, for numbers that tick in both.
 #[cfg(feature = "stories")]
 pub(crate) fn ticking_view(s: &App, p: &Pal) -> El {
     frame(p, "story-ticking").h_full().max_h(680.0).child(view::story_header(s, p)).child(view::story_session(s, p))
 }
 
-/// The timeline and what sits under it, in a window-sized frame.
 pub(crate) fn session_view(s: &App, p: &Pal) -> El {
-    // With the drawn menus' layer, so a story can show one (a right-click's).
     frame(p, "story-session").h_full().max_h(680.0).child(view::story_session(s, p)).children(crate::popup::view(s, p))
 }
 
-/// A session opening, the whole page with its header, before and after the click.
 pub(crate) fn opening_view(s: &App, p: &Pal) -> El {
     frame(p, "story-opening").h_full().max_h(680.0).child(self::open::view(s, p))
 }
 
-/// The history strip over the page it is on.
 #[cfg(feature = "stories")]
 pub(crate) fn history_view(s: &App, p: &Pal) -> El {
     frame(p, "story-history").h_full().max_h(680.0).child(self::shell::history::view(s, p))
 }
 
-// Setting up.
 
 pub(crate) fn sid(s: &App) -> String {
     match &*s.route {
@@ -411,7 +366,6 @@ pub(crate) fn scroll_key(s: &App) -> String {
     format!("scroll-{}", sid(s))
 }
 
-/// Plays a server event in the next poll.
 pub(crate) fn emit(s: &mut App, ty: &str, mut data: Value, tx: &mut Tx) {
     if data["sessionID"].is_null() {
         data["sessionID"] = sid(s).into();
@@ -428,7 +382,6 @@ fn composer_open(s: &mut App, tx: &mut Play<App>) {
         3 => {
             s.running.insert(CHILD.into());
         }
-        // A call transcript pasted whole: the editor stops at its cap and shows the end.
         4 => {
             *s.composer = TextEdit::new(long_paste());
             tx.scroll_to_bottom_instant("editor");
@@ -437,13 +390,11 @@ fn composer_open(s: &mut App, tx: &mut Play<App>) {
     }
 }
 
-/// Three hundred lines of a call transcript.
 pub(crate) fn long_paste() -> String {
     (1..=300).map(|i| format!("[{:02}:{:02}] {}: so the composer grows with every line we paste, line {i} of the call transcript",
         i / 60, i % 60, if i % 2 == 0 { "Kit" } else { "Dax" })).collect::<Vec<_>>().join("\n")
 }
 
-/// The open session still running, with a steer and a queued prompt waiting for it.
 fn pending(s: &mut App) {
     let id = sid(s);
     s.running.insert(id.clone());
@@ -453,7 +404,6 @@ fn pending(s: &mut App) {
     inbox.upsert(item("msg_story_queue", QUEUED_TEXT, Delivery::Queue));
 }
 
-/// A prompt from another client lands without an entrance.
 fn arrival_open(s: &mut App, tx: &mut Play<App>) {
     s.finish_stream();
     tx.after(0.4, arrive);
@@ -466,7 +416,6 @@ fn arrive(s: &mut App, tx: &mut Play<App>) {
     emit(s, "session.prompted", json!({ "messageID": format!("{ARRIVED}{n}"), "text": text[(n - 1) % text.len()] }), tx);
 }
 
-/// A draft in the composer, sent; the fixture's reply plays under it.
 fn send_open(s: &mut App, tx: &mut Play<App>) {
     s.finish_stream();
     *s.composer = TextEdit::new(SEND_TEXT);
@@ -477,14 +426,11 @@ fn send(s: &mut App, tx: &mut Play<App>) {
     prompt(s, SEND_TEXT, false, tx);
 }
 
-/// Sends `text` as typed in the composer: a steer or, with `queue`, a queued prompt while the
-/// session works.
 fn prompt(s: &mut App, text: &str, queue: bool, tx: &mut Tx) {
     *s.composer = TextEdit::new(text);
     s.submit(queue, tx);
 }
 
-/// The fixture's streaming turn, from its first event.
 pub(crate) fn stream_open(s: &mut App, _: &mut Play<App>) {
     let id = sid(s);
     s.start_stream_if_due(&id);
@@ -496,7 +442,6 @@ fn finish_stream(s: &mut App, _: &mut Play<App>) {
     }
 }
 
-/// A send whose reply calls two tools; the group they fold into opens and closes after.
 fn tools_open(s: &mut App, tx: &mut Play<App>) {
     s.finish_stream();
     tx.after(0.4, send);
@@ -504,7 +449,6 @@ fn tools_open(s: &mut App, tx: &mut Play<App>) {
     tx.after(6.2, fold_tools);
 }
 
-/// Opens or closes the last group of tools in the timeline.
 fn fold_tools(s: &mut App, _: &mut Play<App>) {
     let Some(t) = s.transcripts.get(&sid(s)) else { return };
     let mut steps = Vec::new();
@@ -523,7 +467,6 @@ fn fold_tools(s: &mut App, _: &mut Play<App>) {
     }
 }
 
-/// The finished session starts working: Working joins the end with its shimmer.
 fn working_open(s: &mut App, tx: &mut Play<App>) {
     s.finish_stream();
     tx.after(0.4, start);
@@ -537,7 +480,6 @@ fn finish(s: &mut App, tx: &mut Play<App>) {
     emit(s, "session.execution.succeeded", json!({}), tx);
 }
 
-/// Labels of different widths, for a label that changes mid-sweep.
 const LABELS: &[&str] = &["Working", "Thinking", "Running the tests", "Searching the codebase"];
 
 fn relabel(s: &mut App, _: &mut Play<App>) {
@@ -546,7 +488,6 @@ fn relabel(s: &mut App, _: &mut Play<App>) {
     s.timeline_fx.working.relabel(LABELS[(at + 1) % LABELS.len()], now);
 }
 
-/// Working, until the turn finishes and its actions take its place.
 fn actions_open(s: &mut App, tx: &mut Play<App>) {
     s.finish_stream();
     let id = sid(s);
@@ -554,7 +495,6 @@ fn actions_open(s: &mut App, tx: &mut Play<App>) {
     tx.after(1.0, finish);
 }
 
-/// A steer sent while the session works shows in place as Pending, and lands when it's delivered.
 fn steer_open(s: &mut App, tx: &mut Play<App>) {
     s.finish_stream();
     let id = sid(s);
@@ -569,14 +509,11 @@ fn steer(s: &mut App, tx: &mut Play<App>) {
     prompt(s, if steering == 0 { STEER_TEXT } else { STEER_AGAIN }, false, tx);
 }
 
-/// The server delivers the oldest steer.
 fn deliver(s: &mut App, tx: &mut Play<App>) {
     let Some(id) = s.inbox_for(&sid(s)).and_then(|i| i.steering().next()).map(|i| i.id.clone()) else { return };
     emit(s, "session.inbox.delivered", json!({ "inboxID": id }), tx);
 }
 
-/// Two prompts queued while the session works open the dock out of the composer's top edge;
-/// delivered one by one, they leave it and it closes back behind the composer.
 fn queue_open(s: &mut App, tx: &mut Play<App>) {
     s.finish_stream();
     let id = sid(s);
@@ -592,13 +529,11 @@ pub(crate) fn queue(s: &mut App, tx: &mut Play<App>) {
     prompt(s, [QUEUED_TEXT, STEER_AGAIN][queued % 2], true, tx);
 }
 
-/// The server delivers the oldest queued prompt.
 pub(crate) fn deliver_queued(s: &mut App, tx: &mut Play<App>) {
     let Some(id) = s.inbox_for(&sid(s)).and_then(|i| i.queued().next()).map(|i| i.id.clone()) else { return };
     emit(s, "session.inbox.delivered", json!({ "inboxID": id }), tx);
 }
 
-/// The review subagent runs, with the capsule over the composer, and finishes.
 fn subagent_open(s: &mut App, tx: &mut Play<App>) {
     s.finish_stream();
     s.running.remove(CHILD);
@@ -614,7 +549,6 @@ fn finish_child(s: &mut App, tx: &mut Play<App>) {
     emit(s, "session.execution.succeeded", json!({ "sessionID": CHILD }), tx);
 }
 
-/// Two screenshots, made once so their thumbnails keep their identity across replays.
 fn pictures() -> &'static [Attachment] {
     static PICS: OnceLock<Vec<Attachment>> = OnceLock::new();
     PICS.get_or_init(|| {
@@ -626,7 +560,6 @@ fn pictures() -> &'static [Attachment] {
     })
 }
 
-/// A reply's markdown picture reads from the storybook, never a server or the web.
 pub(crate) fn serve_pictures(w: &App) {
     w.composer_ext.attach.markdown.set_fetch(
         Arc::new(|_: &str, path: &str| if path == REPLY_PICTURE { Ok(reply_picture().to_vec()) } else { Err("not in the storybook".into()) }),
@@ -634,7 +567,6 @@ pub(crate) fn serve_pictures(w: &App) {
     );
 }
 
-/// A finished reply that shows the storybook's picture inline, at the end of the open session.
 pub(crate) fn add_picture_reply(s: &mut App) {
     let text = format!("Fixed: the first heartbeat after a wake now waits for the socket. Here it is after the fix:\n\n![The sidebar after the fix](/story/{REPLY_PICTURE})\n");
     let reply = opencode_kit::model::Assistant { id: format!("{ARRIVED}imgreply"), completed: Some(1), parts: vec![opencode_kit::model::Part::Text { text }], ..Default::default() };
@@ -642,14 +574,12 @@ pub(crate) fn add_picture_reply(s: &mut App) {
     if let Some(t) = s.transcripts.get_mut(&session) { t.messages.push(Message::Assistant(reply)); }
 }
 
-/// The file the story's reply shows inline, and its bytes.
 const REPLY_PICTURE: &str = "after.png";
 fn reply_picture() -> &'static [u8] {
     static PIC: OnceLock<Vec<u8>> = OnceLock::new();
     PIC.get_or_init(|| gradient((1200, 760), [0.16, 0.62, 0.52], [0.18, 0.30, 0.70]))
 }
 
-/// A `w`×`h` PNG shading from `a` to `b`.
 fn gradient((w, h): (u32, u32), a: [f32; 3], b: [f32; 3]) -> Vec<u8> {
     let img = image::RgbaImage::from_fn(w, h, |x, y| {
         let t = (x as f32 / w as f32 * 0.7 + y as f32 / h as f32 * 0.3).clamp(0.0, 1.0);
@@ -661,9 +591,6 @@ fn gradient((w, h): (u32, u32), a: [f32; 3], b: [f32; 3]) -> Vec<u8> {
     out.into_inner()
 }
 
-/// A prompt with two images and a quote arrives, both above its words, and a reply shows its
-/// own picture inline; the first image flies into the viewer and zooms in, Escape fits it, and a
-/// second Escape while it still glides flies it home.
 fn images_open(s: &mut App, tx: &mut Play<App>) {
     s.finish_stream();
     tx.after(0.4, |s, tx| {
@@ -683,13 +610,11 @@ fn images_open(s: &mut App, tx: &mut Play<App>) {
     tx.after(3.8, |_, tx| tx.press(rune::Key::Escape));
 }
 
-/// Opens the first picture of the story's prompt, as a press on its thumbnail does.
 fn view_image(s: &mut App, tx: &mut Play<App>) {
     let id = format!("{ARRIVED}img");
     crate::attachments::view_image(s, &format!("user-attachments:{id}"), &opencode_kit::model::user_files(&id), 0, tx);
 }
 
-/// The timeline glides up past a screen, Jump to latest shows, and takes it back down.
 fn jump_open(s: &mut App, tx: &mut Play<App>) {
     s.finish_stream();
     tx.after(0.4, scroll_up);

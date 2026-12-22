@@ -1,11 +1,3 @@
-//! Agent file handlers for `experimental.browser` v4: confined `UploadFiles` and `DropFiles`.
-//!
-//! Security boundary:
-//! - Both refuse extension surfaces (`engine::tab_is_extension_surface`), as `TypedCdpCall` does.
-//! - `UploadFiles` and `DropFiles` verify every path is a regular file strictly inside the
-//!   marker-guarded `<profile>/opencode-page-uploads/<tab_id>/` staging directory (`<= 8` files,
-//!   `<= 5 MiB` total, canonical symlink-free check) before invoking Chromium's `DOM.setFileInputFiles`
-//!   or `Input.dispatchDragEvent`.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -141,10 +133,6 @@ pub fn handle_drop_files(
         return;
     }
     let drag_data = json!({ "items": [], "files": verified, "dragOperationsMask": 1 });
-    // Route all 3 `Input.dispatchDragEvent` steps through the serialized `InputGuard` atomically
-    // so `DropFiles` gets the exact same hit-test, frame-owner, scroll-offset, emulation-scale,
-    // inherited-grant, and prompt-cover enforcement as `TypedCdpCall` (`chromium.ts:2025-2034`;
-    // READER-12 Blocker #3 + Round-2 Should-Fix #4).
     t.cdp_ledger.lock().unwrap().app_attached = true;
     let enqueued = {
         let mut g = t.input_guard.lock().unwrap();
@@ -235,7 +223,6 @@ fn dispatch_cdp(
     out_tx: &Output,
 ) {
     let msg_id = next_cdp_id.fetch_add(1, Ordering::Relaxed);
-    // Checked against inherited grants again at reply time (`TabCdpObserver::refuse_reply`).
     let reach = Some(reach);
     t.cdp_id_map.lock().unwrap().insert(msg_id, CdpPending::Raw { request_id, max_bytes: 64 * 1024, typed: None, reach, is_tracing_start: false });
     let mut payload = json!({

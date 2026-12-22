@@ -54,6 +54,9 @@ export type SessionCommandContext = {
   background: {
     blocking: () => boolean
     move: () => Promise<void>
+    /** Subagents that stopped without a result; Continue all sends each one another prompt. */
+    stopped: () => readonly { sessionID: string }[]
+    continueStopped: () => Promise<void>
   }
   navigateMessageByOffset: (offset: number) => void
   jumpToMessage: (id: string) => void
@@ -546,6 +549,7 @@ export const useSessionCommands = (actions: SessionCommandContext) => {
   const canUndo = createMemo(actions.revert.canUndo)
   const canRedo = createMemo(actions.revert.canRedo)
   const blocking = createMemo(actions.background.blocking)
+  const stoppedAgents = createMemo(actions.background.stopped)
 
   const sessionCmds = () => [
     sessionCommand({
@@ -584,6 +588,13 @@ export const useSessionCommands = (actions: SessionCommandContext) => {
       keybind: "ctrl+b",
       disabled: !blocking(),
       onSelect: actions.background.move,
+    }),
+    sessionCommand({
+      id: "session.continueAgents",
+      title: language.t("command.session.continueAgents"),
+      description: language.t("command.session.continueAgents.description"),
+      disabled: stoppedAgents().length === 0,
+      onSelect: () => void actions.background.continueStopped(),
     }),
     sessionCommand({
       id: "session.fork",

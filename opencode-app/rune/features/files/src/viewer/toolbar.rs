@@ -1,4 +1,3 @@
-//! File viewer toolbars, picture metadata badges, Open-in split button, and the artifact `...` menu.
 
 use opencode_ui::popup::{Item, Menu, MenuButton as _, PopupHost};
 use rune::{Align, Anim, Color, El, Icon, Shadow, TextStyle, Tx, el, icon, row, text};
@@ -10,7 +9,6 @@ use crate::{FilesHost, markdown, view};
 
 const INSTANT: Anim = Anim::INSTANT;
 
-/// `artifact-view.css`'s `@container (max-width: 600px)`.
 pub(super) const META_MIN_W: f32 = 600.0;
 
 fn tool_shell(p: &Pal, key: &'static str, glyph: &'static Icon, on: bool, label: &'static str, help: &str) -> El {
@@ -27,7 +25,6 @@ fn tool_shell(p: &Pal, key: &'static str, glyph: &'static Icon, on: bool, label:
         .child(icon(glyph, 13.0).color(if on { p.icon } else { p.icon_muted }))
 }
 
-/// A toolbar button: `glyph`, filled while `on`, saying `help` on hover.
 pub(super) fn tool<H: 'static>(
     p: &Pal,
     key: &'static str,
@@ -40,9 +37,6 @@ pub(super) fn tool<H: 'static>(
     tool_shell(p, key, glyph, on, label, help).on_press_tx(press)
 }
 
-/// A picture's details in the toolbar (`artifact-metadata`): 13 px `text-faint` tabular figures,
-/// 6 apart with a `·` between, 12 before the actions; shown while the pointer is on the toolbar
-/// or focus is in it, and not at all in a view `META_MIN_W` wide or narrower.
 pub(super) fn picture_meta(p: &Pal, items: Vec<String>) -> El {
     const META: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0).features("'tnum' 1");
     let mut out = row()
@@ -82,16 +76,12 @@ fn open_in_toolbar_menu(host: &mut dyn FilesHost, rel: &str, anchor: &str, tx: &
     );
 }
 
-/// The toolbar's split button for `rel` (`split-button-v2`): 28 pt tall with 6 pt corners and a
-/// 1 pt `border-muted` ring; the remembered app's 16 pt mark opens it, the chevron lists the rest.
 pub(super) fn open_in_button<H: FilesHost + PopupHost + 'static>(
     s: &H,
     p: &Pal,
     key: &'static str,
     rel: &str,
 ) -> Option<El> {
-    // No app opens a file outside the session's folder; its menu still shows it in the file
-    // manager. A skill's virtual file is on no disk (official `gui-plugins/src/file/open-in-app.tsx:101-107`).
     if !s.can_open_in() || crate::data::is_outside(rel) {
         return None;
     }
@@ -213,8 +203,6 @@ fn open_artifact_menu(
                 }
                 Some("mode") => markdown::toggle_rendered(h, &sid, &at, tx),
                 Some("open-browser") => crate::ops::open_html_in_browser(h, &sid, &at, tx),
-                // A file outside the session's folder: shown in the file manager, never opened
-                // in an app (`links::reveal_outside_file`).
                 Some("reveal") if opencode_kit::path::is_absolute(&at) => crate::links::reveal_outside_file(h, &at),
                 Some("reveal") => h.open_in_reveal(&at),
                 Some("copy") => {
@@ -231,13 +219,6 @@ fn open_artifact_menu(
     );
 }
 
-/// Desktop's `ArtifactToolbar`: 44 tall on `layer-01`, 20 in and 12 from the end, with no rule
-/// under it. The file's name (13 / 16 at 530); then, 12 apart, a picture's size line and the
-/// actions 8 apart: for a previewable file (`text`) its source / preview toggle and Copy
-/// content, then the `...` menu (Download, the toggle, Reveal in the file manager, Copy path and
-/// Open in).
-/// Folder prefix of `path` relative to `root` (without trailing separator), matching
-/// `packages/gui-plugins/src/file/artifact-toolbar.tsx:31-36` (`opencode#67800`).
 fn artifact_directory<'a>(root: &str, path: &'a str) -> Option<&'a str> {
     let trimmed_root = root.trim_end_matches(['/', '\\']);
     let relative = if !trimmed_root.is_empty() {
@@ -320,8 +301,6 @@ pub(super) fn artifact_toolbar<H: FilesHost + PopupHost + 'static>(
         .pr(12.0)
         .gap(12.0)
         .center_y()
-        // Plain text and code sit on the code view's ground, not the artifact surface
-        // (`artifact-view.css`'s `[data-source-only]`, opencode#65976).
         .fill(if source && !previewable { p.code_bg } else { p.layer1 })
         .hover_group_focus()
         .hover_motion(INSTANT, INSTANT)
@@ -334,8 +313,6 @@ pub(super) fn artifact_toolbar<H: FilesHost + PopupHost + 'static>(
                 .center_y()
                 .help(path.to_owned())
                 .children(dir.map(|d| {
-                    // Folder prefix truncates with faint ink while keeping its trailing slash
-                    // (`artifact-view.css:41-55`, `opencode#67800`).
                     row()
                         .key("files-artifact-dir")
                         .shrink()
@@ -349,8 +326,6 @@ pub(super) fn artifact_toolbar<H: FilesHost + PopupHost + 'static>(
         .child(trailing)
 }
 
-/// The apps alone (`OpenInAppMenuItemsV2` with `copyPath={false}`), the current one checked:
-/// an artifact toolbar's Open in submenu, its rows `app:<id>`.
 fn open_in_apps_menu(host: &dyn FilesHost) -> Menu {
     let apps = host
         .open_in_menu_options(true)
@@ -361,7 +336,6 @@ fn open_in_apps_menu(host: &dyn FilesHost) -> Menu {
         .items(apps)
 }
 
-/// The `...` menu's rows.
 fn artifact_menu(host: &dyn FilesHost, path: &str, source: bool, previewable: bool, rendered: bool) -> Menu {
     let mut menu = Menu::new(opencode_i18n::t!("plugin.file.view.actions"))
         .min_width(160.0)
@@ -377,14 +351,10 @@ fn artifact_menu(host: &dyn FilesHost, path: &str, source: bool, previewable: bo
         };
         menu = menu.item(Item::new("mode", label));
     }
-    // A file outside the session's folder (`links::open_outside_file`) can be shown in the file
-    // manager where the server shares this machine's files, and nothing else: no app opens it
-    // and the browser pane does not take it.
     let outside = crate::data::is_outside(path);
     if !outside && host.opens_as_page(path) {
         menu = menu.item(Item::new("open-browser", opencode_i18n::t!("plugin.file.view.openInBrowser")));
     }
-    // A skill's virtual file is in no folder to show.
     let reveals = !crate::data::is_virtual_skill(path) && if outside { host.can_reveal_outside() } else { host.can_open_in() };
     if reveals {
         menu = menu.item(Item::new(
@@ -399,7 +369,6 @@ fn artifact_menu(host: &dyn FilesHost, path: &str, source: bool, previewable: bo
     menu
 }
 
-/// An `IconButton` ghost-muted large: 28 square, 6 round, its 16 pt glyph in icon-muted.
 fn action<H: 'static>(
     p: &Pal,
     key: &'static str,
@@ -410,7 +379,6 @@ fn action<H: 'static>(
     action_face(p, key, glyph, label).on_press_tx(press)
 }
 
-/// [`action`] as a menu button: its menu opens as the mouse button goes down.
 fn menu_action<H: PopupHost + 'static>(
     p: &Pal,
     key: &'static str,

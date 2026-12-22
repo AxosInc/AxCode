@@ -1,4 +1,3 @@
-//! Tier 2 CDP Freeze and Tier 3 Hibernate/Wake operations on [`BrowserHost`].
 
 use rune::time::Instant;
 
@@ -11,17 +10,14 @@ use crate::residency::{ExtensionWakeRequest, ResidencyEvent, step};
 use super::BrowserHost;
 
 impl BrowserHost {
-    /// Whether the connected engine supports `FreezeTab`, `HibernateTab`, and `ExtensionWakeTab`.
     pub fn engine_tab_hibernation(&self) -> bool {
         self.caps.tab_hibernation()
     }
 
-    /// Whether `tab_id` currently holds an active RPC unthrottle hold.
     pub fn is_tab_unthrottled(&self, tab_id: u64) -> bool {
         self.unthrottled_tabs.contains(&tab_id)
     }
 
-    /// Whether `tab_id` holds an allowed `Notifications` grant (visit-scoped or persisted/session).
     pub fn tab_has_notification_grant(&self, tab_id: u64) -> bool {
         let Some(t) = self.tab(tab_id) else {
             return false;
@@ -41,7 +37,6 @@ impl BrowserHost {
             == Some(SiteSetting::Allow)
     }
 
-    /// Whether an extension popup is currently open or opening anchored to `tab_id`.
     pub fn has_extension_popup_for(&self, tab_id: u64) -> bool {
         matches!(
             self.extensions.popup,
@@ -51,19 +46,14 @@ impl BrowserHost {
         )
     }
 
-    /// Whether any extension wake requests are queued for desktop to drain.
     pub fn has_pending_ext_wakes(&self) -> bool {
         !self.pending_ext_wakes.is_empty()
     }
 
-    /// Drains extension wake requests emitted when an extension targeted a hibernated tab.
     pub fn drain_extension_wake_tabs(&mut self) -> impl Iterator<Item = ExtensionWakeRequest> + '_ {
         self.pending_ext_wakes.drain(..)
     }
 
-    /// Initial residency for a newly added tab: `Active` if already visible/unthrottled,
-    /// otherwise `Hidden { since: now }` so background-opened tabs enter the freeze timer
-    /// even when `visible_tabs` does not change.
     pub(crate) fn initial_residency(&self, tab_id: u64) -> crate::residency::TabResidency {
         if self.visible_tabs.contains(&tab_id) || self.unthrottled_tabs.contains(&tab_id) {
             crate::residency::TabResidency::Active
@@ -72,7 +62,6 @@ impl BrowserHost {
         }
     }
 
-    /// Synchronizes every tab's `TabResidency` against `visible_tabs` and `unthrottled_tabs`.
     pub(crate) fn sync_all_residency(&mut self, now: Instant) {
         let visible = &self.visible_tabs;
         let unthrottled = &self.unthrottled_tabs;
@@ -87,7 +76,6 @@ impl BrowserHost {
         }
     }
 
-    /// Synchronizes one tab's `TabResidency` against `visible_tabs` and `unthrottled_tabs`.
     pub(crate) fn sync_tab_residency(&mut self, tab_id: u64, now: Instant) {
         let awake = self.visible_tabs.contains(&tab_id) || self.unthrottled_tabs.contains(&tab_id);
         if let Some(t) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
@@ -100,8 +88,6 @@ impl BrowserHost {
         }
     }
 
-    /// Tier 2 CDP Freeze / Unfreeze for `tab_id`, gated on `Ready.tab_hibernation` and deduplicated
-    /// via `BrowserTab::residency`. Returns `true` when a `HostMsg::FreezeTab` was sent.
     pub fn freeze_tab(&mut self, tab_id: u64, frozen: bool) -> bool {
         if !self.is_connected() || !self.caps.tab_hibernation() {
             return false;
@@ -123,8 +109,6 @@ impl BrowserHost {
         }
     }
 
-    /// Tier 3 hibernation: tears down `tab_id`'s backing CEF browser to reclaim its renderer
-    /// process while preserving UI metadata, context, zoom, device emulation, downloads, and prompts.
     pub fn hibernate_tab(&mut self, tab_id: u64) -> bool {
         if !self.is_connected() || !self.caps.tab_hibernation() {
             return false;
@@ -161,7 +145,6 @@ impl BrowserHost {
         true
     }
 
-    /// Wakes a hibernated `tab_id` at its preserved URL and context.
     pub fn wake_tab(&mut self, tab_id: u64, focused: bool) -> bool {
         let Some((url, context)) = self.tabs.iter().find(|t| t.id == tab_id).and_then(|t| {
             (t.residency.is_hibernated() && !t.has_engine_tab).then(|| (t.url.clone(), t.context.clone()))
@@ -171,8 +154,6 @@ impl BrowserHost {
         self.wake_tab_inner(tab_id, url, context, focused, false)
     }
 
-    /// Wakes a hibernated `tab_id` directly to `raw_url` in `context`.
-    /// Rejects preview tabs and enforces `policy::refusal` before waking.
     pub fn wake_tab_to_url(&mut self, tab_id: u64, raw_url: &str, context: ContextKind, focused: bool) -> bool {
         let url = crate::policy::with_scheme(raw_url);
         let connected = self.is_connected();
@@ -204,7 +185,6 @@ impl BrowserHost {
         focused: bool,
         update_url: bool,
     ) -> bool {
-        // Refresh `RemoteServer` loopback proxy from live `remote_proxies` and fail closed if absent.
         if let ContextKind::RemoteServer { server_id, proxy } = &mut context {
             let sid = server_id.trim().to_owned();
             *server_id = sid.clone();

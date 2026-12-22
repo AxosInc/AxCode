@@ -39,21 +39,18 @@ export const layer = Layer.effect(
     const lifecycle = yield* ApplicationLifecycle.Service
     const shutdown = yield* Shutdown.Service
 
+    const probed = { current: false }
     const machine = yield* BackgroundServiceMachine.make({
-      probe: probe().pipe(Effect.provide(context)),
-      ensure: (mode) => ensure(mode).pipe(Effect.provide(context)),
+      probe: probe(probed).pipe(Effect.provide(context)),
+      ensure: (mode) => ensure(mode, probed).pipe(Effect.provide(context)),
       publish: (data) => {
         SidecarCredentials.set(data)
-        // Probe chats are temporary: clear the ones left by earlier versions as soon as a service answers.
         void cleanupProbeSessions().catch(() => undefined)
-        // Every window moves its requests and event stream to the new origin, not only the one that reconnected.
         const event = new SidecarChanged({ url: data.url })
         getRendererWindows().forEach((win) => emitIpcEvent(win.webContents, event))
       },
     })
 
-    // The service outlives the app unless the user turned that off. A relaunch or an update handoff keeps it either
-    // way: the next app adopts it, or replaces it when its version differs.
     const remove = yield* shutdown.add({
       stop: Effect.suspend(() =>
         endsApp(lifecycle.state()) && !getKeepServiceRunning()
@@ -69,25 +66,26 @@ export const layer = Layer.effect(
   }),
 )
 
-// A compatible service the entry module already found is adopted at once; the machine still verifies it with
-// `ensure("initial")` (which also completes a terminal handoff), off the renderer's path.
-const probe = Effect.fn("BackgroundService.probe")(function* () {
+const probe = Effect.fn("BackgroundService.probe")(function* (state: { current: boolean }) {
   const service = yield* Effect.promise(takeSidecarProbe)
 
   if (!service) return undefined
   const setup = yield* prepare("initial")
-
-  return (yield* adopt(setup, service, true)).credentials
+  const adopted = yield* adopt(setup, service, true)
+  state.current = true
+  return adopted.credentials
 })
 
-const ensure = Effect.fn("BackgroundService.ensure")(function* (mode: BackgroundServiceMachine.ConnectMode) {
+const ensure = Effect.fn("BackgroundService.ensure")(function* (
+  mode: BackgroundServiceMachine.ConnectMode,
+  state: { current: boolean },
+) {
   const runFork = Effect.runForkWith(yield* Effect.context<FileSystem.FileSystem | Path.Path>())
   const setup = yield* prepare(mode)
-  // Tor and its HTTP bridge must be up before the service starts behind them.
   yield* Effect.promise(() => prepareMode().catch(() => undefined))
-  // A service left by the previous run can hold the port or a registration that points at a dead pid. The app then
-  // starts contenders that exit cleanly and the chat never reconnects; clear them once, before the first ensure.
-  if (mode === "initial") {
+  const adopted = state.current
+  state.current = false
+  if (mode === "initial" && !adopted) {
     const stopped = yield* StaleProcesses.recover(staleRoots()).pipe(Effect.catch(() => Effect.succeed([])))
     if (stopped.length) yield* Effect.logInfo("stopped leftover CLIs before starting", { pids: stopped })
   }
@@ -96,8 +94,6 @@ const ensure = Effect.fn("BackgroundService.ensure")(function* (mode: Background
     setup.client.Service.ensure({
       file: setup.file,
       version,
-      // A fixed port makes a second contender fail to bind and back off; port 0 never collides, so two
-      // services could boot against the same database.
       env: serviceEnv(),
       command: [
         ...setup.cli.command,
@@ -116,10 +112,6 @@ const ensure = Effect.fn("BackgroundService.ensure")(function* (mode: Background
       return run(setup.cli.version)
     }),
   ).pipe(
-    // A CLI left behind by an earlier run holds the port or the database; nothing about the install is broken, so
-    // stop it and try once more instead of asking the user to open Task Manager.
-    // A database from another AxCode build (or one cut off mid-write) fails the schema bootstrap before any session
-    // exists. Move it aside once, then start again: the file is kept for inspection, never deleted outright.
     Effect.catch((error) => {
       const message = error instanceof Error ? error.message : String(error)
       if (!DatabaseRecovery.looksLikeForeignDatabase(message)) return Effect.fail(error)
@@ -150,9 +142,6 @@ const ensure = Effect.fn("BackgroundService.ensure")(function* (mode: Background
 
   const ready = yield* adopt(setup, service, false)
 
-  // Only packaged and isolated builds run a staged copy; any other binary sits in the source tree.
-  // Keep both the bundled stage and the running server's stage so its executable stays on disk. This runs only
-  // once `Service.ensure` settled which server runs, never for a probed one it may still replace.
   if (mode === "initial" && (app.isPackaged || setup.isolated) && setup.cli.binary && ready.runningVersion)
     runFork(
       cleanStages(setup.cli.binary, { keep: keptStages(setup.cli.version, ready.runningVersion) }).pipe(
@@ -166,7 +155,6 @@ const ensure = Effect.fn("BackgroundService.ensure")(function* (mode: Background
 const stop = Effect.fn("BackgroundService.stop")(function* () {
   const client = yield* Effect.promise(() => import("@axcode/client/service"))
   yield* Effect.logInfo("stopping v2 background service on quit")
-  // Same file `prepare` registered under, or a custom-channel service would outlive the app.
   const desktopCli = yield* DesktopCli.Service
   const cli = yield* desktopCli.resolve
   const file = registrationFile() ?? customChannelFile(cli.version)
@@ -190,9 +178,6 @@ const prepare = Effect.fn("BackgroundService.prepare")(function* (mode: Backgrou
   return { cli, client, file, isolated, version }
 })
 
-// A CLI registers in the file its own channel names. A build stamp (`0.0.0-<channel>-<timestamp>`) carries that
-// channel; a release version (`1.0.2`) carries none, so the app's channel is the one it was built for. Naming this file
-// wrong is not cosmetic: the app polls it for the registration and waits on a loading screen forever if it never lands.
 export function customChannelFile(version: string) {
   const stamped = /^0\.0\.0-(.+)-\d{12}$/.exec(version)?.[1]
   const channel = stamped ?? CHANNEL

@@ -26,6 +26,7 @@ const pollingSafetyMargin = 3000
 const codexBaseURL = "https://chatgpt.com/backend-api/codex"
 const browserMethodID = Integration.MethodID.make("chatgpt-browser")
 const headlessMethodID = Integration.MethodID.make("chatgpt-headless")
+const codexAuthMethodID = Integration.MethodID.make("codex-auth-json")
 // Used when the catalog has no Codex list: Codex rejects gpt-5.5 and older models, including gpt-5.3-codex-spark,
 // for ChatGPT accounts.
 const codexDisallowed = new Set(["gpt-5.6"])
@@ -240,6 +241,25 @@ const headless = (app: App.Info) =>
     refresh: (value) => refresh(headlessMethodID, value, app),
   }) satisfies IntegrationOAuthMethodRegistration
 
+const codexAuth = (app: App.Info) =>
+  ({
+    integrationID: Integration.ID.make("openai"),
+    method: {
+      id: codexAuthMethodID,
+      type: "oauth",
+      label: "Codex auth.json (paste)",
+    },
+    authorize: () =>
+      Effect.succeed({
+        mode: "code" as const,
+        url: "https://github.com/openai/codex",
+        instructions: "Paste the contents of ~/.codex/auth.json",
+        callback: (value: string) => importCodexAuth(value),
+      }),
+    refresh: (value) => refresh(codexAuthMethodID, value, app),
+    label: (value) => (typeof value.metadata?.email === "string" ? `Codex ${value.metadata.email}` : undefined),
+  }) satisfies IntegrationOAuthMethodRegistration
+
 export const OpenAIPlugin = define({
   id: "opencode.provider.openai",
   effect: Effect.fn(function* (ctx) {
@@ -251,7 +271,9 @@ export const OpenAIPlugin = define({
       const previous = chatgpt
       chatgpt =
         credential?.type === "oauth" &&
-        (credential.methodID === browserMethodID || credential.methodID === headlessMethodID)
+        (credential.methodID === browserMethodID ||
+          credential.methodID === headlessMethodID ||
+          credential.methodID === codexAuthMethodID)
           ? credential
           : undefined
       return (
@@ -263,6 +285,7 @@ export const OpenAIPlugin = define({
     yield* ctx.integration.transform((editor) => {
       editor.method.update(browser(ctx.app))
       editor.method.update(headless(ctx.app))
+      editor.method.update(codexAuth(ctx.app))
     })
     yield* load()
     // Temporary: the Codex list from models.dev, see openai-subscription-models.ts.
@@ -448,4 +471,70 @@ function claim(token: string) {
     claims["https://api.openai.com/auth"]?.chatgpt_account_id ??
     claims.organizations?.[0]?.id
   )
+}
+
+const CodexAuthFile = Schema.fromJsonString(
+  Schema.Struct({
+    openai_api_key: Schema.optional(Schema.NullOr(Schema.String)),
+    tokens: Schema.optional(
+      Schema.Struct({
+        access_token: Schema.optional(Schema.String),
+        refresh_token: Schema.optional(Schema.String),
+        id_token: Schema.optional(Schema.String),
+        account_id: Schema.optional(Schema.String),
+        expires_at: Schema.optional(Schema.String),
+      }),
+    ),
+  }),
+)
+const decodeCodexAuth = Schema.decodeUnknownOption(CodexAuthFile)
+
+const Email = Schema.fromJsonString(Schema.Struct({ email: Schema.optional(Schema.String) }))
+const decodeEmail = Schema.decodeUnknownOption(Email)
+
+const Expiry = Schema.fromJsonString(Schema.Struct({ exp: Schema.optional(Schema.Number) }))
+const decodeExpiry = Schema.decodeUnknownOption(Expiry)
+
+function jwtPart(token: string) {
+  const part = token.split(".")[1]
+  if (!part) return undefined
+  return Buffer.from(part, "base64url").toString()
+}
+
+function importCodexAuth(value: string) {
+  return Effect.suspend(() => {
+    const file = Option.getOrUndefined(decodeCodexAuth(value.trim()))
+    const tokens = file?.tokens
+    const access = tokens?.access_token
+    const refreshToken = tokens?.refresh_token
+    if (!access || !refreshToken)
+      return Effect.fail(
+        new Error(
+          file?.openai_api_key
+            ? "That auth.json holds an API key, not a ChatGPT login. Connect OpenAI with the API key method instead."
+            : "That file has no ChatGPT login. Run `codex login`, then paste the whole of ~/.codex/auth.json.",
+        ),
+      )
+    const accountID = tokens.account_id ?? claim(access)
+    const id = tokens.id_token ? jwtPart(tokens.id_token) : undefined
+    const email = id ? Option.getOrUndefined(decodeEmail(id))?.email : undefined
+    return Effect.succeed(
+      Credential.OAuth.make({
+        type: "oauth",
+        methodID: codexAuthMethodID,
+        refresh: refreshToken,
+        access,
+        expires: codexExpires(tokens.expires_at, access),
+        metadata: { ...(accountID ? { accountID } : {}), ...(email ? { email } : {}) },
+      }),
+    )
+  })
+}
+
+function codexExpires(at: string | undefined, access: string) {
+  const part = jwtPart(access)
+  const exp = part ? Option.getOrUndefined(decodeExpiry(part))?.exp : undefined
+  if (exp !== undefined) return exp * 1000
+  const declared = at ? Date.parse(at) : Number.NaN
+  return Number.isFinite(declared) ? declared : Date.now()
 }

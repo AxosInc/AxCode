@@ -1,10 +1,3 @@
-//! The terminal's server calls that used to hold the window: listing a session's terminals and
-//! starting one. Each is a [`TerminalJob`] run off the UI thread; its answer lands as a
-//! [`TerminalReply`] on a later frame. A server that takes seconds to answer (a remote one, a
-//! slow link) no longer stops the window from answering for that long.
-//!
-//! As Desktop (`packages/gui-plugins/src/terminal/machine.ts`): no tab shows while a create is
-//! out, the tab is added when it succeeds, and a second ask joins the one in flight.
 
 use std::path::{Path, PathBuf};
 
@@ -15,35 +8,25 @@ use rune::Tx;
 
 use crate::{PaneTarget, TerminalJob, TerminalReply, TerminalSurfaceHost, integration, ops, panel_key, persist};
 
-/// The call a session's terminals wait for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Call {
     #[default]
     Idle,
-    /// The server is listing them: which there are isn't known yet.
     Listing,
-    /// The server is starting one.
     Creating,
 }
 
-/// What shows a terminal once the server has started it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum After {
-    /// Its tab opens in `pane` of `session`'s side panel and takes the keyboard (New terminal).
     Pane { session: String, pane: Option<PaneTarget> },
-    /// Its tab opens in `session`'s side panel, the keyboard staying where it is (a plugin's open).
     Side { session: String },
     Nothing,
 }
 
-/// What [`launch`] needs from the host, read on the UI thread.
 #[derive(Clone, Debug, Default)]
 pub struct Launch {
-    /// `WSLENV` for a server on this Windows computer.
     wslenv: Option<String>,
-    /// The shells the user turned marks on for.
     marks: Vec<String>,
-    /// The server's shell, when it was asked before.
     shell: Option<Option<String>>,
     env_shell: Option<String>,
     integration_dir: Option<PathBuf>,
@@ -59,11 +42,6 @@ pub fn launch_inputs(host: &dyn TerminalSurfaceHost, srv: &Server) -> Launch {
     }
 }
 
-/// What a new terminal on `srv` runs: `command` with `args`, or the server's own shell, with
-/// that shell's marks when the user turned them on (`integration`; bash's only from a
-/// server on this computer, which can read the script's file); and on this Windows computer
-/// `WSLENV` carrying `COLORTERM` into WSL. Also the server's shell when this had to ask for it
-/// (`GET /api/config/shell`), for the host to keep: so not on the UI thread.
 pub fn launch(srv: &Server, l: &Launch, create: TerminalCreate, command: Option<String>, args: Vec<String>) -> (TerminalCreate, Option<Option<String>>) {
     let create = match &l.wslenv {
         Some(v) => create.env("WSLENV", v.clone()),
@@ -97,8 +75,6 @@ pub fn launch(srv: &Server, l: &Launch, create: TerminalCreate, command: Option<
     }
 }
 
-/// Drops cached server shell detection for `base` (or all servers when `None`) so the next
-/// terminal launch re-reads `GET /api/config` and `GET /api/config/shell`.
 pub fn invalidate_server_shell(host: &dyn TerminalSurfaceHost, base: Option<&str>) {
     let mut shells = host.terminal().server_shells.borrow_mut();
     match base {
@@ -109,8 +85,6 @@ pub fn invalidate_server_shell(host: &dyn TerminalSurfaceHost, base: Option<&str
     }
 }
 
-/// Reads the server's configured global `shell` from `GET /api/config` (the last global document
-/// before the first directory entry, matching `packages/core/src/shell/select.ts:190-200`).
 fn configured_shell(srv: &Server) -> Option<String> {
     let v = srv.get("/api/config").ok()?;
     let entries = v["data"].as_array().or_else(|| v.as_array())?;
@@ -125,10 +99,6 @@ fn configured_shell(srv: &Server) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// The shell `srv` starts a terminal in, matching `ShellSelect` (`packages/core/src/shell/select.ts:190-200`):
-/// the server's configured global `shell` (`GET /api/config`) first, else `SHELL` when it names one
-/// (known only for a local Windows server sharing this process's environment), else the first of
-/// its shells (`GET /api/config/shell`: PowerShell 7, Windows PowerShell, Git Bash, cmd).
 fn server_shell(srv: &Server, env_shell: Option<&str>) -> Option<String> {
     let listed = srv.get("/api/config/shell").ok().map(|v| {
         let items = v["data"].as_array().or_else(|| v.as_array()).cloned().unwrap_or_default();
@@ -172,19 +142,15 @@ fn server_shell(srv: &Server, env_shell: Option<&str>) -> Option<String> {
     from_env.or_else(|| listed.first().map(|(_, p)| p.clone()))
 }
 
-/// Whether workspace `ws_key`'s terminals are being listed: what it has isn't known yet, so
-/// nothing is started or toggled until the answer.
 pub fn listing(host: &dyn TerminalSurfaceHost, ws_key: &str) -> bool {
     host.terminal().workspaces.get(ws_key).is_some_and(|ws| ws.call == Call::Listing)
 }
 
-/// Asks the server for session `session`'s terminals; `order` and `active` are the saved ones.
 pub fn list(host: &mut dyn TerminalSurfaceHost, ws_key: &str, session: String, stored: persist::StoredWorkspace) {
     let order = stored.all.iter().map(|p| p.id.clone()).collect();
     host.spawn_job(TerminalJob::List { ws: ws_key.to_owned(), session, order, active: stored.active });
 }
 
-/// Asks the server to start a terminal for `session`; a second ask while one is out joins it.
 pub fn create(host: &mut dyn TerminalSurfaceHost, srv: &Server, ws_key: &str, session: String, create: TerminalCreate, after: After) {
     let launch = launch_inputs(host, srv);
     let Some(ws) = host.terminal_mut().workspaces.get_mut(ws_key) else { return };
@@ -195,13 +161,11 @@ pub fn create(host: &mut dyn TerminalSurfaceHost, srv: &Server, ws_key: &str, se
     host.spawn_job(TerminalJob::Create { ws: ws_key.to_owned(), session, create, launch, after });
 }
 
-/// The server's part of [`list`], off the UI thread.
 pub fn list_now(srv: &Server, ws: String, session: &str, order: Vec<String>, active: Option<String>) -> TerminalReply {
     let result = srv.terminal_list(session).map_err(|e| e.to_string());
     TerminalReply::Listed { ws, order, active, result }
 }
 
-/// The server's part of [`create`], off the UI thread.
 pub fn create_now(srv: &Server, ws: String, session: &str, create: TerminalCreate, l: &Launch, after: After) -> TerminalReply {
     let (create, shell) = launch(srv, l, create, None, Vec::new());
     let plain = create.program().is_none();
@@ -209,13 +173,10 @@ pub fn create_now(srv: &Server, ws: String, session: &str, create: TerminalCreat
     TerminalReply::Created { ws, plain, shell, after, result }
 }
 
-/// The session's terminals as the server listed them, in the saved order; one that arrived
-/// meanwhile (another client's, a plugin's) stays.
 pub fn listed(host: &mut dyn TerminalSurfaceHost, ws_key: &str, order: &[String], active: Option<String>, result: Result<Vec<PersistentPtyInfo>, String>, tx: &mut Tx) {
     let srv = ops::live_terminals(host).map(|(srv, _)| srv);
     let have: Vec<String> = host.terminal().workspaces.get(ws_key).map(|ws| ws.tabs.iter().map(|t| t.id.clone()).collect()).unwrap_or_default();
     let (tabs, failure) = match (result, srv) {
-        // The window left the server meanwhile: nothing of it is attached.
         (_, None) => (Vec::new(), None),
         (Err(e), _) => (Vec::new(), Some(e)),
         (Ok(mut list), Some(srv)) => {
@@ -234,8 +195,6 @@ pub fn listed(host: &mut dyn TerminalSurfaceHost, ws_key: &str, order: &[String]
     tx.instant();
 }
 
-/// The terminal the server started joins its session's terminals, active, and shows as `after`
-/// says; a failed start shows in the panel when the session has no other terminal.
 pub fn created(host: &mut dyn TerminalSurfaceHost, ws_key: &str, plain: bool, shell: Option<Option<String>>, after: After, result: Result<PersistentPtyInfo, String>, tx: &mut Tx) {
     if let Some(ws) = host.terminal_mut().workspaces.get_mut(ws_key) {
         ws.call = Call::Idle;
@@ -244,8 +203,6 @@ pub fn created(host: &mut dyn TerminalSurfaceHost, ws_key: &str, plain: bool, sh
     if let Some(shell) = shell {
         host.terminal().server_shells.borrow_mut().insert(srv.base.clone(), shell);
     }
-    // A terminal started as the server's own: its program is that server's shell (which the
-    // marks then start), whatever was guessed before.
     if plain
         && let Ok(info) = &result
         && !info.command.is_empty()
@@ -255,7 +212,6 @@ pub fn created(host: &mut dyn TerminalSurfaceHost, ws_key: &str, plain: bool, sh
     let id = match result {
         Ok(info) => {
             let id = info.id.clone();
-            // The server's event may have brought it already.
             let here = host.terminal().workspaces.get(ws_key).is_some_and(|ws| ws.tabs.iter().any(|t| t.id == id));
             let tab = if here { Ok(None) } else { ops::persistent_tab(host, srv, info).map(Some) };
             tab.map(|tab| (id, tab))

@@ -1,38 +1,22 @@
-//! The composer's quote-comment editor as Desktop runs it: which quote's editor is open and its
-//! send (`transitionQuoteComment`, `packages/app/src/composer/quote-comment-machine.ts`), and the
-//! compact comment field's own keys, held modifier and `@` file list
-//! (`transitionLineCommentEditor`, `packages/ui/src/data-display/line-comment/machine.ts`).
 
 use rune::TextEdit;
 use rune::machine::{Attempt, Effects, Seq};
 
-/// Where the editor stands when it replaced the Quote toolbar: the quoted text's line boxes,
-/// relative to the first text they cover (`ComposerQuoteAnchor`), so it follows its source.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Anchor {
     pub bounds: Bounds,
-    /// The first selected text's key path.
     pub path: String,
-    /// The quoted lines' boxes, each `[x, y, w, h]` from `path`'s top left.
     pub rects: Vec<[f32; 4]>,
     pub short: bool,
     pub backward: bool,
 }
 
-/// What the editor stays inside, beside its source (`quotePosition`'s `bounds`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Bounds {
-    /// This session's timeline, under its header and over the composer; the editor goes out
-    /// of sight with the text.
     Timeline(String),
-    /// The element with this key, whole (a terminal's pane: official `packages/gui-plugins/src/
-    /// terminal/quote-machine.ts` `quotePosition`): the editor is pinned to its bottom edge
-    /// where neither side fits, and stands at the composer once its source no longer holds.
     Element(String),
 }
 
-/// What an open editor holds: its quote, the draft (the saved comment until edited), where it
-/// came from, and the field's own state.
 #[derive(Clone, Debug)]
 pub struct Editing {
     pub key: u64,
@@ -41,38 +25,27 @@ pub struct Editing {
     pub field: Field,
 }
 
-/// `QuoteCommentState`.
 #[derive(Clone, Debug, Default)]
 pub enum Comment {
     #[default]
     Closed,
     Open { key: u64, draft: TextEdit, anchor: Option<Anchor>, field: Field },
-    /// A direct send of the draft is in flight: the field is read-only and chip toggles do
-    /// nothing until the send's result comes back (`SendResult`) for `prompt`, the id it went
-    /// out under.
     Sending { key: u64, attempt: Attempt, draft: TextEdit, anchor: Option<Anchor>, field: Field, prompt: Option<String> },
-    /// The send didn't go: the draft stays, with an alert until the next edit.
     Failed { key: u64, draft: TextEdit, anchor: Option<Anchor>, field: Field },
 }
 
 pub enum Event {
-    /// A quote's editor opens: from its chip (no anchor), or in place of the toolbar.
     Opened { key: u64, saved: String, anchor: Option<Anchor> },
     Closed,
-    /// The draft changed (`draft.changed`).
     Edited,
-    /// The draft goes out with the prompt (`send.requested`).
     SendRequested,
-    /// The send went out under prompt id `prompt`; its result settles it.
     SendOut { attempt: Attempt, prompt: String },
     SendSettled { attempt: Attempt, sent: bool },
-    /// The quotes still in the composer (`retained`).
     Retained(Vec<u64>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Effect {
-    /// Send the prompt with this quote's comment (`send.run`).
     Send { attempt: Attempt, key: u64, comment: String },
 }
 
@@ -123,7 +96,6 @@ impl Comment {
         matches!(self, Comment::Sending { .. })
     }
 
-    /// The send in flight: its attempt, and the prompt id it went out under once it did.
     pub fn send(&self) -> Option<(Attempt, Option<&str>)> {
         match self {
             Comment::Sending { attempt, prompt, .. } => Some((*attempt, prompt.as_deref())),
@@ -208,12 +180,9 @@ pub fn step(seq: &mut Seq, state: &mut Comment, event: Event) -> Effects<Effect>
     }
 }
 
-/// `MENTION_LIMIT`.
 pub const MENTION_LIMIT: usize = 10;
-/// `MENTION_TIMEOUT_MS`.
 pub const MENTION_TIMEOUT: f64 = 5.0;
 
-/// The `@query` the caret sits at the end of (`MentionToken`), in bytes of the draft.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Token {
     pub query: String,
@@ -221,7 +190,6 @@ pub struct Token {
     pub end: usize,
 }
 
-/// `parseMentionToken`: the run after the last `@` before a collapsed caret, when it isn't blank.
 pub fn token(draft: &TextEdit) -> Option<Token> {
     let (a, b) = draft.range();
     if a != b {
@@ -237,13 +205,10 @@ pub fn token(draft: &TextEdit) -> Option<Token> {
     Some(Token { query: query.to_owned(), start: at, end: caret })
 }
 
-/// `LineCommentEditorState`, less `submitting`, which [`Comment::Sending`] is.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Field {
-    /// Mod is held over an editor with an alternate send.
     pub alternate: bool,
     pub mention: Mention,
-    /// Counts the `@` searches; only the one a `Loading` started may settle it.
     pub attempt: Attempt,
 }
 
@@ -251,11 +216,8 @@ pub struct Field {
 pub enum Mention {
     #[default]
     Idle,
-    /// A token Escape closed, or that found nothing, stays closed while the caret stays on it.
     Dismissed { start: usize, query: String },
-    /// A search runs, until `due`; the last results stay listed while the query refines.
     Loading { token: Token, items: Vec<String>, active: usize, due: f64 },
-    /// Never empty, at most [`MENTION_LIMIT`].
     Open { token: Token, items: Vec<String>, active: usize },
 }
 
@@ -275,48 +237,36 @@ impl Mention {
     }
 }
 
-/// What the field's props say when an event happens (`LineCommentEditorConfig`).
 #[derive(Clone, Copy, Debug)]
 pub struct Config {
-    /// An alternate send is offered, and whether it's off.
     pub alternate: Option<bool>,
     pub submitting: bool,
-    /// An empty draft submits too (`allowEmpty`): the quote's editor clears its comment so.
     pub allow_empty: bool,
-    /// The draft is blank once trimmed.
     pub blank: bool,
 }
 
 impl Config {
-    /// `canSubmit`.
     pub fn can_submit(self) -> bool {
         self.allow_empty || !self.blank
     }
 }
 
 pub enum FieldEvent {
-    /// The draft or caret changed (`mention.synced`), with the token now at the caret.
     Synced { token: Option<Token>, now: f64 },
     Loaded { attempt: Attempt, items: Vec<String> },
-    /// The search failed, or ran out of time.
     Failed { attempt: Attempt },
     Hovered(usize),
     Picked(usize),
-    /// Mod went down or up (`modifier.changed`), or the window lost focus.
     Modifier { held: bool, config: Config },
     Key { key: FieldKey, config: Config },
-    /// The action button's click, with Mod held or not.
     Clicked { modified: bool, config: Config },
-    /// The default layout's Submit button (`submit.requested`).
     SubmitRequested { config: Config },
-    /// The default layout's Cancel button (`cancel.requested`).
     CancelRequested,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FieldKey {
     Escape,
-    /// Return, with Mod (`(meta || ctrl) && !alt && !shift`), and held down.
     Enter { modified: bool, repeat: bool },
     Tab,
     Step(i32),
@@ -331,7 +281,6 @@ pub enum FieldEffect {
     Cancel,
 }
 
-/// `transitionLineCommentEditor`; whether the field took the key.
 pub fn field_step(seq: &mut Seq, f: &mut Field, event: FieldEvent) -> (Effects<FieldEffect>, bool) {
     match event {
         FieldEvent::Modifier { held, config } => {
@@ -406,8 +355,6 @@ fn key_step(f: &mut Field, key: FieldKey, config: Config) -> (Effects<FieldEffec
             (Effects::none(), true)
         }
         FieldKey::Escape => (cancel(f), true),
-        // A full-size editor (`!allow_empty`) whose alternate send is disabled lets Mod+Enter save
-        // as Enter does; a compact editor (`allow_empty`) swallows it (`line-comment/machine.ts:371`).
         FieldKey::Enter { modified: true, repeat }
             if config.alternate.is_some() && (config.allow_empty || config.alternate == Some(false)) =>
         {

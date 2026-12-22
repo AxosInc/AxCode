@@ -76,8 +76,10 @@ export type ExperimentalWarpStateOutput = {
   readonly enabled: boolean
   readonly active: boolean
   readonly warm: number
+  readonly distinctWarm: number
   readonly busy: boolean
   readonly standing: number
+  readonly distinct: number
   readonly slots: ReadonlyArray<{
     readonly id: number
     readonly status: string
@@ -92,6 +94,7 @@ export type ExperimentalWarpStateOutput = {
     readonly attempts: number
     readonly progress: string
     readonly error: string
+    readonly duplicate: boolean
   }>
   readonly events: ReadonlyArray<{ readonly at: number; readonly kind: string; readonly detail: string }>
 }
@@ -106,8 +109,10 @@ export type ExperimentalWarpRotateOutput = {
   readonly enabled: boolean
   readonly active: boolean
   readonly warm: number
+  readonly distinctWarm: number
   readonly busy: boolean
   readonly standing: number
+  readonly distinct: number
   readonly slots: ReadonlyArray<{
     readonly id: number
     readonly status: string
@@ -122,6 +127,7 @@ export type ExperimentalWarpRotateOutput = {
     readonly attempts: number
     readonly progress: string
     readonly error: string
+    readonly duplicate: boolean
   }>
   readonly events: ReadonlyArray<{ readonly at: number; readonly kind: string; readonly detail: string }>
 }
@@ -129,9 +135,41 @@ export type ExperimentalWarpRotateOperation<E = never> = (
   input?: ExperimentalWarpRotateInput,
 ) => Effect.Effect<ExperimentalWarpRotateOutput, E>
 
+export type ExperimentalWarpConfigureInput = { readonly enabled: boolean }
+export type ExperimentalWarpConfigureOutput = {
+  readonly enabled: boolean
+  readonly active: boolean
+  readonly warm: number
+  readonly distinctWarm: number
+  readonly busy: boolean
+  readonly standing: number
+  readonly distinct: number
+  readonly slots: ReadonlyArray<{
+    readonly id: number
+    readonly status: string
+    readonly ip: string
+    readonly v4: string
+    readonly v6: string
+    readonly assigned: string | null
+    readonly socks: number
+    readonly http: number
+    readonly endpoint: string
+    readonly since: number
+    readonly attempts: number
+    readonly progress: string
+    readonly error: string
+    readonly duplicate: boolean
+  }>
+  readonly events: ReadonlyArray<{ readonly at: number; readonly kind: string; readonly detail: string }>
+}
+export type ExperimentalWarpConfigureOperation<E = never> = (
+  input: ExperimentalWarpConfigureInput,
+) => Effect.Effect<ExperimentalWarpConfigureOutput, E>
+
 export interface ExperimentalWarpApi<E = never> {
   readonly state: ExperimentalWarpStateOperation<E>
   readonly rotate: ExperimentalWarpRotateOperation<E>
+  readonly configure: ExperimentalWarpConfigureOperation<E>
 }
 
 export type LocationGetInput = { readonly location?: { readonly directory?: string | undefined } | undefined }
@@ -3272,19 +3310,6 @@ export type ExperimentalConfigUpdateInput = {
       }
     | undefined
   readonly heartbeat?: { readonly enabled?: boolean | undefined } | undefined
-  readonly auto_jb?:
-    | {
-        readonly enabled?: boolean | undefined
-        readonly entries?:
-          | ReadonlyArray<{
-              readonly model: string
-              readonly file: string
-              readonly directory?: string | undefined
-              readonly scope?: "request" | "session" | undefined
-            }>
-          | undefined
-      }
-    | undefined
 }
 export type ExperimentalConfigUpdateOutput = void
 export type ExperimentalConfigUpdateOperation<E = never> = (
@@ -3551,6 +3576,7 @@ export type ServerMarketplaceSearchOutput = {
       readonly status: "available" | "installed" | "outdated"
       readonly installedVersion?: string | undefined
       readonly installedScope?: ("global" | "project") | undefined
+      readonly pinned?: boolean | undefined
     }>
     readonly errors: ReadonlyArray<string>
     readonly fetchedAt?: number | undefined
@@ -3583,6 +3609,7 @@ export type ServerMarketplacePreviewOutput = {
       readonly status: "available" | "installed" | "outdated"
       readonly installedVersion?: string | undefined
       readonly installedScope?: ("global" | "project") | undefined
+      readonly pinned?: boolean | undefined
     }
     readonly files: ReadonlyArray<{
       readonly path: string

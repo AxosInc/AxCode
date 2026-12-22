@@ -1,8 +1,3 @@
-//! fuzzysort 3.0.2, the matcher Desktop's lists filter with (`packages/ui/src/hooks/list-machine.ts:337-351`:
-//! `fuzzysort.go(needle, items, { keys })`), ported line for line from `fuzzysort.js` so a query finds what
-//! Desktop's finds and ranks it the same, ties included: results come out of the same binary heap
-//! (`fastpriorityqueue`) Desktop's do. Strings are matched as JavaScript sees them, in UTF-16 units,
-//! with Latin accents taken off first (`remove_accents`).
 
 use std::borrow::Cow;
 
@@ -12,14 +7,11 @@ use icu_properties::props::Script;
 
 const NEG: f64 = f64::NEG_INFINITY;
 
-/// A target made ready (`prepare`): its lowercased units, which letters it holds, and where each
-/// next word starts (`_nextBeginningIndexes`).
 #[derive(Clone, Debug, Default)]
 pub struct Target {
     lower: Vec<u16>,
     bitflags: u32,
     next: Vec<usize>,
-    /// `!target`: an empty key, which matches nothing (`noTarget`).
     empty: bool,
 }
 
@@ -30,11 +22,8 @@ impl Target {
     }
 }
 
-/// `prepareSearch`: the trimmed query, and each distinct word of it when it holds a space.
 struct Search {
-    /// `_lower`.
     lower: Vec<u16>,
-    /// `lowerCodes`.
     codes: Vec<u16>,
     contains_space: bool,
     bitflags: u32,
@@ -57,7 +46,6 @@ impl Search {
                 .into_iter()
                 .map(|word| {
                     let i = lower_info(word);
-                    // `_lower` is the word lowercased with its accents kept, as fuzzysort has it.
                     Search { lower: word.to_lowercase().encode_utf16().collect(), codes: i.codes, contains_space: false, bitflags: 0, spaces: Vec::new() }
                 })
                 .collect();
@@ -66,8 +54,6 @@ impl Search {
     }
 }
 
-/// `go(search, targets, { keys })`: which objects (each its keys' targets) the query finds, best first.
-/// An empty query finds none (`noResults`); the lists don't filter then.
 pub fn go(search: &str, objects: &[&[Target]]) -> Vec<usize> {
     if search.is_empty() {
         return Vec::new();
@@ -143,8 +129,6 @@ struct Hit {
     indexes: Vec<usize>,
 }
 
-/// `algorithm` with `allowSpaces` false: a query with a space goes word by word
-/// (`algorithmSpaces`), with each word's share of the score when `partial`.
 fn algorithm(s: &Search, t: &Target, partial: bool) -> (Option<Hit>, Vec<f64>) {
     if s.contains_space {
         return spaces(s, t, partial);
@@ -152,13 +136,10 @@ fn algorithm(s: &Search, t: &Target, partial: bool) -> (Option<Hit>, Vec<f64>) {
     (strict(s, t, &t.next), Vec::new())
 }
 
-/// The next word start after `i`; past the end, the end (JavaScript's `undefined` there).
 fn nx(next: &[usize], i: usize, end: usize) -> usize {
     next.get(i).copied().unwrap_or(end)
 }
 
-/// `algorithm`'s body: the query's letters in order, then a stricter pass that only takes runs and
-/// word starts, then a substring, scored as fuzzysort scores them.
 fn strict(s: &Search, t: &Target, next: &[usize]) -> Option<Hit> {
     let (q, h) = (&s.codes[..], &t.lower[..]);
     let (slen, tlen) = (q.len(), h.len());
@@ -278,9 +259,6 @@ fn strict(s: &Search, t: &Target, next: &[usize]) -> Option<Hit> {
     Some(Hit { score: score_of(&best), indexes: best })
 }
 
-/// `algorithmSpaces`: each word in turn, a run ending a word's match counting as a word start for
-/// the next, docked when a word lands before the last; the whole query as one substring wins when
-/// it scores better. `partial` lets some words miss and reports each word's share.
 fn spaces(s: &Search, t: &Target, partial: bool) -> (Option<Hit>, Vec<f64>) {
     let n = s.spaces.len();
     let mut next = t.next.clone();
@@ -331,7 +309,6 @@ fn spaces(s: &Search, t: &Target, partial: bool) -> (Option<Hit>, Vec<f64>) {
     (Some(Hit { score, indexes: seen }), shares)
 }
 
-/// `String.prototype.indexOf` over UTF-16 units.
 fn index_of(h: &[u16], needle: &[u16], from: usize) -> Option<usize> {
     if needle.is_empty() {
         return Some(from.min(h.len()));
@@ -345,8 +322,6 @@ struct LowerInfo {
     contains_space: bool,
 }
 
-/// `prepareLowerInfo`: accents off, lowercased, and a bit for each letter, digits, other ASCII and
-/// anything else it holds (a space sets none).
 fn lower_info(s: &str) -> LowerInfo {
     let codes: Vec<u16> = remove_accents(s).to_lowercase().encode_utf16().collect();
     let (mut bitflags, mut contains_space) = (0u32, false);
@@ -366,8 +341,6 @@ fn lower_info(s: &str) -> LowerInfo {
     LowerInfo { codes, bitflags, contains_space }
 }
 
-/// `prepareNextBeginningIndexes`: for each unit, where the next word starts (an uppercase letter
-/// after a non-uppercase one, or a change between alphanumeric and not), or the end.
 fn next_beginnings(target: &str) -> Vec<usize> {
     let units: Vec<u16> = remove_accents(target).encode_utf16().collect();
     let len = units.len();
@@ -397,7 +370,6 @@ fn next_beginnings(target: &str) -> Vec<usize> {
     next
 }
 
-/// `remove_accents`: Latin runs decomposed (NFD), then U+0300-U+036F dropped.
 fn remove_accents(s: &str) -> Cow<'_, str> {
     if s.is_ascii() {
         return Cow::Borrowed(s);
@@ -421,13 +393,10 @@ fn remove_accents(s: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-/// JavaScript's `\s` (and `trim`'s whitespace): Unicode spaces and the byte order mark.
 fn js_space(c: char) -> bool {
     c.is_whitespace() || c == '\u{feff}'
 }
 
-/// fuzzysort's `fastpriorityqueue`: a min-heap on the score, whose order for equal scores is the
-/// order Desktop's results take.
 #[derive(Default)]
 struct Queue {
     e: Vec<(f64, usize)>,
@@ -485,9 +454,6 @@ impl Queue {
     }
 }
 
-/// `rankSessionTitle` (`composer/session-match.ts`): 0 for the whole title, 1 when the title starts
-/// with the query, 2 when a later word does; each query word must start consecutive title words,
-/// ignoring case, and a trailing space asks for one more word.
 pub fn rank_session_title(title: &str, query: &str) -> Option<u8> {
     let lower = title.to_lowercase();
     let query = query.to_lowercase();

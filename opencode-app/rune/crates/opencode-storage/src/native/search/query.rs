@@ -1,5 +1,3 @@
-//! Queries share the exclusive connection. A surface keeps a single ticket across
-//! keystrokes; its generation (not an interrupt on the connection) cancels old reads.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
@@ -17,26 +15,19 @@ pub struct Scope {
     pub include_archived: bool,
 }
 
-/// A row for `opencode_search::fulltext::rank`: newest first, at most [`LIMIT`].
 pub struct Hit {
     pub server: String,
     pub session: String,
-    /// The draft, outbox row or message it is.
     pub entity: String,
-    /// `draft`, `outbox` (a queued prompt), `user`, `assistant`.
     pub kind: String,
     pub project_dir: String,
     pub title: String,
-    /// The stored snippet (the text's first 400 bytes), decompressed.
     pub body: String,
     pub updated_ms: i64,
 }
 
-/// The newest rows a query answers with (SEARCH ranks them).
 pub const LIMIT: i64 = 250;
 
-/// Whether the saved history was completely indexed when the query ran. Independent of the
-/// bounded number of rows returned. A live surface gets a final answer when backfill drains.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Coverage { Partial, Complete }
 
@@ -57,8 +48,6 @@ pub(crate) struct Query {
 }
 
 impl SearchSurface {
-    /// Cancels the pending select on close. Result receivers also compare their generation
-    /// when applying an answer: the user may have typed again since it was sent.
     pub fn cancel(&self) { self.0.fetch_add(1, Ordering::AcqRel); }
 
     pub fn query(&self, storage: &Storage, words: String, scope: Scope, reply: impl FnOnce(u64, Result<Vec<Hit>, StorageError>) + Send + 'static) -> u64 {
@@ -113,8 +102,6 @@ impl Query {
         if !surface.current(generation) { return Completion::Done }
         let result = c.progress_handler(200, Some(move || epoch.load(Ordering::Acquire) != admitted || !surface.current(generation)))
             .and_then(|()| self.select(c));
-        // The SELECT's rows and statement have both dropped. No connection-wide
-        // sqlite3_interrupt call can race a subsequent write or commit.
         let removed = c.progress_handler(0, None::<fn() -> bool>);
         if self.surface.current(generation) {
             if removed.is_ok() && writes.load(Ordering::Acquire) != admitted { return Completion::Yield(self) }

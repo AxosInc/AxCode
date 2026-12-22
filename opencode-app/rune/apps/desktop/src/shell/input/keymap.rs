@@ -1,4 +1,3 @@
-//! Desktop host adapter for `opencode_ui::keymap` (`crates/opencode-ui`).
 
 pub use opencode_ui::keymap::*;
 
@@ -15,7 +14,6 @@ impl KeymapHost for crate::App {
     }
 }
 
-/// Installs desktop's native menu bar refresh hook for keybind override updates.
 pub fn init() {
     overrides::set_on_changed(crate::menubar::refresh);
 }

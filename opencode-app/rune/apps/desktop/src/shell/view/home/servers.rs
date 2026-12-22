@@ -7,24 +7,14 @@ use opencode_kit::servers::ServerKey;
 use opencode_servers::ServerConn;
 use opencode_servers::health::Indicator;
 
-// ---------------------------------------------------------------------------------------------
-// Home's projects grouped by server (`home/projects/view.tsx:276-511`, `view.css`,
-// `servers/registry/row.tsx`): once more than one server is listed, or one asks for a sign-in,
-// each server's row (its collapse chevron, status mark, name and badge, and its More options and
-// Add project at the end), then its sign-in button or its projects.
 
-/// The chevron's turn (`transition-transform duration-150 ease-in-out`).
 const TURN: Curve = Curve::tween(0.15, Easing::cubic(0.42, 0.0, 0.58, 1.0));
 
-/// Home groups its projects by server: more than one is listed, or one is signing in
-/// (`view.tsx:247-251`).
 pub(super) fn grouped(s: &App) -> bool {
     let servers = &s.kernel.slots.get(&crate::projects::HOME_STATE).servers;
     servers.len() > 1 || servers.iter().any(|v| v.sign_in_required() || v.connecting())
 }
 
-/// The groups, `gap-4` in the column (`gap-1` in the narrow dropdown); each `gap-1`, its row
-/// then, past a hairline, its sign-in button or its projects. `width` is a row's.
 pub(super) fn groups(s: &App, p: &Pal, dropdown: bool, width: f32) -> El {
     let sel = home_state::selection(s);
     let mut list = col().key("home-servers").w_full().gap(if dropdown { 4.0 } else { 16.0 });
@@ -49,7 +39,6 @@ pub(super) fn groups(s: &App, p: &Pal, dropdown: bool, width: f32) -> El {
     list
 }
 
-/// A server's projects: the one the window works against read now, the others as of the poll.
 fn projects_of(s: &App, v: &ServerView) -> Vec<model::Project> {
     if v.key == *crate::servers::runtime::active(s) {
         return s.used_projects().into_iter().cloned().collect();
@@ -61,14 +50,10 @@ fn same_dir(a: &str, b: &str) -> bool {
     opencode_servers::home::same_directory_key(a) == opencode_servers::home::same_directory_key(b)
 }
 
-/// `mx-3 h-px bg-v2-border-border-base`.
 fn hairline(p: &Pal) -> El {
     el().key("hairline").mx(12.0).h(1.0).fill(p.border)
 }
 
-/// `HomeServerRow`: 28 tall, the row's surface (`view.css`: bg-base, layer-01 hovered or while
-/// its menu is open, layer-03 selected, at 60% while the server is down), the nav button with
-/// its chevron, status and name, and its actions at the end, revealed on hover.
 fn server_row(s: &App, p: &Pal, v: &ServerView, selected: bool, collapsed: bool) -> El {
     let key = v.key.clone();
     let menu = menu_key(&key);
@@ -109,7 +94,6 @@ fn server_row(s: &App, p: &Pal, v: &ServerView, selected: bool, collapsed: bool)
         .opacity(if dimmed { 0.6 } else { 1.0 })
         .child(text(v.label.clone()).key("name").font(UI).color(if selected { p.text } else { p.muted }).group_color(p.text).shrink().min_w(0.0).truncate().dir(rune::Direction::Auto));
     if let Some(badge) = v.conn.label() {
-        // `rounded-[3px] border px-1 py-0.5 text-[9px] leading-none text-muted`.
         label = label.child(
             row().key("badge").px(4.0).py(2.0).radius(3.0).box_shadow(Pal::ring_in(p.border)).child(text(badge.to_owned()).font(rune::TextStyle::new(9.0, 440.0).lh(9.0)).color(p.muted)),
         );
@@ -133,7 +117,6 @@ fn server_row(s: &App, p: &Pal, v: &ServerView, selected: bool, collapsed: bool)
         .child(label);
     let nav = if healthy || auth { nav.on_press_tx(move |s: &mut App, tx: &mut Tx| focus(s, &focus_key, tx)) } else { nav };
 
-    // `pl-2`, two 20 pt buttons `gap-1`, `right-1`: the fade runs over the first 8.
     let actions_w = 8.0 + 20.0 + 4.0 + 20.0;
     let fade = surface(hovered);
     let (menu_target, add_target) = (key.clone(), key.clone());
@@ -142,7 +125,6 @@ fn server_row(s: &App, p: &Pal, v: &ServerView, selected: bool, collapsed: bool)
     add = if add_enabled { add.on_press_tx(move |s: &mut App, tx: &mut Tx| choose_project(s, &add_target, tx)) } else { add.disabled(true).opacity(0.5).hit().cursor(rune::Cursor::NotAllowed) };
     let actions = row()
         .key("actions")
-        // 2 clear of the row's top and bottom, where the row's inset focus ring runs.
         .pin(None, Some(2.0), Some(4.0), Some(2.0))
         .w(actions_w)
         .pl(8.0)
@@ -171,13 +153,10 @@ fn server_row(s: &App, p: &Pal, v: &ServerView, selected: bool, collapsed: bool)
     r
 }
 
-/// `ServerHealthIndicator` (`servers/registry/row.tsx`): a 6 pt dot (success, critical or faint),
-/// a small lock while it waits for a sign-in, a 12 pt loader while it connects, or the warning.
 fn indicator(p: &Pal, mark: Indicator) -> El {
     let token = |name: &str, fallback: Color| session_view::palette::token(p.dark, name).unwrap_or(fallback);
     let dot = |c: Color| el().key("dot").size(6.0, 6.0).my(3.5).radius(3.0).fill(c);
     match mark {
-        // Desktop's v1 `icon-success-base` and `icon-critical-base`, as the MCP dots take them.
         Indicator::Healthy => dot(crate::widgets::status_ink(p, "connected")),
         Indicator::Unreachable => dot(crate::widgets::status_ink(p, "failed")),
         Indicator::Unknown => dot(p.icon_faint),
@@ -187,8 +166,6 @@ fn indicator(p: &Pal, mark: Indicator) -> El {
     }
 }
 
-/// `home-server-authenticate`: a small neutral button across the row (`Connecting…` with a
-/// loader, disabled, while a plugin starts the server).
 fn authenticate_button(p: &Pal, v: &ServerView) -> El {
     let connecting = v.connecting();
     let key = v.key.clone();
@@ -210,8 +187,6 @@ fn menu_key(key: &ServerKey) -> String {
     format!("hs-menu-{key}")
 }
 
-/// A server row: Home focuses the server, all of its projects; one waiting for a sign-in asks
-/// for it first (`server.focus`).
 fn focus(s: &mut App, key: &ServerKey, tx: &mut Tx) {
     tx.instant();
     s.project_state.home_menu_open = false;
@@ -222,8 +197,6 @@ fn focus(s: &mut App, key: &ServerKey, tx: &mut Tx) {
     super::picked(s, tx);
 }
 
-/// An added server that rejects its saved sign-in opens its Edit server dialog, for a new
-/// password or pairing link (`actions.authenticate`). True when it asked.
 fn authenticate(s: &mut App, key: &ServerKey, tx: &mut Tx) -> bool {
     let Some(v) = s.kernel.slots.get(&crate::projects::HOME_STATE).servers.iter().find(|v| v.key == *key) else { return false };
     if !v.sign_in_required() {
@@ -236,15 +209,12 @@ fn authenticate(s: &mut App, key: &ServerKey, tx: &mut Tx) -> bool {
             let url = http.url.clone();
             crate::servers::dialog::open(s, Some(&url), tx);
         }
-        // A plugin's server signs in through its plugin (`ServerConnection.authenticate`).
         ServerConn::Plugin { .. } => crate::plugin_host::connect_server(s, key.as_str(), tx),
         ServerConn::Sidecar { .. } => {}
     }
     true
 }
 
-/// Add project on `key`: this computer's folder dialog for the app's own server, the server's
-/// own folders for another (`useDirectoryPicker`); the folders picked become its projects.
 pub(super) fn choose_project(s: &mut App, key: &ServerKey, tx: &mut Tx) {
     s.project_state.home_menu_open = false;
     if authenticate(s, key, tx) {
@@ -259,8 +229,6 @@ pub(super) fn choose_project(s: &mut App, key: &ServerKey, tx: &mut Tx) {
     });
 }
 
-/// `ServerRowMenuView`: Edit (an added server's), Hide from project list (the app's own, while
-/// another shows), then Remove (an added server's).
 fn open_menu(s: &mut App, key: &ServerKey, tx: &mut Tx) {
     let Some(v) = s.kernel.slots.get(&crate::projects::HOME_STATE).servers.iter().find(|v| v.key == *key) else { return };
     let http = match &v.conn {

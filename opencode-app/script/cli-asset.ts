@@ -29,16 +29,22 @@ function archTag(arch: string) {
 
 // `packages/cli` writes `dist/cli-<os>-<arch>[-baseline]/opencode[.exe]` (BUILD.md step 2); the
 // older `opencode-<platform>-<arch>/bin/` layout and the desktop resources copy stay as fallbacks.
+// This fork builds the CLI as `axcode[.exe]` and stages `axcode-cli.exe` in the desktop resources,
+// so both names are searched at every location instead of failing on a fork-only rename.
 export function cliCandidates(platform: string = process.platform, arch: string = process.arch) {
   const tag = `${osTag(platform)}-${archTag(arch)}`
-  const exe = platform === "win32" ? "opencode.exe" : "opencode"
+  const suffix = platform === "win32" ? ".exe" : ""
+  const dirs = [
+    path.join(cliDist, `cli-${tag}-baseline`, "bin"),
+    path.join(cliDist, `cli-${tag}`, "bin"),
+    path.join(cliDist, `cli-${tag}-baseline`),
+    path.join(cliDist, `cli-${tag}`),
+    path.join(cliDist, `opencode-${platform}-${arch}`, "bin"),
+  ]
   return [
-    path.join(cliDist, `cli-${tag}-baseline`, "bin", exe),
-    path.join(cliDist, `cli-${tag}`, "bin", exe),
-    path.join(cliDist, `cli-${tag}-baseline`, exe),
-    path.join(cliDist, `cli-${tag}`, exe),
-    path.join(cliDist, `opencode-${platform}-${arch}`, "bin", exe),
+    ...dirs.flatMap((dir) => [`opencode${suffix}`, `axcode${suffix}`].map((name) => path.join(dir, name))),
     path.join(resources, cliAssetName(platform)),
+    path.join(resources, `axcode-cli${suffix}`),
   ]
 }
 

@@ -1,4 +1,3 @@
-//! Desktop host adapter for `opencode-feature-history::fork` (`features/history`).
 
 pub use opencode_feature_history::fork::*;
 
@@ -79,9 +78,6 @@ impl ForkHost for App {
     }
 
     fn before_fork_open(&mut self) -> bool {
-        // Replacing an open or dispatching palette inherits its focus-return origin
-        // (`packages/ui/src/context/dialog-machine.ts:5-8,166-181`,
-        // `packages/app/src/session/commands/use-session-commands.tsx:286-292`).
         let restore = self.composer.focused || self.kernel.slots.get(&crate::switcher::SWITCHER).restore_composer();
         self.close_jump_dialog(false);
         self.close_picker(false);

@@ -160,6 +160,7 @@ export type ComposerSubmitEffect =
   | { type: "done"; done: SubmitDone; sent: boolean }
   | { type: "notify.missing-selection" }
   | { type: "notify.unqueueable" }
+  | { type: "notify.unknown-command"; command: string }
   | { type: "interrupt" }
   /**
    * Cancels the send of `attempt` before its request leaves: it is removed from its Session, and a draft the composer
@@ -405,6 +406,14 @@ function submit(state: ComposerSubmitState, snapshot: SubmitSnapshot, done: Subm
   // Like the TUI, a blank Enter never interrupts; only Stop, Escape and Ctrl+G do.
   if (blank(snapshot)) return { state, effects: [{ type: "done", done, sent: false }] }
 
+  const unknown = unknownCommand(snapshot.commands, snapshot.text)
+
+  if (snapshot.mode === "normal" && !snapshot.loading && unknown !== undefined)
+    return {
+      state,
+      effects: [{ type: "notify.unknown-command", command: unknown }, { type: "done", done, sent: false }],
+    }
+
   if (!snapshot.selection) {
     // A cold Location lists its agents and models only after its plugins activate, so hold the send until then.
     if (snapshot.loading) {
@@ -527,6 +536,20 @@ function blank(snapshot: SubmitSnapshot) {
     snapshot.mode === "shell" ||
     (!snapshot.draft.prompt.some(isAttachment) && !snapshot.draft.context.some(isCommentItem))
   )
+}
+
+const commandNameRegex = /^\/([A-Za-z0-9_:-]+)(?:\s|$)/
+
+function unknownCommand(commands: SubmitSnapshot["commands"], text: string) {
+  if (!commands) return
+
+  const match = commandNameRegex.exec(text)
+
+  if (!match) return
+
+  if (commands.some((item) => item.name === match[1])) return
+
+  return match[1]
 }
 
 function findCommand(commands: SubmitSnapshot["commands"], text: string) {

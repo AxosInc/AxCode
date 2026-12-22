@@ -64,6 +64,8 @@ const startEntries = Effect.fnUntraced(function* (
   })
   yield* ConfigSkillPlugin.CompatibilityPlugin.effect(pluginHost).pipe(
     Effect.provide(Config.testLayer(entries, compatibility)),
+    Effect.provideService(Global.Service, Global.Service.of({ ...Global.make(), home })),
+    Effect.provideService(Location.Service, Location.Service.of(location({ directory: AbsolutePath.make(directory) }))),
   )
   yield* ConfigSkillPlugin.Plugin.effect(
     pluginHost,
@@ -593,6 +595,11 @@ describe("ConfigSkillPlugin.Plugin", () => {
               [new Directory({ type: "directory", path: AbsolutePath.make(tmp.path) })],
               { claude: [AbsolutePath.make(path.join(tmp.path, ".claude"))], agents: [] },
             ),
+          ),
+          Effect.provideService(Global.Service, Global.Service.of({ ...Global.make(), home: tmp.path })),
+          Effect.provideService(
+            Location.Service,
+            Location.Service.of(location({ directory: AbsolutePath.make(tmp.path) })),
           ),
         ),
       ),

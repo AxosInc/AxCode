@@ -1,4 +1,3 @@
-//! `crates/opencode-plugin-spec/docs/api.md`: the reference manual, for people and models alike.
 
 use super::model::{Contract, HALVES, Member, MemberKind, TypeDef, TypeKind, context_type};
 use super::sig;
@@ -248,8 +247,6 @@ fn member_type(m: &Member) -> String {
     }
 }
 
-/// Wraps `s` in a CommonMark inline code span, using a longer backtick fence with padding spaces
-/// whenever `s` itself contains backticks (e.g. template literal types like `#\${string}`).
 fn code(s: &str) -> String {
     let mut max_run = 0usize;
     let mut cur = 0usize;
@@ -268,14 +265,12 @@ fn code(s: &str) -> String {
     format!("{fence} {s} {fence}")
 }
 
-/// "Since 1.2." and "Deprecated: …" notes.
 fn note(since: &Option<String>, deprecated: &Option<String>) -> String {
     let since = since.as_ref().map(|v| format!(" Since {v}.")).unwrap_or_default();
     let deprecated = deprecated.as_ref().map(|r| format!(" **Deprecated:** {r}")).unwrap_or_default();
     format!("{since}{deprecated}")
 }
 
-/// Text safe inside a Markdown table cell.
 fn cell(s: &str) -> String {
     s.replace('|', "\\|").replace('\n', " ")
 }

@@ -1,12 +1,9 @@
-//! Generates the `rune-ui` agent skill from [`rune_parts::CATALOG`] and handles `--ui-skill` /
-//! `--check-ui` before the window or GPU starts, so the skill text can never drift from the parser.
 
 use std::fmt::Write as _;
 use std::process::exit;
 
 use rune_parts::{Block, BudgetProfile, CATALOG, Issue, Kids, check, check_outline, docs, parse_note};
 
-/// Renders the complete `skills/rune-ui/SKILL.md` document directly from [`rune_parts::CATALOG`].
 pub fn render() -> String {
     let budget = BudgetProfile::CHAT;
     let mut out = String::with_capacity(4096);
@@ -76,8 +73,6 @@ pub fn render() -> String {
     out
 }
 
-/// Checks either a full Markdown reply containing ```` ```ui ```` fences or a bare outline against
-/// [`BudgetProfile::CHAT`].
 pub fn check_input(input: &str) -> Vec<Issue> {
     let has_fence = parse_note(input, false).iter().any(|b| matches!(b, Block::Ui { .. }));
     if has_fence {
@@ -87,7 +82,6 @@ pub fn check_input(input: &str) -> Vec<Issue> {
     }
 }
 
-/// Handles `--ui-skill [PART]` and `--check-ui FILE|-` before window/GPU startup.
 pub fn maybe_cli() -> bool {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(pos) = args.iter().position(|a| a == "--ui-skill") {

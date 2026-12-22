@@ -1,7 +1,3 @@
-//! The storybook's Selection story (Timeline › Selection): the finished session, scrolled to
-//! the reply with a code block, and then the whole reply selected, as a drag across it would.
-//! The highlight is instant. S selects the reply, A everything on screen, W a word of the
-//! prompt, P lands a new prompt below (the selection stays), C clears, R replays.
 
 use crate::stories::fixture_ids::{PROMPT, REPLY_ROW as REPLY};
 use rune::{Play, Tx};

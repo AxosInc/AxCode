@@ -1,5 +1,3 @@
-//! Pure-Rust analyzers for Chromium performance traces, V8 CPU profiles, and V8 heap snapshots
-//! (`packages/gui-plugins/src/browser/analysis.ts`).
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -8,7 +6,6 @@ use serde_json::{Value, json};
 const MAX_NAME: usize = 2_048;
 const MAX_TEXT: usize = 100_000;
 
-/// Analyzes a Chromium performance trace JSON object (`analysis.ts:45-85`).
 pub fn analyze_trace(value: &Value, limit: usize) -> Result<Value, String> {
     let events_arr = value
         .get("traceEvents")
@@ -74,7 +71,6 @@ pub fn analyze_trace(value: &Value, limit: usize) -> Result<Value, String> {
     }))
 }
 
-/// Analyzes a V8 `.cpuprofile` JSON object (`analysis.ts:87-113`).
 pub fn analyze_cpu(value: &Value, limit: usize) -> Result<Value, String> {
     let start = value.get("startTime").and_then(Value::as_f64).filter(|v| v.is_finite());
     let end = value.get("endTime").and_then(Value::as_f64).filter(|v| v.is_finite());
@@ -122,8 +118,6 @@ pub fn analyze_cpu(value: &Value, limit: usize) -> Result<Value, String> {
     }))
 }
 
-/// Validated V8 heap snapshot ready for bounded `summary`, `query`, `object`, and `compare`
-/// queries (`analysis.ts:120-260`).
 pub struct HeapSnapshot {
     nodes: Vec<i64>,
     edges: Vec<i64>,

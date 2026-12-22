@@ -11,6 +11,7 @@ import { useLayout } from "@/shell/state/layout"
 import { useTabs } from "@/shell/tabs/tabs"
 import type { AutomationInfo } from "@axcode/client/promise"
 import { compareAutomations, triggerLabel } from "./format"
+import { groupQueue } from "./queue"
 import { useAutomationSource, type AutomationEntry } from "./source"
 
 export function createAutomationsController() {
@@ -20,9 +21,10 @@ export function createAutomationsController() {
   const language = useLanguage()
   const cache = useQueryClient()
 
-  const [state, set] = createStore<{ query: string; key?: string; showDone: boolean }>({
+  const [state, set] = createStore<{ query: string; key?: string; showDone: boolean; mode: "queue" | "all" }>({
     query: "",
     showDone: false,
+    mode: "queue",
   })
 
   const entries = createMemo(() =>
@@ -89,6 +91,8 @@ export function createAutomationsController() {
     }),
   )
 
+  const queue = createMemo(() => groupQueue(filtered()))
+
   const multiProject = createMemo(() => new Set(entries().map((item) => item.projectName)).size > 1)
 
   const selected = createMemo(() => filtered().find((item) => item.key === state.key) ?? filtered()[0])
@@ -138,12 +142,14 @@ export function createAutomationsController() {
     entries,
     filtered,
     groups,
+    queue,
     multiProject,
     selected,
     draftTarget,
     language,
     state,
     toggleDone: () => set("showDone", (value) => !value),
+    setMode: (mode: "queue" | "all") => set("mode", mode),
     setQuery: (query: string) => set("query", query),
     select: (key: string) => set("key", key),
     // Project names only tell rows apart when they differ.

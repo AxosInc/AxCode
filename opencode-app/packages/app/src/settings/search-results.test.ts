@@ -93,8 +93,25 @@ describe("settings search index", () => {
     expect(items.some((item) => item.view.target === "settings-project-startup")).toBe(false)
   })
 
+  test("skips a row whose label has no copy instead of failing the search", () => {
+    // A flag key reaches the catalog before its English copy does; `t()` returns undefined for it.
+    // SAFETY: the copy lookup really does answer undefined for a missing key; that is the case under test.
+    // The language hook types `t` as always returning a string, so the fixture stands in for it.
+    const items = index({
+      translate: ((key: string) =>
+        key.startsWith("settings.experimental.flags.") ? undefined : (strings.get(key) ?? key)) as never,
+    })
+
+    expect(rankSettings("theme", items)[0].title).toBe("Theme")
+
+    const flags = items.filter((item) => item.view.target?.startsWith("settings-flag-"))
+    expect(flags.length).toBeGreaterThan(0)
+    expect(flags.every((item) => item.title === "")).toBe(true)
+  })
+
   test("retains project avatars and excludes color when a custom icon owns its appearance", () => {
     const withIcon = { ...project, icon: { color: "orange", override: "data:image/png;base64,example" } }
+
     const items = index({ servers: [{ ...servers[0], projects: [withIcon] }] })
     expect(rankSettings("opencode", items)[0].projectInfo).toEqual(withIcon)
     expect(rankSettings("opencode color", items)).toEqual([])

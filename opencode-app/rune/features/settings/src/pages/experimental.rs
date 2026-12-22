@@ -1,5 +1,3 @@
-//! Settings › Experimental (`settings/experimental/experimental.tsx`): Organize vertical sidebar,
-//! New question UI and Smooth timeline; then the host's Developer section (Rewind).
 
 use opencode_i18n::t;
 use opencode_ui::popup::PopupHost;
@@ -162,7 +160,6 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
     page(p, "settings-experimental-page", header(p, t!("settings.tab.experimental"), t!("settings.experimental.description")), body)
 }
 
-/// Organize vertical sidebar's select (`experimental.tsx:32-45`): the choices this build offers.
 fn organize<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
     let options = Organize::options().iter().map(|o| (o.name().to_owned(), o.label().to_owned())).collect();
     let current = s.settings().sidebar_organize.effective().name();

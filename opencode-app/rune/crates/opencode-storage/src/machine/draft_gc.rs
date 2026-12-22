@@ -1,20 +1,12 @@
-//! When the document store next collects blobs no document (or outbox row) references, ported
-//! from Desktop's `packages/desktop/src/main/storage/draft-gc-machine.ts` (lines 1-125). Any
-//! document write can orphan a blob, and a sweep keeps orphans still inside the grace period,
-//! so the machine stays `Scheduled` until a sweep finds none left.
 
 use rune::machine::{Attempt, Effects, Seq};
 
-/// Orphans left by an earlier session are collected once the window is up (`:3`).
 pub const STARTUP_COLLECT_DELAY_MS: i64 = 10_000;
-/// Editing a large paste retires one text chunk per save (`:6`).
 pub const COLLECT_INTERVAL_MS: i64 = 60_000;
-/// A blob stays safe from collection this long after its last upload or reference (`:11`).
 pub const BLOB_GRACE_MS: i64 = 15 * 60_000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DraftGcState {
-    /// The last sweep left no unreferenced blob.
     Clean { attempt: Attempt, last_collected_ms: i64 },
     Scheduled { attempt: Attempt, last_collected_ms: i64, due_ms: i64 },
     Collecting { attempt: Attempt },
@@ -25,7 +17,6 @@ pub enum DraftGcEvent {
     BlobUploaded { at_ms: i64 },
     DocumentsWritten { at_ms: i64 },
     TimerFired { attempt: Attempt, at_ms: i64 },
-    /// `oldest_orphan_ms`: the oldest `touched_at` among unreferenced blobs the sweep kept.
     CollectSucceeded { attempt: Attempt, at_ms: i64, oldest_orphan_ms: Option<i64> },
     CollectFailed { attempt: Attempt, at_ms: i64, error: String },
     CloseRequested,
@@ -33,15 +24,12 @@ pub enum DraftGcEvent {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum DraftGcEffect {
-    /// Replaces the armed timer, if any.
     ArmTimer { attempt: Attempt, delay_ms: i64 },
     CancelTimer,
-    /// Deletes unreferenced blobs last touched before `before_ms`.
     Collect { attempt: Attempt, at_ms: i64, before_ms: i64 },
     ReportError(String),
 }
 
-/// The machine as the store opens (`initialDraftGcTransition`, `:48-50`).
 pub fn initial(seq: &mut Seq, open_ms: i64, startup_delay_ms: i64) -> (DraftGcState, Effects<DraftGcEffect>) {
     schedule(seq, open_ms, open_ms + startup_delay_ms, open_ms)
 }
@@ -67,14 +55,12 @@ fn transition(seq: &mut Seq, state: &DraftGcState, event: DraftGcEvent) -> (Opti
     };
     match event {
         DraftGcEvent::BlobUploaded { at_ms } => {
-            // A scheduled sweep finds the new blob itself and schedules again while it is inside the grace period.
             if scheduled_due.is_some() {
                 return (None, Effects::none());
             }
             some(schedule(seq, last_collected_ms, (last_collected_ms + COLLECT_INTERVAL_MS).max(at_ms + BLOB_GRACE_MS + 1), at_ms))
         }
         DraftGcEvent::DocumentsWritten { at_ms } => {
-            // Only a document write can orphan a blob, so collect right after one when the interval allows.
             if at_ms - last_collected_ms >= COLLECT_INTERVAL_MS {
                 return some(collect(seq, at_ms));
             }

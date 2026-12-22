@@ -1,5 +1,3 @@
-//! Carrying out what plugins asked for ([`cx::ask`]) with `&mut App` and the transaction, right
-//! after the entry that asked.
 
 use std::cell::RefCell;
 
@@ -158,8 +156,6 @@ fn apply(app: &mut App, plugin: &std::rc::Rc<str>, request: Request, tx: &mut Tx
                 return;
             }
             tx.instant();
-            // Where focus goes back as it closes: its trigger, as Kobalte's popover returns it
-            // even when a shortcut opened it, else what had focus.
             let back = trigger.or_else(|| tx.focused().map(str::to_owned));
             tx.focus(format!("plugin-popover-{plugin}.{id}"), tx.focus_visible());
             app.plugins.overlay = Overlay::Popover { plugin: plugin.clone(), id, anchor, side, align, gap, data, flyout: Box::default(), back };
@@ -170,10 +166,7 @@ fn apply(app: &mut App, plugin: &std::rc::Rc<str>, request: Request, tx: &mut Tx
         Request::Flyout(event) => step_flyout(app, Some(plugin), event, tx),
         Request::OpenDialog { id, data } => {
             tx.instant();
-            // A dialog takes over from a popover, as Kobalte's does as focus leaves it.
             close_popover(app, tx);
-            // Replacing an already-open plugin dialog keeps the original pre-dialog focus target
-            // rather than capturing a control inside the dialog that is about to unmount.
             let return_focus = if app.plugins.dialog.is_some() {
                 app.kernel
                     .overlays
@@ -188,7 +181,6 @@ fn apply(app: &mut App, plugin: &std::rc::Rc<str>, request: Request, tx: &mut Tx
             app.plugins.dialog = Some(OpenDialog { plugin: plugin.clone(), id, data });
             opencode_kernel::AppOverlays::on_overlay_opened(app, "plugin.dialog", return_focus);
         }
-        // Only the drawer kind view of this plugin that the More drawer shows opens one.
         Request::DrawerView { title, data } => {
             let Some(view) = app.layout.narrow.more.drawn_view().filter(|v| crate::panels::split_panel_key(v).is_some_and(|(p, _)| p == &**plugin)).map(str::to_owned) else { return };
             let data = if data == Data::Nil { Data::Map(Default::default()) } else { data };
@@ -220,7 +212,6 @@ fn apply(app: &mut App, plugin: &std::rc::Rc<str>, request: Request, tx: &mut Tx
         Request::OpenIn { app: id, path } => app.open_in_at(&id, &path),
         Request::Toast { variant, title, description, reveal, persistent, buttons, handle } => {
             match variant.as_str() {
-                // A persistent toast stays until dismissed, as an error does.
                 "error" => app.toast_fail(title, description),
                 v if persistent && v != "loading" => app.toast_fail(title, description),
                 "loading" => {
@@ -348,8 +339,6 @@ fn apply(app: &mut App, plugin: &std::rc::Rc<str>, request: Request, tx: &mut Tx
         }
         Request::Notify(req) => crate::plugin_host::services::notifications::deliver(app, plugin, req),
         Request::Menu { anchor, mut menu, done } => {
-            // `ServerRowItems` (`packages/app/src/servers/registry/row-items.tsx:24-33`, `opencode#67520`):
-            // plugin server rows (WSL, SSH) also offer Show/Hide in their Settings › Servers row menu.
             let server_row_key = match &anchor {
                 crate::popup::PopupAnchor::Key(k) => k
                     .strip_prefix("wsl-row-menu-")
@@ -528,9 +517,6 @@ fn apply(app: &mut App, plugin: &std::rc::Rc<str>, request: Request, tx: &mut Tx
     }
 }
 
-/// Resolves `panel` (own id or `"<pluginId>:<panelId>"`) and validates that the target plugin
-/// actually registers a panel provider (waking dormant built-ins when needed) so arbitrary
-/// unregistered strings cannot pollute persisted session tab state.
 fn validated_panel_key(app: &mut App, own_plugin: &str, panel: &str, instance: Option<&str>) -> Option<String> {
     let key = resolve_tab_key(own_plugin, panel, instance);
     let (target_plugin, target_tab) = crate::panels::split_panel_key(&key)?;
@@ -545,8 +531,6 @@ fn validated_panel_key(app: &mut App, own_plugin: &str, panel: &str, instance: O
     Some(key)
 }
 
-/// Adds `key` to `sid`'s strip in its default pane without selecting it or switching the active
-/// tab (used when `OpenPanelOptions.background = true`).
 fn append_panel_in_background(app: &mut App, sid: &str, key: &str, preview: bool) {
     let root = app.panel_root(sid).to_owned();
     let default_pane = crate::panels::split_panel_key(key)
@@ -571,7 +555,6 @@ fn append_panel_in_background(app: &mut App, sid: &str, key: &str, preview: bool
     st.tab_state.tabs = crate::panels::tabs::place_session_tabs(&st.tab_state.tabs, next, default_pane);
 }
 
-/// Steps the open popover's flyout (of `plugin`, when named) with `event`.
 pub fn step_flyout(app: &mut App, plugin: Option<&std::rc::Rc<str>>, event: FlyoutEvent, tx: &mut Tx) {
     let clock = *app.clock;
     let Overlay::Popover { plugin: owner, flyout, .. } = &mut app.plugins.overlay else { return };
@@ -581,7 +564,6 @@ pub fn step_flyout(app: &mut App, plugin: Option<&std::rc::Rc<str>>, event: Flyo
     let (next, effect) = std::mem::take(&mut **flyout).step(event);
     **flyout = next;
     if effect.changed {
-        // Lists swap at once, as Desktop's do without the submenu motion knob.
         tx.instant();
     }
     if let Some(at) = effect.wake_at {
@@ -589,8 +571,6 @@ pub fn step_flyout(app: &mut App, plugin: Option<&std::rc::Rc<str>>, event: Flyo
     }
 }
 
-/// Pops `"plugin.dialog"` from `OverlayStack` and restores focus to whatever held it before open
-/// (yielding to any focus move the close handler itself makes).
 fn close_dialog_overlay(app: &mut App, tx: &mut Tx) {
     let effects = app.kernel.step_overlay(opencode_kernel::OverlayEvent::Close("plugin.dialog"));
     for effect in effects {
@@ -600,7 +580,6 @@ fn close_dialog_overlay(app: &mut App, tx: &mut Tx) {
     }
 }
 
-/// Esc or a press outside closed the open dialog: its `onDismiss` runs.
 pub fn dismiss_dialog(app: &mut App, tx: &mut Tx) {
     let Some(open) = app.plugins.dialog.take() else { return };
     tx.instant();
@@ -617,8 +596,6 @@ pub fn close_popover(app: &mut App, tx: &mut Tx) {
         tx.instant();
         crate::popover::motion::closing(&app.diag.knobs, tx);
     }
-    // Focus inside it goes back where it came from (`Tx::return_focus`: a press elsewhere that
-    // focused something keeps it).
     if let Overlay::Popover { back: Some(back), .. } = closed {
         tx.return_focus(back, tx.focus_visible());
     }

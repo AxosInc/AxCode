@@ -1,5 +1,3 @@
-//! The headless host: the runtime on the UI thread, stepped on the wall clock, answering the
-//! endpoint's requests between frames.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -17,27 +15,21 @@ use crate::keys;
 use crate::protocol::{Button, Direction, Mouse, MouseAction, Request};
 use crate::server::{self, Msg};
 
-/// Points a scroll step moves, as one wheel notch.
 const SCROLL_STEP: f32 = 40.0;
-/// Frames while something moves; otherwise the loop sleeps until a wake, a timer or a request.
 const ANIMATION_FRAME: Duration = Duration::from_millis(33);
 const IDLE_WAKE: Duration = Duration::from_secs(1);
 
-/// The app's turn scope (`rune::App::turn_scope`): what a window host runs around each turn that
-/// reaches the app's state, here each frame and each request's input.
 pub struct TurnScope<S> {
     pub enter: fn(&mut S),
     pub leave: fn(&mut S),
 }
 
 impl<S> TurnScope<S> {
-    /// No scope: the app keeps no per-turn state.
     pub fn none() -> TurnScope<S> {
         TurnScope { enter: |_| {}, leave: |_| {} }
     }
 }
 
-/// A started endpoint, before its runtime runs.
 pub struct Drive {
     manifest: Manifest,
     addr: SocketAddr,
@@ -47,8 +39,6 @@ pub struct Drive {
 }
 
 impl Drive {
-    /// Listens on the manifest's UI endpoint; requests wait for [`Drive::run`]. `version` is the
-    /// app version the handshake reports.
     pub fn start(manifest: Manifest, version: String) -> std::io::Result<Drive> {
         let (tx, rx) = mpsc::channel();
         let addr = server::listen(manifest.ui, tx.clone(), version)?;
@@ -59,20 +49,14 @@ impl Drive {
         &self.manifest
     }
 
-    /// The endpoint's URL.
     pub fn url(&self) -> String {
         format!("ws://{}", self.addr)
     }
 
-    /// The waker the app's threads call when data arrives (`AppSpec::setup`'s, and
-    /// `Runtime::set_live_waker`).
     pub fn waker(&self) -> rune::Waker {
         server::waker(self.tx.clone(), self.pending.clone())
     }
 
-    /// Runs `rt` until the process ends: its first frame, then `ready` (as a window's
-    /// `App::on_ready`), then a frame for every wake, timer, animation step and request. Each turn
-    /// (the frames and requests between two sleeps) runs inside `scope`.
     pub fn run<S: 'static>(self, mut rt: Runtime<S>, scope: TurnScope<S>, ready: impl FnOnce(&mut Runtime<S>)) {
         let mut host = Host { size: self.manifest.size, scale: self.manifest.scale, pixels: None, last: Instant::now() };
         (scope.enter)(&mut rt.state);
@@ -101,11 +85,7 @@ struct Host {
 }
 
 impl Host {
-    /// One turn: what woke the loop and every message already queued behind it. A wake (or the
-    /// timer) is due a frame, run before the next request is answered or, when none follows, at the
-    /// end; each wake taken clears `pending`, so the app's next wake sends a message again.
     fn turn<S: 'static>(&mut self, rt: &mut Runtime<S>, first: Option<Msg>, mut next: impl FnMut() -> Option<Msg>, pending: &AtomicBool) {
-        // Time passed while the loop slept: a timer's, an animation's or the first request's frame.
         let mut due = true;
         let mut msg = first;
         while let Some(current) = msg.take() {
@@ -115,7 +95,6 @@ impl Host {
                     due = true;
                 }
                 Msg::Call(call) => {
-                    // The frame a request sees is current: what woke the app before it has run.
                     if due {
                         self.frame(rt);
                         due = false;
@@ -139,8 +118,6 @@ impl Host {
             .map_or(IDLE_WAKE, |at| Duration::from_secs_f64((at - rt.clock).clamp(0.0, IDLE_WAKE.as_secs_f64())))
     }
 
-    /// One frame at the wall clock's time since the last. What a window would open (links,
-    /// paths) is not opened: the run is unattended.
     fn frame<S: 'static>(&mut self, rt: &mut Runtime<S>) {
         let now = Instant::now();
         let dt = now.duration_since(self.last).as_secs_f64();
@@ -182,7 +159,6 @@ impl Host {
                     None => inspected.by_num(*target).ok_or_else(|| format!("ui.click: no element {target}"))?,
                 };
                 let r = node.rect;
-                // Drive sends 0, 0 for a semantic node that `ui.state` doesn't list: its centre.
                 let (x, y) = if semantic.is_some() && *x == 0.0 && *y == 0.0 { (r[2] / 2.0, r[3] / 2.0) } else { (*x, *y) };
                 if x < 0.0 || y < 0.0 || x >= r[2] || y >= r[3] {
                     return Err(format!("ui.click: offset ({x}, {y}) is outside the element's {} by {} points", r[2], r[3]));
@@ -203,10 +179,8 @@ impl Host {
                 rt.set_viewport(self.size, self.scale);
             }
         }
-        // The input's handlers, then what they queued.
         self.frame(rt);
         self.frame(rt);
-        // Held through the frames that dispatch the pointer event, so its handlers see them.
         if matches!(request, Request::Mouse(_)) {
             rt.physical_input(PhysicalInput::Modifiers(rune::Mods::default()));
         }
@@ -220,8 +194,6 @@ impl Host {
         rt.pointer_up(x, y);
     }
 
-    /// Lands what is moving, so a capture shows the state at rest rather than a transition's
-    /// middle. Looping motion (spinners) keeps its phase.
     fn settle<S: 'static>(&mut self, rt: &mut Runtime<S>) {
         rt.settle_all();
         self.frame(rt);
@@ -234,9 +206,6 @@ impl Host {
     }
 }
 
-/// `ui.mouse`: the event at (x, y) with its modifiers held, as a window reports them before the
-/// button (`answer` releases them once the event's frames ran); a wheel notch moves content the
-/// other way to the scroll's direction (scrolling down shows what is below, so content moves up).
 fn mouse_input<S: 'static>(rt: &mut Runtime<S>, mouse: &Mouse) {
     let (x, y) = (mouse.x, mouse.y);
     let mods = keys::mods(mouse.modifiers);
@@ -250,7 +219,6 @@ fn mouse_input<S: 'static>(rt: &mut Runtime<S>, mouse: &Mouse) {
         MouseAction::Down(Button::Middle) => rt.button_down(x, y, PointerButton::Middle),
         MouseAction::Up(Button::Middle) => rt.button_up(x, y, PointerButton::Middle),
         MouseAction::Scroll(direction) => {
-            // `wheel_xy`'s positive deltas move content right and down.
             let (dx, dy) = match direction {
                 Direction::Up => (0.0, SCROLL_STEP),
                 Direction::Down => (0.0, -SCROLL_STEP),

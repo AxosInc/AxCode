@@ -1,25 +1,15 @@
-//! Following one shell's output, as Desktop's `shell-output-machine.ts` does: read from the
-//! cursor, wait a second and read again while the shell runs (backing off after failures), and
-//! read once more after it stops so its last output lands. A shell the server no longer knows
-//! is missing. The caller runs the effects and feeds the results back.
 
-/// Running output is read again this often (`SHELL_POLL_MS`), backing off to at most
-/// `SHELL_MAX_BACKOFF_MS` after failures.
 const POLL_MS: i64 = 1_000;
 const MAX_BACKOFF_MS: i64 = 16_000;
-/// Reads of a stopped shell that may fail before it counts as failed (`SHELL_EXITED_MAX_RETRIES`).
 const EXITED_MAX_RETRIES: u32 = 3;
-/// The output kept (`SHELL_OUTPUT_TAIL_BYTES`).
 const TAIL_BYTES: usize = 64 * 1024;
 
-/// What has been read: the cursor the next read starts from and the output's last 64 KiB.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Text {
     pub cursor: u64,
     pub output: String,
 }
 
-/// `ShellFollowerState`. `last`: the read in flight started after the shell stopped (`final`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Tail {
     Reading { attempt: u64, text: Text, running: bool, last: bool, failures: u32 },
@@ -29,7 +19,6 @@ pub enum Tail {
     Missing { text: Text },
 }
 
-/// One page of output (`ShellOutputOutput.data`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Page {
     pub output: String,
@@ -60,14 +49,10 @@ impl Tail {
     }
 }
 
-/// The follower of a shell just shown (`createShellFollowerState` with nothing cached).
 pub fn start(running: bool) -> (Tail, Vec<TailEffect>) {
     (Tail::Reading { attempt: 1, text: Text::default(), running, last: !running, failures: 0 }, vec![TailEffect::Read { attempt: 1, cursor: 0 }])
 }
 
-/// The follower of a shell shown again with `text` read before (`createShellFollowerState` with
-/// it cached): a shell read to its end and still stopped reads nothing; any other carries on
-/// from the cursor.
 pub fn resume(text: Text, complete: bool, running: bool) -> (Tail, Vec<TailEffect>) {
     if complete && !running {
         return (Tail::Complete { text }, Vec::new());
@@ -76,7 +61,6 @@ pub fn resume(text: Text, complete: bool, running: bool) -> (Tail, Vec<TailEffec
     (Tail::Reading { attempt: 1, text, running, last: !running, failures: 0 }, vec![TailEffect::Read { attempt: 1, cursor }])
 }
 
-/// `transitionShellFollower`.
 pub fn step(state: Tail, event: TailEvent) -> (Tail, Vec<TailEffect>) {
     if matches!(state, Tail::Missing { .. }) {
         return (state, Vec::new());
@@ -109,7 +93,6 @@ pub fn step(state: Tail, event: TailEvent) -> (Tail, Vec<TailEffect>) {
                 if running {
                     return (Tail::Waiting { attempt, text, running: true, failures: 0 }, vec![TailEffect::Wait { attempt, ms: POLL_MS }]);
                 }
-                // A read that started while the shell ran may have missed its last output, so it's read once more.
                 if !last || (text.cursor < page.size && advanced) {
                     let cursor = text.cursor;
                     return (Tail::Reading { attempt, text, running: false, last: true, failures: 0 }, vec![TailEffect::Read { attempt, cursor }]);
@@ -124,7 +107,6 @@ pub fn step(state: Tail, event: TailEvent) -> (Tail, Vec<TailEffect>) {
 fn running_changed(state: Tail, running: bool) -> (Tail, Vec<TailEffect>) {
     match state {
         Tail::Complete { text } | Tail::Failed { text } if running => read(0, text, true, 0),
-        // The read in flight still counts; the next one decides whether the output is final.
         Tail::Reading { attempt, text, running: was, last, failures } if was != running => {
             (Tail::Reading { attempt, text, running, last: last && !running, failures: if running { failures } else { 0 } }, Vec::new())
         }
@@ -132,7 +114,6 @@ fn running_changed(state: Tail, running: bool) -> (Tail, Vec<TailEffect>) {
             if running {
                 return (Tail::Waiting { attempt, text, running, failures }, Vec::new());
             }
-            // Stopped between polls or during a backoff: read its final output now.
             read(attempt, text, false, 0)
         }
         other => (other, Vec::new()),

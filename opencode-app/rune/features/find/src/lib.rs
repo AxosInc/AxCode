@@ -1,13 +1,3 @@
-//! Find in a session (⌘F): Desktop's `TimelineSearchBar` and `createTimelineSearchController`
-//! (`session/timeline/search-bar.tsx`, `search-controller.ts`).
-//!
-//! Matches are indexed across the whole visible transcript (mounted or not), cached per message
-//! so streaming replies only re-scan the changed part, and hashed per row so `rune::memo` only
-//! rebuilds mounted rows whose highlights or active match actually changed.
-//!
-//! All crate entrypoints operate on non-generic `&dyn FindHost` / `&mut dyn FindHost`, keeping
-//! thin `H: FindHost + 'static` wrappers strictly at `rune::El` / `MenuItem` callback boundaries
-//! in [`view`].
 
 #![forbid(unsafe_code)]
 
@@ -32,91 +22,68 @@ pub use scan::sync_index;
 pub use transcript_index::{Index, KEY_BUDGET, Kind, Results, RowHit, Source, TranscriptIndex, retire, row_hash};
 pub use view::{bar, menu_items};
 
-/// Object-safe host boundary for session timeline Find (`⌘F` / `Ctrl+F`).
 pub trait FindHost: opencode_kernel::AppEnv {
     fn find(&self) -> &Find;
     fn find_mut(&mut self) -> &mut Find;
 
-    /// Whether the window is currently on Home (where `⌘F` / Edit › Find focuses Home search).
     fn is_home(&self) -> bool {
         false
     }
 
-    /// Loaded transcript for `session`, if any.
     fn transcript(&self, session: &str) -> Option<&Transcript>;
-    /// Monotonic version that changes whenever `session`'s transcript changes.
     fn transcript_version(&self, session: &str) -> u64;
-    /// Revert point message ID for `session`, if any (`SessionInfo::revert`).
     fn session_revert(&self, _session: &str) -> Option<&str> {
         None
     }
-    /// Whether `session`'s active run has been locally stopped by the user.
     fn is_session_stopped(&self, _session: &str) -> bool {
         false
     }
-    /// Whether a plugin renders fenced code blocks of `language` (e.g. `"ui"` for Rune UI outlines).
     fn code_block_lang(&self, language: &str) -> bool {
         language == "ui"
     }
 
-    /// Prompt text as shown in user bubble `id` (e.g. with `@` mention tokens formatted).
     fn bubble_text<'a>(&self, _id: &str, body: &'a str) -> Cow<'a, str> {
         Cow::Borrowed(body)
     }
 
-    /// Timeline disclosure states (used to unfold long user prompts hiding an active match).
     fn expanded(&self) -> &Disclosures;
     fn expanded_mut(&mut self) -> &mut Disclosures;
-    /// Whether long user prompts are folded in the timeline.
     fn fold_user_messages(&self) -> bool {
         true
     }
 
-    /// Mutable access to the composer's focused flag (cleared when Find opens and focuses its input).
     fn composer_focused_mut(&mut self) -> &mut bool;
 
-    /// Keys of timeline rows currently visible on screen for `session` (from its last drawn frame).
     fn visible_timeline_rows(&self, _session: &str) -> Vec<String> {
         Vec::new()
     }
-    /// Last laid-out timeline viewport rect `[x, y, w, h]` in window points.
     fn timeline_view_rect(&self) -> Option<[f32; 4]> {
         None
     }
-    /// Last laid-out session page rect `[x, y, w, h]` in window points.
     fn timeline_page_rect(&self) -> Option<[f32; 4]> {
         None
     }
-    /// Whether the window is in its narrow/mobile layout.
     fn is_narrow(&self) -> bool {
         false
     }
 
-    /// Whether `session` may still have older unloaded transcript pages above the loaded slice.
     fn has_unloaded_older_messages(&self, _session: &str) -> bool {
         false
     }
-    /// Requests the next older page of messages for `session`.
     fn read_older_messages(&mut self, _session: &str, _tx: &mut Tx) {}
 
-    /// Whether the Settings overlay is currently open (suspends Find shortcuts and index syncing).
     fn settings_open(&self) -> bool {
         false
     }
-    /// Whether a session is still opening (suspends Find shortcuts).
     fn session_opening(&self) -> bool {
         false
     }
-    /// Closes any open inline picker before Find opens.
     fn close_picker(&mut self) {}
-    /// Focuses Home's session search input (`⌘F` / Edit › Find on Home).
     fn focus_home_search(&mut self, _tx: &mut Tx) {}
-    /// Fallback handler for unhandled keys inside the Find input (e.g. switcher & global shortcuts).
     fn handle_input_fallback_key(&mut self, _ev: &KeyEvent, _tx: &mut Tx) -> bool {
         false
     }
 
-    /// BCP-47 language tag used for locale-aware search folding (e.g. Turkish/Azerbaijani `I`).
     fn search_fold_language(&self) -> &str {
         opencode_i18n::locale().tag()
     }
@@ -159,7 +126,6 @@ impl Find {
         }
     }
 
-    /// A closed Find holds nothing: retire the closed pipeline off-thread and cancel its workers.
     pub(crate) fn finish_close(&mut self, open: Box<OpenFind>) {
         retire(open);
         self.input.clear();
@@ -175,7 +141,6 @@ impl Find {
         self.results().map_or(0, |r| r.total)
     }
 
-    /// The worker is still matching the rows off screen: the count isn't known yet.
     pub fn counting(&self) -> bool {
         self.open().is_some_and(|o| matches!(o.answer, Answer::Waiting { .. } | Answer::Partial { .. }))
     }
@@ -186,17 +151,14 @@ impl Find {
     }
 }
 
-/// Connects the window waker to Find's background index and match workers.
 pub fn setup(s: &mut dyn FindHost, waker: Waker) {
     s.find_mut().set_waker(waker);
 }
 
-/// Whether the Find bar is open and its input field holds keyboard focus.
 pub fn is_focused(s: &dyn FindHost) -> bool {
     s.find().is_focused()
 }
 
-/// Steps Find's machine and carries out what it asks.
 fn apply_event(s: &mut dyn FindHost, event: Event<'_>, tx: &mut Tx) {
     let effects = s.find_mut().state.step(event);
     for effect in effects {
@@ -208,13 +170,10 @@ fn apply_event(s: &mut dyn FindHost, event: Event<'_>, tx: &mut Tx) {
                 let len = input.text.len();
                 input.set_selection(0, len);
             }
-            // Desktop leaves nothing focused once the bar closes, by Escape or its button
-            // (`blur-input`; `esc-find`).
             Effect::BlurInput => {
                 let input = &mut s.find_mut().input;
                 input.focused = false;
                 input.cancel_composition();
-                // The bar's field leaves the tree: nothing takes its focus, not the next control.
                 tx.blur();
             }
             Effect::Reveal => seek_active(s, tx),
@@ -224,7 +183,6 @@ fn apply_event(s: &mut dyn FindHost, event: Event<'_>, tx: &mut Tx) {
     }
 }
 
-/// Opens Find in the active session (or focuses and selects its query when already open).
 pub fn open(s: &mut dyn FindHost, tx: &mut Tx) {
     let Some(id) = s.active_session_id().map(str::to_owned) else { return };
     s.close_picker();
@@ -234,8 +192,6 @@ pub fn open(s: &mut dyn FindHost, tx: &mut Tx) {
     tx.instant();
 }
 
-/// Opens Find on `query` with message `message`'s first match lit and in view once the
-/// matches are known: a search result's jump to what matched.
 pub fn open_at(s: &mut dyn FindHost, query: &str, message: &str, tx: &mut Tx) {
     open(s, tx);
     if !s.find().is_open() {
@@ -247,7 +203,6 @@ pub fn open_at(s: &mut dyn FindHost, query: &str, message: &str, tx: &mut Tx) {
         let f = s.find_mut();
         let Some(open) = f.open_mut() else { return };
         open.target = Target::Message(message.to_owned());
-        // An answer complete on the key lights the message now.
         f.results().and_then(|r| r.first_in_message(message))
     };
     if let Some(at) = at {
@@ -260,7 +215,6 @@ pub fn open_at(s: &mut dyn FindHost, query: &str, message: &str, tx: &mut Tx) {
     }
 }
 
-/// Edit › Find menu action: opens session Find on a session route, or focuses Home search on Home.
 pub fn open_from_menu(s: &mut dyn FindHost, tx: &mut Tx) {
     if s.active_session_id().is_some() {
         open(s, tx);
@@ -269,28 +223,21 @@ pub fn open_from_menu(s: &mut dyn FindHost, tx: &mut Tx) {
     }
 }
 
-/// Closes Find, clearing the query and highlights; nothing keeps the focus.
 pub fn close(s: &mut dyn FindHost, tx: &mut Tx) {
     if !s.find().is_open() {
         return;
     }
-    // The bar goes as it came, at once, and the header's crumbs take its room back with it.
     tx.instant();
     apply_event(s, Event::Close, tx);
 }
 
-/// Steps forward (`1`) or backward (`-1`) through the session's matches, wrapping around.
 pub fn step(s: &mut dyn FindHost, delta: i32, tx: &mut Tx) {
     sync_index(s);
     let count = s.find().count();
     apply_event(s, Event::Move { delta, count }, tx);
 }
 
-/// Called from `find-input`'s `on_input_change`: updates matches and seeks the first hit in the
-/// keystroke's own commit. Whitespace or case that leave the query as it was keep the lit match
-/// (`query.changed`).
 pub fn typed(s: &mut dyn FindHost, tx: &mut Tx) {
-    // A query typed here lights its first match, wherever Find was opened from.
     let same = {
         let f = s.find_mut();
         if let Some(open) = f.open_mut() {
@@ -311,11 +258,8 @@ pub fn typed(s: &mut dyn FindHost, tx: &mut Tx) {
     seek_active(s, tx);
 }
 
-/// Polls Find's background index/match workers, older-page target reads, and incremental row copy.
 pub fn poll(s: &mut dyn FindHost, tx: &mut Tx) -> bool {
     let landed = scan::land(s, tx);
-    // Find opened on a message that isn't loaded: the page before the oldest loaded one is read,
-    // as the reader's scroll to the top would, until the message is in or nothing is left.
     if scan::target_waits(s)
         && let Some(id) = s.active_session_id().map(str::to_owned)
     {
@@ -335,20 +279,15 @@ pub fn poll(s: &mut dyn FindHost, tx: &mut Tx) -> bool {
     let Some(open) = f.open() else {
         return true;
     };
-    // A copy under way goes on next frame.
     let copying = matches!(open.copying, Copying::Running { .. });
     landed || copying || (open.checked.as_ref().map(|c| c.1), f.count(), f.counting()) != was
 }
 
-/// Global Find shortcuts: ⌘F opens Find in a session or focuses session search on Home;
-/// ⌘G and ⇧⌘G step while session Find is open.
 pub fn shortcut(s: &mut dyn FindHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.settings_open() || s.session_opening() {
         return false;
     }
     if Bind::Find.matches_tx(ev, tx) {
-        // The narrow session has no inline Find bar. Leave the editor as the input destination;
-        // the explicit Find command remains available independently of this shortcut.
         if s.is_narrow() && s.active_session_id().is_some() {
             return false;
         }
@@ -370,17 +309,14 @@ pub fn shortcut(s: &mut dyn FindHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     false
 }
 
-/// Escape when Find is open (outside a busy composer's stop).
 pub fn dismiss_key(s: &mut dyn FindHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let take = ev.key == Key::Escape && s.find().is_open() && s.active_session_id().is_some();
-    // Desktop leaves nothing focused once Escape closes the bar (`esc-find`).
     if take {
         close(s, tx);
     }
     take
 }
 
-/// Key handler for `find-input`.
 pub fn input_key(s: &mut dyn FindHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.find().input.is_composing() {
         return false;

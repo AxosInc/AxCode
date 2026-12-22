@@ -1,8 +1,3 @@
-//! The storybook's Move to background story (Timeline › Move to background): a shell call
-//! blocks the open run and "Move to background ⌃B" fades in beside Working. B moves it as ⌃B
-//! does and S steers, which moves it too; either way the call returns and the hint fades out.
-//! Variants: beside Waiting for shell, beside Working (a backgroundable Code Mode script), and
-//! at the lane's start while the thought the model is writing stands in for the words.
 
 use rune::{Play, TextEdit};
 use serde_json::json;
@@ -37,7 +32,6 @@ fn open(s: &mut App, tx: &mut Play<App>) {
     }
 }
 
-/// A Code Mode script that can move to the background, so the status line says Working.
 fn script(s: &mut App, tx: &mut Play<App>) {
     let call = format!("call_story_script_{}", *s.clock as u64);
     emit(s, "session.tool.called", json!({ "assistantMessageID": REPLY, "id": call, "name": "execute", "input": { "code": "await tools.shell({ command: \"cargo test -p opencode-desktop\" })" } }), tx);

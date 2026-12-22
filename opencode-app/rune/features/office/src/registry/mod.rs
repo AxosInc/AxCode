@@ -1,6 +1,3 @@
-//! Every open Office file of the app, shared by its windows (single UI thread): each file's
-//! explicit state machine (waiting for engine install, opening, open, failed), its rendered page
-//! and sheet bitmaps, and the effect-slot marks the compositor uploads them by.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -16,10 +13,8 @@ pub use grid::*;
 
 use super::sheet::state::{Ask, Grid, Read, UiEffect};
 
-/// Effect-slot marks of Office pages share this upper half; the lower half numbers the slot.
 const MARK_TAG: u32 = 0x4F46 << 16;
 
-/// Pages either side of the visible viewport that keep their RGBA bitmaps in host RAM.
 const KEPT_AROUND: usize = 2;
 
 thread_local! {
@@ -50,9 +45,7 @@ fn next_bitmap_seq() -> u64 {
     NEXT_BITMAP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
-/// One rendered page or sheet bitmap received from opencode-office-engine.
 pub struct Bitmap {
-    /// Monotonic sequence number so texture cache keys never suffer allocator pointer ABA reuse.
     pub seq: u64,
     pub css_width: f64,
     pub css_height: f64,
@@ -61,7 +54,6 @@ pub struct Bitmap {
     pub rgba: Vec<u8>,
 }
 
-/// One viewport of a sheet: its rendered bitmap, the grid its headers follow, and its links.
 pub struct SheetFrame {
     pub bitmap: Bitmap,
     pub grid: GridMeta,
@@ -69,7 +61,6 @@ pub struct SheetFrame {
     pub viewport: [f64; 4],
 }
 
-/// What the compositor draws for a mark: a page's bitmap or a sheet's frame.
 pub enum PageDraw {
     Page(Arc<Bitmap>),
     Sheet(Arc<SheetFrame>),
@@ -90,7 +81,6 @@ impl PageDraw {
 
 pub(super) struct Doc {
     kind: Kind,
-    /// Original OOXML bytes retained so the document can reopen on engine restart/retry.
     bytes: Arc<Vec<u8>>,
     pub(super) state: State,
     pub(super) version: u64,
@@ -98,7 +88,6 @@ pub(super) struct Doc {
     width: f32,
 }
 
-/// Summary of an opened Office document returned to the caller of open.
 #[derive(Clone, Debug)]
 pub struct OpenedDocument {
     pub id: u64,
@@ -107,7 +96,6 @@ pub struct OpenedDocument {
     pub sheets: Vec<String>,
 }
 
-/// Outcome delivered to the callback passed to open.
 #[derive(Clone, Debug)]
 pub struct OpenAnswer {
     pub size: usize,
@@ -117,11 +105,8 @@ pub struct OpenAnswer {
 
 type OpenCallback = Box<dyn FnOnce(OpenAnswer)>;
 
-/// Explicit lifecycle state machine for one Office file.
 pub(super) enum State {
-    /// Waiting for opencode-office-engine to download/verify/start (or waiting for Retry after failure).
     WaitingForEngine { waiters: Vec<(OpenCallback, usize)> },
-    /// Sent Request::Open to the running sidecar; waiting for Response::Opened or Response::Failed.
     Opening { waiters: Vec<(OpenCallback, usize)> },
     Open(Box<Open>),
     RenderFailed(String),
@@ -136,7 +121,6 @@ pub(super) struct Open {
     pub(super) sheets: Vec<String>,
 }
 
-/// Per-page rasterization state: keeps the last bitmap visible while a higher-res zoom renders.
 struct PageSlot {
     bitmap: Option<Arc<Bitmap>>,
     asked_size: Option<[u32; 2]>,
@@ -156,7 +140,6 @@ pub(super) struct Sheet {
     pub(super) target: Option<Cell>,
 }
 
-/// What a view of a file draws.
 #[derive(Clone, Default)]
 pub struct Snapshot {
     pub pages: Vec<PageInfo>,
@@ -164,7 +147,6 @@ pub struct Snapshot {
     pub active_sheet: usize,
     pub failed_pages: Vec<usize>,
     pub render_error: Option<String>,
-    /// Present while this document is waiting on the lazy office-engine download/start/retry.
     pub engine_status: Option<EngineStatus>,
     pub zoom: f32,
     pub width: f32,
@@ -176,16 +158,12 @@ pub struct Snapshot {
     pub reach: [f32; 2],
 }
 
-/// The local time as a 1900-system serial (days since 1899-12-30) for Excel NOW()/TODAY().
 pub fn now_serial() -> Option<f64> {
     let ms = crate::wall_ms();
     let local = ms + i64::from(rune::LocalTime::at(ms).offset) * 1000;
     Some(local as f64 / 86_400_000.0 + 25_569.0)
 }
 
-/// Starts opening bytes (size bytes long) and invokes done once opened (or immediately with a
-/// placeholder document if the office engine must download first, so the view shows live download
-/// progress and retry controls).
 pub fn open(kind: Kind, bytes: Vec<u8>, size: usize, waker: Option<rune::Waker>, done: impl FnOnce(OpenAnswer) + 'static) {
     if bytes.len() > office_protocol::MAX_BIN_BYTES {
         done(OpenAnswer {
@@ -221,7 +199,6 @@ pub fn open(kind: Kind, bytes: Vec<u8>, size: usize, waker: Option<rune::Waker>,
                 );
             }
             EngineStatus::Starting if engine::is_installed() => {
-                // Already on disk: sidecar starts in milliseconds, so wait briefly for real metadata.
                 r.docs.insert(
                     id,
                     Doc {
@@ -235,8 +212,6 @@ pub fn open(kind: Kind, bytes: Vec<u8>, size: usize, waker: Option<rune::Waker>,
                 );
             }
             _ => {
-                // First-time download or prior fault: resolve immediately with a live placeholder
-                // document so ui.officePages / ui.officeSheet displays download progress and Retry.
                 r.docs.insert(
                     id,
                     Doc {
@@ -264,7 +239,6 @@ fn send_open(id: u64, kind: Kind, bytes: &Arc<Vec<u8>>) {
     engine::send(req, (**bytes).clone());
 }
 
-/// Retries downloading or starting the office engine and re-queues all waiting documents.
 pub fn retry_engine() {
     engine::retry();
     REGISTRY.with_borrow_mut(|r| {
@@ -277,7 +251,6 @@ pub fn retry_engine() {
     redraw();
 }
 
-/// Closes file id: drops its sidecar document worker and clears its marks.
 pub fn close(id: u64) {
     engine::send(Request::Close { doc_id: id }, Vec::new());
     REGISTRY.with_borrow_mut(|r| {
@@ -287,7 +260,6 @@ pub fn close(id: u64) {
     });
 }
 
-/// Polls engine status changes and sidecar replies; returns true when any view should redraw.
 pub fn poll() -> bool {
     let events = engine::drain_events();
     if events.is_empty() {
@@ -587,7 +559,6 @@ pub fn is_mark(mark: u32) -> bool {
     mark & 0xFFFF_0000 == MARK_TAG
 }
 
-/// What the compositor uploads for mark, once rendered.
 pub fn bitmap(mark: u32) -> Option<PageDraw> {
     REGISTRY.with_borrow(|r| {
         let (id, target) = r.marks.get(&mark)?;
@@ -599,8 +570,6 @@ pub fn bitmap(mark: u32) -> Option<PageDraw> {
     })
 }
 
-/// Called by the compositor when a page slot is on screen at device-pixel size want: triggers a
-/// crisp re-rasterization if the page hasn't yet been rendered at that size.
 pub fn need_size(mark: u32, want: [u32; 2]) {
     REGISTRY.with_borrow_mut(|r| {
         let Some((id, Target::Page(page))) = r.marks.get(&mark).copied() else { return };
@@ -626,8 +595,6 @@ pub fn need_size(mark: u32, want: [u32; 2]) {
     });
 }
 
-/// Pages from..to are on screen or near it: pre-requests missing pages at their layout size and
-/// evicts far-away page bitmaps.
 pub fn show_pages(id: u64, from: usize, to: usize) {
     REGISTRY.with_borrow_mut(|r| {
         let Some(doc) = r.docs.get_mut(&id) else { return };

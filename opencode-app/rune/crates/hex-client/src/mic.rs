@@ -1,11 +1,3 @@
-//! The default microphone through WASAPI, as the 16 kHz mono f32 samples Hex's streams take,
-//! for Windows, where Hex can't record for the app.
-//!
-//! Windows' audio engine converts the endpoint's format to 16 kHz mono float
-//! (`AUTOCONVERTPCM`). A driver that refuses that (some refuse anything but their own mix
-//! format) records in its mix format, averaged to mono and resampled here. Windows' privacy
-//! settings refuse the app with `E_ACCESSDENIED`; a computer with no microphone has no default
-//! capture endpoint.
 #![allow(unsafe_code, clippy::undocumented_unsafe_blocks)]
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -28,14 +20,12 @@ use windows::core::{HSTRING, PCWSTR};
 use crate::STREAM_RATE;
 use crate::session::{MIC_BLOCKED, NO_MICROPHONE, Problem};
 
-/// `HRESULT_FROM_WIN32(ERROR_NOT_FOUND)`: no default capture endpoint.
 const NOT_FOUND: u32 = 0x8007_0490;
 const OPEN_WAIT: Duration = Duration::from_secs(5);
 const WAVE_FORMAT_PCM: u16 = 1;
 const WAVE_FORMAT_IEEE_FLOAT: u16 = 3;
 const WAVE_FORMAT_EXTENSIBLE: u16 = 0xFFFE;
 
-/// A recording of the default microphone; dropping it stops the microphone.
 pub struct Mic {
     stop: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
@@ -49,7 +39,6 @@ struct Heard {
 }
 
 impl Mic {
-    /// Opens the default microphone and starts recording, or says why it can't.
     pub fn open() -> Result<Mic, Problem> {
         let stop = Arc::new(AtomicBool::new(false));
         let heard = Arc::new(Mutex::new(Heard::default()));
@@ -67,12 +56,10 @@ impl Mic {
         }
     }
 
-    /// What it recorded since the last take.
     pub fn take(&self) -> Vec<f32> {
         std::mem::take(&mut self.heard.lock().unwrap_or_else(PoisonError::into_inner).samples)
     }
 
-    /// Why the recording stopped on its own (unplugged, say).
     pub fn failure(&self) -> Option<String> {
         self.heard.lock().unwrap_or_else(PoisonError::into_inner).failed.clone()
     }
@@ -87,9 +74,7 @@ impl Drop for Mic {
     }
 }
 
-/// The capture thread: opens, says so, then records until `stop`.
 fn record(stop: &AtomicBool, heard: &Mutex<Heard>, ready: &SyncSender<Result<(), Problem>>) {
-    // Balanced when the thread ends.
     unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok().ok();
     let opened = match open() {
         Ok(o) => o,
@@ -121,8 +106,6 @@ impl Drop for Event {
     }
 }
 
-/// Whether Windows' privacy settings deny desktop apps the microphone: the device-wide switch,
-/// the user's, or the user's for desktop apps. Windows then records silence rather than refusing.
 fn denied() -> bool {
     const STORE: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone";
     let read = |root: HKEY, key: &str| -> Option<String> {
@@ -137,8 +120,6 @@ fn denied() -> bool {
         .any(|(root, key)| read(*root, key).as_deref() == Some("Deny"))
 }
 
-/// The default capture endpoint, started: 16 kHz mono float if the engine converts, else its
-/// mix format.
 fn open() -> Result<Opened, Problem> {
     if denied() {
         return Err(Problem::of(MIC_BLOCKED));
@@ -152,7 +133,6 @@ fn open() -> Result<Opened, Problem> {
     let format = match unsafe { client.Initialize(AUDCLNT_SHAREMODE_SHARED, auto, 0, 0, &converted, None) } {
         Ok(()) => Ok((client, want)),
         Err(e) if e.code() == E_ACCESSDENIED => Err(failed(e)),
-        // This driver takes only its mix format, on a fresh client.
         Err(_) => {
             let client: IAudioClient = unsafe { device.Activate(CLSCTX_ALL, None) }.map_err(failed)?;
             let mix = unsafe { client.GetMixFormat() }.map_err(failed)?;
@@ -171,7 +151,6 @@ fn open() -> Result<Opened, Problem> {
     Ok(Opened { client, capture, format, event })
 }
 
-/// The app's words for what Windows refused with.
 fn failed(e: windows::core::Error) -> Problem {
     match e.code() {
         E_ACCESSDENIED => Problem::of(MIC_BLOCKED),
@@ -180,7 +159,6 @@ fn failed(e: windows::core::Error) -> Problem {
     }
 }
 
-/// Moves packets into `heard` until `stop`, or a failure, which it returns.
 fn capture(o: &Opened, stop: &AtomicBool, heard: &Mutex<Heard>, convert: &mut Resample) -> Result<(), String> {
     let lost = |e: windows::core::Error| format!("The microphone stopped ({:#010x})", e.code().0 as u32);
     while !stop.load(Ordering::Acquire) {
@@ -196,7 +174,6 @@ fn capture(o: &Opened, stop: &AtomicBool, heard: &Mutex<Heard>, convert: &mut Re
             let mono = if flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 || data.is_null() {
                 vec![0.0; n]
             } else {
-                // SAFETY: GetBuffer handed `frames` frames of `block` bytes each.
                 let bytes = unsafe { std::slice::from_raw_parts(data, n * usize::from(o.format.block)) };
                 o.format.mono(bytes)
             };
@@ -208,10 +185,8 @@ fn capture(o: &Opened, stop: &AtomicBool, heard: &Mutex<Heard>, convert: &mut Re
     Ok(())
 }
 
-/// A PCM or float format, from its `WAVEFORMATEX` (or `WAVEFORMATEXTENSIBLE`).
 #[derive(Clone, Copy)]
 struct Format {
-    /// `WAVE_FORMAT_PCM` or `WAVE_FORMAT_IEEE_FLOAT`; an extensible format's subtype.
     tag: u16,
     channels: u16,
     rate: u32,
@@ -220,13 +195,10 @@ struct Format {
 }
 
 impl Format {
-    /// SAFETY: `f` is a `WAVEFORMATEX` from `GetMixFormat`, followed by its `cbSize` bytes.
     unsafe fn read(f: *const WAVEFORMATEX) -> Option<Format> {
         let w = unsafe { f.read_unaligned() };
         let mut tag = w.wFormatTag;
         if tag == WAVE_FORMAT_EXTENSIBLE && w.cbSize >= 22 {
-            // The subtype GUID's first two bytes are the format tag: after cbSize come the
-            // valid bits (2), the channel mask (4), then the GUID.
             let sub = unsafe { f.cast::<u8>().add(std::mem::size_of::<WAVEFORMATEX>() + 6).cast::<u16>().read_unaligned() };
             tag = sub;
         }
@@ -234,7 +206,6 @@ impl Format {
         (ok && w.nChannels > 0).then_some(Format { tag, channels: w.nChannels, rate: w.nSamplesPerSec, bits: w.wBitsPerSample, block: w.nBlockAlign })
     }
 
-    /// The plain `WAVEFORMATEX` for this format.
     fn wave(self) -> WAVEFORMATEX {
         WAVEFORMATEX {
             wFormatTag: self.tag,
@@ -247,7 +218,6 @@ impl Format {
         }
     }
 
-    /// Frames of this format, averaged to mono in [-1, 1].
     fn mono(&self, bytes: &[u8]) -> Vec<f32> {
         let width = usize::from(self.bits / 8);
         let sample = |b: &[u8]| -> f32 {
@@ -266,11 +236,8 @@ impl Format {
     }
 }
 
-/// Linear resampling to `STREAM_RATE`, carried across packets.
 struct Resample {
-    /// Input samples per output sample.
     step: f64,
-    /// Where the next output falls, counted from `last`.
     at: f64,
     last: f32,
 }
@@ -285,7 +252,6 @@ impl Resample {
             return input.to_vec();
         }
         let mut out = Vec::with_capacity((input.len() as f64 / self.step) as usize + 1);
-        // Position 0 is `last`, position i + 1 is `input[i]`.
         let last = self.last;
         let at = |i: usize| if i == 0 { last } else { input[i - 1] };
         while self.at < input.len() as f64 {

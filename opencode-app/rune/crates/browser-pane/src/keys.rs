@@ -1,10 +1,8 @@
-//! Which keys stay with the app, and the engine's names for the rest.
 
 use std::sync::LazyLock;
 
 use rune::{Key, KeyEvent, Keybind};
 
-/// The app's tab keys: Alt+↑/↓ (with Shift, unread ones) and Ctrl+Tab.
 static TAB_KEYS: LazyLock<Keybind> =
     LazyLock::new(|| Keybind::new("alt+up, alt+down, shift+alt+up, shift+alt+down, ctrl+tab, ctrl+shift+tab"));
 
@@ -12,7 +10,6 @@ static ZOOM_IN_KEYS: LazyLock<Keybind> = LazyLock::new(|| Keybind::new("mod+=, m
 static ZOOM_OUT_KEYS: LazyLock<Keybind> = LazyLock::new(|| Keybind::new("mod+-, mod+shift+-, mod+_"));
 static ZOOM_RESET_KEYS: LazyLock<Keybind> = LazyLock::new(|| Keybind::new("mod+0"));
 
-/// Page zoom direction requested by `ev` (`packages/gui-plugins/src/browser/chromium.ts:124-130`).
 pub(crate) fn page_zoom_dir(ev: &KeyEvent) -> Option<i32> {
     if ZOOM_IN_KEYS.matches(ev) {
         Some(1)

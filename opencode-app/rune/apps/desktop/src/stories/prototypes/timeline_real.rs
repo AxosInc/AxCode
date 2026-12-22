@@ -1,8 +1,3 @@
-//! Prototypes/Timeline (real): realistic full-width OpenCode timeline simulator & transition showcase.
-//!
-//! Plays real multi-block agent turns through the shipping OpenCode timeline, scroll view,
-//! Markdown renderer, C^2 `GrowTrack`, smooth horizontal streaming table resize, and still-frame
-//! `Working -> Copy` handoff choreography.
 
 use opencode_kit::model::Message;
 use rune::Play;
@@ -16,12 +11,10 @@ use session_view::turns::{self, Block};
 use crate::App;
 use crate::stories::{Story, Trigger, replay, sid};
 
-/// Simulated server batch flush interval in ms (0 = unbatched per-word, 32 = fast flush, 100 = legacy).
 pub const SIM_BATCH_MS: Knob = Knob::new("Server batch ms", 0.0, 160.0, 100.0)
     .step(4.0)
     .about("Simulated server delta batch interval in ms");
 
-/// Simulated model output speed in tokens per second (roughly 0.75 words/tok).
 pub const SIM_TOK_S: Knob = Knob::new("Model tok/s", 10.0, 240.0, 65.0)
     .step(5.0)
     .about("Simulated model throughput in tokens per second");
@@ -99,7 +92,6 @@ const CODE_ENDING_PROSE: &str = concat!(
 
 const INTERRUPTED_PROSE: &str = "Streaming partial response right before the user hits Escape so Working hands off cleanly to Copy and trailing Interrupted...";
 
-/// Splits `text` into realistic word/punctuation tokens preserving whitespace and newlines.
 fn tokenize(text: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let bytes = text.as_bytes();
@@ -121,8 +113,6 @@ fn tokenize(text: &str) -> Vec<&str> {
     out
 }
 
-/// Emits `session.text.delta` events batched at `batch_ms` intervals (simulating the server's
-/// `deltaBatchInterval` flush) with optional model stalls when `bursty` is true.
 fn stream_batched(
     out: &mut Vec<(f64, &'static str, Value)>,
     msg: &'static str,
@@ -217,7 +207,6 @@ fn script(tok_per_sec: f64, batch_ms: f64, bursty: bool, two_turns: bool) -> Vec
     v
 }
 
-/// Variant 4: dedicated streaming table where columns progressively widen across rows.
 fn table_resize_script(tok_per_sec: f64, batch_ms: f64) -> Vec<(f64, &'static str, Value)> {
     let mut v = Vec::new();
     let m1 = "msg_zzzzsim_tbl1";
@@ -234,15 +223,12 @@ fn table_resize_script(tok_per_sec: f64, batch_ms: f64) -> Vec<(f64, &'static st
     v
 }
 
-/// Variant 5: complete end-to-end showcase of every timeline transition in one choreographed run.
 fn all_transitions_script(tok_per_sec: f64, batch_ms: f64) -> Vec<(f64, &'static str, Value)> {
     let mut v = Vec::new();
     let on = |msg: &'static str, mut val: Value| {
         val["assistantMessageID"] = msg.into();
         val
     };
-    // Turn 1: Working fade-in -> Thinking + heading -> bash (WordMorph "Waiting for shell") ->
-    // prose + live table column glide + closed code-block ending -> still-frame Working -> Copy
     let m1 = "msg_zzzztr_1";
     let m2 = "msg_zzzztr_2";
     v.push((0.05, "session.prompted", json!({ "messageID": "msg_zzzztr_u1", "text": "Walk through every timeline transition: Thinking, shell morph, table glide, code landing" })));
@@ -273,7 +259,6 @@ fn all_transitions_script(tok_per_sec: f64, batch_ms: f64) -> Vec<(f64, &'static
     v.push((t1 + 0.06, "session.step.ended", on(m2, json!({ "finish": "stop" }))));
     v.push((t1 + 0.06, "session.execution.succeeded", on(m2, json!({}))));
 
-    // Turn 2: Stopped (Esc / Interrupted) turn -> Working exits 90 ms, Copy + Interrupted enter 60..160 ms
     let p2 = t1 + 0.90;
     let m3 = "msg_zzzztr_3";
     v.push((p2, "session.prompted", json!({ "messageID": "msg_zzzztr_u2", "text": "Show an interrupted turn (Esc)" })));
@@ -283,7 +268,6 @@ fn all_transitions_script(tok_per_sec: f64, batch_ms: f64) -> Vec<(f64, &'static
     v.push((t2 + 0.04, "session.step.ended", on(m3, json!({ "finish": "aborted" }))));
     v.push((t2 + 0.04, "session.execution.aborted", on(m3, json!({}))));
 
-    // Turn 3: Tool-only turn (no prose reply) -> Working exits and empty 36 pt lane collapses cleanly
     let p3 = t2 + 0.85;
     let m4 = "msg_zzzztr_4";
     let read_only = json!({ "id": "call_tr_read", "name": "read", "input": { "filePath": "crates/session-view/src/working.rs" }, "output": "ok", "title": "working.rs" });
@@ -343,7 +327,6 @@ fn open_inner(s: &mut App, tx: &mut Play<App>, apply_variant_defaults: bool) {
         d["sessionID"] = id.clone().into();
         s.schedule(at + t, ty, d);
     }
-    // Variant 5 also exercises the 0.20 s disclosure & shell springs after the timeline turns finish.
     if v == 5 {
         s.settings.tab_layout = crate::settings::TabLayout::Vertical;
         *s.sidebar_open = true;

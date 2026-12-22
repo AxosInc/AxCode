@@ -1,22 +1,13 @@
-//! One attachment to a persistent PTY, and the size its pane asks for, as explicit machines:
-//! Desktop's `gui-plugins/src/terminal/connection-machine.ts` (`ConnectionState`) and the
-//! sizing half of `pane-machine.ts` (`PaneSizing`). The worker (`persistent_pty.rs`) feeds them
-//! the socket's messages, the pane's measurements and the user's input, and carries out what
-//! they return; an attachment never reconnects (the panel mounts a new one, `surface-machine.ts`).
 
 use std::time::Duration;
 use rune::time::Instant;
 
 use rune::machine::Effects;
 
-/// Columns and rows.
 pub(crate) type Size = (u16, u16);
 
-/// Desktop waits this long after the pane's last size change before it asks for the size
-/// (`TERMINAL_SIZE_DEBOUNCE_MS`).
 pub(crate) const SIZE_DEBOUNCE: Duration = Duration::from_millis(100);
 
-/// Why an attachment ended (`TerminalFailure`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Failure {
     Disconnected,
@@ -24,14 +15,12 @@ pub(crate) enum Failure {
     Outdated,
 }
 
-/// Input and a wish for control held until the pane has a size.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Held {
     wants_control: bool,
     input: Vec<Vec<u8>>,
 }
 
-/// A live attachment's pane: unmeasured (holding what can't go out yet), or measured.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Pane {
     Unsized(Held),
@@ -40,13 +29,9 @@ pub(crate) enum Pane {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Connection {
-    /// Waiting for `attached`; the snapshot already painted the screen.
     Restoring { desired: Option<Size>, held: Held },
-    /// Attached: the replay streams until `replay_complete`.
     Replaying { controller: bool, desired: Option<Size>, held: Held },
-    /// Input and size frames go out at the pane's size.
     Live { controller: bool, pane: Pane },
-    /// The shell exited: nothing more goes out, and the socket ending is no failure.
     Exited { code: Option<u32> },
     Failed(Failure),
 }
@@ -58,11 +43,8 @@ pub(crate) enum Event {
     ReplayComplete,
     ControllerChanged { ours: bool },
     Exited { code: Option<u32> },
-    /// Encoded input from the user.
     Input(Vec<u8>),
-    /// The user pressed on the pane, which takes control at its size.
     Interacted,
-    /// The pane's size, once its debounce settled (`size.changed`).
     SizeChanged(Size),
     SocketClosed,
     SocketErrored,
@@ -70,10 +52,7 @@ pub(crate) enum Event {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Effect {
-    /// The server's canonical size: the emulator takes it, after a reset when `reset`, then
-    /// the checkpoint.
     Resize { size: Size, checkpoint: Option<Vec<u8>>, reset: bool },
-    /// A frame for the server: the pane's size alone takes control; with input, it types.
     Send { size: Size, input: Option<Vec<u8>> },
     Fail(Failure),
 }
@@ -83,12 +62,10 @@ impl Connection {
         Connection::Restoring { desired: None, held: Held::default() }
     }
 
-    /// Socket output still reaches the screen until the attachment fails (`canAcceptOutput`).
     pub(crate) fn accepts_output(&self) -> bool {
         !matches!(self, Connection::Failed(_))
     }
 
-    /// `transitionConnection`.
     pub(crate) fn step(&mut self, event: Event) -> Effects<Effect> {
         let state = std::mem::replace(self, Connection::Failed(Failure::Failed));
         let (next, effects) = transition(state, event);
@@ -113,15 +90,10 @@ fn transition(state: Connection, event: Event) -> (Connection, Effects<Effect>) 
         (state @ (Replaying { .. } | Live { .. }), Event::Resized { size, checkpoint }) => {
             (state, Effects::one(Effect::Resize { size, checkpoint, reset: true }))
         }
-        // The replay is written as it arrives, so its end is drained at once (`replay.drained`).
         (Replaying { controller, desired: None, held }, Event::ReplayComplete) => (Live { controller, pane: Pane::Unsized(held) }, Effects::none()),
         (Replaying { controller, desired: Some(size), held }, Event::ReplayComplete) => {
             (Live { controller, pane: Pane::Sized(size) }, flush(size, controller, held))
         }
-        // A persistent PTY that is already gone closes with 4404 during `onOpen` before `attached`
-        // (`packages/server/src/handlers/persistent-pty.ts:205-233`). Official `connection-machine.ts`
-        // ignores exit while `Restoring` (falling through to "Terminal disconnected"); handling
-        // `Event::Exited` in `Restoring` intentionally fixes that bug.
         (Restoring { .. } | Replaying { .. } | Live { .. }, Event::Exited { code }) => (Exited { code }, Effects::none()),
         (Replaying { desired, held, .. }, Event::ControllerChanged { ours }) => (Replaying { controller: ours, desired, held }, Effects::none()),
         (Live { controller, pane }, Event::ControllerChanged { ours }) if controller != ours => {
@@ -174,8 +146,6 @@ fn transition(state: Connection, event: Event) -> (Connection, Effects<Effect>) 
     }
 }
 
-/// Sends the input held until the pane had a size, or else takes control when this attachment
-/// controls or asked to.
 fn flush(size: Size, controller: bool, held: Held) -> Effects<Effect> {
     if !held.input.is_empty() {
         let mut effects = Effects::none();
@@ -189,9 +159,6 @@ fn fail(failure: Failure) -> (Connection, Effects<Effect>) {
     (Connection::Failed(failure), Effects::one(Effect::Fail(failure)))
 }
 
-/// The size the pane asks its PTY for (`pane-machine.ts` `PaneSizing`): the first measurement
-/// applies at once; a later one waits out [`SIZE_DEBOUNCE`], and coming back to the size
-/// already asked for drops it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Sizing {
     Unmeasured,
@@ -199,7 +166,6 @@ pub(crate) enum Sizing {
 }
 
 impl Sizing {
-    /// The pane measured `proposed` at `now`; returns the size to apply at once, if any.
     pub(crate) fn sampled(&mut self, proposed: Size, now: Instant) -> Option<Size> {
         match *self {
             Sizing::Unmeasured => {
@@ -218,7 +184,6 @@ impl Sizing {
         }
     }
 
-    /// When a pending size settles.
     pub(crate) fn deadline(&self) -> Option<Instant> {
         match *self {
             Sizing::Sized { pending: Some((_, since)), .. } => Some(since + SIZE_DEBOUNCE),
@@ -226,7 +191,6 @@ impl Sizing {
         }
     }
 
-    /// The debounce settled by `now`: returns the size to apply (`size.debounced`).
     pub(crate) fn due(&mut self, now: Instant) -> Option<Size> {
         match *self {
             Sizing::Sized { pending: Some((size, since)), .. } if now.duration_since(since) >= SIZE_DEBOUNCE => {

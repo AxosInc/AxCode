@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>axcode features — the window, the engine, the stuff it loads</title>
+    <meta name="description" content="what axcode actually does: sessions, workspaces, diffs, approvals, background work and model choice in the desktop app, plus the engine and the extensions it loads." />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#0c0c0d" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="axcode features — the window, the engine, the stuff it loads" />
+    <meta property="og:description" content="What axcode actually does: sessions, workspaces, diffs, approvals, background work and model choice in the desktop app, plus the engine and the extensions it loads." />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23101010'/%3E%3Crect x='11' y='8' width='10' height='16' fill='%2386a9ff'/%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
+    />
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <canvas class="brush" data-brush aria-hidden="true"></canvas>
+    <div class="ground" aria-hidden="true"></div>
+
+    <header class="nav" data-nav>
+      <a class="nav__mark" href="index.html" aria-label="axcode home">
+        <span class="caret" aria-hidden="true"></span>
+        <span>axcode</span>
+      </a>
+      <nav class="nav__links" aria-label="Primary">
+        <a class="nav__optional" href="index.html#app">interface</a>
+        <a class="nav__keep" href="features.html" aria-current="page">features</a>
+        <a class="nav__keep" href="requests.html">requests</a>
+        <a class="nav__optional" href="https://github.com/AxosInc/AxCode">github</a>
+      </nav>
+      <a class="btn btn--ink nav__cta" href="index.html#download">download</a>
+    </header>
+
+    <main id="main">
+      <section class="page-hero shell" data-section="intro">
+        <div class="page-hero__inner">
+          <p class="kick" data-reveal><span class="kick__dot" aria-hidden="true"></span>features</p>
+          <h1 class="page-hero__title" data-hero-title>
+            <span class="mk"><span>what the app</span></span>
+            <span class="mk"><span>actually does.</span></span>
+          </h1>
+          <div class="page-hero__row">
+            <p class="hero__lead" data-reveal>
+              the window is the whole product. everything below happens inside it — no second install,
+              no separate account.
+            </p>
+            <div class="hero__actions" data-reveal>
+              <a class="btn btn--ink" href="index.html#download"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2.5v8m0 0 3-3m3 3-3-3M3 12.5h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>download</a>
+              <a class="btn btn--glass" href="requests.html">feature requests <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 6h8m0 0L6.5 2.5M10 6 6.5 9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" /></svg></a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="shell" data-section="window" aria-label="What the window does">
+        <h2 class="sr-only">what the window does</h2>
+        <div class="specs">
+          <article class="spec" data-reveal>
+            <span class="spec__num">01</span>
+            <h3>sessions that stick around</h3>
+            <p>every session is saved to disk as it runs. close the window, come back tomorrow, it is where you left it.</p>
+          </article>
+          <article class="spec" data-reveal>
+            <span class="spec__num">02</span>
+            <h3>workspaces and worktrees</h3>
+            <p>point a session at a folder, or hand it a worktree so two sessions can work in one repo without fighting.</p>
+          </article>
+          <article class="spec" data-reveal>
+            <span class="spec__num">03</span>
+            <h3>diffs, not surprises</h3>
+            <p>edits show up as cards in the thread with the file, the lines and the change. you read it and approve it before anything touches disk.</p>
+          </article>
+          <article class="spec" data-reveal>
+            <span class="spec__num">04</span>
+            <h3>approvals where they matter</h3>
+            <p>reading is free. anything that runs a command or changes your machine asks first, and your answer sticks for that session.</p>
+          </article>
+          <article class="spec" data-reveal>
+            <span class="spec__num">05</span>
+            <h3>background work</h3>
+            <p>long jobs and subagents keep going when you switch sessions. the sidebar sorts what is working, what is done and what is waiting on you.</p>
+          </article>
+          <article class="spec" data-reveal>
+            <span class="spec__num">06</span>
+            <h3>your models</h3>
+            <p>pick a provider and model per session, or switch mid-thread. bring your own key or use one you already pay for.</p>
+          </article>
+          <article class="spec" data-reveal>
+            <span class="spec__num">07</span>
+            <h3>files and images</h3>
+            <p>drop in a file, paste an image, or quote the bit of code you mean. it goes into the turn as context instead of a path the agent has to guess.</p>
+          </article>
+          <article class="spec" data-reveal>
+            <span class="spec__num">08</span>
+            <h3>follows your system</h3>
+            <p>light and dark, sixteen languages, and a sidebar that stays out of the way until you need it.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="engine shell" data-section="engine">
+        <div class="engine__panel" data-reveal>
+          <div class="engine__copy">
+            <p class="kick"><span class="kick__dot" aria-hidden="true"></span>engine</p>
+            <h2>one process behind the window</h2>
+            <p>
+              the app is a shell around a bundled engine that runs locally. sessions, models, tools
+              and extensions all sit below the window, so a session started in the terminal is the
+              same one the app shows.
+            </p>
+            <ul class="facts">
+              <li>sessions live in one database, so either surface opens the other's work</li>
+              <li>the engine owns the wire format, so new fields show up in both places at once</li>
+              <li>the terminal is a separate rust binary talking to the same api</li>
+            </ul>
+          </div>
+
+          <div class="diagram" data-diagram>
+            <div class="diagram__core">
+              <span>engine</span>
+              <strong>axcode</strong>
+              <span>bun · runs locally</span>
+            </div>
+            <span class="diagram__wire diagram__wire--v" aria-hidden="true"></span>
+            <span class="diagram__wire diagram__wire--h" aria-hidden="true"></span>
+            <div class="diagram__drops" aria-hidden="true">
+              <span class="diagram__wire diagram__wire--v"></span>
+              <span class="diagram__wire diagram__wire--v"></span>
+            </div>
+            <div class="diagram__shells">
+              <div class="diagram__shell">
+                <strong>Desktop app</strong>
+                <span>windows, macOS, linux</span>
+              </div>
+              <div class="diagram__shell">
+                <strong>Terminal</strong>
+                <span>same session store</span>
+              </div>
+            </div>
+            <p class="diagram__foot">one protocol · one session database</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="compat shell" data-section="extensions">
+        <div class="compat__grid">
+          <div class="compat__head">
+            <p class="kick" data-reveal><span class="kick__dot" aria-hidden="true"></span>extensions</p>
+            <h2 data-reveal>what it loads</h2>
+            <p data-reveal>
+              everything is read from where it already lives. nothing to convert first, nothing
+              quietly dropped.
+            </p>
+            <div class="compat__meta" data-reveal>
+              <span>kinds read</span>
+              <span>06</span>
+            </div>
+            <span class="compat__rail" aria-hidden="true"><span data-rail></span></span>
+          </div>
+          <div class="compat__rows">
+            <article class="compat__row" data-reveal>
+              <span class="compat__idx">01</span>
+              <h3>plugin manifests</h3>
+              <div class="compat__body">
+                <p>a root plugin.json or a .claude-plugin folder. the installer follows its commands, agents, skills, hooks and mcpServers pointers instead of guessing at folder names.</p>
+                <span class="compat__path">.claude-plugin/plugin.json</span>
+              </div>
+            </article>
+            <article class="compat__row" data-reveal>
+              <span class="compat__idx">02</span>
+              <h3>slash commands</h3>
+              <div class="compat__body">
+                <p>markdown with frontmatter. argument-hint, aliases and allowed-tools are read as written, and the command gets namespaced to the plugin that shipped it.</p>
+                <span class="compat__path">commands/&lt;plugin&gt;/&lt;id&gt;.md</span>
+              </div>
+            </article>
+            <article class="compat__row" data-reveal>
+              <span class="compat__idx">03</span>
+              <h3>skills</h3>
+              <div class="compat__body">
+                <p>a SKILL.md in its own folder or a flat .md next to the others, both listed in the composer. pick one and it is attached to that turn.</p>
+                <span class="compat__path">skills/&lt;name&gt;/SKILL.md</span>
+              </div>
+            </article>
+            <article class="compat__row" data-reveal>
+              <span class="compat__idx">04</span>
+              <h3>hooks</h3>
+              <div class="compat__body">
+                <p>json hook docs on PreToolUse, PostToolUse, UserPromptSubmit, Stop, SessionEnd and SubagentStop. a hook that exits 2 stops the tool call and passes its message back.</p>
+                <span class="compat__path">hooks/&lt;plugin&gt;.json</span>
+              </div>
+            </article>
+            <article class="compat__row" data-reveal>
+              <span class="compat__idx">05</span>
+              <h3>mcp servers</h3>
+              <div class="compat__body">
+                <p>stdio, http and sse shapes, each accepted the way people usually write them, down to a bare command string. decoding only gets loose at the file boundary.</p>
+                <span class="compat__path">mcpServers</span>
+              </div>
+            </article>
+            <article class="compat__row" data-reveal>
+              <span class="compat__idx">06</span>
+              <h3>command precedence</h3>
+              <div class="compat__body">
+                <p>builtin, MCP, skill, plugin, marketplace, config, user, project. a repo cannot shadow the app's own names, and equal rank lets the later registration win.</p>
+                <span class="compat__path">builtin 0 → project 7</span>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="close shell" id="download" data-section="download">
+        <div class="close__panel" data-reveal>
+          <div class="close__copy">
+            <p class="kick"><span class="kick__dot" aria-hidden="true"></span>download</p>
+            <h2 class="sec-title">grab it, open a folder.</h2>
+            <p>
+              no account, no project import. point the window at a folder and start typing.
+            </p>
+            <div class="hero__actions">
+              <a class="btn btn--ink" href="https://github.com/AxosInc/AxCode/releases/latest">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2.5v8m0 0 3-3m3 3-3-3M3 12.5h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                download
+              </a>
+              <a class="btn btn--glass" href="https://github.com/AxosInc/AxCode">source on github</a>
+            </div>
+          </div>
+          <ul class="platforms" aria-label="Download by platform">
+            <li>
+              <a href="https://github.com/AxosInc/AxCode/releases/latest">
+                <span>windows<em>x64 installer</em></span>
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 6h8m0 0L6.5 2.5M10 6 6.5 9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" /></svg>
+              </a>
+            </li>
+            <li>
+              <a href="https://github.com/AxosInc/AxCode/releases/latest">
+                <span>macos<em>apple silicon</em></span>
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 6h8m0 0L6.5 2.5M10 6 6.5 9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" /></svg>
+              </a>
+            </li>
+            <li>
+              <a href="https://github.com/AxosInc/AxCode/releases/latest">
+                <span>macos<em>intel</em></span>
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 6h8m0 0L6.5 2.5M10 6 6.5 9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" /></svg>
+              </a>
+            </li>
+            <li>
+              <a href="https://github.com/AxosInc/AxCode/releases/latest">
+                <span>linux<em>deb · rpm · appimage</em></span>
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 6h8m0 0L6.5 2.5M10 6 6.5 9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" /></svg>
+              </a>
+            </li>
+          </ul>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot shell">
+      <div class="foot__inner">
+        <span class="foot__mark">
+          <span class="caret" aria-hidden="true"></span>
+          axcode
+        </span>
+        <nav class="foot__links" aria-label="Elsewhere">
+          <a href="index.html">home</a>
+          <a href="features.html">features</a>
+          <a href="requests.html">requests</a>
+          <a href="https://github.com/AxosInc/AxCode">github</a>
+          <a href="https://discord.gg/ojailbreaks">discord</a>
+          <a href="admin.html">admin</a>
+        </nav>
+        <span class="foot__state">experimental build</span>
+      </div>
+      <p class="foot__note">
+        axcode is an experimental fork of opencode, published as-is while it is still being built.
+        expect half-finished features and things that move between builds. upstream opencode is the
+        maintained project.
+      </p>
+    </footer>
+  </body>
+</html>

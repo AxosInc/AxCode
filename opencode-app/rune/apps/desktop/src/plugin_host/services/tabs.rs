@@ -1,5 +1,3 @@
-//! The `Tabs` JS service (contract 1.14): lists, opens, focuses, closes, and reorders window
-//! tabs across all connected servers, matching official Desktop's `ctx.tabs`.
 
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
@@ -84,7 +82,6 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
                 };
                 let uid = crate::tabs::session_uid(&server_key, &root);
                 if !focus && app.tab_layout() == crate::layout_state::TabLayout::Inbox {
-                    // Inbox layout does not create background session tabs.
                     let existing =
                         app.tabs.iter().any(|t| t.is(&server_key, &root) && !t.is_draft());
                     if !existing {
@@ -155,7 +152,6 @@ fn tab_meta<'a>(app: &'a App, active_server: &ServerKey, tab: &'a Tab) -> (&'a s
     (&tab.title, &tab.directory)
 }
 
-/// Version hash of this window's tabs list, order, metadata, and active tab (`Dep::Tabs`, `Tabs.Changed`).
 pub fn tabs_version(app: &App) -> u64 {
     let mut h = std::hash::DefaultHasher::new();
     let active_server = crate::servers::runtime::active(app);

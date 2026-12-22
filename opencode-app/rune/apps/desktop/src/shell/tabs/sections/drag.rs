@@ -1,13 +1,3 @@
-//! Dragging in the sections list as one explicit state machine:
-//! - Vertical press + 4 pt travel on a tab drags it (or every selected tab in list order when the
-//!   pressed tab is part of a multi-selection): siblings part smoothly on `GLIDE` to show the
-//!   exact landing slot, section headers light when targeted, and section-end hairlines preview
-//!   bare drops below a section.
-//! - Vertical press + 4 pt travel on a Whisper header lifts and carries the entire section
-//!   (header + member rows together) past bare tabs or other sections without height flip-flop.
-//! - Hysteresis stabilizes every boundary against pointer tremor; `Escape`, window blur or pointer
-//!   cancel springs everything back cleanly; trailing clicks are swallowed only when released over
-//!   the pressed element itself.
 
 use std::collections::HashMap;
 
@@ -15,9 +5,7 @@ use super::model::{self, BlockPos, Drop, Item, Layout, REACH, RowPos};
 
 const MOUSE_SLOP: f32 = 4.0;
 const TOUCH_SLOP: f32 = 8.0;
-/// Half-width of the deadband (`±HYST`) around every hit-test boundary so crossing never flickers.
 const HYST: f32 = 2.0;
-/// How long moved rows stay raised after a drop while their `GLIDE` spring settles (seconds).
 pub const LAND_SETTLE: f64 = 0.35;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -43,9 +31,7 @@ pub struct Shifts {
 pub enum DragState {
     #[default]
     Idle,
-    /// Modifier-click (`⌘`/`⇧`) or header end-slot button press: ignore drag phases until release.
     Ignoring,
-    /// Pressed on tab `lead`, carrying `uids` once vertical travel reaches slop.
     Pending {
         lead: String,
         uids: Vec<String>,
@@ -65,7 +51,6 @@ pub enum DragState {
         drop: Option<Drop>,
         shifts: Shifts,
     },
-    /// Pressed on section `id`'s header.
     PendingSection {
         id: String,
         uids: Vec<String>,
@@ -73,7 +58,6 @@ pub enum DragState {
         start_scroll: f32,
         touch: bool,
     },
-    /// Carrying section `id` (header + rows as one block) to index `to` among top-level items.
     DraggingSection {
         id: String,
         uids: Vec<String>,
@@ -84,10 +68,7 @@ pub enum DragState {
         to: Option<usize>,
         shifts: Shifts,
     },
-    /// Released over the pressed element after a drag: swallows the trailing `Press` for `source`
-    /// in this frame without affecting clicks on any other tab or section header.
     Dropped { source: String, uids: Vec<String>, until: f64 },
-    /// Settling after a drag: keeps the moved `uids` raised until `until` on the app clock.
     Landed { uids: Vec<String>, until: f64 },
 }
 
@@ -105,8 +86,6 @@ pub enum Event {
         dy: f32,
         scroll_y: f32,
     },
-    /// Horizontal tear-out took the pointer outside the sidebar: close in-sidebar preview shifts
-    /// while keeping the press ready if the pointer re-enters the sidebar before release.
     Park,
     DownSection {
         id: String,
@@ -124,10 +103,7 @@ pub enum Event {
         now: f64,
     },
     Cancel,
-    /// The row's or header's `on_press` after `Up` (`Some(key)` for the pressed tab uid or section
-    /// id; `None` when `poll` flushes an unconsumed `Dropped` state on the next tick).
     Press(Option<String>),
-    /// Clock tick for clearing `Landed` back to `Idle` once the glide settles.
     Tick {
         now: f64,
     },
@@ -243,7 +219,6 @@ pub fn step(state: &mut DragState, event: Event) -> Effect {
                 *state = if uids.is_empty() { DragState::Idle } else { DragState::Landed { uids, until } };
                 Effect::None
             } else {
-                // A press on a different tab or header must never be swallowed by a prior drag's `Dropped`.
                 Effect::Click
             }
         }
@@ -286,8 +261,6 @@ fn update_tab_drag(
         ),
         None => (raw_dy, grab_y),
     };
-    // Measure from the carried pill's vertical centre with a gentle leading-edge advance so a
-    // 1-slot drag (`±31 pt`) swaps cleanly regardless of where inside the 28 pt row the press landed.
     let pointer_y = base_y + dy + dy.clamp(-8.0, 8.0);
     let next_raw = zone_at(&before, &uids, pointer_y);
     let raw_zone = match prev_raw {
@@ -348,9 +321,6 @@ fn update_section_drag(
     DragState::DraggingSection { id, uids, items, start_scroll, dy, raw_to, to, shifts }
 }
 
-/// Monotone slot `0..blocks.len()` for a section dragged by `dy` from `from`: compares the
-/// dragged block's top edge when moving up and its bottom edge when moving down against frozen
-/// block midpoints, eliminating height-difference oscillation.
 fn section_slot(layout: &Layout, from: usize, own: [f32; 2], dy: f32) -> usize {
     if dy < 0.0 {
         let drag_top = own[0] + dy;
@@ -371,7 +341,6 @@ fn section_slot(layout: &Layout, from: usize, own: [f32; 2], dy: f32) -> usize {
     }
 }
 
-/// Exhaustive partition of `(-∞, +∞)` into drop candidates for `carried` at content `y`.
 fn zone_at(layout: &Layout, carried: &[String], y: f32) -> Option<Drop> {
     let blocks = &layout.blocks;
     if blocks.is_empty() {
@@ -549,7 +518,6 @@ impl DragState {
         )
     }
 
-    /// How tab `uid` participates in an active tab drag.
     pub fn carried(&self, uid: &str) -> Option<Carried> {
         match self {
             DragState::Dragging { lead, dy, .. } if lead == uid => Some(Carried::Lead(*dy)),
@@ -560,7 +528,6 @@ impl DragState {
         }
     }
 
-    /// Number of tabs carried when `uid` is the dragged lead of a multi-selection (`>= 2`).
     pub fn carried_count(&self, uid: &str) -> Option<usize> {
         match self {
             DragState::Dragging { lead, uids, .. } if lead == uid && uids.len() > 1 => Some(uids.len()),
@@ -579,7 +546,6 @@ impl DragState {
         }
     }
 
-    /// Whether the active drop brings at least one external tab into section `id` via a member row.
     pub fn joining_section(&self, members: &[String]) -> bool {
         match self {
             DragState::Dragging { uids, drop: Some(Drop::Before(u) | Drop::After(u)), .. } => {
@@ -589,12 +555,10 @@ impl DragState {
         }
     }
 
-    /// Whether tab `uid` was just moved by a drag, gliding over neighbours until settled.
     pub fn landing(&self, uid: &str) -> bool {
         matches!(self, DragState::Dropped { uids, .. } | DragState::Landed { uids, .. } if uids.iter().any(|u| u == uid))
     }
 
-    /// Clock deadline when `Landed` returns to `Idle`, so moved rows stop staying raised once settled.
     pub fn land_due(&self) -> Option<f64> {
         match self {
             DragState::Landed { until, .. } => Some(*until),
@@ -602,7 +566,6 @@ impl DragState {
         }
     }
 
-    /// How far section `id`'s whole block is carried by the pointer.
     pub fn carried_section(&self, id: &str) -> Option<f32> {
         match self {
             DragState::DraggingSection { id: dragged, dy, .. } if dragged == id => Some(*dy),

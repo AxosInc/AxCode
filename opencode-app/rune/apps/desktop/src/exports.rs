@@ -1,8 +1,3 @@
-//! Crate-root domain compatibility index for `opencode-desktop`.
-//!
-//! Physical code lives in seven progressive-disclosure domain directories (`shell`, `session`,
-//! `workspace`, `surfaces`, `dialogs`, `stories`, `plugin_host`). Re-exporting them here keeps
-//! internal `crate::<module>::*` paths concise while `lib.rs` stays focused on crate bootstrap.
 
 #[allow(unused_imports)]
 pub(crate) use crate::shell::{

@@ -122,7 +122,6 @@ const AgentsMd = Schema.Struct({
   enabled: Schema.Boolean,
   custom: Schema.Boolean,
   content: Schema.String,
-  default: Schema.String,
   max: Schema.Number,
   maxPresets: Schema.Number,
   file: Schema.String,
@@ -156,9 +155,9 @@ export const InfiniteAgentsMdDeletePreset = Rpc.make("InfiniteAgentsMdDeletePres
   success: AgentsMd,
 })
 
-export const InfiniteAgentsMdSelectPreset = Rpc.make("InfiniteAgentsMdSelectPreset", {
+export const InfiniteAgentsMdPresetContent = Rpc.make("InfiniteAgentsMdPresetContent", {
   payload: { id: Schema.String },
-  success: AgentsMd,
+  success: Schema.Struct({ content: Schema.String }),
 })
 
 export const InfiniteRpcs = RpcGroup.make(
@@ -168,7 +167,7 @@ export const InfiniteRpcs = RpcGroup.make(
   InfiniteAgentsMdReset,
   InfiniteAgentsMdSavePreset,
   InfiniteAgentsMdDeletePreset,
-  InfiniteAgentsMdSelectPreset,
+  InfiniteAgentsMdPresetContent,
   InfiniteDictate,
   InfiniteGetTokenStats,
   InfiniteToolPlan,

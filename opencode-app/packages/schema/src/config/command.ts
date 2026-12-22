@@ -11,4 +11,11 @@ export class Info extends Schema.Class<Info>("Config.Command")({
   model: ConfigModel.Selection.pipe(optional),
   subagent: Schema.Boolean.pipe(optional),
   subtask: Schema.Boolean.annotate({ description: "Deprecated alias for subagent." }).pipe(optional),
+  "argument-hint": Schema.String.pipe(optional),
+  aliases: Schema.Union([Schema.String, Schema.String.pipe(Schema.Array)]).pipe(optional),
+  "allowed-tools": Schema.Union([Schema.String, Schema.String.pipe(Schema.Array)]).pipe(optional),
+  "user-invocable": Schema.Boolean.pipe(optional),
+  "disable-model-invocation": Schema.Boolean.pipe(optional),
+  context: Schema.Literals(["inline", "fork"]).pipe(optional),
+  paths: Schema.Union([Schema.String, Schema.String.pipe(Schema.Array)]).pipe(optional),
 }) {}

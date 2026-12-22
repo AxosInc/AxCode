@@ -1,11 +1,3 @@
-//! Add server and Edit server (Desktop's `DialogServer`, `servers/connect/dialog.tsx` and
-//! `controller.ts`): a pairing link, or an address and password, and an optional name. The form's
-//! machine ([`super::machine`]) decides; this file draws it in Desktop's dialog frame and runs its
-//! effects: redeeming the link, checking the server, saving it.
-//!
-//! Desktop's `.settings-server-dialog` frame rules never match (the class lands on the dialog's
-//! content, not its root), so the dialog is the default `Dialog fit`: 480 wide, a 16-point header,
-//! a divider, the body 16 in (8 at its foot) and a 16-point footer.
 
 use std::time::Duration;
 
@@ -20,8 +12,6 @@ use crate::jobs::Apply;
 use crate::palette::{Pal, kit};
 use opencode_i18n::t;
 
-/// The dialog's open session: `state` and any redeemed pairing token live only while open, so
-/// closing drops both and any late link-redeem completion is ignored.
 #[derive(Default)]
 enum Session {
     #[default]
@@ -31,8 +21,6 @@ enum Session {
 
 struct Open {
     state: State,
-    /// The code of the last link this form redeemed and what it got: the code is spent, so a retry
-    /// after a failed check reuses its token (`useRedeemPairing`).
     redeemed: Option<(String, pairing::Pairing)>,
 }
 
@@ -82,7 +70,6 @@ impl Session {
     }
 }
 
-/// The open form and its fields.
 #[derive(Default)]
 pub struct Dialog {
     session: Session,
@@ -96,12 +83,10 @@ pub const OVERLAY_ID: &str = "dialog.servers";
 
 pub(crate) static DIALOG: opencode_kernel::Slot<Dialog> = opencode_kernel::Slot::new();
 
-/// Whether the Add/Edit server dialog is currently open.
 pub fn is_open(s: &App) -> bool {
     s.kernel.slots.get(&DIALOG).session.is_open()
 }
 
-/// Opens Add server, or Edit server for saved server `url`.
 pub fn open(s: &mut App, edit: Option<&str>, tx: &mut Tx) {
     tx.instant();
     let target = match edit.and_then(|url| super::list().into_iter().find(|x| x.url == url)) {
@@ -130,7 +115,6 @@ fn focus_primary(d: &mut Dialog, method: Method) {
     d.password.focused = false;
 }
 
-/// The list changed elsewhere: an edit follows its server, and closes once it's gone.
 pub fn sync(s: &mut App, tx: &mut Tx) {
     let Some(url) = s.kernel.slots.untracked(&DIALOG).session.state().and_then(|st| match &st.target {
         Target::Edit(current) => Some(current.url.clone()),
@@ -149,7 +133,6 @@ fn dispatch(s: &mut App, event: Event, tx: &mut Tx) {
             return;
         };
         let Some(effects) = d.session.step(SessionEvent::Step(event)) else { return };
-        // The machine moved an address from the link field to the address field.
         if let Some(state) = d.session.state() {
             let (method, url, link) = (state.method, state.draft.url.clone(), state.draft.link.clone());
             if before != (method, url.clone(), link.clone()) {
@@ -197,7 +180,6 @@ fn run(s: &mut App, effect: Effect) {
                 }) as Apply);
             });
         }
-        // A backstop for a check that never answers; the checks above have their own timeouts.
         Effect::TimerStart { attempt } => {
             let deliver = s.deliverer();
             rune::task::spawn_after("server-check-timeout", Duration::from_millis(machine::CONNECT_TIMEOUT_MS), move || {
@@ -206,9 +188,7 @@ fn run(s: &mut App, effect: Effect) {
             .ok();
         }
         Effect::TimerStop => {}
-        // Settings' per-server pages follow the server saved (`onServerChange` selects it).
         Effect::Save(Save::Add(mut server)) => {
-            // Re-pairing an address already in the registry keeps its display name (#64139).
             if let Some(state) = s.kernel.slots.untracked(&DIALOG).session.state()
                 && state.target == Target::Add && state.draft.name.trim().is_empty()
                 && let Some(existing) = super::list().into_iter().find(|e| e.url == server.http.url).and_then(|e| e.name) {
@@ -217,7 +197,6 @@ fn run(s: &mut App, effect: Effect) {
             follow(s, &server.http.url);
             super::add(s, server);
         }
-        // The edit moved the server: the registry keeps it at its new address only.
         Effect::Save(Save::Replace { original, server }) => {
             follow(s, &server.http.url);
             super::remove(&original);
@@ -230,15 +209,12 @@ fn run(s: &mut App, effect: Effect) {
     }
 }
 
-/// Settings' own server becomes the one saved at `url`.
 fn follow(s: &mut App, url: &str) {
     if let Some(key) = pairing::normalize(url).and_then(|u| opencode_servers::ServerConn::http_server(&u)).map(|c| c.key()) {
         s.kernel.slots.get_mut(&crate::settings::SETTINGS_PAGES).server.key = key;
     }
 }
 
-/// `controller.ts`'s `pair`: redeems the link (or reuses the token of the code it redeemed last),
-/// then checks the server, the edited address first.
 fn pair(attempt: u64, value: &str, preferred: Option<String>, last: Option<(String, pairing::Pairing)>) -> (Event, Option<(String, pairing::Pairing)>) {
     let failed = |error| (Event::SubmitFailed { attempt, error }, None);
     let Some(link) = pairing::pairing_link(value) else {
@@ -248,7 +224,6 @@ fn pair(attempt: u64, value: &str, preferred: Option<String>, last: Option<(Stri
         return failed(Error::LinkInvalid);
     };
     let paired = match last.filter(|(code, _)| *code == link.code) {
-        // The same code again: an address the user edited since wins.
         Some((_, p)) => pairing::Pairing { url: if link.urls.contains(&p.url) { p.url } else { link.urls.first().cloned().unwrap_or(p.url) }, password: p.password },
         None => match pairing::redeem(&link) {
             pairing::Redeemed::Paired(p) => p,
@@ -285,7 +260,6 @@ fn error_words(e: &Error) -> String {
     }
 }
 
-/// The dialog, while it's open.
 #[allow(deprecated)]
 pub fn view(s: &App, p: &Pal, cx: &rune::Cx<App>) -> Vec<El> {
     let d = s.kernel.slots.get(&DIALOG);
@@ -336,13 +310,11 @@ pub fn view(s: &App, p: &Pal, cx: &rune::Cx<App>) -> Vec<El> {
             hint(t!("server.connect.password.hint")),
         ]));
     }
-    // `ConnectMethodSwitch`: quiet, as a pairing link is the way in and the password the fallback.
     let (prompt, other, next) = match state.method {
         Method::Link => (t!("server.connect.password.prompt"), t!("server.connect.password.use"), Method::Password),
         Method::Password => (t!("server.connect.link.prompt"), t!("server.connect.link.use"), Method::Link),
     };
     let switch = crate::widgets::button(other, ButtonVariant::GhostMuted).disabled(v.disabled).on_press_tx(move |s: &mut App, tx: &mut Tx| dispatch(s, Event::MethodChanged(next), tx)).build(k).key("dialog-server-method");
-    // `ConnectMethodSwitch class="-mt-4"` (`servers/connect/dialog.tsx:205-209`): 8 under the fields, not 24.
     body = body.child(row().key("server-connect-method").w_full().min_h(28.0).mt(-16.0).gap(4.0).center_y().wrap().child(text(prompt).font(rune::TextStyle::new(13.0, 440.0).lh(20.0)).color(p.faint)).child(switch));
     let title = match state.target {
         Target::Add => t!("dialog.server.add.title"),
@@ -357,15 +329,11 @@ pub fn view(s: &App, p: &Pal, cx: &rune::Cx<App>) -> Vec<El> {
     };
     let cancel = crate::widgets::button(t!("common.cancel"), ButtonVariant::Neutral).disabled(v.disabled).on_press_tx(|s: &mut App, tx: &mut Tx| close(s, tx)).build(k).key("dialog-server-cancel");
     let submit = crate::widgets::button(submit_label, ButtonVariant::Contrast).disabled(v.disabled).on_press_tx(|s: &mut App, tx: &mut Tx| dispatch(s, Event::Submitted, tx)).build(k).key("dialog-server-submit");
-    // The clip goes on a child: on the card it would clip the card's own shadow too.
     let card = col().w_full().clip_rounded(12.0)
         .child(row().key("dialog-server-header").w_full().padding(16.0).center_y().child(text(title).font(rune::TextStyle::new(13.0, 530.0).lh(16.0).tracking(-0.04)).color(p.text)))
-        // `divider-v2`: a 1 point rule drawn at half its height (`scaleY(0.5)`).
         .child(rune::hairline(p.q.border_strong).w_full())
         .child(col().key("dialog-server-body").w_full().min_w(0.0).px(16.0).pt(16.0).pb(8.0).child(body))
         .child(row().key("dialog-server-footer").w_full().padding(16.0).gap(8.0).child(rune::spacer()).child(cancel).child(submit));
-    // `<Dialog fit class="settings-server-dialog">` (`servers/connect/dialog.tsx`): the normal size.
-    // A normal-size dialog sits on `bg-layer-01` (`overlays/dialog/dialog.css:27`).
     let card = col().radius(12.0).fill(p.layer1).elevate(p.overlay).child(card);
     let card = crate::widgets::sized(card, crate::widgets::DialogSize::Normal, crate::widgets::Fit::Content, crate::widgets::dialog_window(cx, *s.zoom));
     let card = col().key("dialog-server").role("dialog").label(title).modal_tx(true, |s: &mut App, tx: &mut Tx| {

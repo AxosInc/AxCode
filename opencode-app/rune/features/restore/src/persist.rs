@@ -1,9 +1,3 @@
-//! Live persistence and incremental row diffing for restored window and shared global state.
-//!
-//! Every poll checks a cheap hash stamp ([`restore_stamp`]) and, only when something changed,
-//! writes solely the window rows (`opencode.window.<id>.dat`), shared global keys
-//! (`opencode.global.dat`), and per-tab draft documents that actually differ from what was last
-//! persisted.
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -17,8 +11,6 @@ use opencode_runtime::composer_mode::Mode;
 use crate::state::organize_expanded_sorted;
 use crate::{GLOBAL, RestoreHost, RestoreRoute, doc, draft_doc, hydrate_restore, hydrated, parked, show_draft, undo};
 
-/// The page as Desktop's last active URL keeps it (`route-storage.ts`): Settings, while open, is
-/// the page (`/settings?tab=`), whatever it was opened over.
 fn page_href(host: &dyn RestoreHost) -> String {
     if host.settings_open() {
         return Page::Settings(Some(host.settings_page_id().to_owned())).href();
@@ -35,10 +27,6 @@ fn route_href(route: &RestoreRoute) -> String {
     .href()
 }
 
-/// The window's own rows (Desktop's `opencode.window.<id>.dat` keys) as they stand. The side
-/// panels of sessions with a tab open here are `side` (in the boot record, the first frame
-/// draws them); every other session's are `side.rest`, read after it, so the record doesn't
-/// grow with every session ever opened (3,600 sessions made it 1.2 MB).
 fn window_keys(host: &dyn RestoreHost) -> [(&'static str, Value); 6] {
     let routed = host.routed_child();
     let key = routed
@@ -52,9 +40,6 @@ fn window_keys(host: &dyn RestoreHost) -> [(&'static str, Value); 6] {
         .last_project()
         .map(|(server, directory)| json!({ "server": server, "directory": directory }));
     let mut recent = json!({ "key": key, "target": target });
-    // A subagent's page: the session routed in that tab, as Desktop keeps it on the tab itself
-    // (`routeSessionId`, `packages/app/src/shell/tabs/tabs.tsx`). Without it `key` may be the tab
-    // Home returns to, which says nothing of the page: a launch takes a page's tab from here only.
     if let (Some((_, session)), true) = (routed, key.is_some()) {
         recent["routeSessionId"] = json!(session);
     }
@@ -71,8 +56,6 @@ fn window_keys(host: &dyn RestoreHost) -> [(&'static str, Value); 6] {
     ]
 }
 
-/// Every window's rows this one shares (Desktop's global `layout` sidebar, `sidebar.inbox`,
-/// `sidebar.organize`, `sidebar.view`, `sidebar.recent`).
 fn global_keys(host: &dyn RestoreHost) -> [(&'static str, Value); 5] {
     [
         ("layout.sidebar", json!({ "opened": host.sidebar_open(), "width": host.sidebar_width() })),
@@ -83,9 +66,6 @@ fn global_keys(host: &dyn RestoreHost) -> [(&'static str, Value); 5] {
     ]
 }
 
-/// Each draft's document under its tab's key (`draft:<id>`, or the session's server and
-/// route): its text, its mode when it is shell, and the rest of it (`draft_doc`), so a draft
-/// comes back as it was left, empty or not. A draft with nothing in it has none.
 fn drafts_now(host: &dyn RestoreHost) -> HashMap<String, String> {
     let r = host.restore();
     let mut drafts: HashMap<String, (String, Mode)> = r.drafts.iter().map(|(k, t)| (k.clone(), (t.clone(), Mode::Normal))).collect();
@@ -112,12 +92,10 @@ fn drafts_now(host: &dyn RestoreHost) -> HashMap<String, String> {
         .collect()
 }
 
-/// Every draft's document as it stands, by tab key: what a closed window keeps (`windows::reopen`).
 pub fn draft_documents(host: &dyn RestoreHost) -> HashMap<String, String> {
     drafts_now(host)
 }
 
-/// Records what stands now as written: the rows read at launch.
 pub(crate) fn note_written(host: &mut dyn RestoreHost) {
     let keys: HashMap<&'static str, Value> = window_keys(host).into_iter().chain(global_keys(host)).collect();
     let drafts = drafts_now(host);
@@ -126,14 +104,11 @@ pub(crate) fn note_written(host: &mut dyn RestoreHost) {
     r.written.drafts.extend(drafts);
 }
 
-/// The document draft `key`'s words are kept in (none in a window without an id, which keeps
-/// no drafts): the outbox clears it in the same transaction as the prompt's first row.
 pub fn draft_document_of(host: &dyn RestoreHost, key: &str) -> Option<String> {
     let id = host.window_id();
     (!id.is_empty()).then(|| opencode_storage::draft_document(id, &draft_tab_key(host, key).encode()))
 }
 
-/// The tab key draft `key` is kept under: a draft tab's, or its session's on its server.
 pub fn draft_tab_key(host: &dyn RestoreHost, key: &str) -> TabKey {
     if let Some(tab_key) = host.tab_key_by_id(key) {
         return tab_key;
@@ -165,7 +140,6 @@ pub(crate) fn restore_stamp(host: &dyn RestoreHost) -> u64 {
     )
         .hash(&mut h);
     (r.drafts.len(), r.shown.as_deref()).hash(&mut h);
-    // The rest of the shown draft and what the parked ones hold (`draft_doc`).
     (
         composer.range(),
         host.attach_files().len(),
@@ -189,9 +163,6 @@ pub(crate) fn restore_stamp(host: &dyn RestoreHost) -> u64 {
     h.finish()
 }
 
-/// Called every poll: keeps drafts per route and, on any change, hands the rows that changed
-/// to the storage (memory now, the database behind). A keystroke changes one draft's
-/// document; a sidebar drag step the shared `layout`.
 pub fn poll_restore(host: &mut dyn RestoreHost) {
     let route = host.route();
     host.set_active_exit_session(route.session_id());
@@ -210,8 +181,6 @@ pub fn poll_restore(host: &mut dyn RestoreHost) {
     }
     let is_hydrated = hydrated(host);
     for (key, value) in window_keys(host) {
-        // The closed tabs and the other sessions' panels on disk aren't in memory until the
-        // window is hydrated.
         if (matches!(key, "tabs.closed" | "rune.closedDrafts" | "side.rest") && !is_hydrated)
             || host.restore().written.keys.get(key) == Some(&value)
         {
@@ -264,7 +233,6 @@ pub fn poll_restore(host: &mut dyn RestoreHost) {
     }
 }
 
-/// `tabs.closed`, as the window keeps it, with the entries this build can't read after its own.
 pub(crate) fn closed_json(closed: &[ClosedTab], unread: &[Value]) -> Value {
     closed.iter().map(ClosedTab::to_json).chain(unread.iter().cloned()).collect()
 }

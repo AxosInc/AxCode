@@ -1,8 +1,3 @@
-//! Find's index of a session's searchable rows: each row's text, copied once per transcript
-//! shape, its letters (to rule rows out with one scan) and, for a reply, the text its Markdown
-//! shows (`rune_kit::markdown::Rendered`), so a query never parses a reply. It is built on a
-//! worker, reusing every row whose text didn't change, and searched there too when a query
-//! matches more rows than a key may match in its own frame.
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -12,8 +7,6 @@ use std::sync::Arc;
 use rune_kit::markdown::{Case, Rendered};
 use rune_kit::search::Fold;
 
-/// Frees `x` on another thread: a dense query's matches or a large index take tens of
-/// milliseconds to free, which a key's frame mustn't spend.
 pub fn retire<T: Send + 'static>(x: T) {
     #[cfg(not(target_arch = "wasm32"))]
     drop(std::thread::Builder::new().name("find-free".into()).spawn(move || drop(x)));
@@ -21,10 +14,8 @@ pub fn retire<T: Send + 'static>(x: T) {
     drop(x);
 }
 
-/// Rows a key matches itself; past this, the rows on screen now and the rest on the worker.
 pub const KEY_BUDGET: usize = 256;
 
-/// Stable non-zero hash of a row's match ranges and active match index for `rune::memo` keys.
 pub fn row_hash(ranges: &[Vec<Range<usize>>], active: Option<usize>) -> u64 {
     let mut h = DefaultHasher::new();
     ranges.hash(&mut h);
@@ -34,24 +25,19 @@ pub fn row_hash(ranges: &[Vec<Range<usize>>], active: Option<usize>) -> u64 {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
-    /// A user bubble: plain text as shown.
     Bubble,
-    /// A reply's text part, drawn as Markdown.
     Reply,
-    /// A reply with an outline (```` ```ui ````) while a plugin draws them: matched in the words it shows.
     Outline,
 }
 
 struct SourceRow {
     body: Range<u32>,
     id: Range<u32>,
-    /// Which text part of its message (a bubble's is 0).
     n: u32,
     kind: Kind,
     sig: u64,
 }
 
-/// The searchable rows of a transcript as the UI thread copied them, in timeline order.
 #[derive(Default)]
 pub struct Source {
     pub shape: u64,
@@ -95,7 +81,6 @@ impl Source {
         self.rows[row].kind
     }
 
-    /// The timeline's key for the row: `u-{id}` for a bubble, `t-{id}-{n}` for a reply's text.
     pub fn key(&self, row: usize) -> String {
         match self.rows[row].kind {
             Kind::Bubble => format!("u-{}", self.id(row)),
@@ -104,21 +89,17 @@ impl Source {
     }
 }
 
-/// Incremental full-transcript search index for a session's visible rows.
 pub struct Index {
     pub source: Arc<Source>,
-    /// Each row's letters (`SearchFold::letters` of what it shows), end to end.
     letters: String,
     ends: Vec<usize>,
     rendered: Vec<Option<Arc<Rendered>>>,
     by_key: HashMap<Box<str>, u32>,
 }
 
-/// Alias for [`Index`] for callers naming the transcript search index explicitly.
 pub type TranscriptIndex = Index;
 
 impl Index {
-    /// The index of `source`, taking each unchanged row's letters and rendered text from `prev`.
     pub fn build(source: Arc<Source>, prev: Option<&Index>) -> Index {
         let fold = opencode_search::SearchFold::default();
         let old: HashMap<(&str, u32, Kind), usize> = prev
@@ -164,27 +145,19 @@ impl Index {
         self.by_key.get(key).map(|&r| r as usize)
     }
 
-    /// Rows that can hold the query: those whose letters hold its letters, and outlines (whose
-    /// words come from a plugin). Every row for a query with no letters.
     pub fn candidates(&self, query: &str) -> Vec<usize> {
         self.candidates_within(query, usize::MAX).unwrap_or_default()
     }
 
-    /// [`Self::candidates`] when there are at most `limit`; `None` as soon as there are more, so
-    /// a key learns that the worker must match them without finding them all.
     pub fn candidates_within(&self, query: &str, limit: usize) -> Option<Vec<usize>> {
         let rows: Vec<usize> = self.candidate_rows(query).take(limit.saturating_add(1)).collect();
         (rows.len() <= limit).then_some(rows)
     }
 
-    /// The first row in timeline order holding a match, among the first `limit` that can: a
-    /// query that matches nearly every row finds it in the first rows.
     pub fn first_match(&self, query: &str, fold: Fold, limit: usize) -> Option<usize> {
         self.candidate_rows(query).take(limit).find(|&r| !self.matches(r, query, fold).is_empty())
     }
 
-    /// [`Self::candidates`] in order, found as they're asked for: one letters scan from the
-    /// start, a hit a row however many it holds, outlines always.
     fn candidate_rows<'a>(&'a self, query: &str) -> Box<dyn Iterator<Item = usize> + 'a> {
         let needle = opencode_search::SearchFold::default().letters(query);
         let n = self.source.len();
@@ -193,7 +166,6 @@ impl Index {
         }
         let finder = memchr::memmem::Finder::new(needle.as_bytes()).into_owned();
         let outline = move |r: usize| self.source.rows[r].kind == Kind::Outline;
-        // `hit`: the row of the next letters match at or after `row`, once found.
         let (mut row, mut hit) = (0usize, None::<usize>);
         Box::new(std::iter::from_fn(move || {
             while row < n {
@@ -227,7 +199,6 @@ impl Index {
         }))
     }
 
-    /// Row `row`'s matches as source byte ranges of its text (several where a match spans markup).
     pub fn matches(&self, row: usize, query: &str, fold: Fold) -> Vec<Vec<Range<usize>>> {
         let body = self.source.body(row);
         match (self.source.kind(row), &self.rendered[row]) {
@@ -238,7 +209,6 @@ impl Index {
         }
     }
 
-    /// Every row's matches among `rows`, in timeline order.
     pub fn search(&self, rows: &[usize], query: &str, fold: Fold) -> Results {
         Results::new(rows.iter().filter_map(|&r| {
             let ranges = self.matches(r, query, fold);
@@ -247,17 +217,13 @@ impl Index {
     }
 }
 
-/// One row's matches.
 pub struct RowHit {
     pub key: Box<str>,
     pub ranges: Vec<Vec<Range<usize>>>,
-    /// Its first match's place among all the matches.
     pub first: usize,
-    /// A hash of its ranges, for the row's memo.
     pub version: u64,
 }
 
-/// A query's matches by row, in timeline order.
 #[derive(Default)]
 pub struct Results {
     pub hits: Vec<RowHit>,
@@ -283,7 +249,6 @@ impl Results {
         self.by_key.get(key).map(|&i| &self.hits[i])
     }
 
-    /// Match `n`'s row and its place in that row.
     pub fn locate(&self, n: usize) -> Option<(&RowHit, usize)> {
         if n >= self.total {
             return None;
@@ -292,14 +257,11 @@ impl Results {
         Some((&self.hits[i], n - self.hits[i].first))
     }
 
-    /// Where message `id`'s first match is among all of them: its bubble (`u-{id}`) or its
-    /// first reply part with one (`t-{id}-{n}`).
     pub fn first_in_message(&self, id: &str) -> Option<usize> {
         let (bubble, part) = (format!("u-{id}"), format!("t-{id}-"));
         self.hits.iter().find(|h| *h.key == *bubble || h.key.starts_with(&part)).map(|h| h.first)
     }
 
-    /// Where match `local` of row `key` is among all of them.
     pub fn place(&self, key: &str, local: usize) -> Option<usize> {
         self.get(key).filter(|h| local < h.ranges.len()).map(|h| h.first + local)
     }

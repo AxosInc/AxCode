@@ -1,4 +1,3 @@
-//! Desktop `Qr` JS service binding delegating to `opencode_plugin_runtime::qr`.
 
 use std::rc::Rc;
 

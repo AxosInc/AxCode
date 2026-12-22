@@ -1,4 +1,3 @@
-//! Desktop host adapter for `opencode-feature-review` (`features/review`).
 
 pub use opencode_feature_review::*;
 
@@ -38,9 +37,6 @@ impl ReviewHost for App {
             if dir.is_empty() {
                 return Some(project.directory.clone());
             }
-            // Resolve to the session's active worktree root (longest matching worktree containing
-            // `info.directory`), else `project.directory` if it contains `info.directory`, else
-            // `info.directory` (`packages/gui-plugins/src/review/folder-machine.ts`).
             if let Some(worktree) = self
                 .project_worktrees(&project.id, &project.directory)
                 .into_iter()
@@ -131,13 +127,10 @@ impl ReviewHost for App {
 }
 
 impl App {
-    /// Opens the review tab, and the side region with it (Desktop's `show`): added to the
-    /// strip when it isn't there, selected, its changes read.
     pub fn show_review(&mut self, sid: &str, tx: &mut Tx) {
         show(self, sid, tx);
     }
 
-    /// The changes show somewhere: the side region open, or a narrow window's Changes view.
     pub fn review_shown(&self) -> bool {
         self.side_open() || (self.narrow() && self.narrow_view().starts_with("review"))
     }
@@ -169,7 +162,6 @@ impl App {
         note_branch_updated(self, directory, branch);
     }
 
-    /// Compares `mode` in the routed session's review.
     pub fn set_review_change_mode(&mut self, mode: ChangeMode) {
         set_mode(self, mode);
     }
@@ -186,8 +178,6 @@ impl App {
         set_expand_mode(self, mode);
     }
 
-    /// Loads the whole text of file `f` of the active session's review, which a fold waits on
-    /// (`FoldEffect::FetchText`); without a server to ask, the fold gives up at once.
     pub fn request_review_file_text(&mut self, f: usize) {
         request_file_text(self, f);
     }
@@ -196,8 +186,6 @@ impl App {
         matches!(*self.route, Route::Session { .. })
     }
 
-    /// Opens the review of `sid` (the MCP `open_diff` tool, a tool step's change), in `mode` and
-    /// `view` when given, at `path` near `line`.
     pub fn open_review_for_session(
         &mut self,
         sid: &str,
@@ -215,7 +203,6 @@ impl App {
     }
 }
 
-/// Kernel feature registration for the Review changes engine.
 pub struct ReviewFeature;
 
 impl Feature<App> for ReviewFeature {
@@ -226,7 +213,6 @@ impl Feature<App> for ReviewFeature {
     fn register(&self, builder: &mut KernelBuilder<App>) {
         builder.register_slot(&REVIEW);
         builder.add_setup("review.waker", |s, w| s.kernel.slots.get_mut(&REVIEW).set_waker(w));
-        // Precaution: `panels.poll` reconciles side tabs before native panel polls run.
         builder
             .schedule(crate::tick::stage::REACT_PANELS, "review.poll", |s, _, tx| poll(s, tx))
             .after("panels.poll");

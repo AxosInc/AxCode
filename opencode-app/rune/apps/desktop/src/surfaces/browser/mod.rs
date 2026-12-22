@@ -1,10 +1,3 @@
-//! The window's embedded Chromium 156 browser (`browser_pane::BrowserHost`): its pages, the
-//! session each belongs to, the engine's background download, and the DevTools calls in flight.
-//! The browser plugin (`plugins/browser`) draws the pane, its address bar and its menus over
-//! this through the `Browser` service and `ui.browserSurface` (`plugin_host::native::browser`).
-//!
-//! On `wasm32`, no CEF sidecar engine exists (`EngineStatus::Unsupported`), so `browser-pane` is
-//! omitted and this module exposes zero-sized no-op stubs.
 
 pub mod links;
 #[cfg(not(target_arch = "wasm32"))]
@@ -46,7 +39,6 @@ pub use prompts::BrowserFeature;
 #[cfg(not(target_arch = "wasm32"))]
 pub use rpc::BrowserRpcFeature;
 
-/// The browser plugin's id: its tabs key as `browser:<page id>`.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub const PLUGIN: &str = "browser";
 
@@ -142,7 +134,6 @@ mod native {
     use crate::App;
     use crate::panels::{SessionPane, panel_key, split_panel_key};
 
-    /// One DevTools call in flight for a plugin or MCP tool.
     pub struct PendingDevtools {
         pub done: rune_psychoscript::Completer,
         pub deadline: Instant,
@@ -153,69 +144,38 @@ mod native {
     #[derive(Default)]
     pub struct BrowserPane {
         pub host: BrowserHost,
-        /// Each session's pages, oldest first.
         pub session_tabs: HashMap<String, Vec<u64>>,
-        /// DevTools calls a plugin waits on, by the engine's request id.
         pub devtools: HashMap<u64, PendingDevtools>,
-        /// Settings > Browser's cookie import, Clear browsing data and cookie count (`cookie_import`).
         pub cookies: super::cookie_import::CookieJobs,
-        /// Each other browser's icon and the browsers' list for Settings > Browser, read off the UI thread (`app_icons`).
         pub app_icons: super::app_icons::AppIcons,
-        /// Last observed plugin store version for `plugin.browser/rune.sitePermissions`.
         pub site_permissions_version: u64,
-        /// Async preview proxy errors `(tab_id, binding_generation, code)` (e.g. artifact 404).
         pub preview_errors: Option<(
             std::sync::mpsc::Sender<(u64, u64, String)>,
             std::sync::mpsc::Receiver<(u64, u64, String)>,
         )>,
-        /// Per-tab server & grant-liveness bindings for `PreviewFetch` (strictly bound by `tab_id`
-        /// to the owning session's live server — never consulting the window's active server).
         pub(crate) preview_bindings: HashMap<u64, super::preview::PreviewTabBinding>,
-        /// Monotonic generation assigned to each `PreviewTabBinding` to guard `preview_errors`.
         pub(crate) next_preview_gen: u64,
-        /// Active host-owned app-scheme link reviews keyed by `tab_id` (rendered natively above
-        /// the browser panel with a 128-bit CSPRNG token and 500 ms visible+stationary guard).
         pub active_app_reviews: std::cell::RefCell<HashMap<u64, super::links::AppLinkReview>>,
-        /// Persistent SQLite browsing history store (`history.sqlite`, lazily opened).
         pub history: std::cell::RefCell<Option<browser_pane::history::HistoryStore>>,
-        /// Serializes human download OS Save dialogs (`EngineMsg::DownloadSaveRequest`) one at a time.
         pub save_dialog_open: bool,
-        /// Tabs an agent opened or drove while hidden (`machine.ts` `unseen`, blue `tab.activity` dot).
         pub unseen_tabs: std::collections::HashSet<u64>,
-        /// Tabs whose strip close is in flight (`UP-148` `strip.closing`) so reconciliation never re-adds them.
         pub closing_tabs: std::collections::HashSet<u64>,
-        /// Tabs a page opened (`PopupOpen`): one whose first navigation only became a download
-        /// closes itself once the download has its place (official `closesUnshown`).
         pub page_opened_tabs: std::collections::HashSet<u64>,
-        /// Chrome-style opener chains and initial `"New tab"` title holds (`UP-118`).
         pub openers: super::openers::TabOpeners,
-        /// Floating element-comment spotlight/editor and whole-page note editor (`panel.tsx:1525-1665`).
         pub overlay: super::comment::BrowserOverlay,
-        /// True while Site information popover is on View 2 ("Site settings") so Escape steps back.
         pub site_detailed: bool,
-        /// Live Shift key state tracked in `home_modifiers` for synchronous Shift+Click checks.
         pub shift_held: bool,
-        /// Window visibility and close-slide grace state for multi-pane browser throttling.
         pub visibility: super::poll::BrowserVisibilityState,
-        /// Browser tab IDs rendered via `ui.browserSurface` inside each visible `(panel_sid, panel_key)`
-        /// (ensures third-party plugins rendering browser surfaces stay awake while visible).
         pub panel_surfaces: std::cell::RefCell<HashMap<(String, String), Vec<u64>>>,
-        /// One-shot auto-wake retry guard for hibernated `RemoteServer` tabs refused with
-        /// `browser.proxy.required`, keyed by `tab_id -> "host:port"` so persistent engine refusals
-        /// never loop while a fresh tunnel port still auto-recovers once.
         pub(crate) proxy_wake_tried: HashMap<u64, String>,
     }
 
     pub use super::keys::claims_app_shortcut;
 
-    /// `url` when the default browser can open it: a credential-free `http:` or `https:` page,
-    /// not `about:blank`, `chrome:`, `data:`, or embedded credentials.
     pub fn external_url(url: &str) -> Option<&str> {
         browser_pane::destination_origin(url).map(|_| url.trim())
     }
 
-    /// Whether `url` is a local/loopback/unspecified HTTP(S) address (`127.0.0.0/8`, `0.0.0.0/8`,
-    /// `localhost`, `*.localhost`, `[::1]`, `[::]`, IPv4-mapped IPv6, octal/hex/decimal forms).
     fn is_local_or_loopback_http_url(url: &str) -> bool {
         let Some(origin) = browser_pane::destination_origin(url) else { return false };
         let Some((_, authority)) = origin.split_once("://") else { return false };
@@ -228,8 +188,6 @@ mod native {
     }
 
     impl App {
-        /// Resolves the canonical `ServerKey` that owns session `sid` (checking open tabs,
-        /// `BROWSER_RPC`, and parked server snapshots before falling back to `active`).
         pub fn browser_server_for_session(&self, sid: Option<&str>) -> opencode_kit::servers::ServerKey {
             if let Some(id) = sid {
                 if let Some(k) = crate::servers::runtime::server_for_session(self, id) {
@@ -242,16 +200,12 @@ mod native {
             crate::servers::runtime::active(self).clone()
         }
 
-        /// Whether `url` clicked in session `sid` may be handed to the local OS default browser:
-        /// refuses non-HTTP(S), credentialed URLs, and any local/loopback URL on a remote server.
         pub fn external_url_allowed_for_session(&self, sid: Option<&str>, url: &str) -> bool {
             let Some(clean) = external_url(url) else { return false };
             let remote = !self.browser_server_for_session(sid).is_sidecar();
             !(remote && is_local_or_loopback_http_url(clean))
         }
 
-        /// Whether `url` shown in tab `id` may be handed to the local OS default browser:
-        /// refuses non-HTTP(S), credentialed URLs, and any local/loopback URL from remote-server tabs.
         pub fn external_url_allowed_for_tab(&self, id: u64, url: &str) -> bool {
             let Some(clean) = external_url(url) else { return false };
             let sid = self.browser_tab_session(id).map(str::to_owned);
@@ -265,13 +219,11 @@ mod native {
             !(remote && is_local_or_loopback_http_url(clean))
         }
 
-        /// The page browser tab `id` shows, when the default browser can safely open it.
         pub fn browser_tab_external_url(&self, id: u64) -> Option<String> {
             let url = self.workspace_panes.browser.host.tab(id)?.url.clone();
             self.external_url_allowed_for_tab(id, &url).then(|| url.trim().to_owned())
         }
 
-        /// Opens browser tab `id`'s page in the default browser.
         pub fn open_browser_tab_externally(&mut self, id: u64, tx: &mut Tx) {
             if let Some(url) = self.browser_tab_external_url(id) {
                 crate::open_in::open_external(tx, &url);
@@ -282,9 +234,7 @@ mod native {
             self.workspace_panes.browser.overlay.set_waker(waker.clone());
             self.workspace_panes.browser.host.set_waker(waker);
             self.workspace_panes.browser.host.set_shell_shortcut(claims_app_shortcut);
-            // The last tab's close leaves the engine up for its idle minute, so a page opened again skips its start.
             self.workspace_panes.browser.host.set_keep_engine(true);
-            // The levels live in `plugin.browser` (Desktop's browser plugin namespace); a change goes behind like any other.
             if self.persists() {
                 self.workspace_panes.browser.host.remember_site_zoom(browser_pane::ZoomStore {
                     read: Box::new(|| crate::storage::text("plugin.browser", "rune.siteZoom").map(|t| t.to_string())),
@@ -302,7 +252,6 @@ mod native {
             }
         }
 
-        /// Whether "Open links in OpenCode" (`Settings > Browser`) is enabled (defaults to `true`).
         pub fn browser_links_enabled(&self) -> bool {
             crate::storage::text("plugin.browser", "preferences")
                 .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
@@ -310,7 +259,6 @@ mod native {
                 .unwrap_or(true)
         }
 
-        /// Whether "Open browser automatically" (`Settings > Browser`) is enabled (defaults to `true`).
         pub fn browser_agent_pages_enabled(&self) -> bool {
             crate::storage::text("plugin.browser", "preferences")
                 .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
@@ -318,7 +266,6 @@ mod native {
                 .unwrap_or(true)
         }
 
-        /// No engine can drive live tabs in this build (`Unsupported` or `Fault::NotPublished`).
         pub(crate) fn browser_unsupported(&self) -> bool {
             !self.use_mock_browser() && matches!(
                 self.workspace_panes.browser.host.status(),
@@ -338,11 +285,6 @@ mod native {
                 && self.plugins.plugin_available(PLUGIN)
         }
 
-        /// Whether `path`, inside the session's folder, opens as a preview page in the browser pane
-        /// rather than as a file tab (`renderer.tsx` `fileOrPage`): an HTML file, the browser
-        /// running in a wide window, AND an engine supporting isolated `oc-preview://` (`Ready.preview`).
-        /// Older engines lacking `Ready.preview` ALWAYS return `false` so local HTML opens in the
-        /// Files source viewer instead of ever falling back to native `file://`.
         pub fn opens_as_page(&self, path: &str) -> bool {
             browser_pane::policy::preview::is_html_path(path)
                 && self.browser_plugin_ready()
@@ -359,27 +301,18 @@ mod native {
                 && self.browser_offers_workspace(sid)
         }
 
-        /// Zero-allocation lookup of the browser tab the page's side panel has selected, whichever
-        /// session of the routed session's family owns it (a subagent draws on its root's strip).
         pub fn active_browser_tab_id(&self) -> Option<u64> {
             self.strip_browser_tab(self.panel_session_id()?)
         }
 
-        /// The browser tab session `sid`'s side panel has selected, whichever session of its
-        /// family owns it: what the pane's own chrome acts on.
         pub fn shown_browser_tab_for_session(&self, sid: &str) -> Option<u64> {
             self.strip_browser_tab(self.panel_root(sid))
         }
 
-        /// Session `sid`'s active browser tab: the one its side panel has selected, when it is
-        /// `sid`'s own. The strip is its whole family's (`App::panel_root`), so an agent's look-up
-        /// goes by the tab's owner: a subagent never reads or moves its parent's tab, nor a
-        /// sibling's.
         pub fn active_browser_tab_for_session(&self, sid: &str) -> Option<u64> {
             self.shown_browser_tab_for_session(sid).filter(|&id| self.browser_tab_session(id) == Some(sid))
         }
 
-        /// The browser tab strip `sid` (a panel session) has selected, if one is.
         fn strip_browser_tab(&self, sid: &str) -> Option<u64> {
             let side = self.kernel.slots.get(&crate::panels::SIDE);
             let st = side.sessions.get(sid)?;
@@ -395,16 +328,12 @@ mod native {
             tid.parse::<u64>().ok()
         }
 
-        /// Best default browser tab for `sid`: its active browser tab, else its most recent live tab,
-        /// else the host's focused tab.
         pub fn default_browser_tab_for_session(&self, sid: &str) -> Option<u64> {
             self.active_browser_tab_for_session(sid)
                 .or_else(|| self.workspace_panes.browser.session_tabs.get(sid)?.iter().rev().copied().find(|&id| self.workspace_panes.browser.host.tab(id).is_some()))
                 .or_else(|| self.workspace_panes.browser.host.focused_tab_id().filter(|&id| !crate::plugin_host::native::embeds::is_embed_tab(self, id)))
         }
 
-        /// The pane of the routed session's selected browser tab while the keyboard is in it: its
-        /// page, or a field of the browser plugin (its address field) when `field` says one has it.
         pub fn focused_browser_pane(&self, field: bool) -> Option<SessionPane> {
             if self.composer.focused {
                 return None;
@@ -418,8 +347,6 @@ mod native {
             (field || in_pane).then_some(pane)
         }
 
-        /// A press on page `id`: the keyboard is in its pane now, as a click inside Desktop's side
-        /// region makes it, so ⌘W, ⌘L and ⌘T act on the browser rather than the session's tab.
         pub fn focus_browser_page(&mut self, id: u64) {
             self.workspace_panes.browser.host.close_extension_popup();
             let Some(sid) = self.browser_tab_session(id).map(|owner| self.panel_root(owner).to_owned()) else { return };
@@ -431,8 +358,6 @@ mod native {
             self.composer.focused = false;
         }
 
-        /// Safe local workspace root for classifying local `file:///` paths into isolated
-        /// `PreviewSpec::Local` grants (`#63002`); never forwarded as engine `file_roots`.
         pub fn browser_file_roots(&self, sid: Option<&str>) -> Vec<String> {
             if !self.session_server_is_local(sid) {
                 return Vec::new();
@@ -444,8 +369,6 @@ mod native {
             self.pinned_sidecar_root(&dir).into_iter().collect()
         }
 
-        /// Default browser isolation context for tabs opened in session `sid`: derived from `sid`'s
-        /// owning server (NEVER solely from whichever server happens to be active in the window).
         pub fn browser_context_for_session(&self, sid: Option<&str>) -> browser_pane::ContextKind {
             let server = self.browser_server_for_session(sid);
             let same_machine = server.is_sidecar()
@@ -468,17 +391,10 @@ mod native {
             }
         }
 
-        /// Default browser isolation context for tabs opened on the active server.
         pub fn default_browser_context(&self) -> browser_pane::ContextKind {
             self.browser_context_for_session(None)
         }
 
-        /// Context and optional `TabDriver` inherited by a pop-up or "Open link/image in new tab"
-        /// triggered from `opener_tab_id`:
-        /// - Live `RemoteServer` opener -> same `RemoteServer` with current registered loopback proxy.
-        /// - Live `Preview` / `Artifact` / `Private` opener -> fresh `ContextKind::Private`.
-        /// - Live `Default` opener -> `ContextKind::Default` (never active server).
-        /// - Already-closed opener -> `None` (refuse the open; NEVER downgrade to direct `Private`).
         pub fn browser_context_for_opener(
             &self,
             opener_tab_id: u64,
@@ -638,8 +554,6 @@ mod native {
             id
         }
 
-        /// Loads `url` (or a `:port`) in page `id`. Switches context cleanly between isolated
-        /// `oc-preview://` tabs and normal web tabs; bans raw `file://` unconditionally.
         pub fn navigate_browser_tab(&mut self, id: u64, url: &str) {
             self.navigate_browser_tab_with_agent(id, url, false);
         }
@@ -741,7 +655,6 @@ mod native {
             }
         }
 
-        /// The session page `id` belongs to.
         pub fn browser_tab_session(&self, id: u64) -> Option<&str> {
             self.workspace_panes.browser.session_tabs.iter().find(|(_, ids)| ids.contains(&id)).map(|(sid, _)| sid.as_str())
         }
@@ -760,9 +673,6 @@ mod native {
                 }
             }
             self.forget_browser_tab(id);
-            // The keyboard stays where it was, unless it was in the panel this just closed: then it
-            // leaves with the panel, and the next ⌘W is held as after the strip's last tab closes,
-            // so one press too many doesn't close the session.
             self.composer.focused = composer;
             if routed && side.is_focused() && !self.side_open() {
                 let s = self.kernel.slots.get_mut(&crate::panels::SIDE);
@@ -773,7 +683,6 @@ mod native {
             }
         }
 
-        /// Page `id`'s tab left its strip: the page closes and any preview server binding revokes.
         pub fn forget_browser_tab(&mut self, id: u64) {
             self.workspace_panes.browser.proxy_wake_tried.remove(&id);
             self.prune_panel_surface_tab(id);

@@ -1,5 +1,3 @@
-//! New navigation experiment contract, persisted settings, and first-enable seeding
-//! (`packages/app/src/shell/navigation/{contract,seed}.ts`, `settings/model.tsx`, `opencode#67793`).
 
 use opencode_i18n::t;
 use serde_json::{Value, json};
@@ -7,11 +5,8 @@ use serde_json::{Value, json};
 use crate::prefs::{Navigation, Organize, TabGrouping};
 use crate::types::TabLayout;
 
-/// Maximum number of inline row action buttons (`MAX_ROW_ACTIONS = 2`).
 pub const MAX_ROW_ACTIONS: usize = 2;
 
-/// Whether this build offers the New navigation experiment (local, dev, and PR verification builds,
-/// matching `question_composer_available` in `prefs.rs` and `newNavigationAvailable` in `settings/model.tsx`).
 pub fn available() -> bool {
     let channel = crate::build_channel();
     matches!(channel, "local" | "dev") || channel.starts_with("pr-")
@@ -204,7 +199,6 @@ impl RowAction {
     }
 }
 
-/// Normalizes row actions to canonical `ROW_ACTIONS` order, deduplicated and capped at `MAX_ROW_ACTIONS`.
 pub fn normalize_row_actions(actions: &[RowAction]) -> Vec<RowAction> {
     RowAction::ALL
         .into_iter()
@@ -231,7 +225,6 @@ impl AutoArchive {
     }
 }
 
-/// Persisted under `settings.v3` -> `navigation` (`NavigationSettings`, `contract.ts:87-109`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NavigationSettings {
     pub enabled: bool,
@@ -316,7 +309,6 @@ impl NavigationSettings {
     }
 }
 
-/// First-enable seeding from legacy sidebar settings (`seedNavigation`, `seed.ts:1-42`).
 pub fn seed(
     tab_layout: TabLayout,
     sidebar_organize: Organize,

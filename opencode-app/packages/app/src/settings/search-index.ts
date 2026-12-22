@@ -39,8 +39,9 @@ export function settingsSearchIndex(input: {
     project?: string,
     projectName?: string,
   ) => {
+    // A plugin tab has no page label; the row still opens, with an empty page line.
     const page =
-      !server && view.tab === "general" && view.target
+      (!server && view.tab === "general" && view.target
         ? `${input.translate(pageLabels.general)} / ${input.translate(entry.section ?? "settings.general.section.general")}`
         : input.translate(
             entry.section ??
@@ -49,12 +50,12 @@ export function settingsSearchIndex(input: {
                 : view.tab === "servers" && multiple
                   ? "settings.tab.servers"
                   : pageLabels[view.tab]),
-          )
+          )) ?? ""
 
     items.push({
       id: JSON.stringify([server, project, view.tab, view.target, view.subtab, entry.label]),
-      title: input.translate(entry.label),
-      description: entry.description ? input.translate(entry.description) : "",
+      title: input.translate(entry.label) ?? "",
+      description: (entry.description && input.translate(entry.description)) || "",
       keywords: entry.keywords ?? "",
       owner,
       page,

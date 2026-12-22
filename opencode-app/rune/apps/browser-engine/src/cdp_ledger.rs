@@ -1,6 +1,3 @@
-//! Typed and raw agent CDP dispatch, reply checks and event forwarding for one tab. Every frame,
-//! session, context and object rule is decided by `EngineCdpLedger` (`frame_authority.rs`); the
-//! app never decides one.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -20,10 +17,7 @@ use crate::frame_authority::{Dispatch, Post, Reach};
 
 const EXTENSION_SURFACE: &str = "Agent browser tools cannot read or act on extension pages or tabs with extension frames.";
 
-/// Hard engine-side byte cap on `Runtime.evaluate` / `Runtime.callFunctionOn` CDP responses
-/// (enforced BEFORE JSON parsing and IPC forwarding so giant eval results cannot OOM engine or UI).
 pub(crate) const MAX_CDP_EVAL_RESPONSE_BYTES: usize = 1024 * 1024;
-/// Hard engine-side byte cap on all other CDP responses (`Page.captureScreenshot`, AX tree, etc.).
 pub(crate) const MAX_CDP_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 
 pub(crate) fn max_cdp_response_bytes(method: &str) -> usize {
@@ -34,9 +28,6 @@ pub(crate) fn max_cdp_response_bytes(method: &str) -> usize {
     }
 }
 
-/// Sends what a tab's observer queued (resumes, nested auto-attach, frame-tree fetches) after
-/// each `cef::do_message_loop_work`, looping until empty (capped at 16 passes) in case a send
-/// synchronously delivers another callback into `outbox`.
 pub(crate) fn flush_outbox(ledger: &Mutex<EngineCdpLedger>, host: &cef::BrowserHost) {
     for _ in 0..16 {
         let out = std::mem::take(&mut ledger.lock().unwrap().outbox);
@@ -49,13 +40,10 @@ pub(crate) fn flush_outbox(ledger: &Mutex<EngineCdpLedger>, host: &cef::BrowserH
     }
 }
 
-/// Whether a tab's agent calls are checked against inherited `Default` grants: a controlled,
-/// non-isolated, non-preview tab (Guard 1's scope).
 pub(crate) fn grant_gated(t: &crate::engine::ManagedTab) -> bool {
     !t.isolated && t.preview.is_none() && t.prompts.agent_driven.load(std::sync::atomic::Ordering::Acquire)
 }
 
-/// The granted origin `reach` touches in tab `t`, if any (`Some(None)`: cannot tell, refused).
 pub(crate) fn granted_origin(
     t: &crate::engine::ManagedTab,
     permissions: &crate::permissions::PermissionTracker,
@@ -64,10 +52,6 @@ pub(crate) fn granted_origin(
     t.cdp_ledger.lock().unwrap().granted_origin(reach, &|o| permissions.has_inherited_default_grant(o))
 }
 
-/// Validates and dispatches one `HostMsg::TypedCdpCall`: whole extension tabs are refused,
-/// `Input.*` routes through the serialized per-tab [`crate::input_guard::InputGuard`],
-/// `Page.handleJavaScriptDialog` refuses while a user prompt/leave dialog is active, profiling is
-/// refused while extensions are active (a recorded difference), and the ledger decides the rest.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn handle_typed_cdp_call(
     tab_id: u64,
@@ -291,7 +275,6 @@ pub(crate) fn handle_site_cookies(
     }
 }
 
-/// Top-level JSON envelope fields of a raw CDP message extracted without building a `Value` AST.
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct TopLevelCdp {
     pub id: Option<i32>,
@@ -299,8 +282,6 @@ pub(crate) struct TopLevelCdp {
     pub has_session_id: bool,
 }
 
-/// Streaming depth-tracking scanner that inspects ONLY root-level (`depth == 1`) JSON keys so
-/// nested `"id"`/`"sessionId"` inside `params` or `result` can never spoof reply/event routing.
 pub(crate) fn scan_top_level_cdp(raw: &[u8]) -> TopLevelCdp {
     let mut out = TopLevelCdp::default();
     let n = raw.len();
@@ -413,21 +394,13 @@ pub(crate) fn scan_top_level_cdp(raw: &[u8]) -> TopLevelCdp {
 
 
 pub enum CdpPending {
-    /// An app call. `typed` carries what a typed reply still needs and the call's session; a raw
-    /// call (`None`) is refused at reply time on any extension frame.
-    /// `reach` is what an agent call on a controlled `Default` tab can act in, checked again
-    /// against inherited grants when the reply comes back (`None`: not checked).
     Raw { request_id: u64, max_bytes: usize, typed: Option<(Post, Option<String>)>, reach: Option<Reach>, is_tracing_start: bool },
     InputGuard,
     CookieCount(u64),
     ClearSite { request_id: u64, origin: String },
-    /// The person's Copy image (`menu_extras.rs`): the image's bytes, an isolated world in its
-    /// frame, then the PNG re-encode (falling back to the frame's DOM `<img>` under CSP
-    /// `sandbox` and CEF's `download_image`). Nothing of it reaches an agent.
     CopyImageContent { frame_id: String, url: String },
     CopyImageWorld { source: crate::menu_extras::CopyImageSource },
     CopyImageEncode { url: String },
-    /// Host-bridged text Copy/Cut (`menu_extras.rs`): isolated world then DOM selection read.
     CopySelectionWorld { cut: bool, session_id: Option<String> },
     CopySelectionRead { cut: bool },
 }
@@ -505,8 +478,6 @@ wrap_dev_tools_message_observer! {
                         reason: "browser.passkeys.unrestricted".to_owned(),
                     });
                 }
-                // Agent commands held for this reply run (or are refused) on the loop's next turn
-                // (`EngineManager::release_passkey_held`).
                 let _ = self.events.send(crate::Event::Pump(0));
                 return;
             }
@@ -554,7 +525,6 @@ wrap_dev_tools_message_observer! {
                 | CdpPending::CopyImageWorld { .. }
                 | CdpPending::CopyImageEncode { .. } = pending
             {
-                // A reply larger than any image the engine sends on is rejected before it is parsed.
                 let fits = result.is_none_or(|b| b.len() <= crate::menu_extras::MAX_COPIED_IMAGE_B64 + 65_536);
                 let val = if fits {
                     result.and_then(|b| serde_json::from_slice::<Value>(b).ok())
@@ -572,8 +542,6 @@ wrap_dev_tools_message_observer! {
                 }
                 return;
             }
-            // Guard 1b (reply-side choke point): re-check committed origin uniformly before ANY
-            // `CdpPending` variant (`Raw`, `CookieCount`, `ClearSite`) leaves the engine.
             let (CdpPending::Raw { request_id, .. }
             | CdpPending::CookieCount(request_id)
             | CdpPending::ClearSite { request_id, .. }) = &pending
@@ -592,7 +560,6 @@ wrap_dev_tools_message_observer! {
                 return;
             }
             if let CdpPending::Raw { request_id, max_bytes, typed, reach, is_tracing_start } = pending {
-                // Enforce hard byte cap BEFORE parsing JSON or forwarding across IPC.
                 if result.is_some_and(|b| b.len() > max_bytes) {
                     if is_tracing_start {
                         self.release_trace_start(browser.as_deref(), success != 0);
@@ -665,15 +632,6 @@ wrap_dev_tools_message_observer! {
             message: Option<&[u8]>,
         ) -> ::std::os::raw::c_int {
             let Some(raw) = message else { return 0 };
-            // Pre-parse size gate using strict depth-1 top-level JSON scanning (zero AST allocation):
-            // - Events (`method` at depth 1) over `MAX_CDP_RESPONSE_BYTES` (16 MiB) are dropped
-            //   UNPARSED before `serde_json::from_slice` so `console.log("A".repeat(100e6))` never
-            //   allocates a giant JSON AST (all bookkeeping events stay well below 16 MiB; a
-            //   `Target.attachedToTarget` carries a URL Chromium caps at 2 MiB, so its resume below
-            //   is never skipped).
-            // - Top-level replies (`id`, no `method`, no `sessionId`) return `0` immediately so
-            //   CEF delivers them ONCE to `on_dev_tools_method_result` (pre-parse cap check).
-            // - Flattened OOPIF replies (`id` + `sessionId`) over `max_bytes` reject BEFORE parse.
             if raw.len() > crate::cdp_ledger::MAX_CDP_EVAL_RESPONSE_BYTES {
                 let top = crate::cdp_ledger::scan_top_level_cdp(raw);
                 if top.has_method {
@@ -726,8 +684,6 @@ wrap_dev_tools_message_observer! {
                 }
             }
             let Ok(mut val) = serde_json::from_slice::<Value>(raw) else { return 0 };
-            // Flattened OOPIF responses carry both `"id"` and `"sessionId"`; CEF's
-            // `on_dev_tools_method_result` omits them, so handle them directly here.
             if let Some(msg_id) = val.get("id").and_then(Value::as_i64) {
                 if val.get("sessionId").is_none() {
                     return 0;
@@ -839,17 +795,12 @@ wrap_dev_tools_message_observer! {
                     let _ = self.events.send(crate::Event::Pump(0));
                 }
             }
-            // The ledger sees every event first; a paused child's resume goes out from here,
-            // before any filter below.
             let (mut obs, app_attached) = {
                 let mut ledger = self.cdp_ledger.lock().unwrap();
                 let obs = ledger.observe_event(&method, &params, session_id.as_deref());
                 (obs, ledger.app_attached)
             };
             if let Some(child_sid) = obs.new_web_session.as_deref() {
-                // Attach the passkey wrapper (and renderer file-chooser intercept when controlled
-                // or preview) on the paused OOPIF BEFORE `Runtime.runIfWaitingForDebugger` (the
-                // last message in `obs.send`), matching `chromium.ts:619`.
                 let resume = obs.send.pop();
                 obs.send.extend(self.passkeys.attach_messages(Some(child_sid)));
                 obs.send.extend(self.media_gate.attach_messages(Some(child_sid)));
@@ -862,7 +813,6 @@ wrap_dev_tools_message_observer! {
                     obs.send.push(r);
                 }
             }
-            // Only a picker the intercept cancelled is reported (official `file-choosers.ts:9-11`).
             if method == "Page.fileChooserOpened" && (self.is_preview || self.prompts.agent_owns_dialogs()) {
                 let _ = self.out_tx.send(EngineMsg::FileChooserBlocked { tab_id: self.tab_id });
             }
@@ -899,8 +849,6 @@ wrap_dev_tools_message_observer! {
             }
             let (ng_consumed, ng_effect) = self.notification_gate.observe_event(&method, &params, session_id.as_deref());
             match ng_effect {
-                // `page:<tab>` keeps them apart from extensions' own; the origin goes under the
-                // page's text, so a page can't pass for the app or another site.
                 Some(crate::notification_gate::NotificationEffect::Show { notif_id, origin, title, body }) => {
                     let host = url::Url::parse(&origin).ok().and_then(|u| u.host_str().map(str::to_owned)).unwrap_or(origin);
                     let _ = self.out_tx.send(EngineMsg::ExtensionNotificationShow {
@@ -944,9 +892,6 @@ wrap_dev_tools_message_observer! {
                     });
                 }
             }
-            // `#274` Round-5 §4: with extensions active, `Page.*` events stay in the engine (frames
-            // reach the app through pruned `Page.getFrameTree` replies), and pop-up/navigation
-            // requests are never forwarded.
             if !obs.forward
                 || method.starts_with("ServiceWorker.")
                 || (self.extensions_active && method.starts_with("Page."))
@@ -956,9 +901,6 @@ wrap_dev_tools_message_observer! {
             {
                 return 1;
             }
-            // Browser-wide CDP trace isolation (official `packages/gui-plugins/src/browser/profiling.ts:221-240`):
-            // filter `Tracing.dataCollected` strictly to this tab's renderer OS PID before events
-            // ever cross IPC (zero browser/GPU/other-tab/remote/preview events).
             if method == "Tracing.dataCollected" {
                 let target_pid = self.prompts.trace_pid.load(std::sync::atomic::Ordering::Acquire);
                 if target_pid == 0 {
@@ -1006,12 +948,7 @@ wrap_dev_tools_message_observer! {
 }
 
 impl TabCdpObserver {
-    /// Holds a gated `getUserMedia` for the bar, or returns the deny answer to send at once: a
-    /// preview tab, prompts off, an unknown or insecure context, or an embedded frame of another
-    /// origin (the same rules as `TabPermissionHandler::on_request_media_access_permission`).
     fn hold_media_ask(&self, browser: Option<&Browser>, ask: crate::media_gate::MediaAsk) -> Option<String> {
-        // The live main frame, as `on_request_media_access_permission` reads it: the snapshot can
-        // lag a navigation that just committed.
         let live = browser
             .and_then(cef::ImplBrowser::main_frame)
             .map(|f| cef::CefString::from(&cef::ImplFrame::url(&f)).to_string());
@@ -1039,12 +976,7 @@ impl TabCdpObserver {
         self.prompts.hold_media_gate(self.tab_id, prompt, ask.allow_msg, ask.deny_msg, &self.out_tx)
     }
 
-    /// Authoritative browser-process verdict for `navigator.clipboard.write{Text}` matching
-    /// official `site-permissions.ts:152-157`, `page-prompts.ts:453,468`, and
-    /// `policy.ts:95,111,132-135` (READER-7 N5).
     fn answer_clipboard_ask(&self, browser: Option<&Browser>, ask: crate::clipboard_gate::ClipboardAsk) -> String {
-        // Gate on `agent_driven` itself (NOT `agent_owns_dialogs()`): official keeps clipboard
-        // writes refused even after human takeover (`control === "reclaimed"`, `policy.ts:132-135`).
         if self.is_preview
             || self.prompts.agent_driven.load(std::sync::atomic::Ordering::Acquire)
             || !self.context_ready.load(std::sync::atomic::Ordering::Acquire)
@@ -1083,16 +1015,11 @@ impl TabCdpObserver {
         crate::engine::classify_surface(browser, self.is_popup, &self.snap, &self.prompts, &self.cdp_ledger)
     }
 
-    /// Guard 1b: the tab's committed origin holds an inherited `Default` grant (controlled tabs only).
     fn blocked_url(&self, browser: Option<&Browser>) -> Option<Option<String>> {
         self.permissions
             .tab_blocked_url(browser, self.isolated, self.is_preview, &self.snap, &self.prompts)
     }
 
-    /// Advances the person's Copy image pipeline (`menu_extras.rs`): resource bytes -> isolated
-    /// world -> PNG re-encode, with isolated-world DOM `<img>` fallback (for CSP `sandbox`
-    /// documents such as GitHub attachments) and `BrowserHost::download_image` fallback. Any
-    /// terminal failure logs a privacy-safe diagnostic and emits `EngineMsg::CopyImageFailed`.
     fn copy_image_step(
         &self,
         browser: Option<&Browser>,
@@ -1136,9 +1063,6 @@ impl TabCdpObserver {
                         ResourceContent::Missing => CopyImageSource::Dom { url },
                     }
                 } else {
-                    // `Page.getResourceContent` fails with "No resource with given URL found" on
-                    // CSP-sandboxed top-level images (e.g. GitHub attachments); fall back to
-                    // drawing the frame's own `<img>` in an isolated world (#1805).
                     CopyImageSource::Dom { url }
                 };
                 let id = next_id();
@@ -1191,7 +1115,6 @@ impl TabCdpObserver {
         }
     }
 
-    /// Advances host-bridged text Copy/Cut (`menu_extras.rs`) without touching CEF's OS clipboard.
     fn copy_selection_step(&self, browser: Option<&Browser>, step: CdpPending, reply: &Value) {
         match step {
             CdpPending::CopySelectionWorld { cut, session_id } => {
@@ -1220,7 +1143,6 @@ impl TabCdpObserver {
         }
     }
 
-    /// The granted origin an agent call's `reach` touches now, on a tab Guard 1 covers.
     fn reach_granted(&self, reach: &Reach) -> Option<Option<String>> {
         if self.isolated || self.is_preview || !self.prompts.agent_driven.load(std::sync::atomic::Ordering::Acquire) {
             return None;
@@ -1229,9 +1151,6 @@ impl TabCdpObserver {
         ledger.granted_origin(reach, &|o| self.permissions.has_inherited_default_grant(o))
     }
 
-    /// Replaces a reply with the generic refusal when Guard 1b holds, or when a frame the call
-    /// reached holds an inherited grant by the time it answers (a grant or navigation mid-flight);
-    /// `true` when refused.
     fn refuse_reply(&self, browser: Option<&Browser>, request_id: u64, reach: Option<&Reach>) -> bool {
         let url = match self.blocked_url(browser) {
             Some(url) => url,
@@ -1250,9 +1169,6 @@ impl TabCdpObserver {
         true
     }
 
-    /// CEF's DevTools observer list forbids re-entrancy, so nothing is sent from a callback: the
-    /// messages wait in the ledger's outbox for [`flush_outbox`] after this loop turn, and an
-    /// immediate `Event::Pump(0)` wakes the loop outside busy windows (e.g. macOS idle).
     fn release_trace_start(&self, browser: Option<&Browser>, end_chromium: bool) {
         self.prompts.trace_pid.store(0, std::sync::atomic::Ordering::Release);
         self.prompt_shared.release_trace(self.tab_id);
@@ -1281,9 +1197,6 @@ impl TabCdpObserver {
         });
     }
 
-    /// Re-checks the tab at reply time so an extension frame appearing mid-flight never leaks into
-    /// a response (`review-rd274.md` Round-5 §2): a raw call is refused on any extension frame, a
-    /// typed call on a whole extension tab or when the ledger's after-check fails.
     #[allow(clippy::too_many_arguments)]
     fn finish_reply(
         &self,
@@ -1295,7 +1208,6 @@ impl TabCdpObserver {
         ok: bool,
         mut val: Value,
     ) {
-        // A hit test answers with the frame under the point, which the call itself never named.
         if grants_checked
             && let Some((Post::Hit, _)) = &typed
             && let Some(fid) = val.get("frameId").and_then(Value::as_str)
@@ -1332,8 +1244,6 @@ impl TabCdpObserver {
     }
 }
 
-/// A preview's internal `oc-preview://` addresses reach the agent as the page's display URL, as
-/// official maps console text, sources and request URLs (`diagnostics.ts:43,47,157`).
 fn scrub_preview_urls(grant: &crate::preview::PreviewGrant, value: &mut Value) {
     match value {
         Value::String(s) if s.to_ascii_lowercase().contains("oc-preview:") => *s = replace_preview_urls(grant, s),
@@ -1344,7 +1254,6 @@ fn scrub_preview_urls(grant: &crate::preview::PreviewGrant, value: &mut Value) {
 }
 
 fn replace_preview_urls(grant: &crate::preview::PreviewGrant, s: &str) -> String {
-    // ASCII lowercasing keeps every byte offset.
     let lower = s.to_ascii_lowercase();
     let mut out = String::with_capacity(s.len());
     let mut at = 0;

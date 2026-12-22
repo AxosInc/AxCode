@@ -1,8 +1,3 @@
-//! Jump to message (Ctrl+Alt+G, ⌥⌘G on macOS), as Desktop's `DialogJumpToMessage`
-//! (`session/commands/dialog-jump-to-message.tsx`, `jump-to-message.tsx`): the open session's
-//! sent prompts, newest first, narrowed by what's typed, each a snippet around its match and when
-//! it was sent. Choosing one puts it at the timeline's top as Previous and Next message do; one
-//! the timeline hasn't loaded yet is paged back to first (`machine.rs`).
 
 pub mod machine;
 
@@ -25,25 +20,20 @@ use machine::{Effect, Event, State};
 
 pub use machine::Prompt;
 
-/// Overlay stack identifier for the Jump to message dialog (`opencode_kernel::OverlayStack`).
 pub const JUMP_OVERLAY_ID: &str = "dialog.jump";
 
-/// Off-thread request to page through all older user prompts for a session.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HistoryRequest {
     pub session: String,
     pub attempt: u32,
 }
 
-/// Result of [`fetch_history`], applied on the UI thread via [`apply_history_reply`].
 #[derive(Clone, Debug)]
 pub struct HistoryReply {
     pub attempt: u32,
     pub result: Result<Vec<Prompt>, String>,
 }
 
-/// Open-only dialog context carried inside [`State`] while the Jump to message dialog is open
-/// (`dialog-jump-to-message.tsx`, `jump-to-message.tsx`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct OpenDialog {
     session: String,
@@ -89,13 +79,11 @@ impl JumpState {
     }
 }
 
-/// A row: its prompt and the snippet shown (`jump-to-message.tsx` `rows`).
 struct Row {
     prompt: Prompt,
     snippet: String,
 }
 
-/// Opens the dialog over the open session (`session.jumpToMessage`, disabled without one).
 pub fn open(host: &mut dyn MessageNavHost, tx: &mut Tx) -> bool {
     let Some(sid) = host.displayed_session_id().or_else(|| host.active_session_id()).map(str::to_owned) else {
         return false;
@@ -121,7 +109,6 @@ pub fn open(host: &mut dyn MessageNavHost, tx: &mut Tx) -> bool {
     true
 }
 
-/// Closes the Jump to message dialog, notifying `OverlayStack` and restoring composer focus when asked.
 pub fn close(host: &mut dyn MessageNavHost, restore_focus: bool) {
     if !host.jump().open() {
         return;
@@ -165,14 +152,11 @@ fn step_jump(host: &mut dyn MessageNavHost, event: Event<OpenDialog>, tx: &mut T
             Effect::Closed(open) => {
                 leave(host, false, open.restore_composer);
             }
-            // A read already on its way lands with an attempt the machine no longer takes.
             Effect::Cancel => {}
         }
     }
 }
 
-/// Older prompts for the picker only: paging them into the timeline would move the reader.
-/// A session whose first page holds all of it has none.
 fn load_history(host: &mut dyn MessageNavHost, attempt: u32, tx: &mut Tx) {
     let sid = host.jump().session().to_owned();
     if host.all_pages_loaded(&sid) || !host.is_live() {
@@ -184,7 +168,6 @@ fn load_history(host: &mut dyn MessageNavHost, attempt: u32, tx: &mut Tx) {
     }
 }
 
-/// Executes [`HistoryRequest`] off the UI thread against the live [`Server`].
 pub fn fetch_history(server: &Server, request: &HistoryRequest) -> HistoryReply {
     let attachment = opencode_i18n::t!("common.attachment");
     HistoryReply {
@@ -193,7 +176,6 @@ pub fn fetch_history(server: &Server, request: &HistoryRequest) -> HistoryReply 
     }
 }
 
-/// Applies a completed [`HistoryReply`] back onto `host` on the UI thread.
 pub fn apply_history_reply(host: &mut dyn MessageNavHost, reply: HistoryReply, tx: &mut Tx) {
     if !host.jump().open() {
         return;
@@ -209,8 +191,6 @@ pub fn apply_history_reply(host: &mut dyn MessageNavHost, reply: HistoryReply, t
     }
 }
 
-/// Every prompt the dialog can list: the older history, then the timeline's own, which
-/// win by id; none with no words, none still waiting to send, none past a revert.
 pub fn prompts(host: &dyn MessageNavHost) -> Vec<Prompt> {
     let Some(open) = host.jump().machine.open_data() else {
         return Vec::new();
@@ -236,8 +216,6 @@ pub fn prompts(host: &dyn MessageNavHost) -> Vec<Prompt> {
     all
 }
 
-/// The prompts whose words hold the query, newest first, each as a snippet: 16 before the
-/// match (from a word's start) to 90 on or 16 past it, with `…` where it was cut.
 fn rows(host: &dyn MessageNavHost) -> Vec<Row> {
     let needle = host.jump().search.text.trim().to_lowercase();
     let mut list = prompts(host);
@@ -247,7 +225,6 @@ fn rows(host: &dyn MessageNavHost) -> Vec<Row> {
             let words: Vec<char> = prompt.text.split_whitespace().collect::<Vec<_>>().join(" ").chars().collect();
             let lower: Vec<char> = words.iter().flat_map(|c| c.to_lowercase()).collect();
             let needle: Vec<char> = needle.chars().collect();
-            // A letter that lowers to more than one keeps the text's own places only when none do.
             let at = if lower.len() != words.len() { needle.is_empty().then_some(0) } else { find(&lower, &needle) }?;
             let prefix = at.saturating_sub(16);
             let space = words.iter().skip(prefix).position(|c| *c == ' ').map(|i| i + prefix);
@@ -276,7 +253,6 @@ fn choose(host: &mut dyn MessageNavHost, id: &str, tx: &mut Tx) {
     step_jump(host, Event::Selected { id: id.to_owned(), loaded, now }, tx);
 }
 
-/// Key handler while Jump to message is open: Escape closes, arrows cycle rows, Enter jumps.
 pub fn key(host: &mut dyn MessageNavHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !host.jump().open() || host.jump().search.is_composing() {
         return false;
@@ -287,7 +263,6 @@ pub fn key(host: &mut dyn MessageNavHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
             close(host, true);
             true
         }
-        // While a prompt opens the list holds still (`disabled={props.opening}`).
         Key::Down | Key::Up | Key::Enter if host.jump().machine.opening() => true,
         Key::Down | Key::Up if !ev.mods.shift && !ev.mods.ctrl && !ev.mods.cmd && !ev.mods.alt => {
             tx.instant();
@@ -322,7 +297,6 @@ pub fn key(host: &mut dyn MessageNavHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
 }
 
-/// The first place `needle` starts in `hay`.
 fn find(hay: &[char], needle: &[char]) -> Option<usize> {
     if needle.is_empty() {
         return Some(0);
@@ -330,7 +304,6 @@ fn find(hay: &[char], needle: &[char]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w == needle)
 }
 
-/// When prompt `id` was sent: as read with it, else from its id's time.
 fn created(id: &str) -> i64 {
     opencode_kit::model::user_created(id)
         .or_else(|| opencode_kit::mention::user_created(id))
@@ -341,15 +314,11 @@ fn created(id: &str) -> i64 {
         .unwrap_or(0)
 }
 
-/// Every sent prompt of session `sid`, 200 a page (`loadHistory`): its words, then its files,
-/// agents and skills that aren't mentions in them.
 pub fn history(server: &Server, sid: &str, attachment: &str) -> Result<Vec<Prompt>, String> {
     let mut out = Vec::new();
     let mut cursor: Option<String> = None;
     loop {
         let after = cursor.as_deref().map(|c| format!("&cursor={}", percent_encode(c))).unwrap_or_default();
-        // Matches `packages/app/src/session/dialog-jump-to-message.tsx:121` (30 s per page,
-        // with `experimental-media-uri` so large attachments stay refs).
         let page = server
             .read_media_refs_within(&format!("/api/session/{sid}/message?type=user&limit=200{after}"), Duration::from_secs(30))
             .map_err(|e| e.to_string())?;
@@ -368,7 +337,6 @@ pub fn history(server: &Server, sid: &str, attachment: &str) -> Result<Vec<Promp
 }
 
 fn words(m: &Value, attachment: &str) -> String {
-    // `mention` is an object `{ start, end, text }` when present (`packages/app/src/session/commands/dialog-jump-to-message.tsx:31-33`).
     let list = |k: &str| m[k].as_array().into_iter().flatten().filter(|x| x["mention"].is_null());
     let mut labels = vec![m["text"].as_str().unwrap_or_default().to_owned()];
     labels.extend(list("files").map(|f| f["name"].as_str().filter(|n| !n.is_empty()).unwrap_or(attachment).to_owned()));
@@ -378,8 +346,6 @@ fn words(m: &Value, attachment: &str) -> String {
     labels.join("\n")
 }
 
-/// Each frame: a dialog whose session isn't open any more closes, and a prompt being opened
-/// lands once the timeline holds it, or fails when there's nothing older left or its time is up.
 pub fn poll(host: &mut dyn MessageNavHost, tx: &mut Tx) -> bool {
     if !host.jump().open() {
         return false;
@@ -400,7 +366,6 @@ pub fn poll(host: &mut dyn MessageNavHost, tx: &mut Tx) -> bool {
     let event = if shown {
         Event::Opened { attempt }
     } else if held || host.clock() >= due || host.all_pages_loaded(&sid) {
-        // Loaded but not a prompt the timeline shows (a steer still waiting), or nothing older.
         Event::OpenFailed { attempt }
     } else {
         host.read_toward_place(&sid, tx);
@@ -411,7 +376,6 @@ pub fn poll(host: &mut dyn MessageNavHost, tx: &mut Tx) -> bool {
     true
 }
 
-// --- Thin non-generic callback helpers invoked by `view` ---
 
 fn on_query_change(host: &mut dyn MessageNavHost, tx: &mut Tx) {
     tx.instant();
@@ -447,9 +411,7 @@ fn on_retry(host: &mut dyn MessageNavHost, tx: &mut Tx) {
     step_jump(host, Event::Retry, tx);
 }
 
-// --- Display helpers ---
 
-/// The first match of the query in `s`, in the accent colour (`SearchHighlight`).
 fn highlighted(s: &str, q: &str, style: TextStyle, color: Color, accent: Color) -> El {
     let t = text(s.to_owned()).font(style).color(color).truncate_fade();
     let lower = s.to_lowercase();
@@ -460,8 +422,6 @@ fn highlighted(s: &str, q: &str, style: TextStyle, color: Color, accent: Color) 
     }
 }
 
-/// `getRelativeTime` (`shell/time.ts`): "Just now", "5m ago", "3h ago", "2d ago", then the local
-/// date ("Nov 3", with its year when not this year's).
 fn relative_time(now: i64, then: i64) -> String {
     let s = (now - then).div_euclid(1000);
     let m = s.div_euclid(60);
@@ -484,18 +444,11 @@ fn relative_time(now: i64, then: i64) -> String {
     opencode_i18n::date::format(style, session_view::turn_errors::moment(at))
 }
 
-/// The search block (`.command-palette-compact [data-slot="search-list-search"]`,
-/// `shell/commands/dialog.css:145-158`): 6 above the 28-tall field, 6 to its 1 pt `::after`
-/// hairline, 2 under it.
 const HEAD_H: f32 = 6.0 + 28.0 + 6.0 + 1.0 + 2.0;
-/// `fork-dialog-section` (`shell/search-list.css:249-263`): 10 above and 2 below its 18-tall line.
 const SECTION_H: f32 = 10.0 + 18.0 + 2.0;
-/// A row (`.fork-dialog [data-slot="search-list-row"]`, 32 tall), and the 2 between rows.
 const ROW_H: f32 = 32.0;
 const ROW_GAP: f32 = 2.0;
-/// `fork-dialog-section`'s words: 12 at 440 on an 18 line, `text-faint`.
 const SECTION: TextStyle = TextStyle::new(12.0, 440.0).lh(18.0).tracking(0.05);
-/// `.fork-dialog .search-list-trailing`: 11, tabular.
 const TIME: TextStyle = TextStyle::new(11.0, 440.0).lh(16.0).tracking(0.05).features("'tnum' 1");
 const EMPTY_H: f32 = 120.0;
 
@@ -582,8 +535,6 @@ fn dialog_shell(p: &Pal, w: f32, scroll_h: f32, search: El, note: &'static str, 
         .child(scroll)
 }
 
-/// Desktop's `JumpToMessage` (`jump-to-message.tsx`) in `<Dialog size="large" fit>`, as Fork from
-/// message draws it: large, as tall as its rows up to the size's height.
 pub fn view<H: MessageNavHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> [El; 2] {
     let host: &dyn MessageNavHost = s;
     let [win_w, win_h] = dialog_window(cx, host.zoom());
@@ -633,8 +584,6 @@ pub fn view<H: MessageNavHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> [El; 2] 
     };
     let scroll_h = content_h.min(max_h - HEAD_H - SECTION_H).max(0.0);
 
-    // The description, or the machine's note once there are rows to keep it beside; Retry after
-    // a history that didn't load.
     let note = match status {
         Some(note) if !list_rows.is_empty() => note,
         _ => opencode_i18n::t!("dialog.jump.description"),

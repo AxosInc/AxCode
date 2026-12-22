@@ -1,5 +1,3 @@
-//! Desktop host adapter for `opencode-feature-timeline-extras::todos`
-//! (`features/timeline-extras`) and kernel registration for `TimelineExtrasFeature`.
 
 pub use opencode_feature_timeline_extras::todos::*;
 
@@ -85,7 +83,6 @@ pub fn panel(s: &App, p: &Pal, id: &str) -> Option<El> {
 
 rune_register::register!(crate::knobs::GROUP_LIST: rune_knobs::Group = [GROUP]);
 
-/// Kernel feature registration for session timeline extras (`todos` and `agent_rows`).
 pub struct TimelineExtrasFeature;
 
 impl Feature<App> for TimelineExtrasFeature {
@@ -94,7 +91,6 @@ impl Feature<App> for TimelineExtrasFeature {
     }
 
     fn register(&self, builder: &mut KernelBuilder<App>) {
-        // `use-session-commands.tsx:711-722`: its title says what it will do.
         builder.add_command(
             CommandEntry::<App>::from_key(
                 "auto-accept",
@@ -160,10 +156,6 @@ impl Feature<App> for TimelineExtrasFeature {
             )
             .after("escape.activity"),
         );
-        // Intentional UX improvement over official Desktop's `SessionPermissionDock` (which leaves
-        // Escape unbound while OpenCode TUI binds Escape to reject): Escape denies the waiting
-        // permission request cleanly once higher overlays and page popovers are closed, instead of
-        // falling through to session interrupt or leaving the prompt stuck.
         builder.register_escape_layer(
             EscapeLayer::<App>::new(
                 "escape.permission",

@@ -1,4 +1,3 @@
-//! Storybook stages (`⌘⇧D`) for the Side Region (`Side panel/Side region`) and `Browser/Pane`.
 
 use browser_pane::EngineStatus;
 use rune::{El, Play};
@@ -83,7 +82,6 @@ pub const REGION_KEYS: &[Trigger] = &[
         label: "Toggle wide split",
         run: |s, play| {
             play.animated();
-            // The side region takes what the chat panel leaves: widen the chat to narrow it.
             if let Some(sid) = s.active_session_id().map(str::to_owned) {
                 let st = s.session_side_mut(&sid);
                 st.session_width = if st.session_width.is_some() { None } else { Some(856.0) };
@@ -160,7 +158,6 @@ pub const CLOSE_LAST_KEYS: &[Trigger] = &[
     Trigger { key: 'c', label: "Close the last tab", run: close_last },
 ];
 
-/// Changes alone in the side panel, which closes 0.8 s on.
 pub fn init_close_last(s: &mut App) {
     crate::stories::scenes::open_scene(s);
     s.finish_stream();
@@ -240,7 +237,6 @@ pub fn init_install(s: &mut App) {
         2 => EngineStatus::Failed(browser_pane::Fault::Unreachable { host: "anoma.ly".to_owned(), why: browser_pane::Net::NotFound }.into()),
         4 => EngineStatus::Verifying,
         5 => EngineStatus::Paused(browser_pane::PauseReason::OnBattery),
-        // The engine went away with a page open.
         _ => EngineStatus::Failed(browser_pane::Fault::Stopped { ended: None, stderr: None }.into()),
     };
     let id = s
@@ -272,7 +268,6 @@ rune_register::register!(crate::stories::STORY_LIST: Story = [
     },
     Story {
         path: "Side panel/Close last tab",
-        // The whole window, so the panel slides shut beside the chat.
         scene: init_close_last,
         knobs: &[],
         keys: CLOSE_LAST_KEYS,
@@ -300,8 +295,6 @@ rune_register::register!(crate::stories::STORY_LIST: Story = [
     },
 ]);
 
-/// Side panel New tab with browser address bar, recent pages, launchers, and recently closed
-/// (`opencode#66818`, UP-270).
 fn scene_side_new_tab(s: &mut App) {
     crate::stories::scenes::open_scene(s);
     s.finish_stream();
@@ -332,10 +325,6 @@ fn scene_side_new_tab(s: &mut App) {
     s.open_side_new_tab(SessionPane::Side);
 }
 
-/// Headless verification scene for `opencode#67580`: side panel New tab page with "From this
-/// session" links (4 GitHub PRs showing open/draft/merged/closed status icons & live titles, a
-/// Console artifact link with Console logo, a normalized 0.0.0.0 -> localhost link, and a preview
-/// link) plus deduplicated "Recent" visits below.
 fn scene_browser_new_tab_links(s: &mut App) {
     use opencode_kit::model::{Assistant, Message, Part};
     crate::stories::scenes::open_scene(s);

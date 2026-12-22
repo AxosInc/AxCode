@@ -1,7 +1,3 @@
-//! The egg's sound on Windows: a WASAPI shared-mode stream on the default output, event-driven,
-//! with the graph (`synth.rs`) rendering into it on the stream's own thread. The first sound
-//! starts the thread; once the last one's room tail has died away it stops the stream and ends,
-//! and everything it held goes.
 #![allow(unsafe_code)]
 
 use std::sync::Mutex;
@@ -16,7 +12,6 @@ use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 use super::synth::Engine;
 use super::{RATE, Sound};
 
-/// The device's buffer: short, as Chromium's output is, so a sound lands with its hit.
 const BUFFER: Duration = Duration::from_millis(20);
 
 static STREAM: Mutex<Option<Sender<Sound>>> = Mutex::new(None);
@@ -35,24 +30,19 @@ pub fn play(sound: Sound) {
 }
 
 fn run(rx: Receiver<Sound>) {
-    // SAFETY: COM for this thread, matched below.
     let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
     stream(&rx).ok();
-    // The next sound starts a new stream.
     *STREAM.lock().unwrap_or_else(|e| e.into_inner()) = None;
     if com {
-        // SAFETY: matches the initialisation above.
         unsafe { CoUninitialize() };
     }
 }
 
 fn stream(rx: &Receiver<Sound>) -> windows::core::Result<()> {
-    // SAFETY: COM calls on this thread's objects; the format is interleaved stereo float.
     unsafe {
         let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
         let device = devices.GetDefaultAudioEndpoint(eRender, eConsole)?;
         let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
-        // The graph's own rate; the shared engine converts to the device's.
         let rate = RATE as u32;
         let format = WAVEFORMATEX { wFormatTag: 3, nChannels: 2, nSamplesPerSec: rate, nAvgBytesPerSec: rate * 8, nBlockAlign: 8, wBitsPerSample: 32, cbSize: 0 };
         let flags = AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
@@ -61,10 +51,8 @@ fn stream(rx: &Receiver<Sound>) -> windows::core::Result<()> {
         client.SetEventHandle(event)?;
         let render: IAudioRenderClient = client.GetService()?;
         let frames = client.GetBufferSize()?;
-        // The room and the noise from the numbers the first sound drew for them.
         let Ok(first) = rx.try_recv() else { return Ok(()) };
         let mut engine = Engine::new(RATE, &mut { first.tables });
-        // The rendered quantum not yet written: 128 stereo frames, and how far into it.
         let mut quantum = ([0.0f32; 128], [0.0f32; 128]);
         let mut used = 128;
         let mut started = false;

@@ -78,10 +78,15 @@ pub fn data_dir() -> PathBuf {
     if let Some(p) = get_host_paths().data_dir {
         return p;
     }
+    app_data_dir("axcode")
+}
+
+/// Data root for an app directory name (the TS Global service uses `axcode`).
+pub fn app_data_dir(app: &str) -> PathBuf {
     std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| home_dir().join(".local").join("share"))
-        .join("opencode")
+        .join(app)
 }
 
 pub fn config_dir() -> PathBuf {

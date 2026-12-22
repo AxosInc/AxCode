@@ -26,6 +26,10 @@ export class Info extends Schema.Class<Info>("Config.Marketplace")({
     description:
       "Run install scripts a plugin ships. Off by default, and hooks are never installed either way: they execute command lines on every tool call.",
   }),
+  pinned: Schema.String.pipe(Schema.Array, optional).annotate({
+    description:
+      "Plugin names that keep the version they were installed with. Update and reinstall refuse them; remove and a fresh install of an absent entry still work.",
+  }),
   refresh: Schema.String.pipe(optional).annotate({
     description: 'How long a fetched catalog is reused before it is read again (default: "6 hours").',
   }),

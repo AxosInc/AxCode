@@ -1,4 +1,3 @@
-//! Per-directory Git branch lookups for Inbox, Home, and draft pickers (`InboxBranchEntry`).
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -11,29 +10,18 @@ use rune::Tx;
 use crate::Source;
 
 const BRANCH_BATCH: usize = 4;
-/// Cap on `.git` pointer and `HEAD` reads so a malformed file never allocates unboundedly.
 const GIT_FILE_MAX_BYTES: u64 = 4096;
 pub(super) const BRANCH_RETRY_DELAY: f64 = 1.0;
 pub(super) const BRANCH_RETRY_MAX_DELAY: f64 = 4.0;
-/// Retries after the first failed lookup before the folder rests as failed until a reconnect.
 pub(super) const BRANCH_RETRY_LIMIT: u32 = 2;
-/// `CHECKOUT_PLACEHOLDER_DELAY_MS` (`new-session/workspace/checkout-machine.ts:2`): wait 250 ms
-/// before showing the skeleton pill so fast `/api/vcs` loads paint the branch name directly.
 const CHECKOUT_PLACEHOLDER_DELAY: f64 = 0.25;
 
 type BranchKey = (ServerKey, String);
 
-/// Keyed by `(ServerKey, same_directory_key(dir))` (`inbox-branch-machine.ts:14-17`) so two servers
-/// sharing a path (e.g. `/workspace`) stay isolated and Windows drive/UNC paths compare
-/// case-insensitively (`packages/util/src/path.ts:60-72`).
 fn branch_key(server: &ServerKey, dir: &str) -> BranchKey {
     (server.clone(), opencode_servers::home::same_directory_key(dir))
 }
 
-/// Reads the checked-out Git branch of a local folder directly from `.git/HEAD` (or a worktree's
-/// `gitdir:` target) without calling `/api/vcs` or booting a server project location. Matches
-/// official's `git symbolic-ref --quiet --short HEAD` (`packages/core/src/plugin/vcs/git.ts`):
-/// returns `Some(branch)` for `ref: refs/heads/<branch>` and `None` for detached HEAD or non-git.
 fn read_local_git_branch(dir: &Path) -> Option<String> {
     let head = find_git_head(dir)?;
     let content = read_bounded(&head)?;
@@ -72,13 +60,9 @@ fn read_bounded(path: &Path) -> Option<String> {
     Some(buf)
 }
 
-/// One folder's git branch load (`InboxBranchEntry`).
 #[derive(Clone, Debug, PartialEq)]
 enum Branch {
-    /// A row displays this folder, but nobody has selected it. Listen for server events only
-    /// (remote servers) or await a passive local `.git/HEAD` read (local servers).
     Observed,
-    /// Passive local `.git/HEAD` read in flight (never boots a server location or shows a skeleton).
     LocalReading,
     Queued { failures: u32, since: Option<f64>, skeleton: bool },
     Loading { failures: u32, since: f64, skeleton: bool },
@@ -89,10 +73,6 @@ enum Branch {
 
 type BranchResult = (ServerKey, String, Result<Option<String>, ()>);
 
-/// The rows' branches by `(server, folder)`: passive local Inbox/Home rows read `.git/HEAD`
-/// off-thread without booting server project locations (preserving Home project recency order),
-/// explicit draft/picker choices load from `/api/vcs`, and `vcs.branch.updated` keeps all rows live.
-/// Explicit timer-arming state for branch placeholder/retry deadlines so each deadline is armed once.
 #[derive(Clone, Copy, Default, PartialEq)]
 enum BranchWake {
     #[default]
@@ -117,12 +97,10 @@ impl Branches {
         }
     }
 
-    /// Whether `dir`'s branch lookup on `server` has settled (`Ok` or `Failed`), rather than loading.
     pub fn settled(&self, server: &ServerKey, dir: &str) -> bool {
         matches!(self.by_dir.get(&branch_key(server, dir)), Some(Branch::Ok(_) | Branch::Failed))
     }
 
-    /// Whether an in-flight lookup for `dir` on `server` has waited past `CHECKOUT_PLACEHOLDER_DELAY`.
     pub fn skeleton(&self, server: &ServerKey, dir: &str) -> bool {
         matches!(
             self.by_dir.get(&branch_key(server, dir)),
@@ -130,9 +108,6 @@ impl Branches {
         )
     }
 
-    /// Merely showing a row must not boot its server location: booting advances project recency.
-    /// On a local server, [`poll`] resolves observed folders directly from `.git/HEAD` off-thread
-    /// so Inbox and Home show the same branch mark as official without touching `/api/vcs`.
     pub(super) fn observe(&mut self, server: &ServerKey, dirs: impl IntoIterator<Item = String>) {
         for dir in dirs {
             if dir.is_empty() {
@@ -146,8 +121,6 @@ impl Branches {
         }
     }
 
-    /// Queues a branch lookup once for an explicit draft on screen (`Route::Draft(_)`), without
-    /// retrying `Failed` on every poll.
     pub(super) fn enqueue_draft(&mut self, server: &ServerKey, dir: Option<String>) {
         let Some(dir) = dir.filter(|d| !d.is_empty()) else { return };
         let k = branch_key(server, &dir);
@@ -157,7 +130,6 @@ impl Branches {
         }
     }
 
-    /// A deliberate operation (choosing a draft folder or entering its picker) needs its branch.
     pub(crate) fn enqueue(&mut self, server: &ServerKey, dirs: impl IntoIterator<Item = String>) {
         for dir in dirs {
             if dir.is_empty() {
@@ -172,15 +144,12 @@ impl Branches {
         }
     }
 
-    /// A folder's branch changed on `server` (`packages/client/src/solid/data.ts:1478-1481`):
-    /// store unconditionally scoped by `server` so events received before a draft opens are never dropped.
     pub fn updated(&mut self, server: &ServerKey, dir: &str, branch: Option<String>) {
         if !dir.is_empty() {
             self.by_dir.insert(branch_key(server, dir), Branch::Ok(branch));
         }
     }
 
-    /// A reconnect isn't a visit. Do not re-open locations for failed decoration reads.
     pub fn reconnected(&mut self, server: &ServerKey) {
         for ((srv, _), b) in &mut self.by_dir {
             if srv == server && *b == Branch::Failed {
@@ -193,7 +162,6 @@ impl Branches {
         self.by_dir.values().filter(|b| matches!(b, Branch::Loading { .. })).count()
     }
 
-    /// Takes in finished loads, starts due retries and fills the free slots. True on a change.
     pub(super) fn poll(&mut self, server_key: &ServerKey, s: &Source, waker: Option<&rune::Waker>, now: f64, tx: &mut Tx) -> bool {
         let landed = std::mem::take(&mut *self.landed.lock().unwrap_or_else(|e| e.into_inner()));
         let mut changed = !landed.is_empty();
@@ -271,7 +239,6 @@ impl Branches {
             }
         }
         let Source::Live { server, .. } = s else {
-            // A fixture has no git: its rows show none.
             for (k, _) in self.queue.drain(..) {
                 self.by_dir.insert(k, Branch::Ok(None));
                 changed = true;
@@ -279,8 +246,6 @@ impl Branches {
             self.local_observed.clear();
             return changed;
         };
-        // Passive Inbox/Home rows on a local server read `.git/HEAD` directly off-thread,
-        // avoiding `/api/vcs` so server project locations are never booted passively.
         let mut local_batch: Vec<(ServerKey, String)> = Vec::new();
         let mut i = 0;
         while i < self.local_observed.len() {
@@ -332,10 +297,6 @@ impl Branches {
             let (srv_spawn, dir_spawn) = (server_key.clone(), dir.clone());
             let spawned = rune::task::spawn("inbox-branch", move || {
                 let path = format!("/api/vcs?location%5Bdirectory%5D={}", crate::switcher::encode(&dir_spawn));
-                // Non-git folders answer HTTP 200 with `{ branch: {} }` and no provider: settle
-                // immediately as `Ok(None)` instead of retrying 3× (and 3× again on reconnect).
-                // If a newly created git worktree's VCS provider loads later, `vcs.branch.updated`
-                // SSE populates it via `Branches::updated` (`packages/client/src/solid/data.ts:1475-1478`).
                 let result = server.get(&path).map_err(|_| ()).map(|v| {
                     let data = v.get("data").unwrap_or(&v);
                     data["branch"]["current"].as_str().map(str::to_owned)

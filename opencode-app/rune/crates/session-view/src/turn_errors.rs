@@ -1,11 +1,3 @@
-//! A turn's error, a retry's lines and the session's notices, as Desktop draws them
-//! (`session-timeline-row.tsx`: `Error`, `Retry`, `Notice`; `session-error.tsx`,
-//! `session-retry.tsx`, `timeline-separator.tsx`).
-//!
-//! An error is a warning mark and its message, or for a spent allowance or budget one muted
-//! line saying when it comes back, with Switch model for a budget. While the server waits to try
-//! a step again, the turn's tail says what failed and counts down to the next attempt in place
-//! (`timeline::tail`, from [`retry_copy`]).
 
 use std::cell::Cell;
 
@@ -16,23 +8,16 @@ use crate::TimelineHost;
 use crate::palette::Pal;
 use crate::style::{UI, UI_MED, readable};
 
-/// Desktop drops a provider's wait past a week as bogus.
 const MAX_RETRY_AFTER_MS: i64 = 7 * 86_400_000;
 
-/// A spent allowance or budget, which reads as a notice rather than an error.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Limit {
-    /// OpenCode Zen's daily free messages.
     Free,
-    /// An OpenCode Go subscription's usage limit.
     Go,
-    /// An OpenCode Console budget on all spend: paid models pause.
     Budget,
-    /// A budget on some models: those pause.
     ModelBudget,
 }
 
-/// The limit a step's error is, and when it resets (epoch ms), if known.
 pub fn limit(a: &Assistant) -> Option<(Limit, Option<i64>)> {
     let e = a.failure.as_ref()?;
     Some(match e.kind.as_str() {
@@ -50,7 +35,6 @@ pub fn limit(a: &Assistant) -> Option<(Limit, Option<i64>)> {
     })
 }
 
-/// OpenCode Console names when a budget resets in its refusal's body, as `resetsAt`.
 fn resets_at(e: &StepError) -> Option<i64> {
     let body = e.body.as_deref()?;
     let at = body.find("\"resetsAt\"")? + "\"resetsAt\"".len();
@@ -58,7 +42,6 @@ fn resets_at(e: &StepError) -> Option<i64> {
     parse_iso(&rest[..rest.find('"')?])
 }
 
-/// `2026-11-01T00:00:00Z` or with `.000` and a `+hh:mm` offset, in epoch ms.
 pub fn parse_iso(t: &str) -> Option<i64> {
     let n = |r: std::ops::Range<usize>| t.get(r)?.parse::<i64>().ok();
     let (y, mo, d, h, mi, sec) = (n(0..4)?, n(5..7)?, n(8..10)?, n(11..13)?, n(14..16)?, n(17..19)?);
@@ -88,22 +71,18 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
 
 pub use opencode_ui::style::moment;
 
-/// `3:45 PM`, `15:45`: `Intl`'s `timeStyle: "short"` in the locale.
 pub fn short_time(t: LocalTime) -> String {
     opencode_i18n::date::format(opencode_i18n::date::Style::Time, moment(t))
 }
 
-/// `Oct 31, 2026, 3:45 PM`: `dateStyle: "medium"` with a short time.
 pub fn date_time(t: LocalTime) -> String {
     opencode_i18n::date::format(opencode_i18n::date::Style::DateTime, moment(t))
 }
 
-/// `Nov 1, 12:00 AM GMT-7`: a month, day, time and `shortOffset` zone.
 pub fn budget_time(t: LocalTime) -> String {
     opencode_i18n::date::format(opencode_i18n::date::Style::MonthDayTimeZone, moment(t))
 }
 
-/// What a limit's row says, at `now` (epoch ms), with its action for a budget.
 pub fn limit_copy(kind: Limit, at: Option<i64>, now: i64) -> (String, Option<&'static str>) {
     use opencode_i18n::t;
     match kind {
@@ -133,7 +112,6 @@ pub fn limit_copy(kind: Limit, at: Option<i64>, now: i64) -> (String, Option<&'s
     }
 }
 
-/// Desktop's `unwrapErrorMessage`: a provider's JSON error envelope as `type: message`.
 pub fn unwrap_error(message: &str) -> String {
     let text = message.strip_prefix("Error:").unwrap_or(message).trim();
     let read = |v: &str| -> Option<serde_json::Value> {
@@ -165,7 +143,6 @@ fn full_len(words: &str, action: &str) -> usize {
     words.len() + " · ".len() + action.len()
 }
 
-/// A message with what's before its first colon in bold, as `SessionErrorMessage` sets it.
 fn titled(p: &Pal, message: &str) -> El {
     let mut t = text(message.to_owned()).key("message").font(UI).color(p.text);
     if let Some(at) = message.find(':') {
@@ -175,26 +152,21 @@ fn titled(p: &Pal, message: &str) -> El {
 }
 
 fn mark(p: &Pal) -> El {
-    // On the first line's middle, as `items-start` puts it beside 16 pt lines.
     icon(&rune_theme_opencode::icons::OUTLINE_HEXAGONAL_WARNING, 16.0).key("mark").color(p.danger)
 }
 
-/// The turn's error row: a limit's notice, or the warning mark and the error.
 pub fn error<S: TimelineHost>(s: &S, p: &Pal, a: &Assistant) -> El {
     if let Some((kind, at)) = limit(a) {
         let (words, action) = limit_copy(kind, at, s.now_ms());
         let mut line = text(words.clone()).key("words").font(UI).color(p.muted).wrap().w_full();
         if let Some(action) = action.filter(|_| s.can_switch_model()) {
-            // The action flows on in the same paragraph, as Desktop's inline button does.
             let full = format!("{words} · {action}");
             let at = full.len() - action.len();
             line = text(full).key("words").font(UI).color(p.muted).wrap().w_full()
                 .spans(vec![Span::new(at, full_len(&words, action)).weight(530.0).color(p.text)])
                 .link(Link::new(at..full_len(&words, action), "switch-model").role("button").label(action).hover(LinkPaint::new().underline(p.text)))
-                // A plain `<button>` (`timeline-next/row.tsx:1536`): the arrow.
                 .cursor(rune::Cursor::Default)
                 .on_link(|s: &mut S, _: &str, tx: &mut Tx| {
-                    // A button: a middle click on it does nothing.
                     if tx.button() == rune::PointerButton::Middle {
                         return;
                     }
@@ -208,7 +180,6 @@ pub fn error<S: TimelineHost>(s: &S, p: &Pal, a: &Assistant) -> El {
     row().key("error").w_full().gap(8.0).role("alert").label(message.clone()).child(mark(p)).child(titled(p, &message))
 }
 
-/// The Retry row's lines: what failed, and the attempt with its countdown at `now`.
 pub fn retry_copy(r: &Retry, now: i64) -> (String, String) {
     let message = if r.message.contains("exceeded your current quota") && r.message.contains("gemini") {
         opencode_i18n::t!("ui.sessionTurn.retry.geminiHot").to_owned()
@@ -224,17 +195,14 @@ pub fn retry_copy(r: &Retry, now: i64) -> (String, String) {
     (message, info)
 }
 
-/// Whole seconds to the next attempt, as Desktop rounds them.
 fn countdown(r: &Retry, now: i64) -> i64 {
     ((r.at - now) as f64 / 1000.0).round().max(0.0) as i64
 }
 
 thread_local! {
-    /// The countdown the open session last drew.
     static SHOWN: Cell<Option<(u32, i64)>> = const { Cell::new(None) };
 }
 
-/// Redraws the open session's countdown when its number changes, and wakes for the next one.
 pub fn poll<S: TimelineHost>(s: &S, tx: &mut Tx) -> bool {
     let Some(id) = s.active_session_id() else { return false };
     let now_ms = s.now_ms();
@@ -246,26 +214,20 @@ pub fn poll<S: TimelineHost>(s: &S, tx: &mut Tx) -> bool {
     if let Some((_, at, _)) = retrying
         && at > now_ms
     {
-        // The next half second past `at`, where the rounded count drops.
         let left = (at - now_ms - 500).rem_euclid(1000) + 1;
         tx.wake_after(std::time::Duration::from_millis(left as u64));
     }
     changed
 }
 
-/// Whether notice `n` draws as a divider.
 pub fn is_divider(n: &Notice) -> bool {
     matches!(n.kind, NoticeKind::Moved { .. } | NoticeKind::Model { .. } | NoticeKind::Agent { .. })
 }
 
-/// A notice row; a divider at `run`.
 pub fn notice<S: TimelineHost>(s: &S, p: &Pal, n: &Notice, run: crate::compaction::Run) -> El {
     notice_with(s, p, n, None, None, run)
 }
 
-/// Like [`notice`], supporting paired agent+model switch dividers (`alongside`) and multi-switch
-/// model comparison from the first switch's `previous` (`from`, `packages/session-ui/src/timeline-next/row.tsx:894-955`,
-/// `separator.tsx:34-43`, `opencode#67519`).
 pub fn notice_with<S: TimelineHost>(
     s: &S,
     p: &Pal,
@@ -276,10 +238,7 @@ pub fn notice_with<S: TimelineHost>(
 ) -> El {
     let faint_med = |key: &'static str, words: String| text(words).key(key).font(UI_MED).color(p.faint).truncate_fade().shrink().min_w(0.0);
     let faint = |key: &'static str, words: String| text(words).key(key).font(UI).color(p.faint).truncate_fade().shrink().min_w(0.0);
-    // A notice that only tells leads with a faint bare mark, as the timeline's events do (t1582);
-    // its words stay its name.
     let line = |m: crate::activity::event_row::Mark, words: &str, kids: Vec<El>| {
-        // `min-h-4` (`timeline-next/row.tsx:1098`, `opencode#67760`): 16 pt line height with 0 overhang.
         row().key("notice").w_full().gap(8.0).center_y().min_h(16.0).role("status").label(words.to_owned())
             .child(crate::activity::event_row::mark(p, m, words)).children(kids)
     };
@@ -301,8 +260,6 @@ pub fn notice_with<S: TimelineHost>(
             let label = opencode_i18n::t!("ui.sessionTimeline.notice.restart");
             line(Mark::Info, label, vec![faint_med("label", label.into())])
         }
-        // Background work reporting back is an event (`noticeEvent`): a subagent's a row of its
-        // own, a shell's counted ("Finished 1 shell").
         NoticeKind::Finished(f) if f.subagent => match crate::activity::events::notice_event(n) {
             Some(e) => crate::activity::event_row::subagent(s, p, session_of(s), &e),
             None => col(),
@@ -311,7 +268,6 @@ pub fn notice_with<S: TimelineHost>(
             let key = format!("ev-{}", n.id);
             let open = s.expanded().contains(&key);
             let events: Vec<_> = crate::activity::events::notice_event(n).into_iter().collect();
-            // The row its trigger draws in (`n-{id}`): a press holds that while the list folds.
             let hold = format!("n-{}/trigger", n.id);
             crate::activity::event_row::view(
                 s,
@@ -325,11 +281,6 @@ pub fn notice_with<S: TimelineHost>(
             )
         }
         NoticeKind::Idle => col(),
-        // Finished background Code Mode script (`timeline-next/row.tsx`, anomalyco/opencode#64741):
-        // "Script finished" (or failed / cancelled) in its outcome's ink (`p.cancelled` maps to
-        // `yellow-900` in light and `state-fg-warning` in dark, matching `outcomeNoticeColor`),
-        // then the script's first line as the activity list names it. Official shows the job's
-        // `cm_…` id there, which tells a reader nothing; the id stays out of the row.
         NoticeKind::Job { id, script: Some(outcome), .. } => {
             use opencode_kit::model::Outcome;
             let (label, m, ink) = match outcome {
@@ -339,7 +290,6 @@ pub fn notice_with<S: TimelineHost>(
             };
             let command = script_line(s, id);
             let words = command.as_ref().map_or_else(|| label.clone(), |c| format!("{label} {c}"));
-            // The label keeps its width; a long command gives way, cut by its fade.
             let mut kids = vec![text(label).key("label").font(UI_MED).color(ink)];
             if let Some(c) = command {
                 let code_font = crate::style::TOOL_CODE.lh(16.0);
@@ -358,8 +308,6 @@ pub fn notice_with<S: TimelineHost>(
     }
 }
 
-/// Renders an agent switch, model switch, or paired agent + model switch as a single separator
-/// (`timeline-next/row.tsx:894-955`, `separator.tsx:34-43`, `opencode#67519`).
 fn switched_divider<S: TimelineHost>(
     s: &S,
     p: &Pal,
@@ -398,8 +346,6 @@ fn switched_divider<S: TimelineHost>(
             })
             .or(own_previous);
         let variant_only = previous.is_some_and(|x| x.provider == model.provider && x.id == model.id);
-        // A model's faster and slower speeds are models of their own ("gpt-5.5-fast"), so moving
-        // between them is a change of speed (`timeline-next/row.tsx`, opencode#65749).
         let speed = previous.and_then(|x| s.model_speed_switch(model, x));
         let (label, variant) = if let Some(speed) = speed {
             let label = match speed {
@@ -433,9 +379,6 @@ fn switched_divider<S: TimelineHost>(
     crate::compaction::divider_of(s, p, words, run)
 }
 
-/// The first non-blank line of the `execute` call that started script job `id`, on one line, as
-/// the activity list names a running script (`subagents::jobs::scripts`). The notice carries only
-/// the job's id and output; the call that went to the background holds the code, `metadata.jobID`.
 fn script_line<S: TimelineHost>(s: &S, id: &str) -> Option<String> {
     use opencode_kit::model::{Message, Part};
     if id.is_empty() {
@@ -454,7 +397,6 @@ fn script_line<S: TimelineHost>(s: &S, id: &str) -> Option<String> {
     }).flatten()
 }
 
-/// The session a notice row draws in: the open one.
 fn session_of<S: TimelineHost>(s: &S) -> &str {
     s.active_session_id().unwrap_or_default()
 }

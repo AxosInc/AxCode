@@ -1,13 +1,9 @@
-//! Second phase of snapshot generation: landmark/reading budgeting, fail-closed field values,
-//! ref assignment, and truncation guidance footer (`snapshot.ts:280-440`).
 
 use std::collections::{BTreeMap, HashMap};
 
 use super::{Area, Line, PreparedSnapshot, ReadingKind, SnapshotOutput};
 
 impl PreparedSnapshot {
-    /// Formats the final bounded snapshot (`snapshot.ts:280-440`), printing `value=<hidden>` for any
-    /// field whose ID is absent or `false` in `readable`.
     pub fn finish(
         mut self,
         readable: &HashMap<i64, bool>,

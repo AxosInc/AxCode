@@ -1,18 +1,13 @@
-//! Explicit state machine for plugin-contributed floating / auxiliary Rune windows
-//! (`ctx:AddWindow` + `Windows` service).
 
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_MAILBOX_KEY: AtomicU64 = AtomicU64::new(1);
 
-/// Allocates a process-wide unique mailbox / generation key (never reused across reopens or
-/// across different parent windows).
 pub fn alloc_mailbox_key() -> u64 {
     NEXT_MAILBOX_KEY.fetch_add(1, Ordering::Relaxed)
 }
 
-/// Requested open parameters queued when `Open` arrives while a previous OS window is closing.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OpenRequest {
     pub title: String,
@@ -24,13 +19,10 @@ pub struct OpenRequest {
     pub height: f32,
 }
 
-/// Explicit lifecycle phase for one plugin-contributed auxiliary window.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum AuxWindowPhase {
-    /// Window is not open.
     #[default]
     Closed,
-    /// OS window creation has been requested and is waiting for `on_created`.
     Opening {
         mailbox_key: u64,
         title: String,
@@ -41,7 +33,6 @@ pub enum AuxWindowPhase {
         width: f32,
         height: f32,
     },
-    /// Auxiliary window is live.
     Open {
         mailbox_key: u64,
         title: String,
@@ -51,7 +42,6 @@ pub enum AuxWindowPhase {
         width: f32,
         height: f32,
     },
-    /// Close requested; waiting for OS `on_close` teardown before spawning any queued `reopen`.
     Closing {
         mailbox_key: u64,
         reopen: Option<OpenRequest>,
@@ -108,8 +98,6 @@ impl AuxWindowPhase {
     }
 }
 
-/// Events driving [`step`]. Async OS callbacks carry `mailbox_key` so stale generations are
-/// safely ignored.
 #[derive(Clone, Debug)]
 pub enum AuxWindowEvent {
     Open(OpenRequest),
@@ -125,7 +113,6 @@ pub enum AuxWindowEvent {
     Closed { mailbox_key: u64 },
 }
 
-/// Side effects returned by [`step`] for the host to execute.
 #[derive(Clone, Debug, PartialEq)]
 pub enum AuxWindowEffect {
     SpawnWindow {
@@ -143,7 +130,6 @@ pub enum AuxWindowEffect {
     EmitChanged,
 }
 
-/// Pure transition function for [`AuxWindowPhase`].
 pub fn step(phase: &mut AuxWindowPhase, event: AuxWindowEvent) -> Vec<AuxWindowEffect> {
     let mut effects = Vec::new();
     match event {
@@ -164,7 +150,6 @@ pub fn step(phase: &mut AuxWindowPhase, event: AuxWindowEvent) -> Vec<AuxWindowE
                 effects.push(AuxWindowEffect::EmitChanged);
             }
             AuxWindowPhase::Closing { reopen, .. } => {
-                // Defer spawning the replacement OS window until the closing generation finishes.
                 *reopen = Some(req);
             }
             AuxWindowPhase::Opening { title, always_on_top, click_through, x, y, width, height, .. } => {

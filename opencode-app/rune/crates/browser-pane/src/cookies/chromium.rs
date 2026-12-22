@@ -1,10 +1,3 @@
-//! Chromium-family cookie reader and OS-key decryption (`profile/chromium.ts`).
-//!
-//! - Windows: `v10`/`v11` AES-256-GCM via `ring::aead` (key unwrapped from `Local State` via DPAPI);
-//!   `v20` app-bound encryption reported cleanly as `Protected`.
-//! - macOS & Linux: `v10`/`v11` AES-128-CBC via `aes128` + `ring::pbkdf2::PBKDF2_HMAC_SHA1`.
-//! - Chromium DB v24+: strips the 32-byte `SHA256(host)` prefix before UTF-8 decoding.
-//! - Skips CHIPS partitioned cookies (`top_frame_site_key` non-empty) and counts damaged rows.
 
 use std::num::NonZeroU32;
 use std::path::Path;
@@ -68,7 +61,6 @@ typeof(is_httponly) = 'integer' AND \
 typeof(samesite) = 'integer' AND \
 typeof(top_frame_site_key) IN ('text', 'null')";
 
-/// Derives Chromium's AES-128-CBC key from a Safe Storage password (1003 rounds on macOS, 1 on Linux).
 pub fn derive_cbc_key(password: &[u8], iterations: u32) -> [u8; 16] {
     let mut out = [0u8; 16];
     let Some(iters) = NonZeroU32::new(iterations.max(1)) else {
@@ -78,7 +70,6 @@ pub fn derive_cbc_key(password: &[u8], iterations: u32) -> [u8; 16] {
     out
 }
 
-/// Decrypts one Chromium `encrypted_value` blob, stripping the DB v24+ `SHA256(host)` prefix.
 pub fn decrypt_chromium(encrypted: &[u8], key: &ChromiumKey, host: &str) -> Decrypted {
     if encrypted.len() < 3 {
         return Decrypted::Failed;
@@ -120,7 +111,6 @@ pub fn decrypt_chromium(encrypted: &[u8], key: &ChromiumKey, host: &str) -> Decr
 }
 
 fn decrypt_gcm(raw_key: &[u8; 32], encrypted: &[u8]) -> Option<Vec<u8>> {
-    // 3-byte version ("v10"/"v11") + 12-byte nonce + ciphertext + 16-byte tag.
     if encrypted.len() < 3 + 12 + 16 {
         return None;
     }
@@ -132,8 +122,6 @@ fn decrypt_gcm(raw_key: &[u8; 32], encrypted: &[u8]) -> Option<Vec<u8>> {
     Some(plain.to_vec())
 }
 
-/// Reads only the plain-text host & timestamp columns for the Choose-sites list (zero decryption,
-/// never asks for DPAPI/Keychain).
 pub fn read_chromium_hosts(
     database: &Path,
     scratch: &SnapshotScratch,
@@ -178,8 +166,6 @@ struct ChromiumRow {
     top_frame_site_key: Option<String>,
 }
 
-/// Reads and decrypts a Chromium profile's cookie database from a private snapshot.
-/// When `keep` is `Some`, only matching hosts are decrypted and counted.
 pub fn read_chromium_cookies<F>(
     database: &Path,
     key: &ChromiumKey,

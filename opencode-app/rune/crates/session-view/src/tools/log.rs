@@ -1,6 +1,3 @@
-//! A console only shapes the text its reader can see. A short block of adjacent lines is one
-//! virtual row so even a log made entirely of newlines doesn't need a key per byte. Split a
-//! long physical line too: a minified result with no newlines must never reach a single shaper.
 
 use std::{borrow::Cow, rc::Rc};
 
@@ -9,8 +6,6 @@ use rune::{Color, El, GrowthSpec, TextStyle, col, text};
 use crate::{TimelineHost, palette::Pal, style::readable};
 
 pub const INLINE: usize = 2 << 20;
-// An oversized result is a preview card, not a second scroller. One real line from each
-// end fits beside the explanation and action; even a single minified line stays bounded.
 const EDGE: usize = 256;
 
 pub enum Excerpt<'a> {
@@ -40,8 +35,6 @@ impl<'a> Excerpt<'a> {
     }
 }
 
-/// `visible` belongs under a scroll viewport. Text, links, wrapping and selection use the
-/// existing short-output renderer. Only a user scroll changes which chunks are materialised.
 pub fn visible<S: TimelineHost>(
     p: &Pal,
     raw: &str,
@@ -75,7 +68,6 @@ pub fn visible<S: TimelineHost>(
     while start < raw.len() {
         let cut = raw.floor_char_boundary((start + 1024).min(raw.len()));
         let part = &raw[start..cut];
-        // Keep logical lines together unless one line alone exceeds the shaping budget.
         let mut lf = part.match_indices('\n').take(4).map(|(i, _)| i + 1);
         let n = lf
             .by_ref()

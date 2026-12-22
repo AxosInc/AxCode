@@ -1,8 +1,3 @@
-//! The storybook's Odometer story (Components › Odometer): every live number the app rolls,
-//! each in the font and words it has where it's used, ticking once a second. T ticks once, F
-//! ticks fast, S switches session (the numbers change at once, with no roll), R replays.
-//! Header › Ticking is the header's context and cost in place, beside a subagent card's time,
-//! which ticks at once (`subagents::run_time`).
 
 use std::cell::Cell;
 
@@ -25,12 +20,10 @@ pub const KEYS: &[Trigger] = &[
 pub const TICKING_KEYS: &[Trigger] = &[replay(ticking)];
 
 thread_local! {
-    /// Ticks since the story opened, and which session it shows.
     static TICK: Cell<i64> = const { Cell::new(0) };
     static SESSION: Cell<i64> = const { Cell::new(0) };
 }
 
-/// The numbers start just short of their turns ($0.99 → $1.00) and tick once a second.
 fn open(_: &mut App, tx: &mut Play<App>) {
     TICK.set(0);
     SESSION.set(0);
@@ -43,14 +36,12 @@ fn tick(_: &mut App, _: &mut Play<App>) {
     TICK.set(TICK.get() + 1);
 }
 
-/// Twelve ticks a tenth of a second apart, so rolls land on rolls still moving.
 fn fast(_: &mut App, tx: &mut Play<App>) {
     for k in 0..12 {
         tx.after(k as f64 * 0.1, tick);
     }
 }
 
-/// Another session's numbers: they show at once, since each session's odometers are their own.
 fn switch(_: &mut App, _: &mut Play<App>) {
     SESSION.set(SESSION.get() + 1);
     TICK.set(TICK.get() + 37);
@@ -86,8 +77,6 @@ pub fn view(_: &App, p: &Pal) -> El {
         .child(place("Tool group", row().gap(4.0).child(text("Used").font(UI).color(p.muted)).child(odometer(format!("story-tools-{sid}"), tools.to_string(), tools as f64, UI, p.text))))
 }
 
-/// A subagent 7.5 s into its run, so its card's time turns 9s → 10s, and the header's context and
-/// cost rising as steps finish ($1.99 → $2.00 among them).
 fn ticking(s: &mut App, tx: &mut Play<App>) {
     s.finish_stream();
     tx.after(0.2, |s, tx| {
@@ -102,7 +91,6 @@ fn ticking(s: &mut App, tx: &mut Play<App>) {
         tx.after(0.9 + k as f64, |s, _| {
             let Route::Session { id, .. } = (*s.route).clone() else { return };
             let total = s.sessions.iter().find(|x| x.id == id).map_or(0.0, |i| i.cost);
-            // To $1.97, then up 1¢ a step.
             let add = if total < 1.9 { 1.97 - total } else { 0.01 };
             if let Some(i) = s.sessions.iter_mut().find(|x| x.id == id) {
                 i.cost += add;

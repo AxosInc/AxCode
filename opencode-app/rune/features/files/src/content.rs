@@ -1,9 +1,3 @@
-//! Each file's reads, as Desktop's `packages/app/src/workspaces/files/content-machine.ts`: one
-//! read at a time per file, on a worker. A change reported while a read runs (`force`) asks for
-//! one more when it lands, so a file an agent writes fifty times costs a read in flight and one
-//! waiting, never fifty. Files read side by side: two opened together both land. A file whose
-//! session is off screen isn't read when it changes, only marked stale (`Outdated`), and reads
-//! when its session shows.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -17,55 +11,36 @@ use rune::time::Instant;
 use super::data::{FilePayload, fetch_live_file_payload};
 use super::{delimited, html};
 
-/// One file's reads; a file with none running whose text is current has no entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Read {
-    /// A read runs on a worker; `then` says what follows when it lands.
     Reading { attempt: u64, then: Then },
-    /// What shows may be outdated (a refresh that failed, a change while its session was off
-    /// screen): the next ask reads.
     Stale,
 }
 
-/// What follows a read when it lands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Then {
-    /// Nothing: what it read is current.
     Done,
-    /// One more read: the file changed after this one started.
     Again,
-    /// Stale: the file changed after this one started while nobody was looking at it.
     Outdated,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum ReadEvent {
-    /// The file is wanted. `force`: it may have changed (on disk, or while the server was away),
-    /// so it reads even when loaded. `loaded`: its text (or state) is there already.
     Asked { force: bool, loaded: bool },
-    /// It changed while its session is off screen: read when it shows, not now.
     Outdated,
-    /// The read `attempt` came back.
     Landed { attempt: u64 },
-    /// A non-read loader (such as a streaming video player) handled the stale file.
     Cleared,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ReadEffect {
     Nothing,
-    /// Start a read numbered `attempt`.
     Start { attempt: u64 },
-    /// Show what came back.
     Show,
-    /// Show what came back if it's the file's content (a failure is outdated already), then read
-    /// again as `attempt`.
     ShowThenStart { attempt: u64 },
-    /// An answer to a read since superseded: dropped.
     Drop,
 }
 
-/// The transition; `next` numbers a read it starts.
 pub(crate) fn step(state: Option<Read>, event: ReadEvent, next: u64) -> (Option<Read>, ReadEffect) {
     match (state, event) {
         (Some(Read::Reading { attempt, then }), ReadEvent::Asked { force, .. }) => {
@@ -88,10 +63,8 @@ pub(crate) fn step(state: Option<Read>, event: ReadEvent, next: u64) -> (Option<
     }
 }
 
-/// A read's answer, made ready on its worker.
 pub(crate) enum Body {
     Text(Prepared),
-    /// An SVG: its source, and its bytes for the picture.
     Svg(Prepared, Vec<u8>),
     Html(Prepared, Arc<html::Page>),
     Table(Prepared, Arc<delimited::Table>),
@@ -102,7 +75,6 @@ pub(crate) enum Body {
 }
 
 impl Body {
-    /// Everything proportional to the file's size happens here, off the UI thread.
     fn prepare(path: &str, payload: FilePayload, find: Option<String>, prior: Prior) -> Body {
         match payload {
             FilePayload::Text(text) if super::image::is_svg(path) => {
@@ -119,23 +91,19 @@ impl Body {
         }
     }
 
-    /// The file's own content (text, binary or a picture), not a missing file or a failure.
     pub(crate) fn content(&self) -> bool {
         !matches!(self, Body::Missing | Body::Failed(_))
     }
 }
 
-/// One read that came back.
 pub(crate) struct Landed {
     pub sid: String,
     pub path: String,
     pub attempt: u64,
     pub body: Body,
-    /// When the worker started reading, had the bytes, and had them ready.
     pub times: [Instant; 3],
 }
 
-/// Every file's reads in this window.
 pub struct Reads {
     states: HashMap<(String, String), Read>,
     next: u64,
@@ -169,7 +137,6 @@ impl Reads {
         effect
     }
 
-    /// `path` is wanted: the attempt to start, if a read should start now.
     pub(crate) fn ask(&mut self, sid: &str, path: &str, force: bool, loaded: bool) -> Option<u64> {
         match self.step(sid, path, ReadEvent::Asked { force, loaded }) {
             ReadEffect::Start { attempt } => Some(attempt),
@@ -177,24 +144,18 @@ impl Reads {
         }
     }
 
-    /// What to do with a read that came back.
     pub(crate) fn land(&mut self, landed: &Landed) -> ReadEffect {
         self.step(&landed.sid, &landed.path, ReadEvent::Landed { attempt: landed.attempt })
     }
 
-    /// What shows is outdated (a refresh that failed, a change while its session is off screen):
-    /// the next ask reads.
     pub(crate) fn outdate(&mut self, sid: &str, path: &str) {
         self.step(sid, path, ReadEvent::Outdated);
     }
 
-    /// Clears stale or in-flight read state when a non-read loader (e.g., video player) takes over
-    /// or the file tab closes. Any late answer from a superseded worker lands as `ReadEffect::Drop`.
     pub fn clear(&mut self, sid: &str, path: &str) {
         self.step(sid, path, ReadEvent::Cleared);
     }
 
-    /// `sid`'s files whose text is outdated.
     pub(crate) fn stale_in(&self, sid: &str) -> Vec<String> {
         self.states
             .iter()
@@ -203,7 +164,6 @@ impl Reads {
             .collect()
     }
 
-    /// A read that couldn't start (its session's folder isn't known yet): asked again later.
     pub(crate) fn abandon(&mut self, sid: &str, path: &str) {
         self.states.insert((sid.to_owned(), path.to_owned()), Read::Stale);
     }
@@ -216,7 +176,6 @@ impl Reads {
         self.states.get(&(sid.to_owned(), path.to_owned())) == Some(&Read::Stale)
     }
 
-    /// A closed session's reads: their answers are dropped when they come back.
     pub fn forget_session(&mut self, sid: &str) {
         self.states.retain(|(s, _), _| s != sid);
     }
@@ -225,9 +184,6 @@ impl Reads {
         self.landed.try_recv().ok()
     }
 
-    /// Reads `path` of `directory` on a worker as `attempt`; `find` is Find's query while it's
-    /// open, so its matches are found there too. With no thread to read on, the read is
-    /// forgotten, so the next ask tries again.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn start(
         &mut self,

@@ -1,4 +1,3 @@
-//! Shared MCP JSON-RPC 2.0 frame dispatch and payload formatting for native and web transports.
 
 use std::sync::mpsc::Sender;
 
@@ -10,7 +9,6 @@ use super::{
     SESSION_ID_META_KEY, Shared, lock, mark_ready, transition,
 };
 
-/// What goes on the socket for an answer or a tool-list change; an answer settles a call.
 pub(super) fn outbound_message(out: Outbound, in_flight: &mut usize) -> Value {
     match out {
         Outbound::Reply { id, result } => {
@@ -21,8 +19,6 @@ pub(super) fn outbound_message(out: Outbound, in_flight: &mut usize) -> Value {
     }
 }
 
-/// One JSON-RPC frame from the server: answers go out through `send` (false when the socket is
-/// gone), a `tools/call` goes to the app. False when the app stopped taking calls.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn handle_frame(
     send: &mut dyn FnMut(&Value) -> bool,
@@ -38,7 +34,6 @@ pub(super) fn handle_frame(
     let Ok(msg) = serde_json::from_str::<Value>(raw) else { return true };
     let Some(method) = msg.as_object().and_then(|o| o.get("method")).and_then(Value::as_str) else { return true };
     if method == "notifications/initialized" {
-        // Match `connectClientMcp`: reset backoff only after the server confirms initialization.
         *initialized = true;
     }
     let Some(id) = msg.get("id").filter(|v| v.is_string() || v.is_number()).cloned() else { return true };
@@ -48,8 +43,6 @@ pub(super) fn handle_frame(
         "initialize" => {
             let requested = params.and_then(|p| p.get("protocolVersion")).and_then(Value::as_str);
             let supports = requested.is_some_and(|v| v >= "2024-11-05");
-            // 2024-11-05..2025-11-25 deliver `notifications/tools/list_changed` on the socket;
-            // 2026-07-28+ moved list-changed onto `subscriptions/listen`, so cap at 2025-11-25.
             let proto = match requested {
                 Some(v) if ("2024-11-05".."2026-07-28").contains(&v) => v,
                 _ => PROTOCOL_VERSION,

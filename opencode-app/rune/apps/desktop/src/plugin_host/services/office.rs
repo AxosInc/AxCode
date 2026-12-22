@@ -1,6 +1,3 @@
-//! `Office`: Word, Excel and PowerPoint files opened and laid out by the host (`crate::office`),
-//! each on a thread of its own, for the Microsoft Office plugin's viewers to draw with
-//! `ui.officePages` and `ui.officeSheet`.
 
 use std::rc::Rc;
 
@@ -13,13 +10,8 @@ use crate::office::registry;
 use crate::plugin_host::cx::{self, Dep};
 use crate::plugin_host::vm::Vmx;
 
-/// Every Office Open XML file is a zip archive.
 const ZIP: &[u8] = &[0x50, 0x4b, 0x03, 0x04];
-/// A Compound File: an encrypted Office file, or one saved in the binary .doc, .xls or .ppt formats.
 const COMPOUND: &[u8] = &[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
-/// Maximum Office file read size (`256 MiB` native, matching `office_protocol::MAX_BIN_BYTES` and
-/// official `packages/app/src/workspaces/files/artifact.ts` `MAX_MEDIA_BYTES`; `64 MiB` on wasm32
-/// to match `ureq-web`'s bounded browser body budget).
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_READ_BYTES: u64 = crate::office::MAX_BYTES as u64;
 #[cfg(target_arch = "wasm32")]
@@ -53,7 +45,6 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     Ok(())
 }
 
-/// An `OfficeDocument` record's id.
 pub fn document_id(ctx: &mut HostCtx<'_>, doc: Val) -> JsResult<u64> {
     if !ctx.is_object(doc) {
         return Err(JsError::runtime("not an OfficeDocument"));
@@ -65,8 +56,6 @@ pub fn document_id(ctx: &mut HostCtx<'_>, doc: Val) -> JsResult<u64> {
         .ok_or_else(|| JsError::runtime("not an OfficeDocument"))
 }
 
-/// `Office.OpenAsync(path, directory, kind)`: reads the file through the window's server (from
-/// disk for a window without one), then opens it when it is a zip archive.
 fn open(ctx: &mut HostCtx<'_>, args: &[Val], done: Completer) -> JsResult<()> {
     let path = arg_str(ctx, args, 0)?;
     let directory = arg_str(ctx, args, 1)?;
@@ -133,10 +122,6 @@ fn answer(size: u64, signature: &str, error: Option<&str>) -> Data {
     ])
 }
 
-/// Resolves `(location_directory, relative_path)` for `/api/fs/read/*`, stripping `directory`
-/// case-insensitively on Windows paths and re-scoping outside-workspace absolute paths to their
-/// own parent folder (`packages/app/src/workspaces/files/model.tsx:169-175`,
-/// `features/files/src/data.rs:97-102`).
 fn scoped_read(path: &str, directory: &str) -> (String, String) {
     if let Some(rel) = opencode_kit::path::strip_dir(path, directory) {
         return (directory.to_owned(), rel.replace('\\', "/"));

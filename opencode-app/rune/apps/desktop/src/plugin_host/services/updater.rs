@@ -1,5 +1,3 @@
-//! `Updater`: the app's own updates (`crate::updater`), as the Updater plugin draws them: where
-//! they stand, a check, and the install.
 
 use std::rc::Rc;
 

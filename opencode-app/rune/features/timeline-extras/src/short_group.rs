@@ -1,13 +1,9 @@
-//! Kit's capture of a short tool group shutting (t1107): one thought and one shell above five
-//! prompts sent while it ran, and the next step still thinking. `--scene short-group`.
 
 use std::collections::HashSet;
 
 use opencode_kit::model::{Assistant, Message, Part, ToolStatus, Transcript};
 use serde_json::json;
 
-/// Messages for the short-group capture: one thought and one shell, five queued prompts, and a
-/// still-thinking next step.
 pub fn messages() -> Vec<Message> {
     let parts = vec![
         Part::Reasoning { text: "Reading the capture first.".into(), started: 0, completed: Some(15_000) },
@@ -33,7 +29,6 @@ pub fn messages() -> Vec<Message> {
     out
 }
 
-/// Appends the short-group capture to `transcript` and marks `sid` running.
 pub fn apply(transcript: &mut Transcript, running: &mut HashSet<String>, sid: &str) {
     transcript.messages.extend(messages());
     running.insert(sid.to_owned());

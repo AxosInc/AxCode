@@ -1,11 +1,4 @@
-//! Explicit state machine for transient overlay layers (dialogs, popovers, sheets, menus, toasts,
-//! and inline layers).
-//!
-//! Matches Desktop's layer-stack dismissal semantics (`ui/src/components/popover-machine.ts`,
-//! `ui/src/context/dialog-machine.ts`): Escape dismisses only the topmost layer, and never reaches
-//! past a non-escape-dismissible top layer.
 
-/// Visual and interaction category of an overlay entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum OverlayKind {
     Dialog,
@@ -16,7 +9,6 @@ pub enum OverlayKind {
     Inline,
 }
 
-/// One active layer on the overlay stack.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OverlayEntry {
     pub id: &'static str,
@@ -26,47 +18,36 @@ pub struct OverlayEntry {
 }
 
 impl OverlayEntry {
-    /// Creates an entry that dismisses on Escape with no saved focus target.
     pub const fn new(id: &'static str, kind: OverlayKind) -> Self {
         Self { id, kind, return_focus: None, dismiss_on_escape: true }
     }
 
-    /// Records the focus target to restore when this overlay is dismissed.
     pub fn with_return_focus(mut self, focus: impl Into<String>) -> Self {
         self.return_focus = Some(focus.into());
         self
     }
 
-    /// Configures whether pressing Escape dismisses this overlay when it is topmost.
     pub const fn with_dismiss_on_escape(mut self, dismiss: bool) -> Self {
         self.dismiss_on_escape = dismiss;
         self
     }
 }
 
-/// Explicit state of the overlay stack so an empty stack cannot hold an empty `Active` vector.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum OverlayState {
     #[default]
     Empty,
-    /// Non-empty stack ordered from bottom (index 0) to top (last element).
     Active(Vec<OverlayEntry>),
 }
 
-/// Input events for the overlay stack state machine.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OverlayEvent {
-    /// Push a layer onto the top of the stack (moving it to the top if `id` is already present).
     Push(OverlayEntry),
-    /// Close a specific layer by id.
     Close(&'static str),
-    /// Handle an Escape key press against the topmost layer.
     Escape,
-    /// Dismiss every layer matching `OverlayKind`, top-to-bottom.
     ClearKind(OverlayKind),
 }
 
-/// Side effects emitted by [`step`] for the host shell to execute.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OverlayEffect {
     Dismissed {
@@ -76,24 +57,20 @@ pub enum OverlayEffect {
     None,
 }
 
-/// Ordered stack of active overlays managed via [`step`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OverlayStack {
     state: OverlayState,
 }
 
 impl OverlayStack {
-    /// Creates an empty overlay stack.
     pub const fn new() -> Self {
         Self { state: OverlayState::Empty }
     }
 
-    /// Current explicit state of the stack.
     pub fn state(&self) -> &OverlayState {
         &self.state
     }
 
-    /// Active entries from bottom to top.
     pub fn entries(&self) -> &[OverlayEntry] {
         match &self.state {
             OverlayState::Empty => &[],
@@ -101,38 +78,31 @@ impl OverlayStack {
         }
     }
 
-    /// The topmost active overlay, if any.
     pub fn top(&self) -> Option<&OverlayEntry> {
         self.entries().last()
     }
 
-    /// Returns `true` if a layer with `id` is currently active.
     pub fn contains(&self, id: &str) -> bool {
         self.entries().iter().any(|entry| entry.id == id)
     }
 
-    /// Returns `true` if at least one layer of `kind` is active.
     pub fn has_kind(&self, kind: OverlayKind) -> bool {
         self.entries().iter().any(|entry| entry.kind == kind)
     }
 
-    /// Number of active overlays.
     pub fn len(&self) -> usize {
         self.entries().len()
     }
 
-    /// Returns `true` when no overlays are active.
     pub fn is_empty(&self) -> bool {
         matches!(self.state, OverlayState::Empty)
     }
 
-    /// Advances the overlay state machine by one event and returns effects to apply.
     pub fn step(&mut self, event: OverlayEvent) -> Vec<OverlayEffect> {
         step(self, event)
     }
 }
 
-/// Pure transition function for [`OverlayStack`].
 pub fn step(stack: &mut OverlayStack, event: OverlayEvent) -> Vec<OverlayEffect> {
     match event {
         OverlayEvent::Push(entry) => {
@@ -192,7 +162,6 @@ pub fn step(stack: &mut OverlayStack, event: OverlayEvent) -> Vec<OverlayEffect>
                     kept.push(entry);
                 }
             }
-            // Emit dismissals top-to-bottom so the topmost overlay restores focus first.
             effects.reverse();
             if kept.is_empty() {
                 stack.state = OverlayState::Empty;

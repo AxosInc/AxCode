@@ -1,7 +1,3 @@
-//! The attachment's calls that run off the UI thread and answer through `WorkerMsg`: the held
-//! `attach`, the plugin list a Location the server has only just started is asked for before the
-//! browser attaches (`packages/gui-plugins/src/browser/pane.ts` `loaded`, opencode#65720), and
-//! command fetches (`experimental.browser/command`).
 
 use std::collections::BTreeSet;
 use std::sync::mpsc::Sender;
@@ -38,7 +34,6 @@ use rune::Waker;
 use super::WorkerMsg;
 use super::session::SessionAttachment;
 
-/// Starts the held `attach` call for `attempt`, ending any earlier one.
 pub(super) fn attach(att: &mut SessionAttachment, attempt: u64, connection_id: String, tx: Sender<WorkerMsg>, wake: Option<Waker>) {
     if let Some((_, prev_abort)) = att.attach_abort.take() {
         prev_abort.abort();
@@ -61,8 +56,6 @@ pub(super) fn attach(att: &mut SessionAttachment, attempt: u64, connection_id: S
         .ok();
 }
 
-/// Asks the session's Location for its plugins and answers the attach machine with
-/// `WorkerMsg::PluginsListed`: a failed request lists none.
 pub(super) fn list_plugins(att: &SessionAttachment, attempt: u64, tx: Sender<WorkerMsg>, wake: Option<Waker>) {
     let server = att.server.clone();
     let directory = att.location.directory.clone();
@@ -80,7 +73,6 @@ pub(super) fn list_plugins(att: &SessionAttachment, attempt: u64, tx: Sender<Wor
         .ok();
 }
 
-/// Fetches one command payload (`experimental.browser/command`) off the UI thread.
 pub(super) fn fetch_command(
     att: &mut SessionAttachment,
     connection_id: String,

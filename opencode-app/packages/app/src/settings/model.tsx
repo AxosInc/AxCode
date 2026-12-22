@@ -298,6 +298,13 @@ const ambienceSchema = Persistence.struct({
   scene: Persistence.optional(Schema.String),
 })
 
+const petColorsSchema = Persistence.struct({
+  body: Persistence.optional(Schema.String),
+  belly: Persistence.optional(Schema.String),
+  accent: Persistence.optional(Schema.String),
+  eye: Persistence.optional(Schema.String),
+})
+
 const petsSchema = Persistence.struct({
   enabled: Schema.Boolean,
   // The companions the user picked. `count` is what builds before the picker stored; it is read once, in the
@@ -309,6 +316,8 @@ const petsSchema = Persistence.struct({
   reactions: Schema.Boolean,
   muted: Schema.Boolean,
   skins: Persistence.record(Schema.String.pipe(Schema.catchDecoding(() => Effect.succeed(Option.none())))),
+  // Custom colourways keyed by pet id; hex validation and unknown ids are handled in `clampPets` on read.
+  colors: Persistence.record(petColorsSchema),
 })
 
 export const settingsSchema = Persistence.struct({

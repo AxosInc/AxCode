@@ -1,8 +1,3 @@
-//! Client MCP from a page. A page's `WebSocket` can't carry the `Authorization` header, so it
-//! first asks for a one-use ticket (`POST /api/experimental/client-mcp/token`, with the header
-//! and `x-opencode-ticket: 1`, as official `packages/client` does from a browser) and opens the
-//! socket with it; then it serves the same JSON-RPC as natively (`handle_frame`), on a task of the
-//! page's event loop that waits on the socket and never on the main thread.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
@@ -19,17 +14,12 @@ use wasm_bindgen_futures::JsFuture;
 use super::{ClientMcpOptions, Conn, McpCall, Outbox, Shared, handle_frame, lock, outbound_message, transition};
 use crate::client::{Server, encode_component};
 
-/// WebSocket lifecycle from the page's event listeners (`onopen`, `onclose`, `onerror`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum SocketState {
-    /// Dialed; waiting for `onopen` (or a connect failure via `onerror`/`onclose`).
     #[default]
     Connecting,
-    /// `onopen` fired and the socket is live.
     Open,
-    /// Closed before `onopen` ever fired.
     Failed,
-    /// Closed after `onopen` fired; any buffered `frames` still drain before `run` exits.
     Closed,
 }
 
@@ -39,12 +29,10 @@ enum SocketEvent {
     Message(String),
 }
 
-/// What the socket's listeners have handed the task since it last looked.
 #[derive(Default)]
 struct Events {
     state: SocketState,
     frames: VecDeque<String>,
-    /// Resolves the task's current wait.
     wake: Option<js_sys::Function>,
 }
 
@@ -78,13 +66,10 @@ fn dispatch(events: &Rc<RefCell<Events>>, event: SocketEvent) {
 }
 
 thread_local! {
-    /// Each open socket's events, by its outbox's bell: a reply, a changed tool list or a close
-    /// from the app wakes the task, which otherwise sleeps until the socket hands it something.
     static BELLS: RefCell<HashMap<u64, Weak<RefCell<Events>>>> = RefCell::default();
     static NEXT_BELL: Cell<u64> = const { Cell::new(0) };
 }
 
-/// Wakes the task serving the socket behind ell, if it's waiting.
 pub(super) fn ring(bell: u64) {
     let Some(events) = BELLS.with(|b| b.borrow().get(&bell).and_then(Weak::upgrade)) else { return };
     let wake = events.borrow_mut().wake.take();
@@ -95,12 +80,10 @@ pub(super) fn ring(bell: u64) {
 
 enum Ticket {
     Got(String),
-    /// The server has no client MCP route.
     Unsupported,
     Failed,
 }
 
-/// Dials, serves and redials with backoff until the handle closes or the app stops taking calls.
 pub(super) fn start(server: Server, options: ClientMcpOptions, calls: Sender<McpCall>, waker: Waker, shared: Arc<Shared>) {
     wasm_bindgen_futures::spawn_local(async move {
         let mut delay = options.reconnect_min;
@@ -142,8 +125,6 @@ pub(super) fn start(server: Server, options: ClientMcpOptions, calls: Sender<Mcp
     });
 }
 
-/// One socket's life: `(initialized, stop)`, `stop` when the handle closed or the app stopped
-/// taking calls.
 async fn serve(url: &str, options: &ClientMcpOptions, calls: &Sender<McpCall>, waker: &Waker, shared: &Shared) -> (bool, bool) {
     let Ok(ws) = web_sys::WebSocket::new(url) else { return (false, false) };
     let events = Rc::new(RefCell::new(Events::default()));
@@ -215,12 +196,10 @@ async fn run(ws: &web_sys::WebSocket, events: &Rc<RefCell<Events>>, bell: u64, o
         if matches!(events.borrow().state, SocketState::Closed | SocketState::Failed) {
             return (initialized, false);
         }
-        // Idle, nothing but the socket or the app's outbox (its bell) wakes the task: no timer.
         wait(events, None).await;
     }
 }
 
-/// Until the socket or the outbox hands over something, or `ms` passes.
 async fn wait(events: &Rc<RefCell<Events>>, ms: Option<i32>) {
     if !events.borrow().frames.is_empty() {
         return;
@@ -234,7 +213,6 @@ async fn wait(events: &Rc<RefCell<Events>>, ms: Option<i32>) {
     let _ = JsFuture::from(promise).await;
 }
 
-/// Waits out `delay` before the next dial; false when the handle closed meanwhile.
 async fn backoff(shared: &Shared, delay: Duration, unsupported: bool, waker: &Waker) -> bool {
     if !transition(shared, |_| Some(Conn::Waiting { unsupported }), waker) {
         return false;
@@ -248,7 +226,6 @@ async fn backoff(shared: &Shared, delay: Duration, unsupported: bool, waker: &Wa
     !lock(&shared.state).conn.closed()
 }
 
-/// A one-use ticket for the socket, from `POST /api/experimental/client-mcp/token`.
 async fn ticket(server: &Server, options: &ClientMcpOptions) -> Ticket {
     let Some(window) = web_sys::window() else { return Ticket::Failed };
     let (base, query) = server.base.split_once('?').unwrap_or((server.base.as_str(), ""));

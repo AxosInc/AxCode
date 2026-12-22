@@ -1,5 +1,3 @@
-//! `pierre/comment-selection-machine.ts` at a9a35b4b4c. Rune reports a native selection
-//! again when the pointer releases. Layout reads track scrolling, resizing and unmounting.
 
 use rune::{Cx, El, Tx, row, text};
 use session_view::palette::{Elevate as _, Pal};
@@ -24,7 +22,6 @@ pub enum State {
 }
 
 impl State {
-    /// Whether Escape should dismiss the selection toolbar (`Settling` or `Shown`).
     pub fn is_active(&self) -> bool {
         matches!(self, State::Settling { .. } | State::Shown(_))
     }
@@ -72,7 +69,6 @@ fn step(state: &mut State, event: Event) -> Effect {
 }
 
 pub fn dispatch(host: &mut dyn LineCommentsHost, event: Event, tx: &mut Tx) -> bool {
-    // Polls without a deadline leave the tracked store untouched.
     if let Event::Tick(now) = event
         && !matches!(&host.line_comments().selection, State::Settling { due, .. } if now >= *due)
     {

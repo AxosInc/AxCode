@@ -1,15 +1,3 @@
-//! The shown draft's undo history, kept past a quit, a crash or a kill, as its words already
-//! are. Its own document per draft (`<window>:undo:<tab key>`), apart from the draft's, so a
-//! keystroke still writes only the draft's words: the history is written when a step closes
-//! (undo or redo, a deletion after typing, a paste: the step count moves) and otherwise once the
-//! typing has held still for [`SETTLE`]. A kill mid-typing keeps the history as it stood at its
-//! last write; the words typed after it come back with the draft, and the first undo takes them
-//! back to where that history stood (`TextEdit::restore_history_json`).
-//!
-//! What's kept: the newest [`STEPS`] steps (and redo), at most [`BYTES`] of document between
-//! them, for as long as the draft is kept. A draft that's sent, emptied or dropped takes its
-//! history with it. A closed tab or window keeps its draft's words for reopening, and its
-//! history only for the rest of the run.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -21,48 +9,29 @@ use rune::Tx;
 use crate::RestoreHost;
 use crate::places::{Settle, SettleEffect, SettleEvent};
 
-/// How many undo steps are kept per draft.
 const STEPS: usize = 32;
-/// How much document the kept steps may hold between them (each is the text before and after).
 const BYTES: usize = 64 * 1024;
-/// How long typing holds still before the history is written.
 const SETTLE: f64 = 1.0;
 
 type DoneHistory = (String, u64, Option<String>);
 
-/// Per-draft undo-history load and persistence state.
-/// Absence from [`Kept::drafts`] means the draft's stored history has not been asked of disk yet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Draft {
-    /// Disk load requested; waiting for storage to populate the document.
     Asked,
-    /// Restored for this run with nothing written yet (equivalent to an empty history).
     Empty,
-    /// Restored and synced with the last write's step counts and print id.
     Written { len: (usize, usize), print: u64 },
 }
 
-/// What each draft's history was last written as, and the change waiting to hold still.
 #[derive(Default)]
 pub struct Kept {
-    /// Per draft: load/restore status and the last written step counts and print.
     drafts: HashMap<String, Draft>,
-    /// The shown draft's change waiting to hold still, and since when.
     candidate: Settle<(String, u64)>,
-    /// What the shown draft's print was last taken from (`print`).
     print: Option<Print>,
-    /// Histories a worker turned into JSON, waiting to be stored: each with the write it was
-    /// (`sent`), so one a draft dropped since isn't stored after all.
     done: Arc<Mutex<Vec<DoneHistory>>>,
-    /// Per undo document: the newest write sent to a worker and not stored yet.
     sent: HashMap<String, u64>,
     writes: u64,
 }
 
-/// The shown draft as its print was last taken: a new print only when its step counts, its
-/// selection or its words differ. The field's `Tracked` version says when to look at all, so a
-/// frame that wrote nothing to it compares nothing, and one that did compares its words with
-/// this copy instead of hashing them all.
 struct Print {
     key: String,
     version: u64,
@@ -72,8 +41,6 @@ struct Print {
     id: u64,
 }
 
-/// Each poll: the shown draft's stored history is taken back once, and its changes are
-/// written when a step closes or the typing holds still.
 pub fn poll_undo(host: &mut dyn RestoreHost, now: f64, tx: &mut Tx) {
     store_done_histories(host);
     if !host.persists() || host.window_id().is_empty() || host.composer().is_secure() {
@@ -94,17 +61,14 @@ pub fn poll_undo(host: &mut dyn RestoreHost, now: f64, tx: &mut Tx) {
         Some(Draft::Written { len: written_len, print: written_print }) => {
             (written_print == p || (len == (0, 0) && written_len == (0, 0)), written_len != len)
         }
-        // A draft with nothing stored has written an empty history.
         Some(Draft::Empty | Draft::Asked) | None => (len == (0, 0), len != (0, 0)),
     };
     if unchanged {
-        // Written only when it holds one: a poll that changes nothing writes nothing.
         if !host.restore().undo.candidate.is_idle() {
             host.restore_mut().undo.candidate.step(SettleEvent::Matched);
         }
         return;
     }
-    // A step closed (or undo, redo): written now; otherwise wait for typing to hold still.
     if !step_closed {
         if let Some(at) = host.restore().undo.candidate.wake_if(|(k, pr)| *k == key && *pr == p, now, SETTLE) {
             return tx.wake_at(at);
@@ -115,9 +79,6 @@ pub fn poll_undo(host: &mut dyn RestoreHost, now: f64, tx: &mut Tx) {
             SettleEffect::None => return,
         }
     }
-    // The JSON (the document, and the newest step however large) is made on a worker: a
-    // 1.7 MB paste's history took 2-3 ms of the frame that closed its step. The field's copy
-    // shares its steps, so only its words are copied here.
     let edit = host.composer().clone();
     let waker = host.waker();
     let (write, done) = {
@@ -140,8 +101,6 @@ pub fn poll_undo(host: &mut dyn RestoreHost, now: f64, tx: &mut Tx) {
     }));
 }
 
-/// Stores the histories workers finished, each unless its draft was dropped or written again
-/// since it was sent.
 fn store_done_histories(host: &mut dyn RestoreHost) {
     let done = std::mem::take(&mut *host.restore().undo.done.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
     if done.is_empty() {
@@ -155,7 +114,6 @@ fn store_done_histories(host: &mut dyn RestoreHost) {
     }
 }
 
-/// The shown draft's print: the same while its step counts, selection and words are.
 fn print(host: &mut dyn RestoreHost, key: &str) -> u64 {
     let version = host.composer_version();
     let (len, range) = (host.composer().history_len(), host.composer().range());
@@ -178,13 +136,10 @@ fn print(host: &mut dyn RestoreHost, key: &str) -> u64 {
     id
 }
 
-/// The shown draft's stored history, into its field once it's read; false while it's still
-/// on its way from the disk.
 fn take_back_history(host: &mut dyn RestoreHost, key: &str, doc: &str) -> bool {
     let stored = match host.storage_doc(doc) {
         Lookup::Ready(text) => text,
         Lookup::Pending => {
-            // Asked of the disk once the storage is open (before, a load goes nowhere).
             if host.storage_is_ready()
                 && !matches!(host.restore().undo.drafts.get(key), Some(Draft::Asked))
                 && let Some(w) = host.waker()
@@ -195,7 +150,6 @@ fn take_back_history(host: &mut dyn RestoreHost, key: &str, doc: &str) -> bool {
             return false;
         }
     };
-    // Only into a field that has no history of its own yet this run.
     if let Some(v) = stored.as_deref().and_then(|t| serde_json::from_str::<serde_json::Value>(t).ok())
         && host.composer().history_len() == (0, 0)
     {
@@ -212,12 +166,10 @@ fn take_back_history(host: &mut dyn RestoreHost, key: &str, doc: &str) -> bool {
     true
 }
 
-/// Draft `tab`'s history goes with it.
 pub(crate) fn forget_undo(host: &mut dyn RestoreHost, tab: &TabKey) {
     let window_id = host.window_id();
     if !window_id.is_empty() {
         let doc = undo_document(window_id, tab);
-        // A write a worker still holds isn't stored after this.
         host.restore_mut().undo.sent.remove(&doc);
         host.storage_set_doc(&doc, None);
     }
@@ -232,7 +184,6 @@ pub(crate) fn forget_undo(host: &mut dyn RestoreHost, tab: &TabKey) {
     }
 }
 
-/// The document window `window`'s draft for `tab` keeps its undo history in.
 pub fn undo_document(window: &str, tab: &TabKey) -> String {
     format!("{}:undo:{}", opencode_storage::window_namespace(window), tab.encode())
 }

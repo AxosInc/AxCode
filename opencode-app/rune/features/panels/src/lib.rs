@@ -1,12 +1,3 @@
-//! The panel providers of the session side region (`side`, `split`, and `bottom` panes).
-//!
-//! Every panel is a plugin's: Browser, Changes, Files and Terminal are built-in plugins', one
-//! provider per plugin. Tab metadata, launcher rows, shortcuts, and closed-tab restoration use
-//! plain data descriptors (`PanelTabDesc`, `PanelLauncherDesc`, `ClosedPanelTab`).
-//!
-//! All state machines, resolvers, actions, and key/IME/poll handlers operate on non-generic
-//! `&dyn PanelsHost` / `&mut dyn PanelsHost`, keeping thin `H: PanelsHost + 'static` wrappers
-//! strictly on `rune::El` view callbacks.
 
 #![forbid(unsafe_code)]
 
@@ -43,24 +34,18 @@ pub use state::{
 };
 pub use tabs::{ClosedSideTab, SessionTabState, SessionTabs, panel_key, split_panel_key};
 
-/// Namespace of the built-in terminal plugin (`terminal:{pty id}`).
 pub const TERMINAL_PLUGIN: &str = "terminal";
 
-/// Desktop's `terminal` icon (`additional-icons.ts`): a prompt in a box.
 pub static TERMINAL_ICON: Icon = Icon {
     name: "terminal-tab",
     view: 20.0,
     body: r#"<path d="M6.5 8L8.64286 10L6.5 12M10.9286 12H13.5M2 18H18V2H2V18Z" stroke="currentColor" stroke-linecap="square" fill="none"/>"#,
 };
 
-/// Physical pane inside a session where a tab currently lives (`session-tabs.ts`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum SessionPane {
-    /// Primary right-hand side pane.
     Side,
-    /// Secondary pane split below `Side` inside the right-hand column.
     Split,
-    /// Full-width dock below the session chat / side row (toggled with `⌘J`).
     Bottom,
 }
 
@@ -89,47 +74,28 @@ pub const SESSION_PANES: [SessionPane; 3] = [
     SessionPane::Bottom,
 ];
 
-/// How a tab's close button renders in the strip (`PanelTab.closable`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CloseButtonMode {
-    /// Always visible `×`.
     Standard,
-    /// Revealed on tab hover or while selected.
     Hover,
-    /// Unclosable tab (e.g. pinned).
     None,
 }
 
-/// Pure-data descriptor of one tab offered by a `Panel` in the session's strip.
 #[derive(Clone, Debug)]
 pub struct PanelTabDesc {
-    /// Local id within the plugin; stored key in `SessionTabs` is `"{plugin}:{id}"`.
     pub id: String,
-    /// Accessible title and visible label in the tab strip.
     pub title: String,
-    /// Leading 14pt icon in the tab trigger.
     pub icon: Option<&'static Icon>,
-    /// Optional short count or status badge after the title (e.g. changed file count).
     pub badge: Option<String>,
-    /// Listed before stored tabs without being opened, never closed or dragged.
     pub pinned: bool,
-    /// Stored at the front of the strip (`BuiltinPanelTab.first`).
     pub first: bool,
-    /// Eligible for fallback selection when the active tab closes.
     pub fallback: bool,
-    /// Launcher tab (e.g. "Open file"): next preview replaces it, not kept in closed tabs.
     pub transient: bool,
-    /// Struck through / dimmed when its backing workspace file is missing.
     pub missing: bool,
-    /// Hidden placeholder holding a restored selection until async inventory arrives.
     pub hidden: bool,
-    /// Workspace file path shown by this tab, if any.
     pub file: Option<String>,
-    /// Shared render group key (`"{plugin}/{group}"`) that keeps one subtree mounted across switches.
     pub group: Option<&'static str>,
-    /// Close button style.
     pub closable: CloseButtonMode,
-    /// Drags between panes (Desktop's `draggable`, true unless a launcher says not).
     pub draggable: bool,
 }
 
@@ -189,7 +155,6 @@ impl PanelTabDesc {
         self
     }
 
-    /// Stays where it is: a launcher tab, such as Open file, doesn't drag.
     pub fn undraggable(mut self) -> Self {
         self.draggable = false;
         self
@@ -200,7 +165,6 @@ impl PanelTabDesc {
         self
     }
 
-    /// Listed but not drawn: holds a restored selection until the panel can show it.
     pub fn hidden(mut self) -> Self {
         self.hidden = true;
         self
@@ -216,26 +180,20 @@ impl PanelTabDesc {
         self
     }
 
-    /// Whether Close (button, menu, ⌘W) can close this tab.
     pub fn can_close(&self) -> bool {
         !self.pinned && self.closable != CloseButtonMode::None
     }
 }
 
-/// Entry in the side region's `+` menu and `"New tab"` launcher list (`SessionPanelMenuItem`).
 #[derive(Clone, Debug)]
 pub struct PanelLauncherDesc {
     pub id: &'static str,
     pub title: String,
     pub description: Option<String>,
     pub icon: &'static Icon,
-    /// The commands whose chord the entry shows: the first one bound on this platform.
     pub shortcut: &'static [Bind],
-    /// Ascending display order (Desktop: Review = 10, Browser = 15, Terminal = 20, Open file = 30).
     pub order: i32,
-    /// Singleton tab is already open: omitted from `"New tab"` launcher cards, kept in `+` menu.
     pub opened: bool,
-    /// A published command whose chord the entry shows when `shortcut` has none (a plugin's).
     pub command: Option<&'static str>,
 }
 
@@ -264,7 +222,6 @@ impl PanelLauncherDesc {
         self
     }
 
-    /// The keycaps its row shows: its shortcut's, else its command's.
     pub fn keycaps(&self, host: &dyn PanelsHost) -> Vec<String> {
         if let Some(&bind) = self.shortcut.iter().find(|b| !b.keycaps().is_empty()) {
             return bind.keycaps();
@@ -273,8 +230,6 @@ impl PanelLauncherDesc {
     }
 }
 
-/// How a launcher entry opens: its plugin's panel, or its `session.panel` menu item, by the
-/// entry's id.
 #[derive(Clone, Copy)]
 pub struct Launch(pub &'static str);
 
@@ -283,13 +238,11 @@ impl Launch {
         host.open_panel_entry(self.0, id, pane, tx);
     }
 
-    /// The pointer came onto entry `id`'s row: its `session.panel` item's `hover` runs.
     pub fn hover(self, host: &mut dyn PanelsHost, id: &str, tx: &mut Tx) {
         host.hover_panel_entry(self.0, id, tx);
     }
 }
 
-/// Metadata saved when a user closes a tab so `⌘⇧T` and `"Recently closed"` can bring it back.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ClosedPanelTab {
     pub title: Option<String>,
@@ -300,28 +253,20 @@ pub struct ClosedPanelTab {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ClosedTabInfo {
-    /// Use the tab's own title/file with default metadata (unless transient).
     Default,
-    /// Never add this tab to `Recently closed` (e.g. a blank `about:blank` browser tab).
     Deny,
-    /// Record custom `ClosedPanelTab` metadata and `data` payload for `on_restore_tab`.
     Allow(ClosedPanelTab),
 }
 
-/// Read-only session context passed to `list` and `launcher`.
 pub struct PanelSessionCtx<'a> {
-    /// The provider's namespace ([`PanelRegistration::plugin`]).
     pub plugin: &'static str,
     pub session_id: &'a str,
     pub directory: &'a str,
     pub project_id: &'a str,
-    /// This plugin's tab ids currently stored in the session's strip, in strip order.
     pub open_ids: &'a [String],
 }
 
-/// Read-only context passed to `PanelRegistration::render`.
 pub struct PanelViewCtx<'a> {
-    /// The provider's namespace ([`PanelRegistration::plugin`]).
     pub plugin: &'static str,
     pub session_id: &'a str,
     pub directory: &'a str,
@@ -332,22 +277,14 @@ pub struct PanelViewCtx<'a> {
     pub tab: &'a PanelTabDesc,
     pub visible: bool,
     pub focused: bool,
-    /// It renders as a narrow window's view (`usePanel().placement() === "mobile"`).
     pub mobile: bool,
 }
 
-/// One plugin's panels: their tabs, views and launchers come from the host's panel provider
-/// hooks on [`PanelsHost`], keyed `<plugin>:<tab>` as Desktop keys a plugin's tabs.
 #[derive(Clone, Copy)]
 pub struct PanelRegistration {
-    /// The plugin's id, e.g. `"browser"`, `"review"`, `"file"`, `"terminal"`. Stored tab keys are
-    /// `"{plugin}:{tab.id}"`.
     pub plugin: &'static str,
-    /// Display order tie-breaker.
     pub order: i32,
-    /// The pane a new tab of this plugin opens in when the plugin doesn't say.
     pub default_pane: SessionPane,
-    /// Stored tab keys leave the strip automatically once `list` stops returning them.
     pub transient: bool,
 }
 
@@ -356,52 +293,42 @@ impl PanelRegistration {
         Self { plugin, order, default_pane, transient }
     }
 
-    /// Its tabs for the routed session.
     pub fn list(&self, host: &dyn PanelsHost, ctx: &PanelSessionCtx<'_>) -> Vec<PanelTabDesc> {
         host.panel_list(ctx)
     }
 
-    /// Draws `ctx.tab` inside its pane.
     pub fn render(&self, host: &dyn PanelsHost, p: &Pal, ctx: &PanelViewCtx<'_>) -> El {
         host.panel_render(p, ctx)
     }
 
-    /// Whether this panel asks for the wider session minimum now.
     pub fn is_wide(&self, host: &dyn PanelsHost) -> bool {
         host.panel_is_wide(self.plugin)
     }
 
-    /// Every `+` / New tab entry this plugin offers.
     pub fn launcher_entries(&self, host: &dyn PanelsHost, ctx: &PanelSessionCtx<'_>) -> Vec<(PanelLauncherDesc, Launch)> {
         host.panel_launchers(ctx).into_iter().map(|d| (d, Launch(self.plugin))).collect()
     }
 
-    /// Runs as `tab` of `session` becomes selected.
     pub fn focus(&self, host: &mut dyn PanelsHost, session: &str, tab: &str, restored: bool) {
         host.panel_focused(self.plugin, session, tab, restored);
     }
 
-    /// Runs as the side region opens onto `tab` of `session`.
     pub fn enter(&self, host: &mut dyn PanelsHost, session: &str, tab: &str) {
         host.panel_focused(self.plugin, session, tab, false);
     }
 
-    /// Runs after `tab` left `session`'s strip.
     pub fn close(&self, host: &mut dyn PanelsHost, session: &str, tab: &str, tx: &mut Tx) {
         host.panel_closed(self.plugin, session, tab, tx);
     }
 
-    /// What Recently closed keeps of `tab` as it closes.
     pub fn closed_info(&self, host: &dyn PanelsHost, session: &str, tab: &PanelTabDesc) -> ClosedTabInfo {
         host.panel_closed_info(self.plugin, session, tab)
     }
 
-    /// Restores a closed tab; false when the plugin leaves it to the default reopen.
     pub fn restore(&self, host: &mut dyn PanelsHost, session: &str, tab: &str, data: Option<&str>, tx: &mut Tx) -> bool {
         host.panel_restore(self.plugin, session, tab, data, tx)
     }
 
-    /// A tab's own strip label, if it draws one.
     pub fn lead(&self, host: &dyn PanelsHost, p: &Pal, tab: &PanelTabDesc, selected: bool) -> Option<El> {
         host.panel_tab_lead(p, self.plugin, tab, selected)
     }
@@ -410,18 +337,15 @@ impl PanelRegistration {
         host.panel_tab_lead_stamp(p, self.plugin, tab, selected)
     }
 
-    /// The pane a new tab of this panel opens in beside none of its others.
     pub fn home_pane(&self, host: &dyn PanelsHost) -> SessionPane {
         host.panel_home_pane(self.plugin).unwrap_or(self.default_pane)
     }
 }
 
-/// Icon lookup by stored closed-tab icon name.
 pub fn icon_by_name(name: Option<&str>) -> &'static Icon {
     use rune_theme_opencode::icons as ic;
     match name {
         Some("globe") => &ic::GLOBE,
-        // Desktop's `terminal` icon: the prompt in its box, as the terminal tabs draw it.
         Some("terminal") => &TERMINAL_ICON,
         Some("console") => &ic::CONSOLE,
         Some("review") => &ic::REVIEW,

@@ -1,21 +1,11 @@
-//! ↑ and ↓ in the composer recall sent prompts (`p254`), matching OpenCode Desktop's
-//! `composer/editor/interaction.ts` (`navigateHistory`).
-//!
-//! - Up to 200 prompts newest-first, kept apart for normal vs shell mode (`MAX_HISTORY`).
-//! - ↑ starts only on an empty composer with the caret at 0. Once a recalled prompt is showing,
-//!   ↑ and ↓ step while the caret sits at 0 or at the end; anywhere else the arrow moves the caret.
-//! - Both ↑ and ↓ place the caret at the end, and ↓ past the newest restores the earlier draft.
-//! - Editing recalled text, switching scope/session, or toggling shell mode ends the walk.
 
 use std::ops::Range;
 
 use rune::{Key, KeyEvent, Mark, MarkRange, TextEdit};
 use serde_json::{Value, json};
 
-/// `MAX_HISTORY` (`packages/app/src/composer/history/entry.ts:12`).
 const MAX: usize = 200;
 
-/// A prompt as typed: its text and its `@` pills (byte range, id).
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Entry {
     pub text: String,
@@ -64,9 +54,6 @@ impl Entry {
     }
 }
 
-/// Where ↑ and ↓ are in the sent prompts, as Desktop's composer machine keeps it
-/// (`composer/suggestions/machine.ts`, its `browsing` popover). A host without events of its
-/// own sees the walk end when the shown text, the scope or the mode changed under it.
 #[derive(Clone, Debug)]
 enum Recall<Scope> {
     Idle,
@@ -80,9 +67,6 @@ enum Recall<Scope> {
     },
 }
 
-/// Whether ↑ (`up`) or ↓ steps through history with the caret at `caret` in `len` bytes
-/// (`canNavigateHistory`): while browsing, at either end; otherwise ↑ only on an empty draft,
-/// and ↓ at its end.
 pub fn can_step(up: bool, len: usize, caret: usize, browsing: bool) -> bool {
     let at = caret.min(len);
     if browsing {
@@ -91,7 +75,6 @@ pub fn can_step(up: bool, len: usize, caret: usize, browsing: bool) -> bool {
     if up { at == 0 && len == 0 } else { at == len }
 }
 
-/// Shared prompt-recall store parameterized by page/session scope (`String` by default).
 #[derive(Clone, Debug)]
 pub struct PromptHistory<Scope = String> {
     normal: Vec<Entry>,
@@ -137,7 +120,6 @@ impl<Scope: Clone + PartialEq> PromptHistory<Scope> {
         if shell { &self.shell } else { &self.normal }
     }
 
-    /// Records a sent prompt and ends any active walk. Returns `true` when the stored list changed.
     pub fn add(&mut self, entry: Entry, shell: bool) -> bool {
         self.recall = Recall::Idle;
         if entry.text.trim().is_empty() {
@@ -152,8 +134,6 @@ impl<Scope: Clone + PartialEq> PromptHistory<Scope> {
         true
     }
 
-    /// Removes entries matching `entry` (`removeHistoryEntry`, `entry.ts:67-76`), used when a
-    /// failed send restores its draft back into the composer. Returns `true` if the list changed.
     pub fn remove(&mut self, entry: &Entry, shell: bool) -> bool {
         let list = if shell { &mut self.shell } else { &mut self.normal };
         let before = list.len();
@@ -165,8 +145,6 @@ impl<Scope: Clone + PartialEq> PromptHistory<Scope> {
         changed
     }
 
-    /// ↑ or ↓ on the composer: `true` when it recalled or restored a prompt. OpenCode (Rune)
-    /// runs this walk in its composer machine; this is for hosts with no machine of their own.
     pub fn step(&mut self, composer: &mut TextEdit, scope: &Scope, shell: bool, up: bool) -> bool {
         if composer.anchor != composer.focus || composer.is_composing() {
             return false;
@@ -209,7 +187,6 @@ impl<Scope: Clone + PartialEq> PromptHistory<Scope> {
     }
 }
 
-/// Unmodified ↑ (`Some(true)`) or ↓ (`Some(false)`).
 pub fn arrow_up(ev: &KeyEvent) -> Option<bool> {
     if ev.mods.alt || ev.mods.ctrl || ev.mods.cmd || ev.mods.shift {
         return None;
@@ -220,4 +197,3 @@ pub fn arrow_up(ev: &KeyEvent) -> Option<bool> {
         _ => None,
     }
 }
-

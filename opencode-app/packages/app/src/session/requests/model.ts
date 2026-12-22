@@ -35,6 +35,9 @@ import {
   type PermissionReplyState,
 } from "./permission-machine"
 
+/** The prompt a Continue sends into a child that stopped without a result; the model reads it as the user speaking. */
+export const CONTINUE_PROMPT = "Continue where you left off."
+
 export function createSessionRequestModel() {
   const params = useParams()
   const sdk = useWorkspaceLocation()
@@ -227,8 +230,18 @@ export function createSessionRequestModel() {
   const blocking = createMemo(() => (primary() ? running.blocking() : []))
   const tasks = createMemo(() => (primary() ? running.tasks() : []))
   const scripts = createMemo(() => (primary() ? running.scripts() : []))
+  const stopped = createMemo(() => (primary() ? running.stopped() : []))
 
   const cancelJob = (id: string) => serverSDK.api.experimental.job.cancel({ id })
+
+  // One more prompt in a stopped child's own history picks the run up where it ended.
+  const resumeSubagent = async (sessionID: string) => {
+    await serverSDK.api.session.prompt({ sessionID, text: CONTINUE_PROMPT })
+  }
+
+  const continueStopped = async () => {
+    await Promise.all(stopped().map((item) => resumeSubagent(item.sessionID)))
+  }
 
   const moveToBackground = async () => {
     if (!primary()) return
@@ -329,9 +342,12 @@ export function createSessionRequestModel() {
       blocking,
       tasks,
       scripts,
+      stopped,
       cancelJob,
       move: moveToBackground,
       steer,
+      resume: resumeSubagent,
+      continueStopped,
     },
     decide,
   }

@@ -1,5 +1,3 @@
-//! Evaluation helpers for small static host JS snippets (`@axcode/plugin`, `I18n` cache,
-//! `Askpass` wrapper) inside a live PsychoScript [`HostCtx`].
 
 #![forbid(unsafe_code)]
 
@@ -10,17 +8,12 @@ use rune_psychoscript::bridge::{HostCtx, Val};
 use rune_psychoscript::psychoscript::{CompiledModule, Runtime};
 use rune_psychoscript::{JsError, JsResult, JsVal};
 
-/// Cached compiled PsychoScript modules keyed by `(name, source)` so static host snippets are
-/// parsed and compiled once per process rather than once per plugin VM.
 static COMPILED: Mutex<BTreeMap<(String, String), Arc<CompiledModule>>> =
     Mutex::new(BTreeMap::new());
 
-/// Per-VM cache of evaluated static snippet exports so repeated `eval` / `eval_call` calls (e.g.
-/// per-event `Askpass.Listen`) reuse the pinned factory instead of appending duplicate bytecode.
 #[derive(Default)]
 struct EvalCache(HashMap<(String, String), JsVal>);
 
-/// Compiles static JS `source` once per process into a [`CompiledModule`] for `eval_compiled`.
 pub fn compile(name: &str, source: &str) -> JsResult<Arc<CompiledModule>> {
     let key = (name.to_owned(), source.to_owned());
     {
@@ -41,8 +34,6 @@ pub fn compile(name: &str, source: &str) -> JsResult<Arc<CompiledModule>> {
     Ok(compiled)
 }
 
-/// Evaluates JS module snippet `source` (named `name` in stack traces) inside `ctx`,
-/// reusing both the process-wide [`CompiledModule`] and the per-VM pinned result.
 pub fn eval(ctx: &mut HostCtx<'_>, name: &str, source: &str) -> JsResult<Val> {
     let key = (name.to_owned(), source.to_owned());
     let cached = ctx
@@ -69,7 +60,6 @@ pub fn eval(ctx: &mut HostCtx<'_>, name: &str, source: &str) -> JsResult<Val> {
     Ok(val)
 }
 
-/// Evaluates a JS factory snippet `source` (returning a function) and immediately calls it with `args`.
 pub fn eval_call(ctx: &mut HostCtx<'_>, name: &str, source: &str, args: &[Val]) -> JsResult<Val> {
     let factory = eval(ctx, name, source)?;
     crate::js::call_fn_val(ctx, factory, Val::UNDEFINED, args)

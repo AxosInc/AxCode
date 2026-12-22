@@ -1,12 +1,8 @@
-//! Protocol key names (`ui.press`, as OpenCode's `KeyCodes` and Kitty names) as Rune key events.
 
 use rune::{Key, KeyEvent, Mods};
 
 use crate::protocol::{Direction, Modifiers};
 
-/// `ui.press`: a named key, else one character. Ctrl with a character is a command chord
-/// (`Key::Command`), as Rune reports Ctrl+C off macOS; Space stays text with its modifiers, as Rune
-/// reports it. A name that is neither fails rather than being typed.
 pub(crate) fn press(key: &str, modifiers: Modifiers) -> Result<KeyEvent, String> {
     let name = key.to_lowercase();
     let named = match name.as_str() {
@@ -39,7 +35,6 @@ pub(crate) fn press(key: &str, modifiers: Modifiers) -> Result<KeyEvent, String>
     Ok(KeyEvent { key, mods })
 }
 
-/// One typed character, as a keyboard sends it.
 pub(crate) fn text(c: char) -> KeyEvent {
     KeyEvent { key: Key::Text(c.to_string()), mods: Mods::default() }
 }
@@ -58,7 +53,6 @@ pub(crate) fn enter() -> KeyEvent {
     KeyEvent { key: Key::Enter, mods: Mods::default() }
 }
 
-/// Ctrl is the primary shortcut modifier off macOS (`cmd` with `ctrl`); on macOS the logo key is.
 pub(crate) fn mods(m: Modifiers) -> Mods {
     let mac = cfg!(target_os = "macos");
     Mods { shift: m.shift, cmd: if mac { m.logo } else { m.ctrl }, alt: m.alt, ctrl: m.ctrl, logo: m.logo }

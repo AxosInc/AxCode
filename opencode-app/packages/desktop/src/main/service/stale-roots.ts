@@ -1,5 +1,4 @@
 import { app } from "electron"
-import nodePath from "node:path"
 
 // app.getPath throws before the app is ready on some Electron versions; a path this app cannot resolve yet
 // only means nothing matches, never that the service start should fail.
@@ -16,7 +15,9 @@ const path = (name: "userData" | "appData"): string | undefined => {
  * a different build of the same product keeps its own data directory and must keep its service running.
  */
 export function staleRoots(): string[] {
-  const appData = path("appData")
-  const roots = [process.resourcesPath, path("userData"), appData && nodePath.join(appData, "ai.axcode.desktop")]
+  // Only this build's own roots: userData already names the channel's appData directory
+  // (ai.axcode.desktop for prod, ai.axcode.desktop.dev for dev). Adding the prod directory here made
+  // a dev build kill the running prod CLI, which is a different product's service.
+  const roots = [process.resourcesPath, path("userData")]
   return roots.filter((root): root is string => typeof root === "string" && root.length > 0)
 }

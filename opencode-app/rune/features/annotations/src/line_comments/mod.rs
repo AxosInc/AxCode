@@ -1,14 +1,3 @@
-//! Comments on lines of a file, as Desktop's Files and Changes views write them
-//! (`createLineCommentControllerV2`, `gui-plugins/src/file/view.tsx:327-418`,
-//! `session-ui/src/v2/components/session-review-file-preview-v2.tsx:118-208`, and the narrow
-//! review's `SessionReview`): lines selected in a file's code or diff open a comment box under
-//! them; a comment goes to the composer as a card (`composer.attach`), shows under its lines in
-//! every view of that file, and can be edited or deleted there. The prompt that sends it carries
-//! it as a file of those lines and a line of its text (`opencode_kit::model::FileComment`), and
-//! clears the session's comments (`submit.ts:413-417`).
-//!
-//! A session's comments (`comments.tsx`) and its comment focus hand-off (`focus`) are the app's;
-//! each view keeps its own mode per file (`machine`).
 
 pub mod focus;
 pub mod host;
@@ -34,68 +23,45 @@ use crate::quote::QuoteHost;
 use crate::quote::comment::{self as field, Config, FieldEffect, FieldEvent, Mention};
 use crate::quote::editor::PathSearch;
 
-/// Callback invoked when a line-comment card's popup menu closes.
 pub type CommentMenuPick = Rc<dyn Fn(&mut dyn LineCommentsHost, Option<&str>, &mut Tx)>;
 
-/// Callback invoked once persisted comment rows have been read off the UI thread.
 pub type SavedCommentsLoaded = Box<dyn FnOnce(Vec<(String, String)>) + Send>;
 
-/// Object-safe host boundary for code and diff line comments across Files, wide Review diffs,
-/// and narrow Changes.
-///
-/// Extends [`QuoteHost`] because line comments share the composer's pending comment cards
-/// ([`crate::quote::Quotes`]), composer focus, spellcheck setting, and `@` file path search.
 pub trait LineCommentsHost: QuoteHost + opencode_kernel::AppEnv {
-    /// Line-comments state (tracked read).
     fn line_comments(&self) -> &LineComments;
-    /// Line-comments state (tracked write — callers only invoke when mutating).
     fn line_comments_mut(&mut self) -> &mut LineComments;
 
-    /// The lines currently highlighted in the code or diff viewer at `spot`.
     fn view_selection(&self, spot: &Spot) -> Option<Range> {
         let _ = spot;
         None
     }
 
-    /// Updates the highlighted lines in the code or diff viewer at `spot`.
     fn set_view_selection(&mut self, spot: &Spot, range: Option<Range>) {
         let _ = (spot, range);
     }
 
-    /// Reads up to two preview lines (`previewSelectedLines`) from the code or diff viewer at `spot`.
     fn line_preview(&self, spot: &Spot, range: Range) -> Option<String> {
         let _ = (spot, range);
         None
     }
 
-    /// Which comment surface of session `sid` is currently displaying `path`, if any.
     fn showing_surface(&self, sid: &str, path: &str) -> Option<Surface> {
         let _ = (sid, path);
         None
     }
 
-    /// Scrolls the viewer at `spot` so `range` is visible.
     fn scroll_to_lines(&mut self, spot: &Spot, range: Range, tx: &mut Tx) {
         let _ = (spot, range, tx);
     }
 
-    /// Opens the surface (`CommentOrigin::Review` -> Changes preview, otherwise Files tab) for
-    /// `path` in session `sid` when a composer file-comment card is clicked.
     fn open_comment_source(&mut self, sid: &str, path: &str, origin: Option<CommentOrigin>, tx: &mut Tx) {
         let _ = (sid, path, origin, tx);
     }
 
-    /// Offers an undo toast when a comment box closes with non-trivial typed words (`Discarded`).
     fn offer_discarded_comment(&mut self, title: &'static str, discarded: Discarded) {
         let _ = (title, discarded);
     }
 
-    /// Wraps a comment card's `...` trigger button (`trigger`) as a popup menu trigger anchored at
-    /// `anchor` that opens `menu` and forwards the picked item id (`Some("edit")`,
-    /// `Some("delete")`, or `None`) to `on_pick`.
-    ///
-    /// Hosts implementing [`opencode_ui::popup::PopupHost`] can delegate in one line to
-    /// [`view::popup_menu_button`].
     fn wrap_comment_menu_button(
         &self,
         trigger: El,
@@ -107,41 +73,32 @@ pub trait LineCommentsHost: QuoteHost + opencode_kernel::AppEnv {
         trigger
     }
 
-    /// Whether persistent storage is initialized and ready for loading/saving comments.
     fn storage_ready(&self) -> bool {
         false
     }
 
-    /// Loads all persisted `(key, json_value)` rows in `namespace` (`saved::NAMESPACE`) off the
-    /// UI thread and invokes `on_loaded` once ready.
     fn load_saved_comments(&self, namespace: &'static str, on_loaded: SavedCommentsLoaded) {
         drop((namespace, on_loaded));
     }
 
-    /// Persists a session's encoded comments JSON under `(namespace, key)`.
     fn save_comments_json(&self, namespace: &'static str, key: &str, value: &Value) {
         let _ = (namespace, key, value);
     }
 
-    /// Deletes persisted comments under `(namespace, key)` when a session's comment list empties.
     fn delete_saved_comments(&self, namespace: &'static str, key: &str) {
         let _ = (namespace, key);
     }
 }
 
-/// A saved comment on lines of a file (`LineComment`, `composer/schema.ts`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct LineComment {
     pub id: String,
     pub file: String,
     pub selection: Range,
     pub comment: String,
-    /// When it was written, in ms since the epoch.
     pub time: i64,
 }
 
-/// The view a mode belongs to: the Files tab, the wide Changes preview, or the narrow Changes
-/// list (whose files share one set of modes, `transitionReviewCommentModes`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Surface {
     Files,
@@ -155,7 +112,6 @@ impl Surface {
     }
 }
 
-/// Where a comment box stands: a session's file in a view.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Spot {
     pub session: String,
@@ -163,10 +119,8 @@ pub struct Spot {
     pub path: String,
 }
 
-/// One session's comments (`createCommentSessionState`).
 #[derive(Default)]
 pub struct SessionComments {
-    /// In the order they were written (`time`).
     pub list: Vec<LineComment>,
     pub focus: focus::Focus,
     modes: HashMap<Surface, HashMap<String, Mode>>,
@@ -183,7 +137,6 @@ impl SessionComments {
     }
 }
 
-/// Every session's line comments.
 #[derive(Default)]
 pub struct LineComments {
     pub selection: selection::State,
@@ -191,22 +144,15 @@ pub struct LineComments {
     next: u64,
     focus_seq: Seq,
     field_seq: Seq,
-    /// The open editor's `@` search, and the editor it's for.
     pub(crate) mention_fetch: rune::Latest<(Attempt, Option<Vec<String>>)>,
     mention_for: Option<Spot>,
-    /// Takes an edit that lands after its editor closed.
     pub(crate) spare: TextEdit,
-    /// The composer card the user opened last (`activeContextID`), lit until clicked again.
     pub active_card: Option<u64>,
-    /// A box opened or closed under a pointer that hasn't moved since: the gutter's `+` hides
-    /// until it does (`LineNotes::plus_quiet`).
     pub plus_quiet: bool,
-    /// What the database keeps of every session's list (`saved`).
     pub(crate) saved: saved::Saved,
 }
 
 impl LineComments {
-    /// Connects the window waker to the line-comment editor's `@` file search.
     pub fn set_waker(&mut self, waker: Waker) {
         self.mention_fetch.set_waker(waker);
     }
@@ -215,15 +161,12 @@ impl LineComments {
         self.sessions.get(sid)
     }
 
-    /// Whether any inline line-comment editor in session `sid` currently holds text focus.
     pub fn any_draft_focused(&self, sid: &str) -> bool {
         self.sessions.get(sid).is_some_and(|s| {
             s.modes.values().flat_map(|m| m.values()).any(|mode| mode.draft().is_some_and(|d| d.text.focused))
         })
     }
 
-    /// What session `sid`'s comments and every view's boxes show, for a view whose rows are
-    /// built ahead of their layout (the narrow Changes list).
     pub fn version(&self, sid: &str) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::hash::DefaultHasher::new();
@@ -250,12 +193,10 @@ impl LineComments {
         self.sessions.get_mut(&spot.session)?.modes.get_mut(&spot.surface)?.get_mut(&spot.path)
     }
 
-    /// The editor open at `spot`.
     pub fn draft_mut(&mut self, spot: &Spot) -> Option<&mut machine::Draft> {
         self.mode_mut(spot).and_then(Mode::draft_mut)
     }
 
-    /// The text field of the editor open at `spot`, or the spare one.
     pub fn draft_text_mut(&mut self, spot: &Spot) -> &mut TextEdit {
         self.sessions
             .get_mut(&spot.session)
@@ -266,23 +207,18 @@ impl LineComments {
     }
 }
 
-/// A comment box closed with words in it (Cancel, Escape), kept for as long as its undo toast.
 #[derive(Clone, Debug)]
 pub struct Discarded {
     spot: Spot,
     selection: Range,
     comment: String,
-    /// The comment it was editing; none for a new one.
     edit: Option<String>,
 }
 
-/// Connects the window waker to the line-comment editor's `@` mention search.
 pub fn setup(host: &mut dyn LineCommentsHost, waker: Waker) {
     host.line_comments_mut().set_waker(waker);
 }
 
-/// Undo on a closed comment box's toast: it opens again where it stood, its words in it and
-/// the caret after them.
 pub fn restore_discarded_comment(host: &mut dyn LineCommentsHost, d: Discarded, tx: &mut Tx) {
     match d.edit {
         Some(id) => line_comment(host, &d.spot, machine::Event::EditOpened { id, range: d.selection, text: d.comment }, tx),
@@ -297,7 +233,6 @@ pub fn restore_discarded_comment(host: &mut dyn LineCommentsHost, d: Discarded, 
     }
 }
 
-/// Steps the mode at `spot` and carries out its effects.
 pub fn line_comment(host: &mut dyn LineCommentsHost, spot: &Spot, event: machine::Event, tx: &mut Tx) {
     tx.instant();
     let before = host.line_comments().version(&spot.session);
@@ -321,7 +256,6 @@ pub fn line_comment(host: &mut dyn LineCommentsHost, spot: &Spot, event: machine
             effects
         }
     };
-    // A box that opens takes the keyboard from the prompt (its field mounts focused).
     if host.line_comments().mode(spot).draft().is_some_and(|d| d.text.focused) {
         host.set_composer_focused(false);
     }
@@ -342,7 +276,6 @@ pub fn line_comment(host: &mut dyn LineCommentsHost, spot: &Spot, event: machine
     }
 }
 
-/// The editor field's own event at `spot` (keys, buttons, the `@` list).
 pub fn line_comment_field(host: &mut dyn LineCommentsHost, spot: &Spot, event: FieldEvent, tx: &mut Tx) -> bool {
     let mode = host.line_comments().mode(spot);
     if mode.draft().is_none() {
@@ -401,8 +334,6 @@ pub fn line_comment_field(host: &mut dyn LineCommentsHost, spot: &Spot, event: F
     handled
 }
 
-/// Tracks held `Ctrl` / `Cmd` so open file and review comment editors flip live between Comment/Save
-/// and Send/Steer/Queue comment (`UP-137` `#65264`).
 pub fn modifiers(host: &mut dyn LineCommentsHost, mods: rune::Mods, tx: &mut Tx) -> bool {
     let held = (mods.ctrl || mods.cmd) && !mods.alt && !mods.shift;
     let has_change = host.line_comments().sessions.values().any(|s| {
@@ -428,15 +359,11 @@ pub fn modifiers(host: &mut dyn LineCommentsHost, mods: rune::Mods, tx: &mut Tx)
     true
 }
 
-/// What the editor's field reads at `spot` (`LineCommentEditorConfig`): offers `Mod+Enter` direct
-/// send when the session can send (`UP-137` `#65264`), and an empty draft doesn't submit.
 pub fn line_comment_config(host: &dyn LineCommentsHost, spot: &Spot) -> Config {
     let blank = host.line_comments().mode(spot).draft().is_none_or(|d| d.text.text.trim().is_empty());
     Config { alternate: Some(!host.can_send_comment()), submitting: false, allow_empty: false, blank }
 }
 
-/// A view's lines: the mode holds the view's selection (`sync-selected`). The lines a view
-/// already shows stay as they are, so a gesture still under way goes on.
 pub(crate) fn sync_view_selection(host: &mut dyn LineCommentsHost, spot: &Spot, range: Option<Range>) {
     if host.view_selection(spot) == range {
         return;
@@ -444,9 +371,6 @@ pub(crate) fn sync_view_selection(host: &mut dyn LineCommentsHost, spot: &Spot, 
     host.set_view_selection(spot, range);
 }
 
-/// `comment.add` and `composer.attach`: the comment shows under its lines and waits in the
-/// composer as a card, and the view that wrote it reveals it (`focus.set`). When `send` is true
-/// (`Mod+Enter`, `UP-137`), sends it straight to the session and drops it once sent.
 fn add_line_comment(host: &mut dyn LineCommentsHost, spot: &Spot, selection: Range, comment: String, send: bool, tx: &mut Tx) {
     let time = host.now_ms();
     let preview = host.line_preview(spot, selection);
@@ -454,7 +378,6 @@ fn add_line_comment(host: &mut dyn LineCommentsHost, spot: &Spot, selection: Ran
     let id = {
         let lc = host.line_comments_mut();
         lc.next += 1;
-        // Unique across launches, for the store that will keep comments across them.
         let id = format!("lc-{time}-{}", lc.next);
         let session = lc.sessions.entry(spot.session.clone()).or_default();
         session.list.push(LineComment { id: id.clone(), file: spot.path.clone(), selection, comment: comment.clone(), time });
@@ -479,8 +402,6 @@ fn add_line_comment(host: &mut dyn LineCommentsHost, spot: &Spot, selection: Ran
     }
 }
 
-/// `comment.update` and `composer.update`; when `send` is true (`Mod+Enter`), sends the updated
-/// comment straight to the session and drops it once sent.
 fn update_line_comment(host: &mut dyn LineCommentsHost, spot: &Spot, id: &str, selection: Range, comment: String, send: bool, tx: &mut Tx) {
     let preview = host.line_preview(spot, selection);
     {
@@ -507,8 +428,6 @@ fn update_line_comment(host: &mut dyn LineCommentsHost, spot: &Spot, id: &str, s
     }
 }
 
-/// Adds a draft line comment with caller-chosen `id` into the unified session store and composer
-/// cards, persisting it and revealing it via the focus machine.
 #[allow(clippy::too_many_arguments)]
 pub fn add_comment_with_id(
     host: &mut dyn LineCommentsHost,
@@ -545,8 +464,6 @@ pub fn add_comment_with_id(
     });
 }
 
-/// Updates draft line comment `id` on session `sid` in both the unified comment store and its
-/// matching composer card. Returns `true` when found.
 pub fn update_comment_by_id(host: &mut dyn LineCommentsHost, sid: &str, id: &str, comment: String) -> bool {
     let found = {
         let lc = host.line_comments_mut();
@@ -569,13 +486,11 @@ pub fn update_comment_by_id(host: &mut dyn LineCommentsHost, sid: &str, id: &str
     found
 }
 
-/// Returns the active or pending-focus draft comment id for session `sid`.
 pub fn focused_comment_id<'a>(lc: &'a LineComments, sid: &str) -> Option<&'a str> {
     let s = lc.sessions.get(sid)?;
     s.focus.active().or_else(|| s.focus.target()).map(|t| t.id.as_str())
 }
 
-/// Focuses and reveals draft comment `id` on session `sid`, or clears focus when `None`.
 pub fn set_focused_comment(host: &mut dyn LineCommentsHost, sid: &str, id: Option<&str>, tx: &mut Tx) {
     let Some(id) = id else {
         let lc = host.line_comments_mut();
@@ -612,7 +527,6 @@ pub fn set_focused_comment(host: &mut dyn LineCommentsHost, sid: &str, id: Optio
     }
 }
 
-/// `comment.remove` and `composer.detach`.
 pub fn remove_line_comment(host: &mut dyn LineCommentsHost, sid: &str, id: &str) {
     let removed_card = host
         .quotes()
@@ -635,7 +549,6 @@ pub fn remove_line_comment(host: &mut dyn LineCommentsHost, sid: &str, id: &str)
     host.quotes_mut().items.retain(|q| q.comment.file().is_none_or(|f| f.id.as_deref() != Some(id)));
 }
 
-/// A sent prompt took the session's comments with it (`input.comments.clear()`).
 pub fn clear_line_comments(host: &mut dyn LineCommentsHost, sid: &str) {
     let lc = host.line_comments_mut();
     if let Some(session) = lc.sessions.get_mut(sid) {
@@ -645,8 +558,6 @@ pub fn clear_line_comments(host: &mut dyn LineCommentsHost, sid: &str) {
     }
 }
 
-/// A composer card's click (`toggleContext`, `openComment`): it lights or goes dark, and the
-/// view the comment was written in opens its file and reveals it.
 pub fn open_line_comment_card(host: &mut dyn LineCommentsHost, key: u64, tx: &mut Tx) {
     tx.instant();
     {
@@ -665,7 +576,6 @@ pub fn open_line_comment_card(host: &mut dyn LineCommentsHost, key: u64, tx: &mu
     }
 }
 
-/// The composer card's remove (`onContextRemove`): the comment goes too.
 pub fn remove_line_comment_card(host: &mut dyn LineCommentsHost, key: u64) {
     let Some(id) = host
         .quotes()
@@ -691,15 +601,12 @@ pub fn remove_line_comment_card(host: &mut dyn LineCommentsHost, key: u64) {
     }
 }
 
-/// A comment's lines as a diff's selection of file `file`.
 pub fn diff_selection(file: usize, r: Range) -> rune_kit::diff::LineRange {
     use rune_kit::diff::{LineRange, LineRef};
     let side = r.side.unwrap_or(Side::New);
     LineRange { file, start: LineRef::new(side, r.start), end: LineRef::new(r.end_side.unwrap_or(side), r.end) }
 }
 
-/// Lands the editors' `@` searches, reveals a comment a card or a new comment asked for, and
-/// lets a lapsed request go.
 pub fn poll(host: &mut dyn LineCommentsHost, tx: &mut Tx) -> bool {
     let mut changed = selection::dispatch(host, selection::Event::Tick(tx.clock()), tx);
     let fetched = {

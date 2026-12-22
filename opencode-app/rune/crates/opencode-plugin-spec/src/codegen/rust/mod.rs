@@ -1,6 +1,3 @@
-//! `src/generated/*.rs`: the host's Rust view of the contract. Enums and records decode plugin
-//! values through serde (any runtime's serde bridge), and the node
-//! tables let the host read `ui.*` props by key without building intermediate values.
 
 mod types;
 
@@ -99,7 +96,6 @@ fn enums(c: &Contract) -> String {
     o.finish()
 }
 
-/// Contribution specs, and the records only they hold.
 fn spec_records(c: &Contract) -> HashSet<&str> {
     let mut set: HashSet<&str> = c.contributions.iter().map(|k| k.spec.as_str()).collect();
     let mut grew = true;
@@ -144,7 +140,6 @@ fn records(c: &Contract, doc: &str, list: &[&TypeDef]) -> Result<String, String>
             match types::field(c, &f.ty).map_err(|e| format!("{}.{}: {e}", t.name, f.name))? {
                 RustField::Data(ty) => {
                     o.line(&format!("    /// {}", f.doc));
-                    // Accept either a JSON array or an empty object for list fields.
                     if ty.starts_with("Vec<") {
                         o.line("    #[serde(deserialize_with = \"crate::lenient::seq\")]");
                     } else if ty.starts_with("Option<Vec<") {
@@ -433,7 +428,6 @@ fn manifest_struct(o: &mut Out, c: &Contract, name: &str, doc: &str, fields: &[s
     Ok(())
 }
 
-/// The struct for one entry of a `[[table]]` key: `stores` is `ManifestStore`.
 fn manifest_table(key: &str) -> String {
     let name = format!("Manifest{}", pascal(key));
     name.strip_suffix('s').map(str::to_owned).unwrap_or(name)

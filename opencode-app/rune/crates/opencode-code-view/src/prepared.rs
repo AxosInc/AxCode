@@ -1,7 +1,3 @@
-//! Off-UI-thread preparation for [`CodeDocState::refresh`](crate::CodeDocState::refresh): splits
-//! lines, keeps unchanged prefix and suffix line identities across edits and insertions so
-//! untouched and shifted rows keep their memos, pre-interns `"cb0"..` band keys, and colours the
-//! visible chunks around the viewport when the edit touched them.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -23,8 +19,6 @@ fn key_store() -> &'static RwLock<Arc<[Box<str>]>> {
     BAND_KEYS.get_or_init(|| RwLock::new(Arc::from([])))
 }
 
-/// Grows the shared `"cb0"..` band-key table up to `bands` (capped at [`MAX_INTERNED_BANDS`]), so
-/// `virtual_rows` borrows band keys without formatting on the UI thread.
 pub fn ensure_band_keys(bands: usize) {
     let want = bands.min(MAX_INTERNED_BANDS);
     if key_store().read().unwrap_or_else(|e| e.into_inner()).len() >= want {
@@ -43,14 +37,12 @@ pub fn ensure_band_keys(bands: usize) {
     *guard = vec.into();
 }
 
-/// Snapshot of the interned `"cb0"..` band-key table for `lines` total lines.
 pub fn band_keys(lines: usize) -> Arc<[Box<str>]> {
     let bands = lines.div_ceil(BAND_LINES as usize);
     ensure_band_keys(bands);
     key_store().read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-/// Fresh monotonic identities for `count` logical lines.
 pub fn fresh_line_ids(count: usize) -> Arc<[u64]> {
     if count == 0 {
         return Arc::from([]);
@@ -59,8 +51,6 @@ pub fn fresh_line_ids(count: usize) -> Arc<[u64]> {
     (base..base + count as u64).collect::<Vec<_>>().into()
 }
 
-/// Snapshot of a [`CodeDocState`](crate::CodeDocState) before a background read, so the worker
-/// keeps line identities and highlights only what changed around the viewport.
 pub struct Prior {
     pub source: SourceLines,
     pub trailing: bool,
@@ -85,11 +75,9 @@ pub(crate) struct PreparedFind {
     pub(crate) query: String,
     pub(crate) slab: opencode_search::SlabFind,
     pub(crate) matches: Vec<(u32, Range<usize>)>,
-    /// The matches by line, the first one lit (`CodeDocState::by_line_matches`).
     pub(crate) by_line: HashMap<u32, Vec<(Range<usize>, bool)>>,
 }
 
-/// A file's text made ready on the worker that read it.
 pub struct Prepared {
     pub(crate) source: SourceLines,
     pub(crate) trailing: bool,
@@ -103,7 +91,6 @@ pub struct Prepared {
 }
 
 impl Prepared {
-    /// Prepares `text` against `prior`; `find` is Find's query while Find is open.
     pub fn new(text: String, find: Option<String>, prior: Prior) -> Self {
         let trailing = text.ends_with('\n');
         let source = SourceLines::from_string(text);
@@ -239,8 +226,6 @@ fn reuse_line_ids(
     (out.into(), prefix, suffix)
 }
 
-/// Sends a large old buffer to a single background drop thread (`rune::task::serve`), so the UI
-/// thread neither frees proportional-size state nor calls `CreateThread` during a swap.
 pub fn drop_off_ui<T: Send + 'static>(value: T) {
     drop_boxed_off_ui(Box::new(value));
 }
@@ -261,9 +246,6 @@ fn drop_boxed_off_ui(value: Box<dyn Send>) {
     }
 }
 
-/// Gives bands whose lines were 100% replaced or newly inserted a fresh `"cbn{lid}"` key so
-/// `VirtualList`'s overscan budget mounts only the visible screen plus half a viewport on the
-/// reload frame, even on a same-length whole-file rewrite.
 fn build_band_keys(
     new_rows: usize,
     old_rows: usize,
@@ -293,9 +275,6 @@ fn build_band_keys(
     vec.into()
 }
 
-/// `Send` representation of [`rune_kit::diff::FileDiff`] after [`DiffDocState`]
-/// has extracted `full_texts`, so a [`PreparedDiffDoc`] built on a worker crosses to the UI
-/// thread without copying hunks.
 pub(crate) struct SentFileDiff {
     old_path: Option<String>,
     new_path: Option<String>,
@@ -336,7 +315,6 @@ impl SentFileDiff {
     }
 }
 
-/// A [`DiffDocState`] built off the UI thread (`Send`), ready to install in O(files).
 pub struct PreparedDiffDoc {
     files: Vec<SentFileDiff>,
     full_texts: HashMap<String, SourceLines>,

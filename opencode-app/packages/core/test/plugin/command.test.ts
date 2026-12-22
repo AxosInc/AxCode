@@ -6,6 +6,7 @@ import { AppNodeBuilder } from "@axcode/core/effect/app-node-builder"
 import { Location } from "@axcode/core/location"
 import { Mcp } from "@axcode/core/mcp/index"
 import { CommandPlugin } from "@axcode/core/plugin/command"
+import { Skill } from "@axcode/core/skill"
 import { AbsolutePath } from "@axcode/core/schema"
 import { Session } from "@axcode/schema/session"
 import { SessionInbox } from "@axcode/schema/session-inbox"
@@ -26,7 +27,7 @@ const locationLayer = Layer.succeed(
   Location.Service.of(location({ directory }, { projectDirectory: project })),
 )
 const it = testEffect(
-  AppNodeBuilder.build(LayerNode.group([Command.node, Mcp.node, Bus.node]), [
+  AppNodeBuilder.build(LayerNode.group([Command.node, Mcp.node, Bus.node, Skill.node]), [
     Mcp.node.replace(emptyMcpLayer),
     Location.node.replace(locationLayer),
   ]),

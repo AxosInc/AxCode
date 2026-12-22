@@ -1,15 +1,10 @@
-//! Loud marks that don't look like soft tiles: a pixel sprite, a sticker, a pop letter, Bauhaus
-//! blocks, a glossy orb and a hand-drawn squiggle. They use their own bright colours rather than
-//! the theme's avatars, so each reads on light and dark alike.
 
 use rune::Color;
 
 use crate::pixels::Buf;
 use crate::styles::{RADIUS, Rgb, Style, hash, lerp, round_box};
 
-/// Hot pink, tangerine, lemon, lime, mint, sky, cobalt, violet, tomato, teal.
 const HUES: [&str; 10] = ["ff4fa0", "ff7a1a", "ffd23f", "9be15d", "2fd8a8", "3fb8ff", "3a5bff", "8b5cff", "ff4b3e", "12a4a0"];
-/// The hues dark enough for cream ink on top.
 const DEEP: [usize; 6] = [0, 1, 6, 7, 8, 9];
 const CREAM: &str = "fff6e5";
 const INK: &str = "1b1a22";
@@ -31,7 +26,6 @@ fn deep(h: u64, shift: u32) -> usize {
     DEEP[((h >> shift) % DEEP.len() as u64) as usize]
 }
 
-/// Two different hues from the seed.
 fn pair(h: u64) -> (usize, usize) {
     let a = (h % 10) as usize;
     let b = (a + 2 + (h >> 4) as usize % 7) % 10;
@@ -42,7 +36,6 @@ pub(crate) fn funky(style: Style) -> bool {
     matches!(style, Style::Pixel | Style::Sticker | Style::Pop | Style::Bauhaus | Style::Orb | Style::Squiggle)
 }
 
-/// Pop's letter and its offset shadow.
 pub(crate) fn pop_ink() -> (Color, Color) {
     (color(CREAM), color(INK))
 }
@@ -56,7 +49,6 @@ pub(crate) fn draw(style: Style, seed: &str, size_pt: f32, px: u32) -> Vec<u8> {
         match style {
             Style::Pixel => {
                 let bg = c(HUES[deep(h, 0)]);
-                // Whole device pixels per cell, so the sprite stays crisp at 16 pt.
                 let cell = (pxf * 0.74 / 5.0).floor().max(1.0);
                 let off = ((pxf - cell * 5.0) / 2.0).round();
                 let (gx, gy) = (((u * pxf - off) / cell).floor(), ((v * pxf - off) / cell).floor());
@@ -70,7 +62,6 @@ pub(crate) fn draw(style: Style, seed: &str, size_pt: f32, px: u32) -> Vec<u8> {
                     bits = (bits ^ 0b101_010_111_010_101) | 0b000_010_000_000_010;
                 }
                 let on = bits >> (cy * 3 + col) & 1 == 1;
-                // A few cells in a second colour: the sprite's eyes.
                 let eye = on && cy == 1 + (h >> 40 & 1) as u32 && col == (h >> 41 & 1) as u32;
                 let ink = if eye { c(HUES[(deep(h, 0) + 2 + (h >> 44) as usize % 3) % 10]) } else { c(CREAM) };
                 let col = if on { ink } else { bg };
@@ -89,7 +80,6 @@ pub(crate) fn draw(style: Style, seed: &str, size_pt: f32, px: u32) -> Vec<u8> {
                 let blob = |x: f32, y: f32| x.hypot(y) - r_at(x, y);
                 let (x, y) = (u - 0.48, v - 0.46);
                 let d = blob(x, y);
-                // A hard drop shadow, down and right.
                 let s = blob(x - 0.03, y - 0.045);
                 if d <= -edge {
                     let mut col = c(HUES[a]);
@@ -112,7 +102,6 @@ pub(crate) fn draw(style: Style, seed: &str, size_pt: f32, px: u32) -> Vec<u8> {
                     return [0.0; 4];
                 }
                 let bg = c(HUES[deep(h, 0)]);
-                // Halftone dots in one corner, only where they're big enough to see.
                 let dots = size_pt >= 24.0 && {
                     let n = 7.0;
                     let (cx, cy) = if h >> 8 & 1 == 0 { (u, v) } else { (1.0 - u, v) };
@@ -137,16 +126,12 @@ pub(crate) fn draw(style: Style, seed: &str, size_pt: f32, px: u32) -> Vec<u8> {
                 let corner = (bits >> 6 & 3) as usize;
                 let (ox, oy) = ([0.0, 1.0, 1.0, 0.0][corner], [0.0, 0.0, 1.0, 1.0][corner]);
                 let inside = match bits >> 9 & 3 {
-                    // A quarter circle from a corner.
                     0 => (fx - ox).hypot(fy - oy) < 1.0,
-                    // A circle.
                     1 => (fx - 0.5).hypot(fy - 0.5) < 0.36,
-                    // A half disc on one side.
                     2 => {
                         let (sx, sy) = [(0.5, 0.0), (1.0, 0.5), (0.5, 1.0), (0.0, 0.5)][corner];
                         (fx - sx).hypot(fy - sy) < 0.5
                     }
-                    // A triangle: half the cell, cut on a diagonal.
                     _ => {
                         if corner & 1 == 0 {
                             fx > fy
@@ -162,7 +147,6 @@ pub(crate) fn draw(style: Style, seed: &str, size_pt: f32, px: u32) -> Vec<u8> {
                 let (a, b) = pair(h);
                 let (x, y) = ((u - 0.5) / 0.46, (v - 0.5) / 0.46);
                 let r2 = x * x + y * y;
-                // A soft contact shadow under the ball.
                 if r2 > 1.0 {
                     let (sx, sy) = ((u - 0.5) / 0.4, (v - 0.92) / 0.06);
                     let s = (1.0 - (sx * sx + sy * sy)).clamp(0.0, 1.0);
@@ -175,7 +159,6 @@ pub(crate) fn draw(style: Style, seed: &str, size_pt: f32, px: u32) -> Vec<u8> {
                 let t = ((x * angle.cos() + y * angle.sin()) * 0.5 + 0.5).clamp(0.0, 1.0);
                 let base = lerp(c(HUES[a]), c(HUES[b]), t);
                 let mut col = base.map(|v| v * (0.45 + 0.65 * lit));
-                // A rim of reflected light from below.
                 col = lerp(col, c(HUES[b]), 0.35 * (1.0 - z).powi(2) * (y.max(0.0)));
                 let spec = ((x + 0.38).hypot(y + 0.42) / 0.22).min(1.0);
                 col = lerp(col, [1.0; 3], 0.85 * (1.0 - spec * spec));
@@ -204,7 +187,6 @@ pub(crate) fn draw(style: Style, seed: &str, size_pt: f32, px: u32) -> Vec<u8> {
             _ => [0.0; 4],
         }
     };
-    // Pixel stays crisp: one sample at each pixel's centre.
     let n = if style == Style::Pixel { 1 } else if px <= 48 { 4 } else { 2 };
     let mut buf = Buf::new(px, px);
     for py in 0..px {
@@ -221,7 +203,6 @@ pub(crate) fn draw(style: Style, seed: &str, size_pt: f32, px: u32) -> Vec<u8> {
             buf.px[(py * px + x) as usize] = acc.map(|v| v / (n * n) as f32);
         }
     }
-    // Pixel's corners still want antialiasing: blend the tile's edge in afterwards.
     if style == Style::Pixel {
         for py in 0..px {
             for x in 0..px {
@@ -241,13 +222,11 @@ pub(crate) fn draw(style: Style, seed: &str, size_pt: f32, px: u32) -> Vec<u8> {
     buf.to_rgba8()
 }
 
-/// Distance to a seeded hand-drawn stroke: a wave, a zigzag or a loop.
 fn squiggle(h: u64, u: f32, v: f32) -> f32 {
     let kind = h >> 36 & 3;
     let phase = unit(h, 4) * std::f32::consts::TAU;
     let amp = 0.12 + 0.06 * unit(h, 12);
     let at = |t: f32| -> (f32, f32) {
-        // A slight wobble, as if drawn by hand.
         let wob = 0.012 * (t * 23.0 + phase).sin();
         match kind {
             0 | 1 => (0.18 + 0.64 * t, 0.5 + amp * (t * std::f32::consts::TAU * 1.5 + phase).sin() + wob),
@@ -256,7 +235,6 @@ fn squiggle(h: u64, u: f32, v: f32) -> f32 {
                 (0.18 + 0.64 * t, 0.5 + amp * 1.6 * saw + wob)
             }
             _ => {
-                // A cursive loop: a circle pulled along a line.
                 let a = t * std::f32::consts::TAU * 2.0 + phase;
                 (0.24 + 0.52 * t + 0.1 * a.cos(), 0.5 + 0.16 * a.sin() + wob)
             }

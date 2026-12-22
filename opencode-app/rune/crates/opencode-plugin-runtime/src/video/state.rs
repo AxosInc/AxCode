@@ -1,4 +1,3 @@
-//! Explicit lifecycle and scrub state machines for plugin video handles.
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
@@ -7,7 +6,6 @@ use std::path::PathBuf;
 use rune::Waker;
 use rune::{Player, PlayerState};
 
-/// Resolved source handed to `Videos::open`.
 pub enum VideoSource {
     Url(String),
     #[cfg(not(target_arch = "wasm32"))]
@@ -17,7 +15,6 @@ pub enum VideoSource {
     Invalid(String),
 }
 
-/// Caller's desired playback settings, applied immediately when active or once a download lands.
 #[derive(Clone, Copy, Debug)]
 pub struct VideoIntent {
     pub playing: bool,
@@ -34,14 +31,11 @@ impl Default for VideoIntent {
 }
 
 impl VideoIntent {
-    /// Legacy inline `ui.video({ src = ... })` defaults: playing, muted, looping.
     pub fn inline_defaults() -> Self {
         Self { playing: true, muted: true, looping: true, volume: 1.0, pending_seek: None }
     }
 }
 
-/// Last declarative `ui.video` prop values observed on a handle, enabling edge-triggered sync
-/// that never fights imperative `Video:Pause` / `controls` button toggles.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct LastProps {
     pub(super) playing: Option<bool>,
@@ -64,7 +58,6 @@ impl PreviewSeek {
     }
 }
 
-/// Explicit scrub drag state machine for `ui.video({ controls = true })`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) enum ScrubState {
     #[default]
@@ -72,7 +65,6 @@ pub(super) enum ScrubState {
     Dragging { preview: PreviewSeek, origin: f64, resume: bool },
 }
 
-/// Input event to `Videos::scrub`.
 #[derive(Clone, Copy, Debug)]
 pub enum ScrubEvent {
     Down { target: f64 },
@@ -114,7 +106,6 @@ pub(super) fn step_scrub(state: &mut ScrubState, event: ScrubEvent, origin: f64,
     }
 }
 
-/// Public status mapped directly to contract `VideoStatus`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum VideoStatus {
     Loading,
@@ -154,7 +145,6 @@ impl VideoStatus {
     }
 }
 
-/// Explicit lifecycle state machine for one plugin video handle.
 pub(super) enum VideoPhase {
     #[cfg(not(target_arch = "wasm32"))]
     Downloading { attempt: u64 },
@@ -235,8 +225,6 @@ pub(super) fn step_phase(phase: VideoPhase, event: VideoEvent) -> (VideoPhase, V
     }
 }
 
-/// Discrete presentation snapshot used for `Dep::VideoHandle` and `Video.Changed`.
-/// Excludes continuous playback time so playing videos never cause 4 Hz VM redraw storms.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct VideoSnapshot {
     pub has_player: bool,
@@ -249,7 +237,6 @@ pub struct VideoSnapshot {
     pub size: (u32, u32),
 }
 
-/// Read-only view returned to `Video:State`.
 pub struct VideoInfo {
     pub status: VideoStatus,
     pub playing: bool,

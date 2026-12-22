@@ -1,8 +1,3 @@
-//! The storybook's Pickers story (Composer › Pickers): the open session's agent, model and
-//! effort in the toolbar. Its variants open the model list or show a pick the next prompt will
-//! switch the session to, Recent (the current model first) and Favorites leading it, a search
-//! that mistypes Gemini, or one that finds nothing. M opens and closes the list, E cycles the
-//! effort (⇧⌘D), A the agent (⌘.), F stars the lit model (⌘F), T types a typo, R replays.
 
 use crate::pickers::PickerHost as _;
 use rune::{Play, TextEdit};
@@ -30,7 +25,6 @@ pub const VARIANTS: &[(&str, usize)] = &[
     ("An empty search", 4),
 ];
 
-/// The model list open on `query`, as if typed.
 fn search(s: &mut App, query: &str) {
     if s.composer_ext.pickers.open().is_some() { s.close_picker(false); }
     s.open_picker(Kind::Model);

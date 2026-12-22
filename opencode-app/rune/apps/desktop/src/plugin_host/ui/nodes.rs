@@ -1,6 +1,3 @@
-//! Desktop-specific contract `ui.*` host nodes (`shimmer`, `switch`, `field`, `pill`,
-//! `settingsRow`, `settingsList`, `flyoutRow`, `dialogHeader`, `markdown`, `genUi`, `image`,
-//! `video`). `App`-independent UI primitives live in `opencode_plugin_runtime::ui_nodes`.
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -46,9 +43,6 @@ pub fn all() -> Vec<HostNode> {
     all
 }
 
-/// `ui.genUi`: a ```` ```ui ```` outline as parts (`rune_parts`). In a reply's code block it is
-/// the timeline's own view of that block, with Find's marks, selection and the reply's width;
-/// anywhere else it parses `source` itself at the content width.
 fn gen_ui(a: &mut NodeArgs) -> Result<El, String> {
     if let Some(native) = super::surfaces::take_native() {
         return Ok(native);
@@ -68,8 +62,6 @@ fn shimmer(a: &mut NodeArgs) -> Result<El, String> {
     cx::with_app(|app| session_view::working::shimmer(app, &pal, &words, font, *app.clock)).ok_or_else(|| "ui.shimmer draws only in a render".into())
 }
 
-/// Desktop's `Select` dropdown control (`packages/ui/src/forms/select/select.css:22-45`,
-/// contract 1.12): renders `rune_kit::Select` and opens a `Menu::picker` anchored to its trigger.
 fn select(a: &mut NodeArgs) -> Result<El, String> {
     let pal = p(a);
     let key = a.string("key").unwrap_or("select").to_owned();
@@ -148,7 +140,6 @@ fn warn_aux_field_once(plugin: &str) {
     });
 }
 
-/// Fires both the editor's `Submitted` signal and any `onSubmit` handler prop on `ui.field`.
 pub(super) fn fire_submit(
     app: &mut App,
     plugin: &str,
@@ -163,8 +154,6 @@ pub(super) fn fire_submit(
     }
 }
 
-/// Desktop's `TextInput` over the plugin's editor (`ctx:CreateEditor`). Enter fires the
-/// editor's `Submitted` signal and any `onSubmit` handler prop.
 fn field(a: &mut NodeArgs) -> Result<El, String> {
     let editor = a.data("editor").ok_or("ui.field needs an editor from ctx.CreateEditor")?;
     let raw_id = editor
@@ -178,7 +167,6 @@ fn field(a: &mut NodeArgs) -> Result<El, String> {
     if in_aux {
         warn_aux_field_once(&plugin);
     }
-    // The field draws its editor's text, caret and focus: the render runs again as they change.
     cx::read(cx::Dep::Editor(plugin.as_str().into(), index));
     cx::with_app(|app| {
         let editors = app.plugins.editors.borrow();
@@ -198,7 +186,6 @@ fn field(a: &mut NodeArgs) -> Result<El, String> {
             .placeholder(a.string("placeholder").unwrap_or_default().to_owned())
             .invalid(a.flag("invalid"))
             .disabled(a.flag("disabled"));
-        // A read-only field draws as usual and takes no edit.
         if !read_only {
             input = input.on_edit(move |app: &mut App| {
                 super::editors::note_side_field(app, &edit_plugin);
@@ -222,8 +209,6 @@ fn field(a: &mut NodeArgs) -> Result<El, String> {
         if let Some(name) = a.string("icon") {
             input = input.leading_icon(named_icon(name));
         }
-        // Desktop's `showClearButton`: the button empties the field, and the editor's watch
-        // reports the change to the plugin.
         if a.flag("clearable") && !a.flag("disabled") && !read_only {
             let clear_plugin = plugin.clone();
             input = input.clear_button().on_action(move |app: &mut App, tx: &mut Tx| {
@@ -237,12 +222,9 @@ fn field(a: &mut NodeArgs) -> Result<El, String> {
         if !in_aux && (!handed.is_empty() || focus_down.is_some()) {
             let key_plugin = plugin.clone();
             input = input.on_key(move |app: &mut App, ev: &rune::KeyEvent, tx: &mut Tx| {
-                // Keys during IME composition belong to the candidate window.
                 if super::editors::is_composing(app, &key_plugin, index) {
                     return false;
                 }
-                // Down leaves the field for the list under it, as official's site search does
-                // (`site-chooser.tsx:423-428`); the field gives up its focus so the request wins.
                 if let Some(target) = focus_down.as_deref()
                     && ev.key == rune::Key::Down
                     && ev.mods == rune::Mods::default()
@@ -268,9 +250,6 @@ fn field(a: &mut NodeArgs) -> Result<El, String> {
         } else if a.string("w") == Some("full") {
             input = input.width(None);
         }
-        // The node's `dir` reaches the value, not just the frame: `auto` starts an Arabic name at the right.
-        // A plugin's field reads the way its text does unless it says otherwise (`dir="auto"`); a
-        // secret reads left to right.
         input = input.dir(dir(a).unwrap_or(if a.flag("secure") { rune::Direction::Ltr } else { rune::Direction::Auto }));
         if !in_aux {
             let on_submit_cb = a.press_later("onSubmit");
@@ -283,9 +262,6 @@ fn field(a: &mut NodeArgs) -> Result<El, String> {
     .ok_or_else(|| "ui.field draws only in a render".to_owned())?
 }
 
-/// The `bare` variant: the text, caret and selection alone at 13 / 440 (tracking -0.04), on no
-/// box of its own (the browser's address input, `bar.css`). The keys `keys` names go to the
-/// editor's `KeyPressed`.
 fn bare_field(a: &NodeArgs, edit: &rune::TextEdit, plugin: String, index: usize, in_aux: bool) -> El {
     let pal = p(a);
     let handed = handed_keys(a);
@@ -317,16 +293,12 @@ fn bare_field(a: &NodeArgs, edit: &rune::TextEdit, plugin: String, index: usize,
                 fire_submit(app, &on_submit, index, on_submit_cb.as_ref(), tx);
             });
     }
-    // A plugin's field reads the way its text does unless it says otherwise (`dir="auto"`); a
-    // secret reads left to right.
     input = input.dir(dir(a).unwrap_or(if a.flag("secure") { rune::Direction::Ltr } else { rune::Direction::Auto }));
     if !in_aux && !handed.is_empty() {
         input = input.on_input_key(move |app: &mut App, ev: &rune::KeyEvent, tx: &mut Tx| {
-            // Keys during IME composition belong to the candidate window (`panel.tsx:1084`).
             if super::editors::is_composing(app, &on_key, index) {
                 return false;
             }
-            // Note Mod+V paste without swallowing it so the next `Changed` cancels inline completion.
             if ev.key == rune::Key::Command('v') && !ev.mods.shift && !ev.mods.alt {
                 super::editors::mark_pasted(&on_key, index);
                 return false;
@@ -344,8 +316,6 @@ fn bare_field(a: &NodeArgs, edit: &rune::TextEdit, plugin: String, index: usize,
     input
 }
 
-/// The keys `keys` names, which the field hands to its editor's `KeyPressed`: the key, whether
-/// Shift is held, and the name the plugin receives.
 fn handed_keys(a: &NodeArgs) -> Vec<(rune::Key, bool, &'static str)> {
     let Some(Data::List(keys)) = a.data("keys") else { return Vec::new() };
     keys.iter()
@@ -386,9 +356,6 @@ fn clear_filter_highlight(app: &mut App, field_key: &str) {
     }
 }
 
-/// The `filter` variant: a panel sidebar's filter (`review::chrome::filter_field`). Escape clears
-/// it and keeps the keyboard; Up/Down move the filtered list highlight (`file/list.tsx:25-50`,
-/// `review/panel.tsx:424-430`); Enter opens/selects the highlighted match.
 fn filter_field(a: &NodeArgs, edit: &rune::TextEdit, plugin: String, index: usize, in_aux: bool) -> El {
     let pal = p(a);
     let placeholder = a.string("placeholder").unwrap_or(opencode_i18n::t!("ui.sessionReviewV2.filterFiles")).to_owned();
@@ -474,16 +441,11 @@ fn filter_field(a: &NodeArgs, edit: &rune::TextEdit, plugin: String, index: usiz
             clear_filter_highlight(app, &key_clear);
             bump();
         },
-        // Desktop's filter (`session-review-v2.tsx`, a `type="search"` input) marks no spelling.
         false,
         move |app: &mut App, ev: &rune::KeyEvent, tx: &mut Tx| {
-            // A key in the field is a key inside the side region: its tab's label wakes
-            // (`FocusMode::Quiet`).
             if app.kernel.slots.get(&crate::panels::SIDE).focus.is_quiet() {
                 app.kernel.slots.get_mut(&crate::panels::SIDE).focus.wake();
             }
-            // The panel's tab keys from its filter (`file.tab.prev`/`next` act while the side
-            // region has focus), not the field's Tab traversal.
             use crate::keymap::Bind;
             if [Bind::TabPrev, Bind::TabNext, Bind::PaneTabPrev, Bind::PaneTabNext].iter().any(|b| b.matches_tx(ev, tx)) {
                 return app.panels_key(ev, tx);
@@ -551,7 +513,6 @@ fn filter_field(a: &NodeArgs, edit: &rune::TextEdit, plugin: String, index: usiz
             if ev.key != rune::Key::Escape {
                 return false;
             }
-            // A `type="search"` input: Escape clears it, and on an empty one keeps the keyboard.
             tx.instant();
             let edit = super::editors::get_mut(app, &on_key, index);
             if !edit.text.is_empty() {
@@ -598,7 +559,6 @@ fn settings_list(a: &mut NodeArgs) -> Result<El, String> {
     let pal = p(a);
     let key = a.string("key").unwrap_or("plugin-settings").to_owned();
     let rows = std::mem::take(&mut a.children);
-    // Desktop's `SettingsList`: the app's own card, its rows split by hairlines.
     let card = if a.flag("catalog") { crate::settings::pages::catalog(&pal, &key, rows) } else { crate::settings::list(&pal, &key, rows) };
     Ok(match a.string("title") {
         Some(title) => crate::settings::pages::section(&pal, &format!("plugin-section-{title}"), Some(title), card),
@@ -606,17 +566,12 @@ fn settings_list(a: &mut NodeArgs) -> Result<El, String> {
     })
 }
 
-/// Official `Menu.SubTrigger` right-pointing triangle (`menu.tsx:53-63`: `M6 4L10 8L6 12V4Z`).
 static MENU_SUB_TRIANGLE: rune::Icon = rune::Icon {
     name: "oc-menu-sub-triangle",
     view: 16.0,
     body: r#"<path d="M6 4L10 8L6 12V4Z" fill="currentColor"/>"#,
 };
 
-/// A popover row that opens popover `popover` beside itself: either a Session details service row
-/// (`icon` set -> `chevron-right`) or a `Menu.SubTrigger` row (`icon` omitted -> filled `▸`
-/// triangle from `menu.tsx:53-63`). The pointer coming onto it, or a click, shows its list
-/// ([`crate::plugin_host::Flyout`]).
 fn flyout_row(a: &mut NodeArgs) -> Result<El, String> {
     let pal = p(a);
     let words = a.string("text").unwrap_or_default().to_owned();
@@ -643,7 +598,6 @@ fn flyout_row(a: &mut NodeArgs) -> Result<El, String> {
         .center_y()
         .radius(radius)
         .hover_motion(rune::Anim::INSTANT, rune::Anim::INSTANT);
-    // An open row's fill is the hover fill (`[data-expanded]`), which the pointer doesn't add to.
     r = if expanded { r.fill(pal.hover) } else { r.hover(pal.hover) };
     if let Some(name) = lead_icon.as_deref() {
         r = r.child(rune::icon(named_icon(name), 16.0).color(pal.icon_muted));
@@ -670,7 +624,6 @@ fn flyout_row(a: &mut NodeArgs) -> Result<El, String> {
     };
     let data = a.data("props").unwrap_or_default();
     let target = flyout::Row { id: popover, row: key.clone(), side, data };
-    // Steps the popover's flyout (`flyout-machine.ts`) with the event `make` builds for this row.
     let ask = std::rc::Rc::new(move |app: &mut App, tx: &mut Tx, make: &dyn Fn(flyout::Row) -> FlyoutEvent| {
         cx::ask_in(app, &plugin, cx::Request::Flyout(make(target.clone())));
         requests::carry_out(app, tx);
@@ -682,9 +635,6 @@ fn flyout_row(a: &mut NodeArgs) -> Result<El, String> {
             app.plugins.aim.rows.borrow_mut().insert(laid.clone(), rect);
             tx.live_only();
         })
-        // Coming onto a row opens a closed flyout (`row.entered`); leaving it for the gap
-        // between rows, or the rows altogether, ends an aim (`row.moved` onto no row,
-        // `aim.cancelled`).
         .on_hover_change(move |app: &mut App, inside: bool, tx: &mut Tx| {
             if inside {
                 hover(app, tx, &FlyoutEvent::Entered);
@@ -694,8 +644,6 @@ fn flyout_row(a: &mut NodeArgs) -> Result<El, String> {
                 tx.live_only();
             }
         })
-        // Moving over a row switches an open flyout at once, unless the pointer heads for the
-        // open list across it (`row.moved`).
         .on_pointer_move_local(move |app: &mut App, e: rune::PointerEvent, tx: &mut Tx| {
             let aim = &app.plugins.aim;
             let Some(point) = aim.point(&row_key, [e.x, e.y]) else { return tx.live_only() };

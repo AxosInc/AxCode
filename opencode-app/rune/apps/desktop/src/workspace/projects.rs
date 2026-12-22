@@ -1,4 +1,3 @@
-//! Desktop host adapter for `opencode-feature-projects` (`features/projects`).
 
 pub use opencode_feature_projects::*;
 
@@ -310,9 +309,6 @@ impl ProjectsHost for App {
     }
 
     fn before_open_project_dialog(&mut self) -> bool {
-        // Carry the palette's focus origin across both Open and Dispatching: closing the palette
-        // returns focus to the composer before the command runs (`palette.ts:210-219`,
-        // `dialog-machine.ts:20-27,167-181,229-253`, `workspaces/selection/picker.tsx:30-37,58-75`).
         let restore_composer = self.composer.focused
             || self.kernel.slots.get(&crate::switcher::SWITCHER).restore_composer()
             || self.composer_ext.pickers.open().is_some();
@@ -467,8 +463,6 @@ impl App {
         apply_project_opened(self, location, projects, session, tx);
     }
 
-    /// Consolidated navigation under side tabs: the sidebar already lists sessions, so Home drops
-    /// its projects column and picks the project from the search field (`route.tsx`'s `projectScope`).
     pub(crate) fn home_project_scope(&self) -> bool {
         self.settings.navigation_prototype() && self.tab_layout() == crate::layout_state::TabLayout::Vertical
     }
@@ -486,7 +480,6 @@ impl App {
     }
 }
 
-/// Kernel feature registration for project tracking, Home, import, and remote directory picker.
 pub struct ProjectsFeature;
 
 impl Feature<App> for ProjectsFeature {
@@ -556,7 +549,6 @@ impl Feature<App> for ProjectsFeature {
                 .with_key(|s, ev, tx| remote_picker::overlay_key(s, ev, tx))
                 .with_dismiss(|s, tx| remote_picker::close(s, tx)),
         );
-        // Known/precaution: reads `checkout`, `servers::runtime::sidecar_stamp`, and listed server state.
         builder
             .schedule(crate::tick::stage::INGEST_SERVERS, "projects.home", |s, _, tx| {
                 home::poll(s, tx)

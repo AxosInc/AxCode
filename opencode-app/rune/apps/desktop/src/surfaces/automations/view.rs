@@ -1,6 +1,3 @@
-//! Automations screen matching Settings & Home's 1056 px two-column geometry
-//! (`packages/app/src/automations/{route.tsx,automations.css}`, `opencode#67373`):
-//! sidebar with header, ghost search, and status-grouped rows on the left; inspector on the right.
 
 use opencode_i18n::t;
 use opencode_ui::palette::{Pal, kit};
@@ -19,7 +16,6 @@ const SIDEBAR_TITLE: TextStyle = TextStyle::new(13.0, 530.0).lh(16.0).tracking(-
 const EMPTY_TITLE: TextStyle = TextStyle::new(13.0, 530.0).lh(20.0).tracking(-0.04);
 const EMPTY_DESC: TextStyle = TextStyle::new(13.0, 440.0).lh(20.0).tracking(-0.04);
 
-/// Settings & Home two-column breakpoint (`automations.css:36`).
 const WIDE_BP: f32 = 800.0;
 const FULL_BP: f32 = 1008.0;
 const MAX_SHELL_W: f32 = 1056.0;
@@ -170,7 +166,6 @@ fn sidebar_header(s: &App, p: &Pal, has_draft: bool, show_toggle: bool) -> El {
         title_row = title_row.child(new_btn);
     }
 
-    // Only show the clear glyph when a query is present (packages/app/src/automations/route.tsx).
     let mut search = TextInput::new(&st.query)
         .placeholder(t!("automations.search"))
         .label(t!("automations.search"))
