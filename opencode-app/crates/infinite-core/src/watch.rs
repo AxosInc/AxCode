@@ -101,6 +101,7 @@ pub fn runtime() -> &'static tokio::runtime::Runtime {
     RUNTIME.get_or_init(|| {
         tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
+            .thread_stack_size(4 * 1024 * 1024)
             .enable_all()
             .build()
             .expect("infinite tokio runtime")
@@ -360,13 +361,14 @@ fn retry_later(
 
 async fn trigger_rotate_async(
     why: String,
-    session_id: String,
-    from_stream: bool,
+    mut session_id: String,
+    mut from_stream: bool,
     sidecar_url: Arc<dyn Fn() -> Option<(String, Option<String>)> + Send + Sync>,
     restart_sidecar: RestartSidecarFn,
     on_update: OnStatusFn,
     _command_cli: Arc<dyn Fn() -> Vec<String> + Send + Sync>,
 ) {
+    loop {
     let now = now_ms();
     if !session_id.is_empty()
         && super::engine::is_session_blocked(session_id.clone(), from_stream, Some(now))
@@ -404,18 +406,16 @@ async fn trigger_rotate_async(
     }))
     .unwrap_or(Value::Null);
     if let Some(retry_ms) = decision["retryMs"].as_f64() {
-        tokio::time::sleep(Duration::from_millis(retry_ms.max(100.0) as u64)).await;
-        Box::pin(trigger_rotate_async(
-            why,
-            String::new(),
-            false,
-            sidecar_url,
-            restart_sidecar,
-            on_update,
-            _command_cli,
-        ))
-        .await;
-        return;
+        let wait_ms = retry_ms.max(100.0) as u64;
+        let mut elapsed = 0u64;
+        while elapsed < wait_ms {
+            let chunk = (wait_ms - elapsed).min(250);
+            tokio::time::sleep(Duration::from_millis(chunk)).await;
+            elapsed += chunk;
+        }
+        session_id.clear();
+        from_stream = false;
+        continue;
     }
     if decision["run"].as_bool() != Some(true) {
         if decision["pause"].as_bool() == Some(true) {
@@ -483,6 +483,7 @@ async fn trigger_rotate_async(
     }
     for sid in pending_take_all() {
         let _ = resume_session(sid).await;
+    }
     }
 }
 
