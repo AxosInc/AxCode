@@ -1,8 +1,8 @@
 export * as EgressIdentityPlugin from "./egress-identity.js"
 
-import { define, type Context } from "@opencode/plugin/effect/plugin"
-import { Provider } from "@opencode/schema/provider"
-import { Hash } from "@opencode/util/hash"
+import { define, type Context } from "@axcode/plugin/effect/plugin"
+import { Provider } from "@axcode/schema/provider"
+import { Hash } from "@axcode/util/hash"
 import { randomBytes } from "crypto"
 import { readFileSync } from "fs"
 import { homedir } from "os"
