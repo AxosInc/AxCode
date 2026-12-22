@@ -380,3 +380,354 @@
     translate: 0 -18px;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Extra solo moves: each one is its own silhouette on the rail, timed off the
+   same --pet-speed dial the original states use.
+   --------------------------------------------------------------------------- */
+.ambience-pet[data-mode="dash"] .ambience-pet-body {
+  animation-name: pet-dash;
+  animation-duration: calc(220ms / max(0.25, var(--pet-speed, 1)));
+  animation-timing-function: linear;
+}
+
+.ambience-pet[data-mode="follow"] .ambience-pet-body {
+  animation-name: pet-bob;
+  animation-duration: calc(360ms / max(0.25, var(--pet-speed, 1)));
+}
+
+.ambience-pet[data-mode="look"] .ambience-pet-body {
+  animation-name: pet-look;
+  animation-duration: calc(1500ms / max(0.25, var(--pet-speed, 1)));
+}
+
+.ambience-pet[data-mode="snack"] .ambience-pet-body {
+  animation-name: pet-snack;
+  animation-duration: calc(360ms / max(0.25, var(--pet-speed, 1)));
+}
+
+.ambience-pet[data-mode="groom"] .ambience-pet-body {
+  animation-name: pet-groom;
+  animation-duration: calc(1100ms / max(0.25, var(--pet-speed, 1)));
+}
+
+.ambience-pet[data-mode="stretch"] .ambience-pet-body {
+  animation-name: pet-stretch;
+  animation-duration: calc(1500ms / max(0.25, var(--pet-speed, 1)));
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ambience-pet[data-mode="dance"] .ambience-pet-body {
+  animation-name: pet-dance;
+  animation-duration: calc(520ms / max(0.25, var(--pet-speed, 1)));
+  animation-timing-function: ease-in-out;
+}
+
+.ambience-pet[data-mode="sing"] .ambience-pet-body {
+  animation-name: pet-sing;
+  animation-duration: calc(700ms / max(0.25, var(--pet-speed, 1)));
+}
+
+.ambience-pet[data-mode="dig"] .ambience-pet-body {
+  animation-name: pet-dig;
+  animation-duration: calc(300ms / max(0.25, var(--pet-speed, 1)));
+}
+
+.ambience-pet[data-mode="peek"] .ambience-pet-body {
+  animation-name: pet-peek;
+  animation-duration: calc(1700ms / max(0.25, var(--pet-speed, 1)));
+}
+
+.ambience-pet[data-mode="twirl"] .ambience-pet-body {
+  animation-name: pet-twirl;
+  animation-duration: calc(820ms / max(0.25, var(--pet-speed, 1)));
+  animation-timing-function: linear;
+}
+
+.ambience-pet[data-mode="wave"] .ambience-pet-body {
+  animation-name: pet-wave;
+  animation-duration: calc(460ms / max(0.25, var(--pet-speed, 1)));
+}
+
+.ambience-pet[data-mode="chat"] .ambience-pet-body {
+  animation-name: pet-chat;
+  animation-duration: calc(540ms / max(0.25, var(--pet-speed, 1)));
+}
+
+.ambience-pet[data-mode="play"] .ambience-pet-body {
+  animation-name: pet-play;
+  animation-duration: calc(400ms / max(0.25, var(--pet-speed, 1)));
+  animation-timing-function: cubic-bezier(0.3, 0, 0.4, 1);
+}
+
+.ambience-pet[data-mode="cuddle"] .ambience-pet-body {
+  animation-name: pet-cuddle;
+  animation-duration: calc(1300ms / max(0.25, var(--pet-speed, 1)));
+}
+
+.ambience-pet[data-mode="startle"] .ambience-pet-body {
+  animation-name: pet-startle;
+  animation-duration: calc(460ms / max(0.25, var(--pet-speed, 1)));
+  animation-iteration-count: 1;
+}
+
+@keyframes pet-dash {
+  0%,
+  100% {
+    translate: 0 0;
+    rotate: 6deg;
+  }
+  50% {
+    translate: 0 -2px;
+    rotate: 2deg;
+  }
+}
+
+@keyframes pet-look {
+  0%,
+  100% {
+    rotate: 0deg;
+    translate: 0 0;
+  }
+  15% {
+    rotate: -5deg;
+    translate: -1px 0;
+  }
+  35% {
+    rotate: -4deg;
+    translate: -1px 0;
+  }
+  55% {
+    rotate: 5deg;
+    translate: 1px 0;
+  }
+  75% {
+    rotate: 4deg;
+    translate: 1px 0;
+  }
+}
+
+@keyframes pet-snack {
+  0%,
+  100% {
+    translate: 0 0;
+    scale: 1 1;
+  }
+  50% {
+    translate: 0 2px;
+    scale: 1.03 0.94;
+  }
+}
+
+@keyframes pet-groom {
+  0%,
+  100% {
+    rotate: 0deg;
+    scale: 1 1;
+  }
+  20% {
+    rotate: -8deg;
+    scale: 1.02 0.97;
+  }
+  40% {
+    rotate: 6deg;
+    scale: 0.98 1.02;
+  }
+  60% {
+    rotate: -5deg;
+    scale: 1.02 0.98;
+  }
+  80% {
+    rotate: 3deg;
+    scale: 1 1;
+  }
+}
+
+@keyframes pet-stretch {
+  0%,
+  100% {
+    scale: 1 1;
+    rotate: 0deg;
+  }
+  35% {
+    scale: 0.94 1.15;
+    rotate: -3deg;
+  }
+  65% {
+    scale: 1.08 0.9;
+    rotate: 3deg;
+  }
+}
+
+@keyframes pet-dance {
+  0%,
+  100% {
+    translate: -2px 0;
+    rotate: -7deg;
+    scale: 1 0.97;
+  }
+  50% {
+    translate: 2px -3px;
+    rotate: 7deg;
+    scale: 0.98 1.04;
+  }
+}
+
+@keyframes pet-sing {
+  0%,
+  100% {
+    rotate: -4deg;
+    translate: 0 0;
+    scale: 1 1;
+  }
+  50% {
+    rotate: 6deg;
+    translate: 0 -2px;
+    scale: 1.04 0.96;
+  }
+}
+
+@keyframes pet-dig {
+  0%,
+  100% {
+    rotate: 0deg;
+    translate: 0 0;
+  }
+  50% {
+    rotate: 10deg;
+    translate: 1px 2px;
+  }
+}
+
+@keyframes pet-peek {
+  0%,
+  100% {
+    scale: 1 0.82;
+    translate: 0 1px;
+  }
+  30%,
+  60% {
+    scale: 1 1.04;
+    translate: 0 -2px;
+  }
+}
+
+@keyframes pet-twirl {
+  0% {
+    rotate: 0deg;
+    translate: 0 0;
+  }
+  50% {
+    rotate: 180deg;
+    translate: 0 -4px;
+  }
+  100% {
+    rotate: 360deg;
+    translate: 0 0;
+  }
+}
+
+@keyframes pet-wave {
+  0%,
+  100% {
+    rotate: 0deg;
+  }
+  25% {
+    rotate: -12deg;
+  }
+  60% {
+    rotate: 10deg;
+  }
+  85% {
+    rotate: -6deg;
+  }
+}
+
+@keyframes pet-chat {
+  0%,
+  100% {
+    rotate: 0deg;
+    translate: 0 0;
+  }
+  50% {
+    rotate: 5deg;
+    translate: 1px -2px;
+  }
+}
+
+@keyframes pet-play {
+  0%,
+  100% {
+    translate: 0 0;
+    rotate: 0deg;
+    scale: 1 1;
+  }
+  35% {
+    translate: 0 -9px;
+    rotate: -10deg;
+    scale: 0.96 1.06;
+  }
+  70% {
+    translate: 0 0;
+    rotate: 8deg;
+    scale: 1.04 0.94;
+  }
+}
+
+@keyframes pet-cuddle {
+  0%,
+  100% {
+    rotate: -3deg;
+    scale: 1.02 1;
+  }
+  50% {
+    rotate: 3deg;
+    scale: 1.05 0.98;
+  }
+}
+
+@keyframes pet-startle {
+  0% {
+    translate: 0 0;
+    rotate: 0deg;
+    scale: 1 1;
+  }
+  25% {
+    translate: 0 -11px;
+    rotate: -14deg;
+    scale: 0.94 1.08;
+  }
+  55% {
+    translate: 0 0;
+    rotate: 10deg;
+    scale: 1.08 0.92;
+  }
+  80% {
+    translate: 0 -3px;
+    rotate: -4deg;
+  }
+  100% {
+    translate: 0 0;
+    rotate: 0deg;
+    scale: 1 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ambience-pet .ambience-pet-body {
+    animation: none !important;
+  }
+}
+
+/* Phase rules always outrank the mode animation: a held companion stays still and a flying one tumbles. */
+.ambience-pet[data-phase="held"] .ambience-pet-body,
+.ambience-pets-calm .ambience-pet-body {
+  animation: none !important;
+}
+
+.ambience-pet[data-phase="air"] .ambience-pet-body {
+  animation-name: pet-tumble !important;
+  animation-duration: calc(520ms / max(0.25, var(--pet-speed, 1))) !important;
+  animation-iteration-count: infinite !important;
+  animation-timing-function: linear !important;
+}

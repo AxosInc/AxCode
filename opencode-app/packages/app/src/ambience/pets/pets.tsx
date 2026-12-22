@@ -1,51 +1,49 @@
 import { createEffect, createSignal, For, Index, onCleanup, onMount, Show, type Accessor } from "solid-js"
 import { uuid } from "@axcode/util/uuid"
 import { useLanguage } from "@/runtime/i18n/language"
-import type { PetsTuning, PetID } from "../contract"
+import enDict from "@/runtime/i18n/en"
+import type { PetsTuning, PetID, PetState } from "../contract"
 import type { Event, Pet } from "./machine"
 import { cellColor, PETS, cheerful, distressed, pet, resolveSkin, resting } from "./roster"
+import { linesFor, type PetMoment } from "./voices"
 import "./pets.css"
 
 /** The companion events the layer sends: a click, a trick, or a hand on the pet. */
 export type PetInput = Extract<Event, { type: "pet" | "hop" | "trick" | "grab" | "carry" | "throw" }>
 
-/** Lines a companion says in its bubble. */
-type SayKey =
-  | "ambience.pets.say.hello"
-  | "ambience.pets.say.hello.two"
-  | "ambience.pets.say.petted"
-  | "ambience.pets.say.petted.two"
-  | "ambience.pets.say.petted.three"
-  | "ambience.pets.say.trick"
-  | "ambience.pets.say.trick.two"
-  | "ambience.pets.say.trick.three"
-  | "ambience.pets.say.thrown"
-  | "ambience.pets.say.thrown.two"
-  | "ambience.pets.say.landed"
-  | "ambience.pets.say.landed.two"
-  | "ambience.pets.say.idle.one"
-  | "ambience.pets.say.idle.two"
-  | "ambience.pets.say.idle.three"
-  | "ambience.pets.say.idle.four"
+/** Lines a companion says in its bubble; every voice key lives under this prefix in the English dictionary. */
+type SayKey = Extract<keyof typeof enDict, `ambience.pets.say.${string}`>
 
-/** What a companion says for each kind of moment. One is picked at random, so a repeat never reads as a tic. */
-const SAY: Readonly<Record<"hello" | "petted" | "trick" | "thrown" | "landed" | "idle", readonly SayKey[]>> = {
-  hello: ["ambience.pets.say.hello", "ambience.pets.say.hello.two"],
-  petted: ["ambience.pets.say.petted", "ambience.pets.say.petted.two", "ambience.pets.say.petted.three"],
-  trick: ["ambience.pets.say.trick", "ambience.pets.say.trick.two", "ambience.pets.say.trick.three"],
-  thrown: ["ambience.pets.say.thrown", "ambience.pets.say.thrown.two"],
-  landed: ["ambience.pets.say.landed", "ambience.pets.say.landed.two"],
-  idle: [
-    "ambience.pets.say.idle.one",
-    "ambience.pets.say.idle.two",
-    "ambience.pets.say.idle.three",
-    "ambience.pets.say.idle.four",
-  ],
+/** One key out of a pet's pool for a moment, falling back to the shared pool when the pet has no lines of its own. */
+function pickKey(id: PetID, moment: PetMoment): SayKey {
+  const pool = linesFor(id, moment) as readonly SayKey[]
+
+  return pool[Math.floor(Math.random() * pool.length)] ?? "ambience.pets.say.hello"
 }
 
-/** One key out of a pool. */
-function pick(pool: readonly SayKey[]): SayKey {
-  return pool[Math.floor(Math.random() * pool.length)] ?? "ambience.pets.say.hello"
+/** Which spoken moment a mode maps to; modes not listed here stay quiet on their own. */
+const MODE_MOMENT: Partial<Record<PetState, PetMoment>> = {
+  walk: "walk",
+  dash: "dash",
+  look: "look",
+  snack: "snack",
+  groom: "groom",
+  stretch: "stretch",
+  rest: "rest",
+  perch: "perch",
+  sleep: "sleep",
+  dance: "dance",
+  sing: "sing",
+  dig: "dig",
+  peek: "peek",
+  twirl: "twirl",
+  follow: "follow",
+  wave: "wave",
+  chat: "chat",
+  play: "play",
+  cuddle: "cuddle",
+  startle: "startle",
+  error: "error",
 }
 
 /** How long a spoken line stays up, in milliseconds. */
@@ -129,48 +127,70 @@ export function PetsLayer(props: PetsLayerProps) {
   const language = useLanguage()
   const [sparks, setSparks] = createSignal<Spark[]>([])
   const [menu, setMenu] = createSignal<{ id: PetID; x: number; y: number } | undefined>()
-  const [speech, setSpeech] = createSignal<{ id: PetID; key: SayKey } | undefined>()
+  const [speeches, setSpeeches] = createSignal<Partial<Record<PetID, SayKey>>>({})
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
   const clicks = new Map<string, ReturnType<typeof setTimeout>>()
   const quiet = new Map<PetID, number>()
   let layer: HTMLDivElement | undefined
   let carry: Carry | undefined
 
-  const say = (id: PetID, pool: readonly SayKey[]) => {
-    const key = pick(pool)
+  const say = (id: PetID, moment: PetMoment) => {
+    const key = pickKey(id, moment)
     const previous = timers.get(`say:${id}`)
     if (previous) clearTimeout(previous)
-    setSpeech({ id, key })
+    setSpeeches((current) => ({ ...current, [id]: key }))
     timers.set(
       `say:${id}`,
       setTimeout(() => {
-        setSpeech((current) => (current?.id === id ? undefined : current))
+        setSpeeches((current) => {
+          if (current[id] !== key) return current
+          const rest = { ...current }
+          delete rest[id]
+          return rest
+        })
         timers.delete(`say:${id}`)
       }, SAY_FOR),
     )
   }
 
   onMount(() => {
-    // One hello when the session opens, then a line now and then, so the bar is never a row of silent sprites.
+    // A hello when the session opens, then each companion chimes in now and again, so the bar is never a row of
+    // silent sprites. A second pet answers shortly after the first, which makes the rail feel like a group.
     const greeting = setTimeout(() => {
-      const first = props.pets()[0]
+      const line = props.pets()
+      const first = line[Math.floor(Math.random() * line.length)]
 
-      if (first) say(first.id, SAY.hello)
-    }, 1200)
+      if (first) say(first.id, "hello")
+    }, 1000)
+
+    const answer = setTimeout(() => {
+      const line = props.pets().filter((entry) => entry.phase.type === "ground")
+
+      if (line.length < 2 || props.calm()) return
+      const second = line[Math.floor(Math.random() * line.length)]
+      if (second) say(second.id, "hello")
+    }, 2600)
 
     const chatter = setInterval(
       () => {
         if (props.calm() || carry) return
-        const line = props.pets()
-        if (line.length === 0 || speech()) return
-        const pick = line[Math.floor(Math.random() * line.length)]
-        if (pick) say(pick.id, SAY.idle)
+        const line = props.pets().filter((entry) => entry.phase.type === "ground" && entry.mode !== "working")
+        if (line.length === 0) return
+        const spoken = speeches()
+        const free = line.filter((entry) => spoken[entry.id] === undefined)
+        if (free.length === 0) return
+        const pick = free[Math.floor(Math.random() * free.length)]
+        if (!pick) return
+        const moment = MODE_MOMENT[pick.mode] ?? "idle"
+        if (pick.mode === "sleep" && Math.random() > 0.35) return
+        say(pick.id, Math.random() < 0.55 ? "idle" : moment)
       },
-      11000 + Math.random() * 6000,
+      4200 + Math.random() * 3800,
     )
 
     onCleanup(() => {
       clearTimeout(greeting)
+      clearTimeout(answer)
       clearInterval(chatter)
     })
   })
@@ -181,19 +201,39 @@ export function PetsLayer(props: PetsLayerProps) {
     for (const timer of clicks.values()) clearTimeout(timer)
   })
 
-  // A companion that just came down from a throw says so, which is the only feedback a landing gets.
-  let phases = new Map<PetID, string>()
+  // A companion that just came down from a throw says so, and a companion that picks a new move comments on it
+  // now and then. Click reactions and tricks speak from their handlers, so they are skipped here.
+  let seen = new Map<PetID, string>()
 
   createEffect(() => {
     const next = new Map<PetID, string>()
+    const quiet = props.calm()
 
     for (const entry of props.pets()) {
-      next.set(entry.id, entry.phase.type)
+      const token = `${entry.mode}::${entry.phase.type}::${entry.attempt}`
+      next.set(entry.id, token)
+      const previous = seen.get(entry.id)
 
-      if (phases.get(entry.id) === "air" && entry.phase.type === "ground") say(entry.id, SAY.landed)
+      if (previous === undefined) continue
+
+      const [previousMode, previousPhase] = previous.split("::")
+
+      if (previousPhase === "air" && entry.phase.type === "ground") {
+        say(entry.id, "landed")
+
+        continue
+      }
+
+      if (previousMode === entry.mode || quiet || !props.tuning().reactions || entry.phase.type !== "ground") continue
+
+      const moment = MODE_MOMENT[entry.mode]
+
+      if (!moment) continue
+      if (entry.mode === "sleep" && Math.random() > 0.35) continue
+      if (entry.mode === "error" || Math.random() < 0.5) say(entry.id, moment)
     }
 
-    phases = next
+    seen = next
   })
 
   const burst = (id: PetID, event: MouseEvent) => {
@@ -229,7 +269,7 @@ export function PetsLayer(props: PetsLayerProps) {
       clearTimeout(pending)
       clicks.delete(id)
       props.onInput(id, { type: "trick" })
-      say(id, SAY.trick)
+      say(id, "trick")
 
       return
     }
@@ -239,7 +279,7 @@ export function PetsLayer(props: PetsLayerProps) {
       setTimeout(() => {
         clicks.delete(id)
         props.onInput(id, { type: "pet" })
-        say(id, SAY.petted)
+        say(id, "petted")
       }, 220),
     )
   }
@@ -312,7 +352,7 @@ export function PetsLayer(props: PetsLayerProps) {
       vy: thrown ? current.vy * 0.45 : 0,
     })
 
-    if (thrown) say(current.id, SAY.thrown)
+    if (thrown) say(current.id, "thrown")
   }
 
   return (
@@ -393,10 +433,12 @@ export function PetsLayer(props: PetsLayerProps) {
                   aria-hidden="true"
                 />
               </span>
-              <Show when={speech()?.id === id}>
-                <span class="ambience-pet-say" aria-hidden="true">
-                  {language.t(speech()?.key ?? "ambience.pets.say.hello")}
-                </span>
+              <Show when={speeches()[id]}>
+                {(key) => (
+                  <span class="ambience-pet-say" aria-hidden="true">
+                    {language.t(key())}
+                  </span>
+                )}
               </Show>
               <For each={sparks().filter((spark) => spark.pet === id)}>
                 {(spark) => (
@@ -441,13 +483,13 @@ export function PetsLayer(props: PetsLayerProps) {
 
                       if (item.id === "boop") {
                         props.onInput(id, { type: "pet" })
-                        say(id, SAY.petted)
+                        say(id, "petted")
                         return
                       }
 
                       if (item.id === "trick") {
                         props.onInput(id, { type: "trick" })
-                        say(id, SAY.trick)
+                        say(id, "trick")
                         return
                       }
 

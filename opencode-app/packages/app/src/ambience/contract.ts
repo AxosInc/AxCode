@@ -185,7 +185,7 @@ export const PET_IDS = [
 
 export type PetID = (typeof PET_IDS)[number]
 
-/** Every pose a pet can hold. `perch` is the rim-sitting rest, `working` the long-generation state. */
+/** Every pose a pet can hold. `working` is the long-generation state; the rest are moves a companion can pick on its own or with a neighbour. */
 export const PET_STATES = [
   "idle",
   "walk",
@@ -198,6 +198,22 @@ export const PET_STATES = [
   "celebrate",
   "sleep",
   "clicked",
+  "dash",
+  "look",
+  "snack",
+  "groom",
+  "stretch",
+  "dance",
+  "sing",
+  "dig",
+  "peek",
+  "twirl",
+  "follow",
+  "wave",
+  "chat",
+  "play",
+  "cuddle",
+  "startle",
 ] as const
 
 export type PetState = (typeof PET_STATES)[number]

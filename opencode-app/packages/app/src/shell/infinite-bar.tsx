@@ -7,6 +7,7 @@ import { useSettingsDialog } from "@/settings/command"
 import { addHistory } from "@/shell/infinite-history"
 import { ConnectionDialog } from "@/shell/connection-dialog"
 import { fixConnection } from "@/shell/infinite-doctor"
+import "./infinite-bar.css"
 
 type Mode = "WARP" | "TOR" | "PROXY" | "SOCKS" | "MULLVAD" | "WINDSCRIBE" | "PSIPHON" | "LANTERN" | "URNETWORK" | "NONE"
 type Choice = Mode | "AUTO"
@@ -295,7 +296,7 @@ export function InfiniteBar() {
           title="Rotates the IP when a limit error shows up or the connection drops. Keeps your session."
           onClick={() => saveOptions(!auto())}
         >
-          <span class="size-2 shrink-0 rounded-full" classList={{ "bg-v2-state-fg-success": auto(), "bg-v2-text-text-faint": !auto() }} />
+          <span class="ax-mini-switch" aria-hidden="true"><span class="ax-mini-switch-thumb" /></span>
           Auto-rotate
         </button>
         <button
@@ -307,7 +308,7 @@ export function InfiniteBar() {
           title="Auto JB: carries the instruction set chosen in Settings › Auto JB on every request while this is on."
           onClick={toggleAutoJb}
         >
-          <span class="size-2 shrink-0 rounded-full" classList={{ "bg-v2-state-fg-success": autoJb(), "bg-v2-text-text-faint": !autoJb() }} />
+          <span class="ax-mini-switch" aria-hidden="true"><span class="ax-mini-switch-thumb" /></span>
           Auto JB
         </button>
         <button type="button" class={button} title="Settings: connection, appearance and everything else." onClick={openSettings}>
