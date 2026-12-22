@@ -396,6 +396,8 @@ export function PetsLayer(props: PetsLayerProps) {
                 "--pet-speed": `${props.tuning().speed}`,
               }}
               aria-label={language.t("ambience.pets.pet", { name: sprite.name })}
+              aria-hidden={live().phase.type === "exploded" ? "true" : undefined}
+              tabIndex={live().phase.type === "exploded" ? -1 : 0}
               onClick={(event) => click(id, event)}
               onPointerDown={(event) => grab(live(), event)}
               onPointerMove={move}

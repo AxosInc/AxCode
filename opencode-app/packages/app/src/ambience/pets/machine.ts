@@ -105,6 +105,7 @@ export type PetPhase =
   | { readonly type: "ground" }
   | { readonly type: "held" }
   | { readonly type: "air"; readonly vy: number }
+  | { readonly type: "exploded"; readonly remaining: number }
 
 export const GROUND: PetPhase = { type: "ground" }
 
@@ -131,6 +132,29 @@ export interface Pet {
   readonly partner?: PetID
 }
 
+/** The window around the chatbox, which lets a thrown companion leave the rail and hit real edges. */
+export interface Stage {
+  /** Leftmost and rightmost rail x; outside 0..1 when the chatbox is narrower than the window. */
+  readonly minX: number
+  readonly maxX: number
+  /** Highest lift in CSS pixels before the window's top edge. */
+  readonly ceiling: number
+  /** Lowest lift in CSS pixels (negative below the rim) before the window's bottom edge. */
+  readonly floor: number
+  /** Height of the solid chatbox below its top rim, in CSS pixels. */
+  readonly boxHeight: number
+  /** When true, hitting a window edge bursts the companion instead of bouncing it. */
+  readonly explode: boolean
+  /** Seconds an exploded companion stays gone before respawning on the chatbox. */
+  readonly respawn: number
+}
+
+/** Seconds a companion spends off the chatbox after an explosion before respawning. */
+export const RESPAWN = 5
+
+/** Border walls and floor are surfaces; a pet that bounced around for this long settles back on the chatbox. */
+const MAX_FLIGHT = 6
+
 export interface Options {
   /** Walk speed as a fraction of the rail per second, already multiplied by the user's animation speed. */
   readonly speed: number
@@ -140,6 +164,8 @@ export interface Options {
   readonly reactions: boolean
   /** The whole line-up, present during a tick so a pet can see where its neighbours are. */
   readonly others?: readonly Pet[]
+  /** The window around the chatbox; absent keeps the older rail-only throw. */
+  readonly stage?: Stage
 }
 
 export type Event =
@@ -204,9 +230,11 @@ export function transition(pet: Pet, event: Event, options: Options): Pet {
     case "tick": {
       if (event.dt <= 0) return pet
 
+      if (pet.phase.type === "exploded") return waitToRespawn(pet, pet.phase.remaining, event.dt)
+
       if (pet.phase.type === "held") return pet
 
-      if (pet.phase.type === "air") return fly(pet, pet.phase.vy, event.dt)
+      if (pet.phase.type === "air") return fly(pet, pet.phase.vy, event.dt, options)
 
       return tick(pet, event.dt, event.roll ?? 0, options)
     }
@@ -224,21 +252,23 @@ export function transition(pet: Pet, event: Event, options: Options): Pet {
 
       return react(pet, "celebrate")
     case "grab":
-      if (pet.phase.type === "held") return pet
+      if (pet.phase.type === "held" || pet.phase.type === "exploded") return pet
 
       return { ...react(pet, "clicked"), phase: { type: "held" }, drift: 0 }
     case "carry":
       if (pet.phase.type !== "held") return pet
 
-      return { ...pet, x: rail(event.x), lift: lift(event.lift) }
+      return carryTo(pet, event.x, event.lift, options)
     case "throw": {
       if (pet.phase.type !== "held") return pet
 
       const vy = Math.min(MAX_THROW, Math.max(-MAX_THROW, event.vy))
-      const drift = Math.min(MAX_DRIFT, Math.max(-MAX_DRIFT, event.vx))
+      const stage = options.stage
+      const limit = stage ? Math.max(MAX_DRIFT, stage.maxX - stage.minX) : MAX_DRIFT
+      const drift = Math.min(limit, Math.max(-limit, event.vx))
 
       // A release with no flick is a drop: it falls from where it is instead of being launched.
-      return { ...pet, phase: { type: "air", vy }, drift, attempt: pet.attempt + 1 }
+      return { ...pet, phase: { type: "air", vy }, drift, since: 0, attempt: pet.attempt + 1 }
     }
     case "typing":
       return pet.mode === "sleep" || pet.mode === "working" ? pet : react(pet, "typing-reactive")
@@ -507,30 +537,154 @@ function fract(value: number) {
   return value - Math.floor(value)
 }
 
-/** One frame of a thrown companion: gravity on the lift, drift along the rail, and a landing that reads as a hop. */
-function fly(pet: Pet, vy: number, dt: number): Pet {
-  const nextLift = pet.lift + vy * dt
+/** Moves a carried companion inside the window and keeps it out of the solid chatbox. */
+function carryTo(pet: Pet, x: number, rawLift: number, options: Options): Pet {
+  const stage = options.stage
 
-  if (nextLift <= 0)
+  if (!stage) return { ...pet, x: rail(x), lift: lift(rawLift) }
+
+  let nextX = Math.min(stage.maxX, Math.max(stage.minX, x))
+  let nextLift = Math.min(stage.ceiling, Math.max(stage.floor, rawLift))
+
+  // The chatbox is solid: a hand cannot push a companion through its box, so the nearest free side wins.
+  if (nextX > 0 && nextX < 1 && nextLift < 0 && nextLift > -stage.boxHeight) {
+    if (pet.lift >= 0) nextLift = 0
+    else if (pet.lift <= -stage.boxHeight) nextLift = -stage.boxHeight
+    else if (pet.x <= 0) nextX = 0
+    else if (pet.x >= 1) nextX = 1
+    else nextLift = 0
+  }
+
+  return { ...pet, x: nextX, lift: nextLift }
+}
+
+/** Puts a companion back on the chatbox after it leaves the rail. */
+function settle(pet: Pet, x: number): Pet {
+  return {
+    ...pet,
+    x: rail(x),
+    phase: GROUND,
+    lift: 0,
+    drift: 0,
+    mode: "hop",
+    since: 0,
+    attempt: pet.attempt + 1,
+    dwell: undefined,
+    tempo: undefined,
+    partner: undefined,
+  }
+}
+
+/** Bursts a companion on a window edge; it returns to the chatbox after the respawn delay. */
+function explode(pet: Pet, x: number, liftY: number, stage: Stage): Pet {
+  return {
+    ...pet,
+    x,
+    lift: liftY,
+    drift: 0,
+    phase: { type: "exploded", remaining: stage.respawn },
+    mode: "error",
+    since: 0,
+    attempt: pet.attempt + 1,
+    dwell: undefined,
+    tempo: undefined,
+    partner: undefined,
+  }
+}
+
+/** Counts down an exploded companion and brings it back on the rail when the timer runs out. */
+function waitToRespawn(pet: Pet, remaining: number, dt: number): Pet {
+  const left = remaining - dt
+
+  if (left > 0) return { ...pet, phase: { type: "exploded", remaining: left } }
+
+  return { ...settle(pet, pet.x), mode: "hop" }
+}
+
+/** One frame of a thrown companion: gravity on the lift, drift along the rail, and a landing that reads as a hop. */
+function fly(pet: Pet, vy: number, dt: number, options: Options): Pet {
+  const stage = options.stage
+
+  if (!stage) {
+    const nextLift = pet.lift + vy * dt
+
+    if (nextLift <= 0) return settle(pet, pet.x)
+
     return {
       ...pet,
-      phase: GROUND,
-      lift: 0,
-      drift: 0,
-      mode: "hop",
-      since: 0,
-      attempt: pet.attempt + 1,
-      dwell: undefined,
-      tempo: undefined,
-      partner: undefined,
+      phase: { type: "air", vy: vy - GRAVITY * dt },
+      lift: Math.min(MAX_LIFT, nextLift),
+      x: rail(pet.x + pet.drift * dt),
+      since: pet.since + dt,
     }
+  }
+
+  const bounce = 0.45
+  let x = pet.x + pet.drift * dt
+  let liftY = pet.lift + vy * dt
+  let nextVy = vy - GRAVITY * dt
+  let drift = pet.drift
+  let hitWall = false
+
+  // Window edges: left, right, top and bottom.
+  if (x <= stage.minX) {
+    x = stage.minX
+    hitWall = true
+    if (drift < 0) drift = -drift * bounce
+  } else if (x >= stage.maxX) {
+    x = stage.maxX
+    hitWall = true
+    if (drift > 0) drift = -drift * bounce
+  }
+
+  if (liftY >= stage.ceiling) {
+    liftY = stage.ceiling
+    hitWall = true
+    nextVy = -Math.abs(nextVy) * bounce
+  } else if (liftY <= stage.floor) {
+    liftY = stage.floor
+    hitWall = true
+    nextVy = Math.abs(nextVy) * bounce
+  }
+
+  if (hitWall && stage.explode) return explode(pet, x, liftY, stage)
+
+  // The chatbox top is the floor the companions live on: crossing the rim inside its span lands there.
+  if (pet.lift >= 0 && liftY <= 0 && x >= 0 && x <= 1 && nextVy <= 0)
+    return settle(pet, Math.min(1 - RAIL_MARGIN, Math.max(RAIL_MARGIN, x)))
+
+  // The rest of the chatbox is solid too: side walls and the underside stop a throw instead of passing through.
+  if (liftY < 0 && liftY > -stage.boxHeight && x > 0 && x < 1) {
+    if (pet.x <= 0) {
+      x = 0
+      drift = -Math.abs(drift) * 0.4
+    } else if (pet.x >= 1) {
+      x = 1
+      drift = Math.abs(drift) * 0.4
+    } else if (pet.lift <= -stage.boxHeight) {
+      liftY = -stage.boxHeight
+      nextVy = -Math.abs(nextVy) * 0.4
+    } else if (x < 0.5) {
+      x = 0
+      drift = -Math.abs(drift) * 0.4
+    } else {
+      x = 1
+      drift = Math.abs(drift) * 0.4
+    }
+  }
+
+  const since = pet.since + dt
+  const resting = liftY <= stage.floor + 0.5 && Math.abs(nextVy) < 80 && Math.abs(drift) < 0.15
+
+  if (since > MAX_FLIGHT || (resting && since > 1.2)) return settle(pet, x)
 
   return {
     ...pet,
-    phase: { type: "air", vy: vy - GRAVITY * dt },
-    lift: Math.min(MAX_LIFT, nextLift),
-    x: rail(pet.x + pet.drift * dt),
-    since: pet.since + dt,
+    phase: { type: "air", vy: nextVy },
+    lift: liftY,
+    x,
+    drift,
+    since,
   }
 }
 

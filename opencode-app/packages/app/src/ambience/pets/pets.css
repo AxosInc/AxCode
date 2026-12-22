@@ -39,11 +39,6 @@
   animation: none;
 }
 
-/* Flying: a tumble for as long as it is off the rail, so a throw never reads as a teleport. */
-.ambience-pet[data-phase="air"] .ambience-pet-body {
-  animation: pet-tumble calc(520ms / max(0.25, var(--pet-speed, 1))) linear infinite;
-}
-
 .ambience-pet-say {
   position: absolute;
   left: 50%;
@@ -719,15 +714,52 @@
   }
 }
 
-/* Phase rules always outrank the mode animation: a held companion stays still and a flying one tumbles. */
+/* Phase rules always outrank the mode animation: a held companion stays still and a flying one drifts without spinning. */
 .ambience-pet[data-phase="held"] .ambience-pet-body,
+.ambience-pet[data-phase="air"] .ambience-pet-body,
 .ambience-pets-calm .ambience-pet-body {
   animation: none !important;
 }
 
-.ambience-pet[data-phase="air"] .ambience-pet-body {
-  animation-name: pet-tumble !important;
-  animation-duration: calc(520ms / max(0.25, var(--pet-speed, 1))) !important;
-  animation-iteration-count: infinite !important;
-  animation-timing-function: linear !important;
+/* An exploded companion bursts at the wall, stays hidden while its timer runs, then respawns on the chatbox. */
+.ambience-pet[data-phase="exploded"] {
+  pointer-events: none;
+}
+
+.ambience-pet[data-phase="exploded"] .ambience-pet-body {
+  visibility: hidden;
+  animation: none !important;
+}
+
+.ambience-pet[data-phase="exploded"] .ambience-pet-say,
+.ambience-pet[data-phase="exploded"] .ambience-pet-spark {
+  display: none;
+}
+
+.ambience-pet[data-phase="exploded"]::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  translate: -50% -50%;
+  border-radius: 999px;
+  background: radial-gradient(circle, rgb(255 224 150 / 0.98), rgb(255 138 92 / 0.7) 45%, rgb(255 138 92 / 0) 72%);
+  animation: pet-burst 520ms ease-out forwards;
+}
+
+@keyframes pet-burst {
+  0% {
+    opacity: 1;
+    scale: 0.48;
+  }
+  60% {
+    opacity: 0.9;
+    scale: 3.1;
+  }
+  100% {
+    opacity: 0;
+    scale: 4.4;
+  }
 }

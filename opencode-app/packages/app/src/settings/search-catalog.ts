@@ -194,6 +194,12 @@ export const clientSettings: Entry<SettingsRootTab>[] = [
   },
   {
     tab: "pets",
+    label: "settings.pets.explode.title",
+    target: "settings-pets-explode",
+    keywords: "explode boom burst throw wall respawn",
+  },
+  {
+    tab: "pets",
     label: "settings.pets.reactions.title",
     target: "settings-pets-reactions",
     keywords: "reactions click hover",

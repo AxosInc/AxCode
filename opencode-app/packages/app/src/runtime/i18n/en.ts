@@ -2475,6 +2475,8 @@ export const dict = {
   "settings.pets.roaming.description": "Let companions wander the bar on their own.",
   "settings.pets.reactions.title": "Reactions",
   "settings.pets.reactions.description": "Clicks, double-clicks and greetings from a neighbour.",
+  "settings.pets.explode.title": "Explode on walls",
+  "settings.pets.explode.description": "Throw a companion into a window edge to burst it; it respawns on the prompt after a few seconds.",
   "settings.pets.muted.title": "Mute sounds",
   "settings.pets.muted.description": "Keep the animation, drop the sound.",
   "settings.pets.reset.title": "Reset companions",

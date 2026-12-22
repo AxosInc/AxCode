@@ -289,3 +289,64 @@ describe("pets meeting", () => {
     expect(next.map((pet) => pet.id)).toEqual(pets.map((pet) => pet.id))
   })
 })
+
+describe("window stage and explosions", () => {
+  const stage = { minX: -0.5, maxX: 1.5, ceiling: 300, floor: -800, boxHeight: 120, explode: true, respawn: 3 }
+  const staged: Options = { ...options, stage }
+
+  test("a carried companion can be taken across the whole window, not only along the rail", () => {
+    const held = transition(clicked, { type: "grab" }, staged)
+    const wide = transition(held, { type: "carry", x: -0.4, lift: 250 }, staged)
+    expect(wide.x).toBeCloseTo(-0.4, 5)
+    expect(wide.lift).toBe(250)
+    const clamped = transition(held, { type: "carry", x: 9, lift: 9999 }, staged)
+    expect(clamped.x).toBeCloseTo(1.5, 5)
+    expect(clamped.lift).toBe(300)
+  })
+
+  test("the chatbox is solid: carrying a companion into its body keeps it on the nearest free side", () => {
+    const held = transition({ ...clicked, lift: 40 }, { type: "grab" }, staged)
+    const pushed = transition(held, { type: "carry", x: 0.5, lift: -40 }, staged)
+    expect(pushed.x).toBeCloseTo(0.5, 5)
+    expect(pushed.lift).toBe(0)
+  })
+
+  test("a thrown companion that hits a window wall bursts and respawns after the timer", () => {
+    const held = { ...transition(clicked, { type: "grab" }, staged), lift: 80, x: 0.9 }
+    let pet = transition(held, { type: "throw", vx: 3, vy: 0 }, staged)
+    for (let frame = 0; frame < 120 && pet.phase.type === "air"; frame += 1)
+      pet = transition(pet, { type: "tick", dt: 1 / 60 }, staged)
+    expect(pet.phase.type).toBe("exploded")
+    expect(pet.x).toBeCloseTo(1.5, 4)
+    expect(transition(pet, { type: "grab" }, staged)).toBe(pet)
+    const midway = transition(pet, { type: "tick", dt: 1 }, staged)
+    expect(midway.phase.type).toBe("exploded")
+    const back = transition(pet, { type: "tick", dt: 3 }, staged)
+    expect(back.phase.type).toBe("ground")
+    expect(back.mode).toBe("hop")
+    expect(back.x).toBeGreaterThanOrEqual(0.04)
+    expect(back.x).toBeLessThanOrEqual(0.96)
+  })
+
+  test("with explosions off a wall throw bounces instead of bursting", () => {
+    const soft: Options = { ...options, stage: { ...stage, explode: false } }
+    const held = { ...transition(clicked, { type: "grab" }, soft), lift: 80, x: 0.9 }
+    let pet = transition(held, { type: "throw", vx: 3, vy: 0 }, soft)
+    let burst = false
+    for (let frame = 0; frame < 900 && pet.phase.type === "air"; frame += 1) {
+      pet = transition(pet, { type: "tick", dt: 1 / 60 }, soft)
+      if (pet.phase.type === "exploded") burst = true
+    }
+    expect(burst).toBe(false)
+    expect(pet.phase.type).toBe("ground")
+  })
+
+  test("a companion thrown from below the chatbox bounces off its underside", () => {
+    const held = { ...transition(clicked, { type: "grab" }, staged), lift: -200, x: 0.5 }
+    const pet = transition(held, { type: "throw", vx: 0, vy: 700 }, staged)
+    const next = transition(pet, { type: "tick", dt: 0.2 }, staged)
+    expect(next.phase.type).toBe("air")
+    expect(next.lift).toBeLessThanOrEqual(-stage.boxHeight + 0.001)
+    expect(next.phase.type === "air" ? next.phase.vy : 0).toBeLessThan(0)
+  })
+})

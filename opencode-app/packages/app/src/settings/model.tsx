@@ -315,6 +315,7 @@ const petsSchema = Persistence.struct({
   roaming: Schema.Boolean,
   reactions: Schema.Boolean,
   muted: Schema.Boolean,
+  explode: Schema.Boolean,
   skins: Persistence.record(Schema.String.pipe(Schema.catchDecoding(() => Effect.succeed(Option.none())))),
   // Custom colourways keyed by pet id; hex validation and unknown ids are handled in `clampPets` on read.
   colors: Persistence.record(petColorsSchema),
