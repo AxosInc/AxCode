@@ -1,11 +1,11 @@
-﻿import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, type Accessor } from "solid-js"
+import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, type Accessor } from "solid-js"
 import { useNavigate } from "@solidjs/router"
 import { useSettings } from "@/settings/model"
 import { ComposerEffects } from "./effects"
 import { EMPTY_FIELD } from "./weather"
 import { OFF, transition, type State } from "./machine"
 import { WeatherLayer } from "./particles"
-import { createPets, step as stepPets, transition as petTransition, type Pet } from "./pets/machine"
+import { createPets, RESPAWN, step as stepPets, transition as petTransition, type Pet, type Stage } from "./pets/machine"
 import { PetsLayer, type PetInput } from "./pets/pets"
 import type { PetID } from "./contract"
 import "./ambience.css"
@@ -108,7 +108,33 @@ export function ComposerAmbience(props: ComposerAmbienceProps) {
     onCleanup(() => cancelAnimationFrame(frame))
   })
 
-  const options = () => ({ speed: 0.06 * tuning().speed, roaming: tuning().roaming, reactions: tuning().reactions })
+  // The companions live in host coordinates: x is a fraction of the composer's width and lift is pixels above its rim.
+  // Turning that into the window around the host lets a throw cross the whole screen while the chatbox stays solid.
+  const stage = (): Stage | undefined => {
+    const rect = host?.getBoundingClientRect()
+
+    if (!rect || rect.width <= 0) return undefined
+
+    const padX = 12 / rect.width
+    const padTop = 24
+
+    return {
+      minX: -rect.left / rect.width + padX,
+      maxX: (window.innerWidth - rect.left) / rect.width - padX,
+      ceiling: rect.top - 2 - padTop,
+      floor: rect.top - 2 - window.innerHeight,
+      boxHeight: rect.height + 2,
+      explode: tuning().explode,
+      respawn: RESPAWN,
+    }
+  }
+
+  const options = () => ({
+    speed: 0.06 * tuning().speed,
+    roaming: tuning().roaming,
+    reactions: tuning().reactions,
+    stage: stage(),
+  })
 
   // The machine is the single owner of "is the play on", so enabling, disabling and Calm Mode are one event each.
   createEffect(() => {

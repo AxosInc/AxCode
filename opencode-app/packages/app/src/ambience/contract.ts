@@ -277,6 +277,8 @@ export interface PetsTuning {
   readonly reactions: boolean
   /** When true the pets keep animating but make no interface sound. */
   readonly muted: boolean
+  /** When true a companion thrown into a window edge bursts and respawns on the chatbox. */
+  readonly explode: boolean
   /** Chosen colourway per pet id. A pet with no entry uses its first skin. */
   readonly skins: Readonly<Record<string, string>>
   /** Custom colourway per pet id, layered over the chosen skin. */
@@ -290,6 +292,7 @@ export const DEFAULT_PETS: PetsTuning = {
   roaming: true,
   reactions: true,
   muted: false,
+  explode: true,
   skins: {},
   colors: {},
 }
@@ -348,6 +351,7 @@ export function clampPets(pets: PetsTuning): PetsTuning {
     ...pets,
     chosen,
     speed: Number.isFinite(pets.speed) ? Math.min(PET_SPEED_LIMIT[1], Math.max(PET_SPEED_LIMIT[0], pets.speed)) : 1,
+    explode: Boolean(pets.explode),
     colors: clampPetColors(pets.colors),
   }
 }

@@ -315,6 +315,8 @@ const petsSchema = Persistence.struct({
   roaming: Schema.Boolean,
   reactions: Schema.Boolean,
   muted: Schema.Boolean,
+  // Older builds stored pets settings without this switch; default it on instead of failing the whole pets object.
+  explode: Persistence.fallback(Schema.Boolean, () => DEFAULT_PETS.explode),
   skins: Persistence.record(Schema.String.pipe(Schema.catchDecoding(() => Effect.succeed(Option.none())))),
   // Custom colourways keyed by pet id; hex validation and unknown ids are handled in `clampPets` on read.
   colors: Persistence.record(petColorsSchema),

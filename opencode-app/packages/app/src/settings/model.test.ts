@@ -144,6 +144,26 @@ describe("settings schema", () => {
     })
   })
 
+  test("keeps stored pets settings that predate the explode switch", () => {
+    const stored = {
+      enabled: false,
+      chosen: ["snowman"],
+      speed: 1.5,
+      roaming: false,
+      reactions: false,
+      muted: true,
+      skins: { snowman: "classic" },
+      colors: {},
+    }
+    const settings = decode({ pets: stored })
+
+    expect(settings.pets).toEqual({ ...stored, explode: true })
+
+    const off = decode({ pets: { ...stored, explode: false } })
+    expect(off.pets?.explode).toBe(false)
+    expect(decode(encode(off)).pets?.explode).toBe(false)
+  })
+
   test.each(["list", "projects", "customize", "recent", "consolidated"])(
     "round trips saved side-tab organization %s",
     (mode) => {

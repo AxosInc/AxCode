@@ -125,6 +125,14 @@ export const SettingsPets: Component = () => {
               </div>
             </SettingsRow>
             <SettingsRow
+              title={language.t("settings.pets.explode.title")}
+              description={language.t("settings.pets.explode.description")}
+            >
+              <div data-action="settings-pets-explode">
+                <Switch checked={tuning().explode} onChange={(explode) => settings.pets.set({ explode })} />
+              </div>
+            </SettingsRow>
+            <SettingsRow
               title={language.t("settings.pets.muted.title")}
               description={language.t("settings.pets.muted.description")}
             >
