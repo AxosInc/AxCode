@@ -10,10 +10,10 @@ Every build is a GitHub release of this repository. Open the [releases page](htt
 
 | Platform / Asset | File | Size | SHA-256 | What it is |
 |---|---|---|---|---|
-| Windows x64 (Desktop) | [`axcode-desktop-win-x64.exe`](https://github.com/AxosInc/AxCode/releases/download/v1.0.17/axcode-desktop-win-x64.exe) | 297 MB | `e9fee433a7094359bd476263fc669be863dccef37bf81501805bf6398d967a05` | Windows x64 desktop installer |
-| Windows x64 (Blockmap) | [`axcode-desktop-win-x64.exe.blockmap`](https://github.com/AxosInc/AxCode/releases/download/v1.0.17/axcode-desktop-win-x64.exe.blockmap) | 320 KB | `ce530c70707beb8dc1bc91616aecdd5c97c769fa1c83114e59128bd637fe7423` | Delta update blockmap for the installer |
-| Auto-Updater Metadata | [`latest.yml`](https://github.com/AxosInc/AxCode/releases/download/v1.0.17/latest.yml) | 350 Bytes | `a0311b07511c9a198c722598099a73f180fb6c8e20e8885bcf3db3de2a43842d` | Release metadata for automatic updates |
-| Checksums | [`SHA256SUMS`](https://github.com/AxosInc/AxCode/releases/download/v1.0.17/SHA256SUMS) | 272 Bytes | `c4991852748b90deafcfe23816415125df82e5fd08ced7e01b1f20e011e4bdbc` | Release checksum manifest |
+| Windows x64 (Desktop) | [`axcode-desktop-win-x64.exe`](https://github.com/AxosInc/AxCode/releases/download/v1.0.18/axcode-desktop-win-x64.exe) | 297 MB | `9b1a39dcf9bf3c78239e6d9d7a63346fc972a9ea85a78be2051d13387e7d8a05` | Windows x64 desktop installer |
+| Windows x64 (Blockmap) | [`axcode-desktop-win-x64.exe.blockmap`](https://github.com/AxosInc/AxCode/releases/download/v1.0.18/axcode-desktop-win-x64.exe.blockmap) | 320 KB | `f35df6cca6fdfbd1dbfbbd607ac3d67a94db4e7d428cabb32447318f6315a30a` | Delta update blockmap for the installer |
+| Auto-Updater Metadata | [`latest.yml`](https://github.com/AxosInc/AxCode/releases/download/v1.0.18/latest.yml) | 350 Bytes | `f1859dae4d3a6a7b1582de18ab8b1b55a7c9176ef5aa251546dba31baaa400fb` | Release metadata for automatic updates |
+| Checksums | [`SHA256SUMS`](https://github.com/AxosInc/AxCode/releases/download/v1.0.18/SHA256SUMS) | 272 Bytes | `50eedf7084a3daed31add13ecb3ab321d1bc47576ab2804bdddb5d28acd23344` | Release checksum manifest |
 Verify a download against `SHA256SUMS` before running it. Nothing is code-signed, so the checksum is the only signature there is.
 
 ## What it does
