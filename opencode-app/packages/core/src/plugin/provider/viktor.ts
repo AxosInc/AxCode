@@ -1,5 +1,4 @@
 import { define } from "@axcode/plugin/effect/plugin"
-import { Form } from "@axcode/schema/form"
 import { Money } from "@axcode/schema/money"
 import { Effect } from "effect"
 import { Integration } from "../../integration.js"
@@ -37,11 +36,12 @@ export const ViktorPlugin = define({
     const port = typeof address === "object" && address ? address.port : 0
     const baseURL = "http://127.0.0.1:" + port + "/v1"
 
-    const account = yield* credentialSettings(ctx, integrationID, (value) =>
-      value.type === "key"
-        ? { apiKey: value.key, ...metadataSettings(value.metadata, ["email", "userId", "token"]) }
-        : {},
-    )
+    const account = yield* credentialSettings(ctx, integrationID, (value) => {
+      if (value.type === "key")
+        return { apiKey: value.key, ...metadataSettings(value.metadata, ["email", "userId", "token"]) }
+      if (value.type === "external") pool.warm()
+      return {}
+    })
 
     yield* ctx.integration.transform((integrations) => {
       if (!integrations.get(integrationID))
@@ -51,22 +51,9 @@ export const ViktorPlugin = define({
       integrations.method.update({
         integrationID,
         method: {
-          type: "key",
-          label: "Viktor session token",
-          form: Form.Fields.make([
-            {
-              type: "string",
-              key: "email",
-              title: "Account email (optional)",
-              description: "Email used for the Viktor workspace. Shown in the pool.",
-            },
-            {
-              type: "string",
-              key: "userId",
-              title: "User ID (optional)",
-              description: "Resolved from the session token when omitted.",
-            },
-          ]),
+          id: Integration.MethodID.make("account"),
+          type: "external",
+          label: "Generate Viktor account",
         },
       })
     })

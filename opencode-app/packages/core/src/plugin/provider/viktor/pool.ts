@@ -84,6 +84,12 @@ export class ViktorPool {
     this.save()
   }
 
+  /** Starts provisioning in the background when no healthy account exists. */
+  warm() {
+    if (!this.provisioner || this.provisioning || this.pickAnyHealthy()) return
+    void this.provision().catch(() => undefined)
+  }
+
   /** Returns the account assigned to a session, rotating or provisioning when its account is exhausted. */
   async acquire(input: { sessionKey?: string; model: string; auxiliary?: boolean }) {
     const sessionKey = input.sessionKey

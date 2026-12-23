@@ -68,6 +68,26 @@ describe("viktor pool", () => {
     }
   })
 
+  test("warm starts one background account when none is healthy", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "viktor-pool-"))
+    try {
+      let created = 0
+      const pool = new ViktorPool({
+        path: join(dir, "pool.json"),
+        provisioner: async () => account("user" + ++created + "@axtracker.cc"),
+      })
+      pool.warm()
+      pool.warm()
+      const lease = await pool.acquire({ model: "cheap", auxiliary: true })
+      expect(lease.account.email).toBe("user1@axtracker.cc")
+      expect(created).toBe(1)
+      pool.warm()
+      expect(created).toBe(1)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   test("manual account add updates in place and remove clears manual entries", () => {
     const dir = mkdtempSync(join(tmpdir(), "viktor-pool-"))
     try {
