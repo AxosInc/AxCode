@@ -167,7 +167,7 @@ async function waitForEmailCode(email: string, mail: TempMailConfig) {
 async function createTempMailIdentity(mail: TempMailConfig) {
   const first = FIRST_NAMES[randomInt(FIRST_NAMES.length)]
   const last = LAST_NAMES[randomInt(LAST_NAMES.length)]
-  const domain = mail.domains.includes("axtracker.cc") ? "axtracker.cc" : mail.domains[randomInt(mail.domains.length)]
+  const domain = mail.domains[randomInt(mail.domains.length)]
   const password = randomBytes(18).toString("base64url")
   const now = Math.floor(Date.now() / 1000)
   for (let attempt = 0; attempt < 6; attempt++) {
