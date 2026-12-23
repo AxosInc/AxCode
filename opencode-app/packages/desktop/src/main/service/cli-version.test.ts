@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { keptStages, serviceVersion, shouldRetryEnsure } from "./cli-version"
+import { keptStages, serviceVersion, shouldRetryEnsure, stageIsCurrent, stageStamp } from "./cli-version"
 
 describe("cli-version", () => {
   test.each([
@@ -16,6 +16,15 @@ describe("cli-version", () => {
     { bundled: "2.0.32", running: undefined, expected: ["2.0.32-arm64"] },
   ])("keptStages($bundled, $running)", (input) => {
     expect(keptStages(input.bundled, input.running, "arm64")).toEqual(input.expected)
+  })
+
+  test.each([
+    { exists: true, recorded: stageStamp(100, 1000), source: stageStamp(100, 1000), expected: true },
+    { exists: true, recorded: stageStamp(100, 1000), source: stageStamp(101, 1000), expected: false },
+    { exists: true, recorded: undefined, source: stageStamp(100, 1000), expected: false },
+    { exists: false, recorded: stageStamp(100, 1000), source: stageStamp(100, 1000), expected: false },
+  ])("stageIsCurrent(exists=$exists) -> $expected", (input) => {
+    expect(stageIsCurrent(input.exists, input.recorded, input.source)).toBe(input.expected)
   })
 
   test.each([

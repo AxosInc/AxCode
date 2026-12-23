@@ -12,7 +12,7 @@ import { BUNDLED_CLI_VERSION_KEY } from "../storage/keys"
 import { getStore } from "../storage/store"
 import { CliDownload } from "./cli-download"
 import { CliSource } from "./cli-source"
-import { parseCliVersion, stageName } from "./cli-version"
+import { parseCliVersion, stageIsCurrent, stageName, stageStamp } from "./cli-version"
 import { DesktopCliState } from "./desktop-cli-state"
 
 const execFileAsync = promisify(execFile)
@@ -210,7 +210,12 @@ const installCli = Effect.fn("DesktopCli.install")(function* (source: string, ve
   const directory = path.join(app.getPath("userData"), "cli", stage)
   const destination = path.join(directory, executableName())
 
-  if (existsSync(destination)) {
+  const sourceStat = yield* fs.stat(source)
+  const stamp = stageStamp(Number(sourceStat.size), Option.getOrUndefined(sourceStat.mtime)?.getTime() ?? undefined)
+  const stampFile = destination + ".src"
+  const recorded = existsSync(stampFile) ? readFileSync(stampFile, "utf8").trim() : undefined
+
+  if (stageIsCurrent(existsSync(destination), recorded, stamp)) {
     yield* Effect.logInfo("v2 CLI staged executable reused", { path: destination, version })
 
     return destination
@@ -224,6 +229,7 @@ const installCli = Effect.fn("DesktopCli.install")(function* (source: string, ve
   yield* fs
     .rename(temp, destination)
     .pipe(Effect.catch((error) => fs.remove(temp, { force: true }).pipe(Effect.andThen(Effect.fail(error)))))
+  yield* fs.writeFileString(stampFile, stamp)
   yield* Effect.logInfo("v2 CLI executable staged", { source, path: destination, version })
 
   return destination

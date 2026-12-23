@@ -34,6 +34,16 @@ export function stageName(version: string, arch = process.arch) {
   return `${version}-${arch}`.replace(/[^a-zA-Z0-9._-]/g, "-")
 }
 
+// The staged copy is keyed by version directory, but a rebuilt binary can keep the same version.
+// The stamp records the bundled binary's size and mtime so a changed build replaces the old stage.
+export function stageStamp(size: number, mtime: number | undefined) {
+  return `${size}:${mtime ?? ""}`
+}
+
+export function stageIsCurrent(exists: boolean, recorded: string | undefined, source: string) {
+  return exists && recorded === source
+}
+
 export function keptStages(bundledVersion: string, runningVersion?: string, arch = process.arch) {
   const stages = [stageName(bundledVersion, arch)]
 
