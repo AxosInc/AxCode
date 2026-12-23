@@ -264,6 +264,49 @@ export function clampPetColors(colors: PetColorOverrides | undefined): PetColorO
   return next
 }
 
+/** A bounce pad the companions can land on. Position is in chatbox-relative units: x is a fraction of the
+ * chatbox width, lift is pixels above the top rim (negative below it), rotation is clockwise degrees. */
+export interface Trampoline {
+  readonly id: string
+  readonly x: number
+  readonly lift: number
+  readonly rotation: number
+}
+
+export const TRAMPOLINE_LIMIT = { min: 0, max: 6 } as const
+
+export const DEFAULT_TRAMPOLINES: Trampoline[] = [{ id: "trampoline-1", x: 0.88, lift: 0, rotation: 0 }]
+
+const TRAMPOLINE_X_LIMIT = [-2, 3] as const
+const TRAMPOLINE_LIFT_LIMIT = [-2000, 2000] as const
+
+/** Keeps stored trampolines finite and counted, falling back to the shipped one when none were ever stored. */
+export function clampTrampolines(trampolines: readonly Trampoline[] | undefined): Trampoline[] {
+  if (trampolines === undefined) return DEFAULT_TRAMPOLINES.map((item) => ({ ...item }))
+  if (!Array.isArray(trampolines)) return DEFAULT_TRAMPOLINES.map((item) => ({ ...item }))
+
+  const clamp = (value: number, low: number, high: number) =>
+    Number.isFinite(value) ? Math.min(high, Math.max(low, value)) : 0
+
+  return trampolines
+    .filter(
+      (item): item is Trampoline =>
+        Boolean(item) &&
+        typeof item.id === "string" &&
+        item.id.length > 0 &&
+        typeof item.x === "number" &&
+        typeof item.lift === "number" &&
+        typeof item.rotation === "number",
+    )
+    .slice(TRAMPOLINE_LIMIT.min, TRAMPOLINE_LIMIT.max)
+    .map((item) => ({
+      id: item.id,
+      x: clamp(item.x, TRAMPOLINE_X_LIMIT[0], TRAMPOLINE_X_LIMIT[1]),
+      lift: clamp(item.lift, TRAMPOLINE_LIFT_LIMIT[0], TRAMPOLINE_LIFT_LIMIT[1]),
+      rotation: clamp(item.rotation, -360, 360),
+    }))
+}
+
 /** The tunables the Pets settings page writes. */
 export interface PetsTuning {
   readonly enabled: boolean
@@ -283,6 +326,8 @@ export interface PetsTuning {
   readonly skins: Readonly<Record<string, string>>
   /** Custom colourway per pet id, layered over the chosen skin. */
   readonly colors: PetColorOverrides
+  /** Bounce pads placed around the chatbox. */
+  readonly trampolines: Trampoline[]
 }
 
 export const DEFAULT_PETS: PetsTuning = {
@@ -295,6 +340,7 @@ export const DEFAULT_PETS: PetsTuning = {
   explode: true,
   skins: {},
   colors: {},
+  trampolines: DEFAULT_TRAMPOLINES.map((item) => ({ ...item })),
 }
 
 /** The tactile layer: keystroke ripples, generation glow, completion bursts, and the glass/blur/accent dials. */
@@ -353,6 +399,7 @@ export function clampPets(pets: PetsTuning): PetsTuning {
     speed: Number.isFinite(pets.speed) ? Math.min(PET_SPEED_LIMIT[1], Math.max(PET_SPEED_LIMIT[0], pets.speed)) : 1,
     explode: Boolean(pets.explode),
     colors: clampPetColors(pets.colors),
+    trampolines: clampTrampolines(pets.trampolines),
   }
 }
 

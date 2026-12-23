@@ -708,6 +708,93 @@
   }
 }
 
+/* Bounce pads the companions land on. The box is 64px wide with its mat top 16px above the base, matching
+   TRAMPOLINE_HALF and TRAMPOLINE_TOP in machine.ts. Dragging moves the pad; the handle on top rotates it. */
+.ambience-trampoline {
+  position: absolute;
+  width: 64px;
+  height: 18px;
+  translate: -50% 0;
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+  z-index: 1;
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.3));
+}
+
+.ambience-trampoline:active {
+  cursor: grabbing;
+}
+
+.ambience-trampoline-mat {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 2px;
+  bottom: 0;
+  border-radius: 3px 3px 2px 2px;
+  border: 1px solid var(--v2-border-border-muted);
+  background:
+    repeating-linear-gradient(90deg, var(--v2-border-border-muted) 0 2px, transparent 2px 8px),
+    linear-gradient(var(--v2-background-bg-layer-02), var(--v2-background-bg-layer-01));
+  box-shadow: inset 0 -2px 0 rgb(0 0 0 / 0.25);
+}
+
+.ambience-trampoline-mat::before,
+.ambience-trampoline-mat::after {
+  content: "";
+  position: absolute;
+  bottom: -3px;
+  width: 4px;
+  height: 3px;
+  background: var(--v2-border-border-muted);
+}
+
+.ambience-trampoline-mat::before {
+  left: 4px;
+}
+
+.ambience-trampoline-mat::after {
+  right: 4px;
+}
+
+.ambience-trampoline-rotate {
+  position: absolute;
+  left: 50%;
+  top: -14px;
+  translate: -50% 0;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 1px solid var(--v2-border-border-muted);
+  border-radius: 999px;
+  background: var(--v2-background-bg-layer-01);
+  color: var(--v2-text-text-base);
+  cursor: grab;
+  opacity: 0;
+  transition: opacity 140ms ease;
+  touch-action: none;
+}
+
+.ambience-trampoline:hover .ambience-trampoline-rotate,
+.ambience-trampoline:focus-within .ambience-trampoline-rotate,
+.ambience-trampoline-rotate:focus-visible {
+  opacity: 1;
+}
+
+.ambience-trampoline-rotate:focus-visible {
+  outline: 2px solid var(--v2-border-border-focus);
+  outline-offset: 1px;
+}
+
+.ambience-trampoline-rotate svg {
+  display: block;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ambience-pet .ambience-pet-body {
     animation: none !important;

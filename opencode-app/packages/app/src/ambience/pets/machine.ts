@@ -6,7 +6,7 @@
  * roster, and when two companions share a stretch of rail they may chat, wave, play, cuddle or startle each other.
  */
 
-import { PET_IDS, type PetID, type PetState } from "../contract"
+import { PET_IDS, type PetID, type PetState, type Trampoline } from "../contract"
 import { PET_MOVES, natureOf, type PetMove } from "./roster"
 
 /** How long a pet spends in a mode before it may choose another, in seconds. The stored dwell may stretch or
@@ -147,7 +147,16 @@ export interface Stage {
   readonly explode: boolean
   /** Seconds an exploded companion stays gone before respawning on the chatbox. */
   readonly respawn: number
+  /** Chatbox width in CSS pixels, needed to line companions up with trampolines. */
+  readonly width?: number
+  /** Bounce pads around the chatbox. */
+  readonly trampolines?: readonly Trampoline[]
 }
+
+/** Height of the bounce surface above a trampoline's base, in CSS pixels. */
+const TRAMPOLINE_TOP = 16
+/** Half-width of the bounce surface in CSS pixels. */
+const TRAMPOLINE_HALF = 32
 
 /** Seconds a companion spends off the chatbox after an explosion before respawning. */
 export const RESPAWN = 5
@@ -169,7 +178,13 @@ export interface Options {
 }
 
 export type Event =
-  | { readonly type: "tick"; readonly dt: number; readonly roll?: number }
+  | {
+      readonly type: "tick"
+      readonly dt: number
+      readonly roll?: number
+      /** One roll per companion, so neighbours never draw the same decision or respawn point. */
+      readonly rolls?: readonly number[]
+    }
   | { readonly type: "pet" }
   | { readonly type: "hop" }
   | { readonly type: "trick" }
@@ -209,6 +224,8 @@ export function createPets(chosen: readonly PetID[]): Pet[] {
     phase: GROUND,
     lift: 0,
     drift: 0,
+    // Stagger every companion's first choice so a fresh line-up never moves in lockstep.
+    dwell: DWELL.idle * (0.25 + Math.random() * 1.5),
   }))
 }
 
@@ -230,7 +247,7 @@ export function transition(pet: Pet, event: Event, options: Options): Pet {
     case "tick": {
       if (event.dt <= 0) return pet
 
-      if (pet.phase.type === "exploded") return waitToRespawn(pet, pet.phase.remaining, event.dt)
+      if (pet.phase.type === "exploded") return waitToRespawn(pet, pet.phase.remaining, event.dt, event.roll ?? 0)
 
       if (pet.phase.type === "held") return pet
 
@@ -290,6 +307,10 @@ export function transition(pet: Pet, event: Event, options: Options): Pet {
 
 /** One frame on the rail: move according to the mode, then pick the next move when the dwell is spent. */
 function tick(pet: Pet, dt: number, roll: number, options: Options): Pet {
+  const launched = groundBounce(pet, options)
+
+  if (launched) return launched
+
   const nature = natureOf(pet.id)
   const pace = options.speed * nature.pace * (pet.tempo ?? 1)
   const since = pet.since + dt
@@ -343,11 +364,14 @@ function tick(pet: Pet, dt: number, roll: number, options: Options): Pet {
 /** One tick over the whole line-up, including their reactions to each other. */
 export function step(pets: readonly Pet[], event: Extract<Event, { type: "tick" }>, options: Options): readonly Pet[] {
   const withOthers = { ...options, others: pets }
-  const moved = pets.map((pet) => transition(pet, event, withOthers))
+  const rolls = pets.map((_, index) => event.rolls?.[index] ?? event.roll ?? 0)
+  const moved = pets.map((pet, index) =>
+    transition(pet, { type: "tick", dt: event.dt, roll: rolls[index] }, withOthers),
+  )
 
   if (!options.reactions) return moved
 
-  return meet(moved, event.roll ?? 0)
+  return meet(moved, event.roll ?? 0, event.rolls ? rolls : undefined)
 }
 
 /**
@@ -356,11 +380,12 @@ export function step(pets: readonly Pet[], event: Extract<Event, { type: "tick" 
  * tag, a cuddle or a startled jump, so the group never settles into one repeated greeting. Returns the same array
  * when nothing met, so the store does not notify for a quiet frame.
  */
-export function meet(pets: readonly Pet[], roll = 0): readonly Pet[] {
+export function meet(pets: readonly Pet[], roll = 0, rolls?: readonly number[]): readonly Pet[] {
   const threshold = 0.06
   let changed = false
 
-  const next = pets.map((pet) => {
+  const next = pets.map((pet, index) => {
+    const ownRoll = rolls?.[index] ?? roll
     // A companion being carried or still in the air has other things on its mind.
     if (pet.phase.type !== "ground") return pet
 
@@ -395,13 +420,13 @@ export function meet(pets: readonly Pet[], roll = 0): readonly Pet[] {
     const social = Math.max(natureOf(pet.id).social, natureOf(neighbour.id).social)
 
     const shared =
-      roll >= 0.8 && roll < 0.86
+      ownRoll >= 0.8 && ownRoll < 0.86
         ? "chat"
-        : roll >= 0.86 && roll < 0.9
+        : ownRoll >= 0.86 && ownRoll < 0.9
           ? "wave"
-          : roll >= 0.9 && roll < 0.945 && social >= 0.7
+          : ownRoll >= 0.9 && ownRoll < 0.945 && social >= 0.7
             ? "play"
-            : roll >= 0.945 && roll < 0.975
+            : ownRoll >= 0.945 && ownRoll < 0.975
               ? "cuddle"
               : undefined
 
@@ -411,7 +436,7 @@ export function meet(pets: readonly Pet[], roll = 0): readonly Pet[] {
       return share(pet, shared, neighbour.id)
     }
 
-    if (roll >= 0.975 && roll < 0.99 && pet.x <= neighbour.x) {
+    if (ownRoll >= 0.975 && ownRoll < 0.99 && pet.x <= neighbour.x) {
       changed = true
 
       // The left companion jumps away from its neighbour's sudden move.
@@ -592,13 +617,71 @@ function explode(pet: Pet, x: number, liftY: number, stage: Stage): Pet {
   }
 }
 
-/** Counts down an exploded companion and brings it back on the rail when the timer runs out. */
-function waitToRespawn(pet: Pet, remaining: number, dt: number): Pet {
+/** Counts down an exploded companion and brings it back at a random spot on top of the chatbox. */
+function waitToRespawn(pet: Pet, remaining: number, dt: number, roll: number): Pet {
   const left = remaining - dt
 
   if (left > 0) return { ...pet, phase: { type: "exploded", remaining: left } }
 
-  return { ...settle(pet, pet.x), mode: "hop" }
+  const clamped = Math.max(0, Math.min(0.999_999, roll))
+  const x = RAIL_MARGIN + clamped * (1 - RAIL_MARGIN * 2)
+
+  return { ...settle(pet, x), mode: "hop" }
+}
+
+/** Launches a ground companion that steps onto a trampoline near the rim. */
+function groundBounce(pet: Pet, options: Options): Pet | undefined {
+  const stage = options.stage
+
+  if (!stage?.width || !stage.trampolines || stage.trampolines.length === 0) return
+  if (pet.mode === "working" || pet.mode === "error" || pet.mode === "sleep") return
+
+  for (const trampoline of stage.trampolines) {
+    const surface = trampoline.lift + TRAMPOLINE_TOP
+
+    if (surface - pet.lift > 28 || pet.lift > surface) continue
+    if (Math.abs(pet.x - trampoline.x) > trampolineHalf(trampoline, stage.width)) continue
+
+    return bounce(pet, trampoline, pet.lift, surface)
+  }
+}
+
+/** A falling companion that crosses a trampoline mat bounces back up instead of landing. */
+function trampolineHit(pet: Pet, x: number, liftY: number, vy: number, stage: Stage): Trampoline | undefined {
+  if (!stage.width || !stage.trampolines || vy > 0) return
+
+  for (const trampoline of stage.trampolines) {
+    if (Math.abs(x - trampoline.x) > trampolineHalf(trampoline, stage.width)) continue
+    const surface = trampoline.lift + TRAMPOLINE_TOP
+
+    if (pet.lift >= surface - 0.5 && liftY <= surface) return trampoline
+  }
+}
+
+function trampolineHalf(trampoline: Trampoline, width: number) {
+  const slope = Math.abs(Math.sin((trampoline.rotation * Math.PI) / 180))
+
+  return (TRAMPOLINE_HALF + slope * 8) / width
+}
+
+/** Sends the companion up off the mat, with the trampoline's tilt nudging it sideways. */
+function bounce(pet: Pet, trampoline: Trampoline, fromLift: number, surface: number): Pet {
+  const radians = (trampoline.rotation * Math.PI) / 180
+  const away = pet.x >= trampoline.x ? 1 : -1
+  const drift = Math.sin(radians) * 0.55 + away * 0.16
+
+  return {
+    ...pet,
+    mode: "hop",
+    lift: surface,
+    phase: { type: "air", vy: 470 + Math.min(180, Math.abs(fromLift - surface)) },
+    drift: Math.max(-MAX_DRIFT * 1.6, Math.min(MAX_DRIFT * 1.6, drift)),
+    since: 0,
+    dwell: undefined,
+    tempo: undefined,
+    partner: undefined,
+    attempt: pet.attempt + 1,
+  }
 }
 
 /** One frame of a thrown companion: gravity on the lift, drift along the rail, and a landing that reads as a hop. */
@@ -619,7 +702,7 @@ function fly(pet: Pet, vy: number, dt: number, options: Options): Pet {
     }
   }
 
-  const bounce = 0.45
+  const restitution = 0.45
   let x = pet.x + pet.drift * dt
   let liftY = pet.lift + vy * dt
   let nextVy = vy - GRAVITY * dt
@@ -630,24 +713,28 @@ function fly(pet: Pet, vy: number, dt: number, options: Options): Pet {
   if (x <= stage.minX) {
     x = stage.minX
     hitWall = true
-    if (drift < 0) drift = -drift * bounce
+    if (drift < 0) drift = -drift * restitution
   } else if (x >= stage.maxX) {
     x = stage.maxX
     hitWall = true
-    if (drift > 0) drift = -drift * bounce
+    if (drift > 0) drift = -drift * restitution
   }
 
   if (liftY >= stage.ceiling) {
     liftY = stage.ceiling
     hitWall = true
-    nextVy = -Math.abs(nextVy) * bounce
+    nextVy = -Math.abs(nextVy) * restitution
   } else if (liftY <= stage.floor) {
     liftY = stage.floor
     hitWall = true
-    nextVy = Math.abs(nextVy) * bounce
+    nextVy = Math.abs(nextVy) * restitution
   }
 
   if (hitWall && stage.explode) return explode(pet, x, liftY, stage)
+
+  const trampoline = trampolineHit(pet, x, liftY, nextVy, stage)
+
+  if (trampoline) return bounce(pet, trampoline, pet.lift, trampoline.lift + TRAMPOLINE_TOP)
 
   // The chatbox top is the floor the companions live on: crossing the rim inside its span lands there.
   if (pet.lift >= 0 && liftY <= 0 && x >= 0 && x <= 1 && nextVy <= 0)

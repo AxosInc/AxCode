@@ -350,3 +350,61 @@ describe("window stage and explosions", () => {
     expect(next.phase.type === "air" ? next.phase.vy : 0).toBeLessThan(0)
   })
 })
+
+describe("trampolines", () => {
+  const pad = { id: "trampoline-1", x: 0.5, lift: 0, rotation: 0 }
+  const arena: Options = {
+    ...options,
+    stage: {
+      minX: -0.5,
+      maxX: 1.5,
+      ceiling: 300,
+      floor: -800,
+      boxHeight: 120,
+      explode: false,
+      respawn: 3,
+      width: 600,
+      trampolines: [pad],
+    },
+  }
+
+  test("a walking companion bounces off a pad under its feet", () => {
+    const walker: Pet = { ...clicked, id: "snowman", x: 0.5, mode: "walk", facing: 1, since: 0 }
+    const next = transition(walker, { type: "tick", dt: 1 / 60 }, arena)
+    expect(next.phase.type).toBe("air")
+    expect(next.lift).toBe(16)
+    expect(next.phase.type === "air" ? next.phase.vy : 0).toBeGreaterThan(0)
+  })
+
+  test("a falling companion is caught by the pad instead of landing", () => {
+    const falling: Pet = { ...clicked, x: 0.5, lift: 20, phase: { type: "air", vy: -100 } }
+    const next = transition(falling, { type: "tick", dt: 0.05 }, arena)
+    expect(next.phase.type).toBe("air")
+    expect(next.lift).toBe(16)
+    expect(next.phase.type === "air" ? next.phase.vy : 0).toBeGreaterThan(0)
+  })
+
+  test("a tilted pad throws the companion sideways", () => {
+    const tilted: Options = {
+      ...arena,
+      stage: { ...arena.stage!, trampolines: [{ ...pad, rotation: 35 }] },
+    }
+    const walker: Pet = { ...clicked, id: "snowman", x: 0.5, mode: "walk", facing: 1, since: 0 }
+    const next = transition(walker, { type: "tick", dt: 1 / 60 }, tilted)
+    expect(next.drift).toBeGreaterThan(0)
+  })
+
+  test("a respawn lands at the spot the roll picks on the chatbox", () => {
+    const exploded: Pet = { ...clicked, x: 0.2, phase: { type: "exploded", remaining: 0.1 } }
+    const back = transition(exploded, { type: "tick", dt: 1, roll: 0.75 }, arena)
+    expect(back.phase.type).toBe("ground")
+    expect(back.x).toBeCloseTo(0.04 + 0.75 * 0.92, 5)
+  })
+
+  test("each companion in a step draws its own roll", () => {
+    const a: Pet = { ...clicked, id: "snowman", x: 0.1, since: 10 }
+    const b: Pet = { ...clicked, id: "crab", x: 0.9, since: 10 }
+    const next = step([a, b], { type: "tick", dt: 0.016, roll: 0.5, rolls: [0.001, 0.999] }, options)
+    expect(next[0]?.mode).not.toBe(next[1]?.mode)
+  })
+})

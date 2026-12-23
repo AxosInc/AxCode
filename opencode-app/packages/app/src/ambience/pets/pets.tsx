@@ -2,7 +2,7 @@ import { createEffect, createSignal, For, Index, onCleanup, onMount, Show, type 
 import { uuid } from "@axcode/util/uuid"
 import { useLanguage } from "@/runtime/i18n/language"
 import enDict from "@/runtime/i18n/en"
-import type { PetsTuning, PetID, PetState } from "../contract"
+import type { PetsTuning, PetID, PetState, Trampoline } from "../contract"
 import type { Event, Pet } from "./machine"
 import { cellColor, PETS, cheerful, distressed, pet, resolveSkin, resting } from "./roster"
 import { linesFor, type PetMoment } from "./voices"
@@ -117,8 +117,10 @@ export interface PetsLayerProps {
   calm: Accessor<boolean>
   /** True while the companions should stay quiet about the turn, which the crowd shows with the working face. */
   muted: Accessor<boolean>
+  trampolines: Accessor<readonly Trampoline[]>
   onInput: (id: PetID, event: PetInput) => void
   onMute: (muted: boolean) => void
+  onTrampolines: (trampolines: readonly Trampoline[]) => void
   onOpenSettings: () => void
 }
 
@@ -133,6 +135,96 @@ export function PetsLayer(props: PetsLayerProps) {
   const quiet = new Map<PetID, number>()
   let layer: HTMLDivElement | undefined
   let carry: Carry | undefined
+  let trampDrag:
+    | {
+        readonly id: string
+        readonly pointer: number
+        readonly startX: number
+        readonly startY: number
+        readonly x: number
+        readonly lift: number
+        readonly width: number
+      }
+    | undefined
+  let rotDrag:
+    | { readonly id: string; readonly pointer: number; readonly cx: number; readonly cy: number }
+    | undefined
+
+  const updateTrampoline = (id: string, patch: Partial<Trampoline>) => {
+    props.onTrampolines(props.trampolines().map((tramp) => (tramp.id === id ? { ...tramp, ...patch } : tramp)))
+  }
+
+  const placeTrampoline = (x: number, lift: number, rect: DOMRect) => {
+    const padX = 26 / rect.width
+    const minX = -rect.left / rect.width + padX
+    const maxX = (window.innerWidth - rect.left) / rect.width - padX
+    const maxLift = rect.top - 30
+    const minLift = rect.top - window.innerHeight + 30
+
+    return {
+      x: Math.min(maxX, Math.max(minX, x)),
+      lift: Math.min(maxLift, Math.max(minLift, lift)),
+    }
+  }
+
+  const trampolineDown = (tramp: Trampoline, event: PointerEvent) => {
+    if (event.button !== 0) return
+    const rect = layer?.getBoundingClientRect()
+
+    if (!rect || rect.width === 0) return
+    if (event.currentTarget instanceof Element) event.currentTarget.setPointerCapture(event.pointerId)
+    trampDrag = {
+      id: tramp.id,
+      pointer: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      x: tramp.x,
+      lift: tramp.lift,
+      width: rect.width,
+    }
+  }
+
+  const rotateDown = (id: string, event: PointerEvent) => {
+    if (event.button !== 0) return
+    const root = event.currentTarget instanceof Element ? event.currentTarget.closest(".ambience-trampoline") : null
+    const rect = root?.getBoundingClientRect()
+
+    if (!root || !rect || rect.width === 0) return
+    root.setPointerCapture(event.pointerId)
+    rotDrag = { id, pointer: event.pointerId, cx: rect.left + rect.width / 2, cy: rect.top + rect.height / 2 }
+  }
+
+  const trampolineMove = (event: PointerEvent) => {
+    const rect = layer?.getBoundingClientRect()
+
+    if (!rect || rect.width === 0) return
+
+    if (trampDrag && trampDrag.pointer === event.pointerId) {
+      const next = placeTrampoline(
+        trampDrag.x + (event.clientX - trampDrag.startX) / trampDrag.width,
+        trampDrag.lift - (event.clientY - trampDrag.startY),
+        rect,
+      )
+
+      updateTrampoline(trampDrag.id, next)
+      return
+    }
+
+    if (rotDrag && rotDrag.pointer === event.pointerId) {
+      const raw = (Math.atan2(event.clientY - rotDrag.cy, event.clientX - rotDrag.cx) * 180) / Math.PI + 90
+      const rotation = Math.round(((raw + 540) % 360) - 180)
+
+      updateTrampoline(rotDrag.id, { rotation })
+    }
+  }
+
+  const trampolineUp = (event: PointerEvent) => {
+    if (event.currentTarget instanceof Element && event.currentTarget.hasPointerCapture(event.pointerId))
+      event.currentTarget.releasePointerCapture(event.pointerId)
+
+    if (trampDrag?.pointer === event.pointerId) trampDrag = undefined
+    if (rotDrag?.pointer === event.pointerId) rotDrag = undefined
+  }
 
   const say = (id: PetID, moment: PetMoment) => {
     const key = pickKey(id, moment)
@@ -367,6 +459,50 @@ export function PetsLayer(props: PetsLayerProps) {
         setMenu(undefined)
       }}
     >
+      <For each={props.trampolines()}>
+        {(tramp) => (
+          <div
+            class="ambience-trampoline"
+            data-trampoline={tramp.id}
+            style={{
+              left: `${tramp.x * 100}%`,
+              bottom: `${tramp.lift}px`,
+              rotate: `${tramp.rotation}deg`,
+            }}
+            title={language.t("ambience.trampoline.move")}
+            onPointerDown={(event) => trampolineDown(tramp, event)}
+            onPointerMove={trampolineMove}
+            onPointerUp={trampolineUp}
+            onPointerCancel={trampolineUp}
+          >
+            <span class="ambience-trampoline-mat" aria-hidden="true" />
+            <button
+              type="button"
+              class="ambience-trampoline-rotate"
+              aria-label={language.t("ambience.trampoline.rotate")}
+              title={language.t("ambience.trampoline.rotate")}
+              onPointerDown={(event) => {
+                event.stopPropagation()
+                rotateDown(tramp.id, event)
+              }}
+            >
+              <svg viewBox="0 0 7 7" width="10" height="10" aria-hidden="true">
+                <For each={["..XXX..", ".X...X.", "X.....X", "X.....X", "X.....X", ".X...X.", "..XXX.."]}>
+                  {(row, y) => (
+                    <For each={row.split("")}>
+                      {(cell, x) => (
+                        <Show when={cell !== "."}>
+                          <rect x={x()} y={y()} width={1} height={1} fill="currentColor" />
+                        </Show>
+                      )}
+                    </For>
+                  )}
+                </For>
+              </svg>
+            </button>
+          </div>
+        )}
+      </For>
       <Index each={props.pets()}>
         {(live) => {
           // The roster order is fixed by `createPets`, so the id and the sprite never change for a slot; only the

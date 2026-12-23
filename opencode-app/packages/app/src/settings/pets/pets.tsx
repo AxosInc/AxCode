@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, onCleanup, onMount, Show, type Component } from "solid-js"
 import { Switch } from "@axcode/ui/switch"
+import { uuid } from "@axcode/util/uuid"
 import { useLanguage } from "@/runtime/i18n/language"
 import { useSettings } from "@/settings/model"
 import { SettingsList } from "@/settings/list"
@@ -9,6 +10,7 @@ import {
   PET_COLOR_KEYS,
   PET_LIMIT,
   PET_SPEED_LIMIT,
+  TRAMPOLINE_LIMIT,
   isHexColor,
   toggleChosen,
   type PetColorKey,
@@ -41,6 +43,18 @@ export const SettingsPets: Component = () => {
   const colors = createMemo(() => tuning().colors)
   const active = createMemo(() => new Set<string>(tuning().chosen))
   const full = createMemo(() => tuning().chosen.length >= PET_LIMIT.max)
+  const trampolines = createMemo(() => tuning().trampolines)
+  const fullTrampolines = createMemo(() => trampolines().length >= TRAMPOLINE_LIMIT.max)
+
+  const addTrampoline = () => {
+    if (fullTrampolines()) return
+    const list = trampolines()
+    const x = Math.max(0.12, Math.min(0.88, 0.24 + list.length * 0.14))
+
+    settings.pets.set({
+      trampolines: [...list, { id: `trampoline-${uuid()}`, x, lift: 0, rotation: 0 }],
+    })
+  }
 
   const setColor = (id: string, key: PetColorKey, value: string) => {
     if (!isHexColor(value)) return
@@ -151,6 +165,55 @@ export const SettingsPets: Component = () => {
                 onClick={() => settings.pets.set(DEFAULT_PETS)}
               >
                 {language.t("settings.pets.reset.action")}
+              </button>
+            </SettingsRow>
+          </SettingsList>
+        </div>
+
+        <div class="settings-section">
+          <h3 class="settings-section-title">{language.t("settings.pets.section.trampolines")}</h3>
+          <SettingsList>
+            <SettingsRow
+              title={language.t("settings.pets.trampolines.title")}
+              description={language.t("settings.pets.trampolines.description")}
+            >
+              <span class="ambience-dial-value">
+                {trampolines().length} / {TRAMPOLINE_LIMIT.max}
+              </span>
+            </SettingsRow>
+            <For each={trampolines()}>
+              {(tramp, index) => (
+                <SettingsRow
+                  title={language.t("settings.pets.trampolines.item", { number: index() + 1 })}
+                  description={language.t("settings.pets.trampolines.rotation", {
+                    degrees: Math.round(tramp.rotation),
+                  })}
+                >
+                  <button
+                    type="button"
+                    class="ambience-chip"
+                    data-action="settings-pets-trampoline-remove"
+                    onClick={() =>
+                      settings.pets.set({ trampolines: trampolines().filter((item) => item.id !== tramp.id) })
+                    }
+                  >
+                    {language.t("settings.pets.trampolines.remove")}
+                  </button>
+                </SettingsRow>
+              )}
+            </For>
+            <SettingsRow
+              title={language.t("settings.pets.trampolines.add.title")}
+              description={language.t("settings.pets.trampolines.add.description")}
+            >
+              <button
+                type="button"
+                class="ambience-chip"
+                data-action="settings-pets-trampoline-add"
+                disabled={fullTrampolines()}
+                onClick={addTrampoline}
+              >
+                {language.t("settings.pets.trampolines.add.action")}
               </button>
             </SettingsRow>
           </SettingsList>

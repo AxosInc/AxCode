@@ -157,7 +157,7 @@ describe("settings schema", () => {
     }
     const settings = decode({ pets: stored })
 
-    expect(settings.pets).toEqual({ ...stored, explode: true })
+    expect(settings.pets).toEqual({ ...stored, explode: true, trampolines: [...DEFAULT_PETS.trampolines] })
 
     const off = decode({ pets: { ...stored, explode: false } })
     expect(off.pets?.explode).toBe(false)

@@ -101,7 +101,15 @@ export function ComposerAmbience(props: ComposerAmbienceProps) {
       }
 
       // The line-up is stepped with the same delta the frame used, so its walk matches the frame rate exactly.
-      if (dt > 0) setPets((current) => stepPets(current, { type: "tick", dt, roll: Math.random() }, options()))
+      if (dt > 0)
+        setPets((current) =>
+          stepPets(
+            current,
+            // Every companion draws its own roll and keeps its own dwell, so choices never land in lockstep.
+            { type: "tick", dt, rolls: current.map(() => Math.random()) },
+            options(),
+          ),
+        )
     }
 
     frame = requestAnimationFrame(paint)
@@ -126,6 +134,8 @@ export function ComposerAmbience(props: ComposerAmbienceProps) {
       boxHeight: rect.height + 2,
       explode: tuning().explode,
       respawn: RESPAWN,
+      width: rect.width,
+      trampolines: tuning().trampolines,
     }
   }
 
@@ -246,8 +256,10 @@ export function ComposerAmbience(props: ComposerAmbienceProps) {
             skins={() => settings.pets.skins()}
             calm={calm}
             muted={() => tuning().muted}
+            trampolines={() => tuning().trampolines}
             onInput={input}
             onMute={(muted) => settings.pets.set({ muted })}
+            onTrampolines={(trampolines) => settings.pets.set({ trampolines: trampolines.map((item) => ({ ...item })) })}
             onOpenSettings={() => void navigate("/settings?tab=pets")}
           />
         </Show>

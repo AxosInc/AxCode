@@ -305,6 +305,13 @@ const petColorsSchema = Persistence.struct({
   eye: Persistence.optional(Schema.String),
 })
 
+const trampolineSchema = Persistence.struct({
+  id: Schema.String,
+  x: Schema.Number,
+  lift: Schema.Number,
+  rotation: Schema.Number,
+})
+
 const petsSchema = Persistence.struct({
   enabled: Schema.Boolean,
   // The companions the user picked. `count` is what builds before the picker stored; it is read once, in the
@@ -320,6 +327,10 @@ const petsSchema = Persistence.struct({
   skins: Persistence.record(Schema.String.pipe(Schema.catchDecoding(() => Effect.succeed(Option.none())))),
   // Custom colourways keyed by pet id; hex validation and unknown ids are handled in `clampPets` on read.
   colors: Persistence.record(petColorsSchema),
+  // Bounce pads around the chatbox; older builds had none stored, so the shipped pad defaults in.
+  trampolines: Persistence.fallback(Persistence.array(trampolineSchema), () =>
+    DEFAULT_PETS.trampolines.map((item) => ({ ...item })),
+  ),
 })
 
 export const settingsSchema = Persistence.struct({
@@ -442,7 +453,11 @@ const defaultAmbience = {
   effects: DEFAULT_EFFECTS,
 } satisfies Settings["ambience"]
 
-const defaultPets: Settings["pets"] = { ...DEFAULT_PETS, chosen: [...DEFAULT_PETS.chosen] }
+const defaultPets: Settings["pets"] = {
+  ...DEFAULT_PETS,
+  chosen: [...DEFAULT_PETS.chosen],
+  trampolines: DEFAULT_PETS.trampolines.map((item) => ({ ...item })),
+}
 
 export const defaultSettings: Settings = {
   general: {
