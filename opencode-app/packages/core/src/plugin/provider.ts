@@ -32,6 +32,7 @@ import { PoePlugin } from "./provider/poe.js"
 import { PromptCacheKeyPlugin } from "./provider/prompt-cache-key.js"
 import { SapAICorePlugin } from "./provider/sap-ai-core.js"
 import { SumusPlugin } from "./provider/sumus.js"
+import { ViktorPlugin } from "./provider/viktor.js"
 import { VLLMPlugin } from "./provider/vllm.js"
 import { XAIPlugin } from "./provider/xai.js"
 import type { PluginInternal } from "./internal.js"
@@ -67,6 +68,7 @@ export const ProviderPlugins: PluginInternal.InternalPlugin[] = [
   PromptCacheKeyPlugin,
   SapAICorePlugin,
   SumusPlugin,
+  ViktorPlugin,
   VLLMPlugin,
   XAIPlugin,
   ZenmuxPlugin,
