@@ -41,15 +41,24 @@ export async function provisionViktorAccount(): Promise<ProvisionedAccount> {
 }
 
 async function signupAndLogin(page: CdpPage, email: string, mail: TempMailConfig) {
-  await page.navigate(VIKTOR_ORIGIN + "/signup?source=just-email-viktor")
+  await page.navigate(VIKTOR_ORIGIN + "/signin?redirect_url=%2F")
   await page.sleep(2500)
-  // Landing carousel has several "Weiter" slides before the email form appears.
+  await acceptCookies(page)
+  await page.evaluate(`(() => {
+    const link = [...document.querySelectorAll("a, button, [role=button]")].find((item) => (item.textContent || "").trim() === "Sign up");
+    if (!link) return false;
+    link.click();
+    return true;
+  })()`)
+  await page.sleep(2000)
+  // The signup flow starts with a multi-slide carousel before the email form appears.
   for (let step = 0; step < 40; step++) {
+    await acceptCookies(page)
     const hasEmail = await page.evaluate('document.querySelectorAll("input[type=email]").length > 0')
     if (hasEmail) break
     const clicked = await page.evaluate(`(() => {
       const buttons = [...document.querySelectorAll("button, a, [role=button]")];
-      const button = buttons.find((item) => /^(Weiter|Continue|Next|Get started|Start free|Sign up|Continue with email)$/i.test((item.textContent || "").trim()));
+      const button = buttons.find((item) => (item.textContent || "").trim() && item.offsetParent !== null && /^(Continue|Weiter|Next|Get started|Start free|Sign up|Continue with email|Send code|Verify|Submit|Accept all|Accept All|Alle akzeptieren)$/i.test((item.textContent || "").trim()));
       if (!button) return false;
       button.click();
       return true;
@@ -74,7 +83,7 @@ async function signupAndLogin(page: CdpPage, email: string, mail: TempMailConfig
   await page.sleep(900)
   await page.evaluate(`(() => {
     const buttons = [...document.querySelectorAll("button[type=submit], button")];
-    const button = buttons.find((item) => /^(Continue|Weiter|Sign up|Send code|Continue with email)$/i.test((item.textContent || "").trim()) && item.offsetParent !== null);
+    const button = buttons.find((item) => /^(Continue|Weiter|Sign up|Send code|Continue with email|Anmelden)$/i.test((item.textContent || "").trim()) && item.offsetParent !== null);
     if (!button) return false;
     button.click();
     return true;
@@ -112,6 +121,19 @@ async function signupAndLogin(page: CdpPage, email: string, mail: TempMailConfig
     await page.sleep(1000)
   }
   throw new Error("Viktor signup did not produce a session token")
+}
+
+async function acceptCookies(page: CdpPage) {
+  await page.evaluate(`(() => {
+    const buttons = [...document.querySelectorAll("button, a, [role=button]")];
+    const button = buttons.find((item) => {
+      const text = (item.textContent || "").trim();
+      return text && item.offsetParent !== null && /^(Accept all|Accept All|Accept all cookies|Allow all|Alle akzeptieren|Alle Cookies akzeptieren|Zustimmen)$/i.test(text);
+    });
+    if (!button) return false;
+    button.click();
+    return true;
+  })()`).catch(() => {})
 }
 
 async function readAuthToken(page: CdpPage) {
