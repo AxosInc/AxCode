@@ -1,5 +1,5 @@
 import { createMemo, createSignal, on, onCleanup, For, Show } from "solid-js"
-import type { JSX } from "solid-js"
+import type { Accessor, JSX } from "solid-js"
 import { makeEventListener } from "@solid-primitives/event-listener"
 import { checksum } from "@axcode/util/encode"
 import { Icon } from "@axcode/ui/icon"
@@ -84,7 +84,10 @@ function RawMessage(props: {
 
 const emptyMessages: SessionMessageInfo[] = []
 
-export default function SessionContextTab(props: { session: MountedSession }) {
+export default function SessionContextTab(props: {
+  session: MountedSession
+  contextLimit?: Accessor<number | null>
+}) {
   const ctx = usePlugin()
   const layout = ctx.layout
   const system = ctx.system
@@ -128,15 +131,17 @@ export default function SessionContextTab(props: { session: MountedSession }) {
       message.tokens.cache.read +
       message.tokens.cache.write
 
+    const limit = props.contextLimit?.() ?? entry?.model?.limit.context
+
     return {
       message,
       tokens: message.tokens,
       providerLabel: entry?.provider.name ?? message.model.providerID,
       modelLabel: entry?.model?.name ?? message.model.id,
-      limit: entry?.model?.limit.context,
+      limit,
       input: message.tokens.input,
       total,
-      usage: entry?.model?.limit.context ? Math.round((total / entry.model.limit.context) * 100) : null,
+      usage: limit ? Math.round((total / limit) * 100) : null,
     }
   })
 

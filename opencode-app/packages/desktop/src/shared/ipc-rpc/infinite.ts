@@ -2,6 +2,7 @@ import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 
 const Mode = Schema.Literals(["WARP", "TOR", "PROXY", "SOCKS", "MULLVAD", "WINDSCRIBE", "PSIPHON", "LANTERN", "URNETWORK", "NONE"])
+
 // A pick in the bar: a mode by name, or Auto (the engine's ordered search).
 const Pick = Schema.Literals(["AUTO", "WARP", "TOR", "PROXY", "SOCKS", "MULLVAD", "WINDSCRIBE", "PSIPHON", "LANTERN", "URNETWORK", "NONE"])
 
@@ -64,6 +65,7 @@ const Options = Schema.Struct({
   autoResumeGoal: Schema.optionalKey(Schema.Boolean),
   burned: Schema.Number,
   autoRoute: Schema.optionalKey(Schema.Boolean),
+  contextLimit: Schema.optionalKey(Schema.NullOr(Schema.Number)),
 })
 
 export const InfiniteClearBurned = Rpc.make("InfiniteClearBurned", { success: Result })
@@ -75,6 +77,7 @@ export const InfiniteSetOptions = Rpc.make("InfiniteSetOptions", { payload: Opti
 const ActionResult = Schema.Struct({ ok: Schema.Boolean, message: Schema.String })
 
 const Tool = Schema.Literals(["WARP", "WIREGUARD"])
+
 // A plan answers for the installable tools, and whether the program a route needs is on this computer for the rest.
 const Planned = Schema.Literals(["WARP", "WIREGUARD", "MULLVAD", "WINDSCRIBE", "PSIPHON", "LANTERN"])
 

@@ -351,6 +351,19 @@ export interface BuiltinDesktop extends Desktop {
    * @returns Whether the system drag started in place of the event's.
    */
   dragOut(event: DragEvent, path: string): boolean
+  /**
+   * Reads the context-window limit saved for the free models.
+   *
+   * @returns The saved limit in tokens, or null when each model uses its own default.
+   */
+  contextLimit(): Promise<number | null>
+  /**
+   * Saves the context-window limit for the free models. The background service reads it at its next start.
+   *
+   * @param limit - The limit in tokens (at least 1024), or null to restore each model's default.
+   * @returns The stored limit in tokens, or null when each model uses its own default.
+   */
+  setContextLimit(limit: number | null): Promise<number | null>
 }
 
 /** `OpenOptions` with the placement only built-ins use. */

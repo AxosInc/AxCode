@@ -114,14 +114,14 @@ export type ElectronAPI = {
   infiniteProvidersStatus(): Promise<{ deepai: boolean; deepaiKey: boolean; omniroute: boolean; omnirouteKey: boolean; omnirouteUrl: string }>
   infiniteProvidersSave(input: { deepaiKey: string; omnirouteUrl: string; omnirouteKey: string }): Promise<{ ok: boolean; message: string; ip?: string }>
   infiniteProvidersDeepAILogin(): Promise<{ ok: boolean; message: string; ip?: string }>
-  infiniteGetOptions(): Promise<{ auto: boolean; country: string; custom: string; fast: boolean; attempts: number; rotateUrl: string; vpnLocations: string; socks: string; warpEngine: string; warpStable?: boolean; rotateForever?: boolean; autoResumeGoal?: boolean; burned: number }>
+  infiniteGetOptions(): Promise<{ auto: boolean; country: string; custom: string; fast: boolean; attempts: number; rotateUrl: string; vpnLocations: string; socks: string; warpEngine: string; warpStable?: boolean; rotateForever?: boolean; autoResumeGoal?: boolean; burned: number; contextLimit?: number | null }>
   infiniteGetTokenStats(): Promise<{
     allTime: { input: number; output: number; reasoning: number; cacheRead: number; cacheWrite: number; total: number }
     ip: string
     ipTokens: { input: number; output: number; reasoning: number; cacheRead: number; cacheWrite: number; total: number }
     ipCount: number
   }>
-  infiniteSetOptions(options: { auto: boolean; country: string; custom: string; fast: boolean; attempts: number; rotateUrl: string; vpnLocations: string; socks: string; warpEngine: string; warpStable?: boolean; rotateForever?: boolean; autoResumeGoal?: boolean; burned: number }): Promise<{ auto: boolean; country: string; custom: string; fast: boolean; attempts: number; rotateUrl: string; vpnLocations: string; socks: string; warpEngine: string; warpStable?: boolean; rotateForever?: boolean; autoResumeGoal?: boolean; burned: number }>
+  infiniteSetOptions(options: { auto: boolean; country: string; custom: string; fast: boolean; attempts: number; rotateUrl: string; vpnLocations: string; socks: string; warpEngine: string; warpStable?: boolean; rotateForever?: boolean; autoResumeGoal?: boolean; burned: number; contextLimit?: number | null }): Promise<{ auto: boolean; country: string; custom: string; fast: boolean; attempts: number; rotateUrl: string; vpnLocations: string; socks: string; warpEngine: string; warpStable?: boolean; rotateForever?: boolean; autoResumeGoal?: boolean; burned: number; contextLimit?: number | null }>
   infiniteCheckIp(): Promise<{ ok: boolean; message: string; ip?: string }>
   infiniteAutoRotate(sessionID: string): Promise<void>
   infiniteFetchList(url: string): Promise<{ ok: boolean; text: string }>

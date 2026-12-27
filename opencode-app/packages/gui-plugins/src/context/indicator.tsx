@@ -1,11 +1,14 @@
-import { Show, createMemo, type ComponentProps, type JSX } from "solid-js"
+import { Show, createMemo, createSignal, type Accessor, type ComponentProps, type JSX } from "solid-js"
 import { ProgressCircle } from "@axcode/ui/progress-circle"
 import { Button } from "@axcode/ui/button"
+import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitleGroup } from "@axcode/ui/dialog"
 import { Menu } from "@axcode/ui/menu"
+import { TextInput } from "@axcode/ui/text-input"
 import { Tooltip } from "@axcode/ui/tooltip"
 import { useI18n } from "@axcode/ui/context/i18n"
 import { lastAssistantWithUsage } from "@axcode/client/solid"
-import { usePlugin, type MountedSession } from "@axcode/plugin/gui"
+import { usePlugin, type DialogHandle, type MountedSession } from "@axcode/plugin/gui"
+import { builtinContext } from "@axcode/plugin/gui/builtin"
 import { catalogModel, syncCatalog } from "./catalog"
 
 export function SessionContextUsage(props: {
@@ -16,10 +19,15 @@ export function SessionContextUsage(props: {
   placement?: ComponentProps<typeof Tooltip>["placement"]
   /** The button shows only its ring and opens the usage in a menu, so a narrow header keeps room for the title. */
   compact?: boolean
+  /** The saved context-window limit, or null when each model uses its default. */
+  contextLimit?: Accessor<number | null>
+  /** Saves a new context-window limit; null restores each model's default. */
+  onContextLimitChange?: (limit: number | null) => Promise<void>
 }) {
   const ctx = usePlugin()
   const layout = ctx.layout
   const i18n = useI18n()
+  const desktop = builtinContext(ctx).desktop
 
   const catalog = syncCatalog(
     () => props.session,
@@ -58,9 +66,12 @@ export function SessionContextUsage(props: {
       message.tokens.cache.read +
       message.tokens.cache.write
 
+    const limit = props.contextLimit?.() ?? model?.limit.context
+
     return {
       total,
-      usage: model?.limit.context ? Math.round((total / model.limit.context) * 100) : null,
+      limit,
+      usage: limit ? Math.round((total / limit) * 100) : null,
     }
   })
 
@@ -97,6 +108,65 @@ export function SessionContextUsage(props: {
     if (!props.session.id) return
     catalog.retry()
     layout.open(`${ctx.id}:main`, props.session)
+  }
+
+  const limitOption = () => {
+    const limit = props.contextLimit?.() ?? null
+
+    if (limit === null) return "default"
+
+    if (limit === 200_000 || limit === 1_000_000) return String(limit)
+
+    return "custom"
+  }
+
+  const openCustomLimit = () => {
+    ctx.dialogs.open((dialog) => (
+      <ContextLimitDialog
+        dialog={dialog}
+        initial={props.contextLimit?.() ?? null}
+        onSave={(value) => props.onContextLimitChange?.(value) ?? Promise.resolve()}
+      />
+    ))
+  }
+
+  const selectLimit = (value: string) => {
+    if (value === "custom") return openCustomLimit()
+    const limit = value === "default" ? null : Number(value)
+    void props.onContextLimitChange?.(limit)
+  }
+
+  const withLimitMenu = (trigger: JSX.Element) => {
+    if (!desktop || !props.onContextLimitChange) return trigger
+
+    return (
+      <Menu.Context>
+        <Menu.Context.Trigger as="div" class="inline-flex items-center">
+          {trigger}
+        </Menu.Context.Trigger>
+        <Menu.Context.Portal>
+          <Menu.Context.Content class="w-[200px] max-w-[calc(100vw-16px)]" aria-label={ctx.t("limit.title")}>
+            <Menu.Group>
+              <Menu.GroupLabel>{ctx.t("limit.title")}</Menu.GroupLabel>
+              <Menu.RadioGroup value={limitOption()} onChange={selectLimit}>
+                <Menu.RadioItem value="default" closeOnSelect>
+                  {ctx.t("common.default")}
+                </Menu.RadioItem>
+                <Menu.RadioItem value="200000" closeOnSelect>
+                  200K
+                </Menu.RadioItem>
+                <Menu.RadioItem value="1000000" closeOnSelect>
+                  1M
+                </Menu.RadioItem>
+                <Menu.RadioItem value="custom" closeOnSelect>
+                  {ctx.t("limit.custom")}
+                </Menu.RadioItem>
+              </Menu.RadioGroup>
+            </Menu.Group>
+          </Menu.Context.Content>
+        </Menu.Context.Portal>
+      </Menu.Context>
+    )
   }
 
   const circle = () => (
@@ -163,37 +233,111 @@ export function SessionContextUsage(props: {
 
   return (
     <Show when={props.session.id}>
-      <Show when={!props.compact} fallback={usageMenu()}>
+      <Show when={!props.compact} fallback={withLimitMenu(usageMenu())}>
         <Show
           when={variant() === "indicator"}
           fallback={
-            <Tooltip value={ctx.t("usage.toggle")} placement={props.placement ?? "top"}>
-              <Button
-                type="button"
-                variant="ghost-muted"
-                class="group shrink-0"
-                style={{ padding: "0 6px", color: "var(--v2-text-text-faint)" }}
-                onClick={openContext}
-                aria-expanded={layout.state(`${ctx.id}:main`, props.session) === "visible"}
-                aria-label={ctx.t("usage.toggle")}
-              >
-                <span class="flex items-center gap-2 whitespace-nowrap group-active:text-v2-text-text-muted">
-                  {compactCircle()}
-                  <span>{tokens()}</span>
-                  <Show when={showCost()}>
-                    <span aria-hidden="true" class="flex w-1.5 shrink-0 items-center justify-center">
-                      ·
-                    </span>
-                    <span>{cost()}</span>
-                  </Show>
-                </span>
-              </Button>
-            </Tooltip>
+            withLimitMenu(
+              <Tooltip value={ctx.t("usage.toggle")} placement={props.placement ?? "top"}>
+                <Button
+                  type="button"
+                  variant="ghost-muted"
+                  class="group shrink-0"
+                  style={{ padding: "0 6px", color: "var(--v2-text-text-faint)" }}
+                  onClick={openContext}
+                  aria-expanded={layout.state(`${ctx.id}:main`, props.session) === "visible"}
+                  aria-label={ctx.t("usage.toggle")}
+                >
+                  <span class="flex items-center gap-2 whitespace-nowrap group-active:text-v2-text-text-muted">
+                    {compactCircle()}
+                    <span>{tokens()}</span>
+                    <Show when={showCost()}>
+                      <span aria-hidden="true" class="flex w-1.5 shrink-0 items-center justify-center">
+                        ·
+                      </span>
+                      <span>{cost()}</span>
+                    </Show>
+                  </span>
+                </Button>
+              </Tooltip>,
+            )
           }
         >
-          {circle()}
+          {withLimitMenu(circle())}
         </Show>
       </Show>
     </Show>
+  )
+}
+
+function ContextLimitDialog(props: {
+  dialog: DialogHandle
+  initial: number | null
+  onSave: (limit: number) => Promise<void>
+}) {
+  const ctx = usePlugin()
+  const [draft, setDraft] = createSignal(props.initial !== null ? String(props.initial) : "")
+
+  const value = createMemo(() => {
+    const digits = draft().trim()
+
+    if (!/^\d+$/.test(digits)) return
+
+    const parsed = Number(digits)
+
+    if (!Number.isSafeInteger(parsed) || parsed < 1024) return
+
+    return parsed
+  })
+
+  const save = () => {
+    const limit = value()
+
+    if (limit === undefined) return
+
+    void props.onSave(limit)
+    props.dialog.close()
+  }
+
+  return (
+    <Dialog fit>
+      <DialogHeader>
+        <DialogTitleGroup title={ctx.t("limit.custom")} description={ctx.t("limit.description")} />
+      </DialogHeader>
+      <DialogBody>
+        <div class="flex flex-col gap-2">
+          <label for="context-limit-input" class="text-12-medium text-text-weak">
+            {ctx.t("limit.title")}
+          </label>
+          <TextInput
+            id="context-limit-input"
+            appearance="large"
+            class="!w-full self-stretch"
+            dir="ltr"
+            value={draft()}
+            autofocus
+            placeholder="262144"
+            inputmode="numeric"
+            spellcheck={false}
+            autocomplete="off"
+            invalid={draft().length > 0 && value() === undefined}
+            onInput={(event) => setDraft(event.currentTarget.value.replace(/\D/g, ""))}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.isComposing) return
+              event.preventDefault()
+              save()
+            }}
+          />
+        </div>
+      </DialogBody>
+      <DialogFooter>
+        <Button type="button" variant="neutral" onClick={() => props.dialog.close()}>
+          {ctx.t("common.cancel")}
+        </Button>
+        <Button type="button" variant="contrast" disabled={value() === undefined} onClick={save}>
+          {ctx.t("common.save")}
+        </Button>
+      </DialogFooter>
+    </Dialog>
   )
 }

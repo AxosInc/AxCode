@@ -329,6 +329,18 @@ export function createHostApis() {
             installed: (app) => platform.checkAppExists?.(app) ?? Promise.resolve(false),
             forceFocus: (enabled) => platform.setForceFocus?.(enabled) ?? Promise.resolve(),
             dragOut: (event, path) => startDragOut(platform, event, path),
+            async contextLimit() {
+              const options = await platform.infinite?.getOptions()
+
+              return options?.contextLimit ?? null
+            },
+            async setContextLimit(limit) {
+              if (!platform.infinite) throw new Error("Infinite options are unavailable")
+              const options = await platform.infinite.getOptions()
+              const next = await platform.infinite.setOptions({ ...options, contextLimit: limit })
+
+              return next.contextLimit ?? null
+            },
             async pick(options) {
               if (options?.directory) {
                 const picked = await platform.openDirectoryPickerDialog({
