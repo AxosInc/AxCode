@@ -8,6 +8,7 @@ import { debugBuild, memoryLogInterval } from "@axcode/gui-plugins/debug/options
 import { APP_ID, APP_NAME, APP_USER_MODEL_ID, CHANNEL } from "../constants"
 import { debuggingSwitches } from "../diagnostics/options"
 import { migrateLegacyData } from "./migrate-legacy"
+import { applyDevProfile, createProfile, devProfileRoot } from "./dev-profile"
 import { applySmoothScrolling } from "../native/smooth-scrolling"
 
 const testOnboarding = process.env.OPENCODE_TEST_ONBOARDING === "1"
@@ -51,17 +52,25 @@ export function configureApplication() {
 
   const testRoot = createTestRoot()
   const customUserData = debugBuild(build) && !testRoot ? process.env.OPENCODE_DESKTOP_USER_DATA : undefined
+  const devRoot = !testRoot && !customUserData ? devProfileRoot(process.argv, process.env) : undefined
+  const devProfile = devRoot ? createProfile(devRoot) : undefined
   // An install from before the rename keeps its window list, settings and Chromium profile under the
   // old app ID, from either the intermediate fork name or the upstream one. The copy leaves the old
   // profile untouched; the fork is copied first, so a machine holding both keeps the fork's data.
-  if (!customUserData && !testRoot)
+  if (!customUserData && !testRoot && !devProfile)
     migrateLegacyData({ appData: app.getPath("appData"), localAppData: process.env.LOCALAPPDATA, appID: APP_ID })
   app.setPath(
     "userData",
-    customUserData ?? (testRoot ? path.join(testRoot, "desktop") : path.join(app.getPath("appData"), APP_ID)),
+    devProfile?.userData ?? customUserData ?? (testRoot ? path.join(testRoot, "desktop") : path.join(app.getPath("appData"), APP_ID)),
   )
 
-  if (customUserData) {
+  if (devProfile) {
+    applyDevProfile(devProfile)
+    app.setPath("sessionData", devProfile.sessionData)
+    app.setPath("documents", devProfile.documents)
+    app.setPath("downloads", devProfile.downloads)
+    console.log(`[dev-profile] isolated root: ${devProfile.root}`)
+  } else if (customUserData) {
     app.setPath("sessionData", path.join(customUserData, "session"))
   }
 

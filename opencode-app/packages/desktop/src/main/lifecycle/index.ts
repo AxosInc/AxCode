@@ -10,6 +10,7 @@ import { DesktopLogging, scoped } from "../native/logging"
 import { sendMenuCommand } from "../native/menu"
 import { onNativeTranslations } from "../native/translations"
 import { DesktopStorage } from "../storage"
+import { isDevProfile } from "./dev-profile"
 import { safeWebContentsOrigin } from "../windows/state"
 import { getLastFocusedWindow, getMainWindows, mainWindows } from "../windows"
 import type { Scope } from "@axcode/plugin/gui/host"
@@ -111,7 +112,7 @@ const runtime = Layer.effect(
     const deepLinks = DeepLinks.make(focusWindow)
 
     // A development build's jump list would start Electron without the app, so only installed builds set one.
-    if (process.platform === "win32" && app.isPackaged) {
+    if (process.platform === "win32" && app.isPackaged && !isDevProfile()) {
       const setJumpList = () => {
         const result = app.setJumpList(jumpList(process.execPath))
 

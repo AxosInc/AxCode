@@ -18,12 +18,15 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { prepareDevElectron } from "./dev-electron"
 import { downloadCliToResources, windowsify } from "./utils"
+import { devProfileEnabled } from "../src/main/lifecycle/dev-profile"
 
 type ServerSource = { type: "build" } | { type: "download"; version: string }
 
 type DevOptions = { server: ServerSource; electron: string[] }
 
 async function main() {
+  // Development runs get a fully isolated profile unless explicitly opted out.
+  if (process.env.AXCODE_DEV_PROFILE === undefined) process.env.AXCODE_DEV_PROFILE = "1"
   process.env.OPENCODE_CHANNEL = "local"
   process.env.OPENCODE_VERSION ??= `2.0.0-local-${Date.now()}`
   process.env.OPENCODE_DISABLE_CHANNEL_DB = "0"
@@ -186,6 +189,7 @@ function hasLiveRegisteredService(serviceFile: string) {
 // When AxCode Dev is already running, snapshot only its small desktop profile (`drafts.sqlite` + window state)
 // into a per-worktree temp userData dir while sharing the main OpenCode database (`~/.local/share/axcode`) in place.
 function cloneLockedDevProfile() {
+  if (devProfileEnabled(process.env)) return
   if (process.env.OPENCODE_DESKTOP_USER_DATA || process.env.OPENCODE_DESKTOP_TEST_ROOT) return
   const sourceDir = defaultDevUserData()
 

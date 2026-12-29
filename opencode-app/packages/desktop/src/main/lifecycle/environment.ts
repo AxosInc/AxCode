@@ -6,6 +6,7 @@ import { Effect, Path } from "effect"
 import { APP_USER_MODEL_ID } from "../constants"
 import { isCollidingDevShortcut } from "../identity"
 import { DesktopPaths } from "../paths"
+import { applyDevProfile, createProfile, isDevProfile } from "./dev-profile"
 import { getUserShell, loadShellEnv } from "../service/shell-env"
 import { registerRendererProtocol, setDockIcon, setProtocolReporter } from "../windows"
 import { scoped } from "../native/logging"
@@ -49,13 +50,17 @@ export const preferApplicationEnvironment = Effect.gen(function* () {
   const shell = process.platform === "win32" ? null : getUserShell()
   const shellEnv = shell ? yield* loadShellEnv(shell) : null
   yield* Effect.sync(() => {
-    if (!shellEnv?.XDG_STATE_HOME) delete process.env.XDG_STATE_HOME
+    const dev = isDevProfile()
+    if (!shellEnv?.XDG_STATE_HOME && !dev) delete process.env.XDG_STATE_HOME
     Object.assign(process.env, {
       ...shellEnv,
       OPENCODE_EXPERIMENTAL_ICON_DISCOVERY: "true",
       OPENCODE_EXPERIMENTAL_FILEWATCHER: "true",
       OPENCODE_CLIENT: "desktop",
     })
+    // The shell environment can carry XDG_* values of its own; a dev profile keeps pointing inside
+    // its root so the background service cannot discover or adopt the installed app's service.
+    if (dev && process.env.AXCODE_DEV_PROFILE_DIR) applyDevProfile(createProfile(process.env.AXCODE_DEV_PROFILE_DIR))
   })
 })
 
@@ -63,7 +68,8 @@ export const prepareDesktop = Effect.gen(function* () {
   const path = yield* Path.Path
   const paths = yield* DesktopPaths.resolve
 
-  if (app.isPackaged || process.env.OPENCODE_DESKTOP_DISABLE_PROTOCOL_REGISTRATION !== "1")
+  // A dev profile leaves OS handlers alone, so testing cannot steal axcode:// links from the real app.
+  if (!isDevProfile() && (app.isPackaged || process.env.OPENCODE_DESKTOP_DISABLE_PROTOCOL_REGISTRATION !== "1"))
     app.setAsDefaultProtocolClient("axcode")
   const runFork = Effect.runForkWith(yield* Effect.context())
   setProtocolReporter((level, message, data) =>
@@ -72,7 +78,7 @@ export const prepareDesktop = Effect.gen(function* () {
   registerRendererProtocol(paths.rendererRoot)
   setDockIcon(path, paths)
   applySpellcheck()
-  yield* removeCollidingDevShortcut
+  if (!isDevProfile()) yield* removeCollidingDevShortcut
 })
 
 // Earlier unpackaged dev runs shared `ai.axcode.desktop.dev`, so Electron's Windows toast
