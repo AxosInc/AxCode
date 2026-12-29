@@ -360,11 +360,14 @@ export const infiniteHandlers = InfiniteRpcs.toLayer(
           // The sidecar reads OPENCODE_WARP_POOL once, when it starts, so the builtin tunnel pool only
           // turns on (or off) through a restart. Restarting here keeps the chats on the same port instead
           // of leaving them on a process that still answers from the machine's own address.
-          const pooled = getMode() === "WARP" && getOptions().warpEngine === "builtin"
+          const previous = getOptions()
+          const pooled = getMode() === "WARP" && previous.warpEngine === "builtin"
+          const previousLimit = previous.contextLimit ?? null
           const next = yield* Effect.promise(() =>
             setOptions({ ...options, warpEngine: warpEngineOf(options.warpEngine) }).then(getOptions),
           )
-          if ((getMode() === "WARP" && next.warpEngine === "builtin") !== pooled) {
+          const limitChanged = (next.contextLimit ?? null) !== previousLimit
+          if (limitChanged || (getMode() === "WARP" && next.warpEngine === "builtin") !== pooled) {
             yield* stopService.pipe(Effect.ignore)
             yield* startService.pipe(Effect.ignore)
           }

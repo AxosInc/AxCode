@@ -5,6 +5,7 @@ import os from "node:os"
 import path from "node:path"
 import { SidecarCredentials } from "../service/sidecar-credentials"
 import { loadRustAddon, resolveNativeDir } from "./rust-addon"
+import { mkdirSync, writeFileSync } from "node:fs"
 import { createTokenTracker } from "./tokens"
 
 if (!process.env.OPENCODE_USER_DATA && app?.getPath) process.env.OPENCODE_USER_DATA = app.getPath("userData")
@@ -134,7 +135,22 @@ export const burnedExpired = (burnedAt: number, now?: number) => native.burnedEx
 export const clearBurned = () => native.clearBurned()
 export const parseSocks = (token: string) => native.parseSocks(token)
 export const fetchList = (url: string) => native.fetchList(url)
-export const setOptions = (next: Options) => native.setOptions(next)
+const writeContextLimit = (limit: number | null | undefined) => {
+  try {
+    mkdirSync(dataDir(), { recursive: true })
+    writeFileSync(path.join(dataDir(), "context-limit.json"), JSON.stringify({ limit: limit ?? null }))
+  } catch (error) {
+    console.error("[infinite] context limit", error)
+  }
+}
+
+// Seed the shared file at startup so a limit saved by an earlier run reaches the local server before the next change.
+writeContextLimit(native.getOptions().contextLimit)
+
+export const setOptions = async (next: Options) => {
+  await native.setOptions(next)
+  writeContextLimit(native.getOptions().contextLimit)
+}
 export const getMode = () => native.getMode()
 export const diagnosticsLogs = () => {
   try {
