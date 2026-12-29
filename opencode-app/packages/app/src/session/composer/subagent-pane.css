@@ -1,0 +1,132 @@
+[data-component="subagent-pane"] {
+  display: flex;
+  flex-direction: column;
+  width: 272px;
+  flex-shrink: 0;
+  min-height: 0;
+  height: 100%;
+  border-radius: 10px;
+  border: 0.5px solid var(--v2-border-border-base);
+  background: var(--v2-background-bg-base);
+  box-shadow: var(--v2-elevation-raised);
+  overflow: hidden;
+}
+
+[data-slot="subagent-pane-header"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 36px;
+  padding: 0 12px;
+  border-bottom: 0.5px solid var(--v2-border-border-muted);
+  color: var(--v2-text-text-base);
+}
+
+[data-slot="subagent-pane-title"] {
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 500;
+}
+
+[data-slot="subagent-pane-count"] {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--v2-text-text-faint);
+}
+
+[data-slot="subagent-pane-list"] {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+[data-slot="subagent-pane-empty"] {
+  padding: 12px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--v2-text-text-faint);
+}
+
+[data-slot="subagent-pane-row"] {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 8px;
+  padding: 2px;
+}
+
+[data-slot="subagent-pane-row"]:hover {
+  background: var(--v2-background-bg-layer-02);
+}
+
+[data-slot="subagent-pane-open"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  text-align: start;
+  color: var(--v2-text-text-base);
+  border-radius: 6px;
+}
+
+[data-slot="subagent-pane-open"]:focus-visible {
+  outline: 2px solid var(--v2-border-border-focus);
+  outline-offset: -2px;
+}
+
+[data-slot="subagent-pane-glyph"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: var(--v2-icon-icon-faint);
+}
+
+[data-slot="subagent-pane-idle-dot"] {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--v2-text-text-faint);
+}
+
+[data-slot="subagent-pane-text"] {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+[data-slot="subagent-pane-label"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  line-height: 16px;
+}
+
+[data-slot="subagent-pane-meta"] {
+  display: flex;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--v2-text-text-faint);
+}
+
+[data-slot="subagent-pane-agent"] {
+  text-transform: capitalize;
+  color: var(--v2-text-text-muted);
+}
+
+/* When the pane is open the chat gives up the fixed 100% width the side region logic otherwise writes inline. */
+[data-pane-row][data-subagent-pane] > [data-slot="session-chat-panel"] {
+  width: auto !important;
+  flex: 1 1 0% !important;
+}

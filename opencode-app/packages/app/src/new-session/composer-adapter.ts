@@ -7,6 +7,8 @@ import { useComposerState } from "@/composer/persistence"
 import { createComposerControls, createComposerModelSelection } from "@/composer/selection"
 import { createComposerProjectControls } from "./project/controller"
 import { useLanguage } from "@/runtime/i18n/language"
+import { useSettings } from "@/settings/model"
+import { Plan } from "@axcode/schema/plan"
 import { useLocal } from "@/providers/models/selection"
 import { useData, useServer } from "@/runtime/server/current"
 import { useServerSDK } from "@/runtime/server/client"
@@ -92,6 +94,7 @@ export function createNewSessionComposerAdapter(props: {
   const serverSDK = useServerSDK()
   const tabs = useTabs()
   const language = useLanguage()
+  const settings = useSettings()
   const model = createComposerModelSelection({ agent: () => local.agent.current() })
   const controls = createComposerControls({ model })
 
@@ -107,6 +110,7 @@ export function createNewSessionComposerAdapter(props: {
       const worktree = props.worktree()
       const directory = worktree === "main" ? projectDirectory : worktree
       const sessionID = Session.ID.create()
+      const defaultMode = settings.general.defaultMode()
       const settled = Promise.withResolvers<Started>()
 
       const accepted = props.start.start(
@@ -205,6 +209,7 @@ export function createNewSessionComposerAdapter(props: {
                       variant: selection.variant,
                     },
                     location: { directory: effect.directory },
+                    ...(defaultMode === "build" ? {} : { metadata: { [Plan.ModeKey]: defaultMode } }),
                   })
                   .request.then(
                     () => {

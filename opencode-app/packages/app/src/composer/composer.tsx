@@ -10,6 +10,8 @@ import { Loader } from "@axcode/ui/loader"
 import { Slash } from "@axcode/ui/slash"
 import { Tooltip } from "@axcode/ui/tooltip"
 import { ComposerEditor } from "./editor/editor"
+import { ModeSwitch } from "./mode-switch"
+import type { Plan } from "@axcode/schema/plan"
 import { DialogSelectModel, ModelSelectorDrawer } from "@/providers/models/select-dialog"
 import { DialogSelectModelUnpaid } from "@/providers/models/unpaid"
 import { formatKeybind, useCommand } from "@/shell/commands/command"
@@ -31,6 +33,8 @@ export function Composer(props: {
   borderUnderlay?: boolean
   readOnly?: boolean
   disabled?: boolean
+  mode?: Plan.Mode
+  onModeChange?: (mode: Plan.Mode) => void
   quickCompact?: {
     run: () => void
     disabled: () => boolean
@@ -75,6 +79,17 @@ export function Composer(props: {
         borderUnderlay={props.borderUnderlay}
         readOnly={props.readOnly}
         disabled={props.disabled}
+        mode={props.mode}
+        modeControl={
+          props.mode && props.onModeChange ? (
+            <ModeSwitch
+              mode={props.mode}
+              onChange={props.onModeChange}
+              label={language.t("composer.mode.label")}
+              disabled={props.disabled}
+            />
+          ) : undefined
+        }
         class={props.class}
         modelControlsVisible={!props.model.model.loading || !!props.model.model.preview}
         attachKeybind={command.keybindParts("file.attach")}

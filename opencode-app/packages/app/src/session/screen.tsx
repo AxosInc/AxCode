@@ -43,10 +43,13 @@ import { TimelineSearchBar } from "./timeline/search-bar"
 import { createTimelineQuote, TimelineQuote } from "./timeline/quote"
 import { createTimelineQuoteHighlight } from "./timeline/quote-highlight"
 import { ActiveSessionComposerRegion, createActiveSessionRegion } from "./composer/region"
-import { SessionIdentityHeader, SessionLocation } from "./session-identity-header"
+import { SubagentPane } from "./composer/subagent-pane"
+import type { SessionActivityItem } from "./composer/activity-chips"
+import { SessionIdentityHeader, SessionLocation, useOpenSessionRoute } from "./session-identity-header"
 import { SessionHeaderDrag, windowDragEnabled } from "./header/drag-area"
 import { usePlatform } from "@/runtime/platform/platform"
 import { useServer } from "@/runtime/server/current"
+import { useServerSDK } from "@/runtime/server/client"
 import { reviewGlyphFill, SessionReviewToggle } from "./header/session-header-actions"
 import { createTimelineCache } from "./timeline/cache"
 import { createPanelMotion, holdLandingWidth, panelOpacity, setPanelResizing } from "@/shell/panel-motion"
@@ -82,6 +85,8 @@ function SessionScreenContent(props: {
   const attachment = usePluginAttachment()
   const settings = useSettings()
   const server = useServer()
+  const serverSDK = useServerSDK()
+  const openRoute = useOpenSessionRoute()
   const isDesktop = session.isDesktop
   const bottomMobileTabs = () => settings.general.mobileTitlebarPosition() === "bottom"
   const sidebar = createPanelSidebar()
@@ -240,6 +245,30 @@ function SessionScreenContent(props: {
     region,
     visible: conversationVisible,
   })
+
+  const subagentPaneOpen = createMemo(
+    () => settings.general.subagentSidebar() === "pane" && isDesktop() && !sideVisible() && !!session.identity.params.id,
+  )
+  const runningSubagents = createMemo<SessionActivityItem[]>(() =>
+    composer.requests.background
+      .tasks()
+      .filter((task) => task.type === "subagent")
+      .map((task) => ({ ...task, key: task.id, target: task.id })),
+  )
+  const openSubagent = (sessionID: string) => {
+    const current = session.identity.params.id
+    if (current) openRoute(current, sessionID)
+  }
+  const cancelSubagent = (item: SessionActivityItem) => {
+    if (item.type !== "subagent") return
+    const background = composer.requests.background
+    void Promise.all([
+      ...(server.ctx.data.session.status(item.sessionID) === "running"
+        ? [serverSDK.api.session.interrupt({ sessionID: item.sessionID })]
+        : []),
+      ...(item.jobs ?? []).map(background.cancelJob),
+    ]).catch(() => undefined)
+  }
 
   props.bindBackground(composer.requests.background.tasks)
   props.bindPrompt({
@@ -480,7 +509,12 @@ function SessionScreenContent(props: {
   return (
     <>
       <div class="flex-1 min-h-0 flex flex-col gap-2 px-[var(--shell-inline-inset,8px)] pb-[var(--shell-bottom-inset,8px)] pt-[var(--shell-top-inset,8px)]">
-        <div ref={screen.panel.ref} data-pane-row class="relative flex-1 min-h-0 flex flex-col md:flex-row gap-2">
+        <div
+          ref={screen.panel.ref}
+          data-pane-row
+          data-subagent-pane={subagentPaneOpen() ? "" : undefined}
+          class="relative flex-1 min-h-0 flex flex-col md:flex-row gap-2"
+        >
           <div
             ref={chat}
             class="relative z-10 min-w-0 shrink-0 flex flex-col min-h-0 h-full flex-1 md:flex-none"
@@ -517,6 +551,17 @@ function SessionScreenContent(props: {
               />
             </div>
           </div>
+
+          <Show when={subagentPaneOpen() && session.identity.params.id}>
+            {(sessionID) => (
+              <SubagentPane
+                sessionID={sessionID()}
+                running={runningSubagents()}
+                onOpen={openSubagent}
+                onCancel={cancelSubagent}
+              />
+            )}
+          </Show>
 
           <Show when={sideMotion.mounted()}>
             <div

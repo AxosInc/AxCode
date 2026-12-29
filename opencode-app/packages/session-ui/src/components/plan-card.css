@@ -1,0 +1,220 @@
+[data-component="plan-card"] {
+  width: 100%;
+  border-radius: 10px;
+  border: 0.5px solid var(--v2-border-border-base);
+  background: var(--v2-background-bg-base);
+  overflow: hidden;
+}
+
+[data-slot="plan-card-header"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 34px;
+  padding: 0 12px;
+  text-align: start;
+  color: var(--v2-text-text-base);
+}
+
+[data-slot="plan-card-header"]:focus-visible {
+  outline: 2px solid var(--v2-border-border-focus);
+  outline-offset: -2px;
+}
+
+[data-slot="plan-card-title"] {
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 500;
+}
+
+[data-slot="plan-card-count"] {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--v2-text-text-faint);
+  white-space: nowrap;
+}
+
+[data-slot="plan-card-bar"] {
+  position: relative;
+  flex: 1;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--v2-border-border-muted);
+  overflow: hidden;
+}
+
+[data-slot="plan-card-bar-fill"] {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 999px;
+  background: var(--v2-text-text-accent);
+  transition: width 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+[data-slot="plan-card-chevron"] {
+  display: inline-flex;
+  width: 14px;
+  height: 14px;
+  color: var(--v2-text-text-faint);
+  transition: transform 160ms ease;
+}
+
+[data-slot="plan-card-chevron"] svg {
+  width: 14px;
+  height: 14px;
+}
+
+[data-slot="plan-card-chevron"][data-open] {
+  transform: rotate(180deg);
+}
+
+[data-slot="plan-card-steps"] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 4px 12px 10px;
+  list-style: none;
+  border-top: 0.5px solid var(--v2-border-border-muted);
+}
+
+[data-slot="plan-card-step"] {
+  display: flex;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 13px;
+  line-height: 16px;
+  color: var(--v2-text-text-base);
+}
+
+[data-slot="plan-card-mark"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  flex-shrink: 0;
+  color: var(--v2-text-text-faint);
+}
+
+[data-slot="plan-card-step"][data-status="done"] [data-slot="plan-card-step-title"] {
+  text-decoration: line-through;
+  color: var(--v2-text-text-muted);
+}
+
+[data-slot="plan-card-step"][data-status="done"] [data-slot="plan-card-mark"] {
+  color: var(--v2-state-fg-success, var(--v2-text-text-base));
+}
+
+[data-slot="plan-card-step"][data-status="in_progress"] [data-slot="plan-card-mark"] {
+  color: var(--v2-text-text-accent);
+  animation: plan-step-pulse 1.4s ease-in-out infinite;
+}
+
+[data-slot="plan-card-step"][data-status="in_progress"] [data-slot="plan-card-step-title"] {
+  font-weight: 500;
+}
+
+[data-slot="plan-card-step"][data-status="blocked"] [data-slot="plan-card-mark"] {
+  color: var(--v2-state-fg-danger, var(--v2-text-text-base));
+}
+
+[data-slot="plan-card-step"][data-status="skipped"] [data-slot="plan-card-step-title"] {
+  color: var(--v2-text-text-faint);
+}
+
+[data-slot="plan-card-body"] {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+[data-slot="plan-card-step-detail"] {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--v2-text-text-muted);
+}
+
+[data-slot="plan-card-step-note"] {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--v2-text-text-faint);
+  font-style: italic;
+}
+
+@keyframes plan-step-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+[data-component="plan-update-row"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  padding: 2px 2px;
+  font-size: 13px;
+  line-height: 16px;
+  color: var(--v2-text-text-muted);
+}
+
+[data-slot="plan-update-glyph"] {
+  width: 14px;
+  flex-shrink: 0;
+  text-align: center;
+  color: var(--v2-text-text-faint);
+}
+
+[data-component="plan-update-row"][data-status="in_progress"] [data-slot="plan-update-glyph"] {
+  color: var(--v2-text-text-accent);
+}
+
+[data-component="plan-update-row"][data-status="done"] [data-slot="plan-update-glyph"] {
+  color: var(--v2-state-fg-success, var(--v2-text-text-base));
+}
+
+[data-slot="plan-update-text"] {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  gap: 6px;
+  align-items: baseline;
+}
+
+[data-slot="plan-update-title"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-slot="plan-update-note"] {
+  font-size: 12px;
+  color: var(--v2-text-text-faint);
+  font-style: italic;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-slot="plan-update-status"] {
+  font-size: 12px;
+  color: var(--v2-text-text-faint);
+  flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="plan-card-step"][data-status="in_progress"] [data-slot="plan-card-mark"] {
+    animation: none;
+  }
+
+  [data-slot="plan-card-bar-fill"],
+  [data-slot="plan-card-chevron"] {
+    transition: none;
+  }
+}

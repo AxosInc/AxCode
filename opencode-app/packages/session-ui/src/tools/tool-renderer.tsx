@@ -94,6 +94,7 @@ import {
 } from "./run-machine"
 import { LinkedText } from "../components/linked-text"
 import { ToolResultImages, type ToolImage } from "./tool-result-images"
+import { PlanCard, PlanUpdateRow, readPlanSnapshot } from "../components/plan-card"
 
 export function ShellSubmessage(props: { text: string; animate?: boolean }) {
   let widthRef: HTMLSpanElement | undefined
@@ -3056,5 +3057,32 @@ ToolRegistry.register({
         )}
       </Show>
     )
+  },
+})
+
+ToolRegistry.register({
+  name: "plan",
+  render(props) {
+    const i18n = useI18n()
+    const plan = createMemo(() => readPlanSnapshot(props.metadata, props.input))
+
+    return (
+      <Show when={plan()}>
+        {(view) => (
+          <PlanCard
+            plan={view()}
+            title={i18n.t("plan.card.title")}
+            progress={(done, total) => i18n.t("plan.card.progress", { done, total })}
+          />
+        )}
+      </Show>
+    )
+  },
+})
+
+ToolRegistry.register({
+  name: "plan_update",
+  render(props) {
+    return <PlanUpdateRow metadata={props.metadata} input={props.input} />
   },
 })

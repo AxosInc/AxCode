@@ -6,7 +6,7 @@ import { isScrollKeyTarget, scrollKey, scrollKeyOwner } from "@axcode/ui/scroll-
 import { makeEventListener } from "@solid-primitives/event-listener"
 import { useNavigate } from "@solidjs/router"
 import { Match } from "effect"
-import { createEffect, createMemo, on, onCleanup, onMount, Show, type Accessor } from "solid-js"
+import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, type Accessor } from "solid-js"
 import { Composer } from "@/composer/composer"
 import { VoiceComposer } from "@/voice/composer"
 import { useComposerState } from "@/composer/persistence"
@@ -51,6 +51,17 @@ import { resolveSessionComposerSelection } from "./selection"
 import { composerModelLabelKey, composerModelLabels, composerProviderName } from "@/composer/model-label"
 import { useProviders } from "@/providers/catalog/providers"
 import { SubagentBar } from "./subagent-bar"
+import { PlanGate } from "./plan-gate"
+import {
+  APPROVE_PROMPT,
+  approveTransition,
+  changesTransition,
+  editTransition,
+  modeTransition,
+  phaseLabel,
+  readMode,
+  readPlanState,
+} from "../plan-mode"
 import { createSessionRequestModel } from "../requests/model"
 import type { Region } from "@/runtime/plugin/panels"
 import { SessionLocationMissing } from "./location-missing"
@@ -84,10 +95,13 @@ export function createActiveSessionRegion(input: {
     on(() => recovering(input.session.identity.params.id), (active) => {
       if (!active) return
       let cancelled = false
+
       const poll = async () => {
         const checked = await platform.infinite?.checkIp().catch(() => undefined)
+
         if (!cancelled && checked?.message) setRecoveryMessage(checked.message)
       }
+
       void poll()
       const timer = setInterval(() => void poll(), 1_500)
       onCleanup(() => {
@@ -352,6 +366,7 @@ export function createActiveSessionRegion(input: {
       return model ? { id: model.id, providerID: model.provider.id, variant: selection.variant.current() } : undefined
     },
   })
+
   command.register("palette", () => [
     {
       id: "command.palette",
@@ -468,6 +483,43 @@ export function ActiveSessionComposerRegion(props: {
   const server = useServerSDK()
   const language = useLanguage()
   const openRoute = useOpenSessionRoute()
+
+  const metadata = () => props.session.data.info()?.metadata
+  const planMode = createMemo(() => readMode(metadata()))
+  const planState = createMemo(() => readPlanState(metadata()))
+  const [planBusy, setPlanBusy] = createSignal(false)
+
+  const updatePlan = (next: import("@axcode/client/promise").SessionMetadata, prompt?: string) => {
+    const sessionID = props.session.identity.params.id
+
+    if (!sessionID) return
+    setPlanBusy(true)
+    void Promise.try(async () => {
+      await server.api.session.update({ sessionID, metadata: next })
+
+      if (prompt) await server.api.session.prompt({ sessionID, text: prompt })
+    })
+      .catch((error) =>
+        showToast({
+          title: language.t("common.requestFailed"),
+          description: errorMessage(error, language.t("common.requestFailed")),
+        }),
+      )
+      .finally(() => setPlanBusy(false))
+  }
+
+  const setPlanMode = (mode: Parameters<typeof modeTransition>[1]) => {
+    const waiting = readPlanState(metadata())?.phase === "awaiting-approval"
+    updatePlan(modeTransition(metadata(), mode, Date.now()), mode === "build" && waiting ? APPROVE_PROMPT : undefined)
+  }
+
+  const editPlan = (edit: import("@axcode/schema/plan").Plan.Edit) =>
+    updatePlan(editTransition(metadata(), edit, Date.now()))
+
+  const approvePlan = () => updatePlan(approveTransition(metadata(), Date.now()), APPROVE_PROMPT)
+
+  const requestPlanChanges = (feedback: string) =>
+    updatePlan(changesTransition(metadata(), feedback, Date.now()), feedback)
 
   // Only the server's LocationNotFoundError for the session's own Location replaces the composer.
   // A refetched session info (on reconnect) must not remount the keyed view and close its open menu.
@@ -644,15 +696,19 @@ export function ActiveSessionComposerRegion(props: {
   // The chat shows a short "changing IP" line with the red notice under it. The exit address is only repeated when
   // Settings → Advanced has long descriptions on; otherwise the attempt counter is all the detail it needs.
   const recoveryTitle = () => (language.locale().startsWith("es") ? "Cambiando IP…" : "Changing IP…")
+
   const recoveryDetail = () => {
     const message = recoveryMessage().trim()
+
     if (verboseStatus()) return message
     const attempt = /attempt\s+(\d+)\s*\/\s*(\d+)/i.exec(message)
+
     if (attempt) {
       return language.locale().startsWith("es")
         ? `Intento ${attempt[1]} de ${attempt[2]}`
         : `Attempt ${attempt[1]} of ${attempt[2]}`
     }
+
     return language.locale().startsWith("es")
       ? "Límite gratuito alcanzado. Probando otra IP…"
       : "Free limit reached. Trying another IP…"
@@ -681,6 +737,29 @@ export function ActiveSessionComposerRegion(props: {
       }
       above={
         <Show when={!missing() && !props.session.data.isChild()}>
+          <Show when={planState()?.phase === "awaiting-approval" ? planState() : undefined}>
+            {(state) => (
+              <PlanGate
+                state={state()}
+                busy={planBusy()}
+                onApprove={approvePlan}
+                onRequestChanges={requestPlanChanges}
+                onEdit={editPlan}
+              />
+            )}
+          </Show>
+          <Show when={phaseLabel(planMode(), planState())}>
+            {(phase) => (
+              <div
+                data-component="plan-phase-badge"
+                data-phase={phase()}
+                class="mx-auto mb-2 flex w-full items-center justify-center gap-1.5 text-[12px] font-medium leading-[16px] text-v2-text-text-muted"
+              >
+                <span class="inline-block size-1.5 rounded-full bg-v2-text-text-accent" aria-hidden="true" />
+                {language.t(`plan.phase.${phase()}`)}
+              </div>
+            )}
+          </Show>
           <Show when={recoveringChildren() > 0}>
             <div
               role="status"
@@ -764,6 +843,8 @@ export function ActiveSessionComposerRegion(props: {
                 <VoiceComposer session={props.session.data.info()}>
                   <Composer
                     model={props.model.composer}
+                    mode={props.session.data.isChild() ? undefined : planMode()}
+                    onModeChange={props.session.data.isChild() ? undefined : setPlanMode}
                     quickCompact={{
                       run: props.quickCompact.compact,
                       disabled: () =>

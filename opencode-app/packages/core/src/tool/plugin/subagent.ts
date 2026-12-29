@@ -13,6 +13,9 @@ import { Session } from "../../session.js"
 import { SessionSchema } from "../../session/schema.js"
 import { SubagentDepth } from "../../session/subagent-depth.js"
 import { SubagentJob } from "../../session/subagent-job.js"
+import { PlanMachine } from "../../plan/machine.js"
+import { PlanState } from "../../plan/state.js"
+import { Plan } from "@axcode/schema/plan"
 
 export const name = "subagent"
 
@@ -27,7 +30,7 @@ const backgroundResult = (sessionID: SessionSchema.ID) => ({
   ].join("\n"),
 })
 
-export const Input = Schema.Struct({
+const TaskInput = Schema.Struct({
   agent: Schema.String.annotate({
     description:
       "The type of specialized agent to use for this task. If the user asks for a subagent by a name that is not one of the available subagents, they most likely mean a model: pick a suitable agent and pass the name through the model parameter instead.",
@@ -36,17 +39,60 @@ export const Input = Schema.Struct({
   prompt: Schema.String.annotate({ description: "The task for the subagent to perform" }),
   model: Schema.optionalKey(Schema.String).annotate({
     description:
+      'NEVER set this unless the user explicitly asks for a particular model or variant. It must be a chat model; image and decision models can\'t run subagents. The value is written as "providerID/modelID", or "providerID/modelID#variant" to include a variant.',
+  }),
+  sessionID: Schema.optionalKey(SessionSchema.ID).annotate({
+    description: "Continue an existing child subagent instead of spawning a new one.",
+  }),
+  tools: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+    description:
+      "Scoped tool allowlist for the child, enforced server-side. Use it for reviewers or narrow workers; omit to inherit the agent's normal tools.",
+  }),
+})
+
+export const Input = Schema.Struct({
+  agent: Schema.optionalKey(Schema.String).annotate({
+    description:
+      "The type of specialized agent to use for this task. Required for a single launch; omit when passing tasks.",
+  }),
+  description: Schema.optionalKey(Schema.String).annotate({
+    description: "A short 3-5 word label for the task, displayed to the user. Required for a single launch.",
+  }),
+  prompt: Schema.optionalKey(Schema.String).annotate({
+    description: "The task for the subagent to perform. Required for a single launch; omit when passing tasks.",
+  }),
+  model: Schema.optionalKey(Schema.String).annotate({
+    description:
       'NEVER set this unless the user explicitly asks for a particular model or variant. It must be a chat model; image and decision models can\'t run subagents. The value is written as "providerID/modelID", or "providerID/modelID#variant" to include a variant. Do not guess the ID: look the model up with the models tool, filtering to your own provider first.',
   }),
   sessionID: Schema.optionalKey(SessionSchema.ID).annotate({
     description: "Send a follow-up to an existing subagent, running or finished. Omit to start a new one.",
   }),
+  tools: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+    description:
+      "Scoped tool allowlist for the child session, enforced server-side. Use it for reviewers or narrow workers; omit to inherit the agent's normal tools.",
+  }),
+  tasks: Schema.optionalKey(Schema.Array(TaskInput)).annotate({
+    description:
+      "Batch fan-out: launch several subagents in parallel from one call. Omit prompt/agent/description at the top level when passing tasks. Returns one row per task with task, agent, status, sessionID and summary; a failed launch stays visible on its row without cancelling siblings.",
+  }),
 })
 
 export const Output = Schema.Struct({
-  sessionID: SessionSchema.ID,
-  status: Schema.Literal("running"),
+  sessionID: Schema.optionalKey(SessionSchema.ID),
+  status: Schema.optionalKey(Schema.Literal("running")),
   output: Schema.String,
+  results: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        task: Schema.String,
+        agent: Schema.String,
+        status: Schema.Literals(["running", "failed"]),
+        sessionID: Schema.optionalKey(Schema.String),
+        summary: Schema.String,
+      }),
+    ),
+  ),
 })
 export const description = [
   "Spawns an agent in a child session to work on the specified task.",
@@ -86,113 +132,238 @@ export const Plugin = {
                     (error) => new ToolFailure({ message: `Parent session not found: ${context.sessionID}`, error }),
                   ),
                 )
-              const limit = yield* SubagentDepth.reached(parent, sessions, config).pipe(
-                Effect.mapError(
-                  (error) => new ToolFailure({ message: `Parent session not found: ${error.sessionID}`, error }),
-                ),
-              )
-              if (limit !== undefined)
-                return yield* new ToolFailure({
-                  message: `Subagent depth limit reached (${limit}). Increase "experimental.subagent_depth" to allow nested subagents.`,
-                })
-              const agent = yield* agents.resolve(input.agent)
-              if (agent === undefined) return yield* new ToolFailure({ message: `Unknown agent: ${input.agent}` })
-              if (agent.mode === "primary")
-                return yield* new ToolFailure({ message: `Agent ${input.agent} cannot run as a subagent` })
-              yield* permission
-                .assert({
-                  action: name,
-                  resources: [agent.id],
-                  save: [agent.id],
-                  ...Permission.invocation(context),
-                })
-                .pipe(Effect.mapError((error) => new ToolFailure({ message: `Subagent denied: ${agent.id}`, error })))
+              const parentPlan = PlanState.read(parent.metadata)
+              const planReadonly = PlanState.readonly(PlanState.readMode(parent.metadata), parentPlan)
+              const planSteps = PlanMachine.relevantSteps(parentPlan, input.prompt ?? "")
+              const planLines =
+                planSteps.length > 0
+                  ? [
+                      "Relevant steps from the parent session's plan:",
+                      ...planSteps.map(
+                        (step) => `- [${step.status}] ${step.id}: ${step.title}${step.detail ? ` — ${step.detail}` : ""}`,
+                      ),
+                      "Update the parent plan with plan_update as you start and finish a step.",
+                    ]
+                  : []
 
-              const existing =
-                input.sessionID === undefined
-                  ? undefined
-                  : yield* sessions
-                      .get(input.sessionID)
+              const launch = (task: {
+                readonly agent?: string
+                readonly description?: string
+                readonly prompt?: string
+                readonly model?: string
+                readonly sessionID?: SessionSchema.ID
+                readonly tools?: ReadonlyArray<string>
+              }, fallbackDescription: string) =>
+                Effect.gen(function* () {
+                  if (task.agent === undefined || task.prompt === undefined)
+                    return yield* new ToolFailure({
+                      message: "subagent needs an agent, a description and a prompt; pass tasks for a batch fan-out.",
+                    })
+                  const description = task.description ?? fallbackDescription
+                  const limit = yield* SubagentDepth.reached(parent, sessions, config).pipe(
+                    Effect.mapError(
+                      (error) => new ToolFailure({ message: `Parent session not found: ${error.sessionID}`, error }),
+                    ),
+                  )
+                  if (limit !== undefined)
+                    return yield* new ToolFailure({
+                      message: `Subagent depth limit reached (${limit}). Increase "experimental.subagent_depth" to allow nested subagents.`,
+                    })
+                  const agent = yield* agents.resolve(task.agent)
+                  if (agent === undefined) return yield* new ToolFailure({ message: `Unknown agent: ${task.agent}` })
+                  if (agent.mode === "primary")
+                    return yield* new ToolFailure({ message: `Agent ${task.agent} cannot run as a subagent` })
+                  // While the session is read-only (Plan mode, or Auto before approval) only agents whose edit
+                  // permission is denied outright can run: reviewers and explorers, never a builder.
+                  if (planReadonly && !Permission.isActionDenied("edit", agent.permissions))
+                    return yield* new ToolFailure({
+                      message: `Plan mode is read-only: agent ${agent.id} can edit files. Use a read-only agent such as explore until the plan is approved.`,
+                    })
+                  yield* permission
+                    .assert({
+                      action: name,
+                      resources: [agent.id],
+                      save: [agent.id],
+                      ...Permission.invocation(context),
+                    })
+                    .pipe(
+                      Effect.mapError((error) => new ToolFailure({ message: `Subagent denied: ${agent.id}`, error })),
+                    )
+
+                  const existing =
+                    task.sessionID === undefined
+                      ? undefined
+                      : yield* sessions
+                          .get(task.sessionID)
+                          .pipe(
+                            Effect.mapError(
+                              (error) =>
+                                new ToolFailure({ message: `Subagent session not found: ${task.sessionID}`, error }),
+                            ),
+                          )
+                  if (existing !== undefined && existing.parentID !== context.sessionID)
+                    return yield* new ToolFailure({
+                      message: `Session ${existing.id} is not a child of the current session`,
+                    })
+                  const override = task.model === undefined ? undefined : yield* resolveModel(task.model)
+                  // Continuing with a different agent switches the child, mirroring create semantics
+                  // where an explicit model wins over the agent's configured model, which wins over the inherited one.
+                  if (existing !== undefined) {
+                    const switched = existing.agent !== agent.id
+                    const model = override ?? (switched ? agent.model : undefined)
+                    yield* Effect.all([
+                      switched ? sessions.switchAgent({ sessionID: existing.id, agent: agent.id }) : Effect.void,
+                      model === undefined ? Effect.void : sessions.switchModel({ sessionID: existing.id, model }),
+                    ]).pipe(
+                      Effect.mapError(
+                        (error) =>
+                          new ToolFailure({ message: `Failed to switch subagent session: ${existing.id}`, error }),
+                      ),
+                    )
+                  }
+
+                  const model = override ?? agent.model ?? parent.model
+                  const child =
+                    existing ??
+                    (yield* sessions
+                      .create({
+                        parentID: context.sessionID,
+                        title: description,
+                        agent: agent.id,
+                        model,
+                      })
                       .pipe(
                         Effect.mapError(
                           (error) =>
-                            new ToolFailure({ message: `Subagent session not found: ${input.sessionID}`, error }),
+                            new ToolFailure({ message: `Parent session not found: ${context.sessionID}`, error }),
+                        ),
+                      ))
+
+                  if (task.tools !== undefined && task.tools.length > 0)
+                    yield* sessions
+                      .setMetadata({
+                        sessionID: child.id,
+                        metadata: {
+                          ...(child.metadata ?? {}),
+                          [Plan.AllowKey]: [...task.tools],
+                        },
+                      })
+                      .pipe(
+                        Effect.mapError(
+                          (error) =>
+                            new ToolFailure({ message: `Failed to scope subagent tools: ${child.id}`, error }),
                         ),
                       )
-              if (existing !== undefined && existing.parentID !== context.sessionID)
-                return yield* new ToolFailure({
-                  message: `Session ${existing.id} is not a child of the current session`,
-                })
-              const override = input.model === undefined ? undefined : yield* resolveModel(input.model)
-              // Continuing with a different agent switches the child, mirroring create semantics
-              // where an explicit model wins over the agent's configured model, which wins over the inherited one.
-              if (existing !== undefined) {
-                const switched = existing.agent !== agent.id
-                const model = override ?? (switched ? agent.model : undefined)
-                yield* Effect.all([
-                  switched ? sessions.switchAgent({ sessionID: existing.id, agent: agent.id }) : Effect.void,
-                  model === undefined ? Effect.void : sessions.switchModel({ sessionID: existing.id, model }),
-                ]).pipe(
-                  Effect.mapError(
-                    (error) => new ToolFailure({ message: `Failed to switch subagent session: ${existing.id}`, error }),
-                  ),
-                )
-              }
 
-              const model = override ?? agent.model ?? parent.model
-              const child =
-                existing ??
-                (yield* sessions
-                  .create({
-                    parentID: context.sessionID,
-                    title: input.description,
-                    agent: agent.id,
-                    model,
-                  })
-                  .pipe(
-                    Effect.mapError(
-                      (error) => new ToolFailure({ message: `Parent session not found: ${context.sessionID}`, error }),
+                  // A child that is not draining yet must be admitted without waking: the job's resume
+                  // owns the start, so the period cannot run before its boundary is registered.
+                  const running =
+                    existing !== undefined &&
+                    ((yield* sessions.active).has(existing.id) || (yield* jobs.get(existing.id))?.status === "running")
+                  yield* context.progress({ sessionID: child.id, status: "running" })
+
+                  yield* sessions
+                    .prompt({
+                      sessionID: child.id,
+                      text:
+                        existing === undefined
+                          ? ["You are a subagent spawned by another session.", ...planLines, task.prompt].join("\n")
+                          : task.prompt,
+                      ...(running ? {} : { resume: false }),
+                    })
+                    .pipe(
+                      Effect.mapError(
+                        (error) => new ToolFailure({ message: `Failed to prompt subagent: ${child.id}`, error }),
+                      ),
+                    )
+
+                  const recovery = {
+                    kind: "subagent" as const,
+                    parentSessionID: context.sessionID,
+                    childSessionID: child.id,
+                    agent: agent.name,
+                    description,
+                  }
+                  yield* subagents.start(recovery)
+                  return { sessionID: child.id as string, description, agent: agent.id }
+                })
+
+              if (input.tasks !== undefined) {
+                const launched = yield* Effect.forEach(
+                  input.tasks,
+                  (task, index) =>
+                    launch(
+                      {
+                        ...(task.agent === undefined ? {} : { agent: task.agent }),
+                        ...(task.description === undefined ? {} : { description: task.description }),
+                        ...(task.prompt === undefined ? {} : { prompt: task.prompt }),
+                        ...(task.model === undefined ? {} : { model: task.model }),
+                        ...(task.sessionID === undefined ? {} : { sessionID: task.sessionID }),
+                        ...(task.tools === undefined ? {} : { tools: task.tools }),
+                      },
+                      `task ${index + 1}`,
+                    ).pipe(
+                      Effect.map((done) => ({
+                        task: done.description,
+                        agent: done.agent,
+                        status: "running" as const,
+                        sessionID: done.sessionID,
+                        summary: "working in the background",
+                      })),
+                      Effect.catchTag("Tool.Error", (failure) =>
+                        Effect.succeed({
+                          task: task.description ?? `task ${index + 1}`,
+                          agent: task.agent ?? "unknown",
+                          status: "failed" as const,
+                          summary: failure.message,
+                        }),
+                      ),
                     ),
-                  ))
-
-              // A child that is not draining yet must be admitted without waking: the job's resume
-              // owns the start, so the period cannot run before its boundary is registered.
-              const running =
-                existing !== undefined &&
-                ((yield* sessions.active).has(existing.id) || (yield* jobs.get(existing.id))?.status === "running")
-              yield* context.progress({ sessionID: child.id, status: "running" })
-
-              yield* sessions
-                .prompt({
-                  sessionID: child.id,
-                  text:
-                    existing === undefined
-                      ? ["You are a subagent spawned by another session.", input.prompt].join("\n")
-                      : input.prompt,
-                  ...(running ? {} : { resume: false }),
-                })
-                .pipe(
-                  Effect.mapError(
-                    (error) => new ToolFailure({ message: `Failed to prompt subagent: ${child.id}`, error }),
-                  ),
+                  { concurrency: "unbounded" },
                 )
-
-              const recovery = {
-                kind: "subagent" as const,
-                parentSessionID: context.sessionID,
-                childSessionID: child.id,
-                agent: agent.name,
-                description: input.description,
+                const rows = launched.map((row) => ({
+                  task: row.task,
+                  agent: row.agent,
+                  status: row.status,
+                  ...("sessionID" in row && row.sessionID !== undefined ? { sessionID: row.sessionID } : {}),
+                  summary: row.summary,
+                }))
+                const table = [
+                  `${rows.length} subagent${rows.length === 1 ? "" : "s"} launched.`,
+                  "| task | agent | status | sessionID | summary |",
+                  "| --- | --- | --- | --- | --- |",
+                  ...rows.map(
+                    (row) =>
+                      `| ${row.task} | ${row.agent} | ${row.status} | ${"sessionID" in row && row.sessionID ? row.sessionID : "—"} | ${row.summary.replaceAll("|", "\\|")} |`,
+                  ),
+                  "Each running child reports back with a <background-result kind=\"subagent\"> message when it goes idle. Pass its sessionID to subagent to continue or steer it.",
+                ].join("\n")
+                const value = { status: "running" as const, output: table, results: rows }
+                return {
+                  output: value,
+                  content: table,
+                  metadata: { results: rows },
+                }
               }
-              yield* subagents.start(recovery)
-              return backgroundResult(child.id)
-            }).pipe(
-              Effect.map((output) => ({
-                output,
-                content: output.output,
-                metadata: { sessionID: output.sessionID, status: output.status },
-              })),
-            ),
+
+              const done = yield* launch(
+                {
+                  ...(input.agent === undefined ? {} : { agent: input.agent }),
+                  ...(input.description === undefined ? {} : { description: input.description }),
+                  ...(input.prompt === undefined ? {} : { prompt: input.prompt }),
+                  ...(input.model === undefined ? {} : { model: input.model }),
+                  ...(input.sessionID === undefined ? {} : { sessionID: input.sessionID }),
+                  ...(input.tools === undefined ? {} : { tools: input.tools }),
+                },
+                "subagent",
+              )
+              const value = backgroundResult(done.sessionID as SessionSchema.ID)
+              return {
+                output: value,
+                content: value.output,
+                metadata: { sessionID: value.sessionID, status: value.status },
+              }
+            }),
         }),
       )
       .pipe(Effect.orDie)

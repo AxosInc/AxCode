@@ -94,6 +94,8 @@ export type ComposerEditorProps = {
   borderUnderlay?: boolean
   class?: string
   modelControl?: JSX.Element
+  modeControl?: JSX.Element
+  mode?: string
   quickCompactControl?: JSX.Element
   modelControlsVisible?: boolean
   attachKeybind?: string[]
@@ -263,6 +265,7 @@ export function ComposerEditor(props: ComposerEditorProps) {
       <form
         ref={composer}
         data-component="composer"
+        data-composer-mode={props.mode}
         data-dock-border-underlay={props.borderUnderlay ? "true" : undefined}
         class="group/composer relative w-full overflow-clip rounded-xl bg-v2-background-bg-base"
         style={{
@@ -512,7 +515,7 @@ export function ComposerEditor(props: ComposerEditorProps) {
             style={buttons()}
           >
             <div ref={controlsContent} class="flex h-full w-max min-w-full items-center gap-0.5">
-              <Show when={view.agent} keyed>
+              <Show when={props.modeControl ? undefined : view.agent} keyed>
                 {(control) => (
                   <ComposerEditorConfiguredSelect
                     fitMenuToOptions
@@ -521,6 +524,9 @@ export function ComposerEditor(props: ComposerEditorProps) {
                     control={control}
                   />
                 )}
+              </Show>
+              <Show when={props.modeControl}>
+                <span class="me-1.5">{props.modeControl}</span>
               </Show>
               <Show when={props.modelControlsVisible ?? true}>
                 {props.modelControl}

@@ -23,6 +23,7 @@ import { createShellOptions } from "./behavior"
 import { createOptimisticSetting, type ShellSettingsController } from "./controllers"
 import { NavigationSettingsSection } from "@/shell/navigation/settings-page"
 import { InterfaceModeSetting } from "./interface-mode"
+import { ModeSwitch } from "@/composer/mode-switch"
 import "@/settings/settings.css"
 
 const AutoApprovePermissionsSetting: Component = () => {
@@ -258,6 +259,55 @@ const LanguageSetting = () => {
   )
 }
 
+const DefaultModeSetting: Component = () => {
+  const language = useLanguage()
+  const settings = useSettings()
+
+  return (
+    <SettingsRow
+      title={language.t("settings.general.row.defaultMode.title")}
+      description={language.t("settings.general.row.defaultMode.description")}
+    >
+      <div data-action="settings-default-mode">
+        <ModeSwitch
+          mode={settings.general.defaultMode()}
+          onChange={(mode) => settings.general.setDefaultMode(mode)}
+          label={language.t("settings.general.row.defaultMode.title")}
+        />
+      </div>
+    </SettingsRow>
+  )
+}
+
+const SubagentSidebarSetting: Component = () => {
+  const language = useLanguage()
+  const settings = useSettings()
+
+  const options = createMemo((): { value: "inline" | "pane"; label: string }[] => [
+    { value: "inline", label: language.t("settings.general.row.subagentSidebar.inline") },
+    { value: "pane", label: language.t("settings.general.row.subagentSidebar.pane") },
+  ])
+
+  return (
+    <SettingsRow
+      title={language.t("settings.general.row.subagentSidebar.title")}
+      description={language.t("settings.general.row.subagentSidebar.description")}
+    >
+      <Select
+        data-action="settings-subagent-sidebar"
+        aria-label={language.t("settings.general.row.subagentSidebar.title")}
+        options={options()}
+        current={options().find((option) => option.value === settings.general.subagentSidebar())}
+        value={(option) => option.value}
+        label={(option) => option.label}
+        placement="bottom-end"
+        gutter={6}
+        onSelect={(option) => option && settings.general.setSubagentSidebar(option.value)}
+      />
+    </SettingsRow>
+  )
+}
+
 export const SettingsGeneral: Component = () => {
   const language = useLanguage()
   const platform = usePlatform()
@@ -336,6 +386,10 @@ export const SettingsGeneral: Component = () => {
         <FollowUpBehaviorSetting />
 
         <QuestionSubmitKeySetting />
+
+        <DefaultModeSetting />
+
+        <SubagentSidebarSetting />
 
         <Show when={desktop()}>
           <SettingsRow

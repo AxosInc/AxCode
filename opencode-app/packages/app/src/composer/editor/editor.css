@@ -99,3 +99,12 @@
   background: transparent !important;
   box-shadow: none !important;
 }
+
+/* Session mode tints the composer rim: Plan reads as a guarded, read-only surface; Auto as an in-flight handoff. */
+[data-component="composer"][data-composer-mode="plan"] {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--v2-state-border-warning, var(--v2-border-border-strong)) 70%, transparent);
+}
+
+[data-component="composer"][data-composer-mode="auto"] {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--v2-border-border-focus) 65%, transparent);
+}

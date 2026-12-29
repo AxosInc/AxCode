@@ -175,6 +175,10 @@ const generalSchema = Persistence.struct({
   // Owned by the review plugin, which copies it out once; kept so settings rewrites cannot drop it first.
   mobileDiffWrap: Persistence.optional(Schema.Boolean),
   followUpBehavior: Schema.Literals(["queue", "steer"]),
+  // Default session mode for new sessions: Build, Plan, or Auto.
+  defaultMode: Persistence.optional(Schema.Literals(["build", "plan", "auto"])),
+  // Subagent listing layout: inline with background tasks, or a dedicated pane beside the session.
+  subagentSidebar: Persistence.optional(Schema.Literals(["inline", "pane"])),
   // The key that moves a question dock on, or submits it on the last question. The other Enter selects an answer or
   // starts a new line in the custom answer.
   questionSubmitKey: Schema.Literals(["enter", "mod+enter"]),
@@ -472,6 +476,8 @@ export const defaultSettings: Settings = {
     mobileTitlebarPosition: "top",
     followUpBehavior: "steer",
     questionSubmitKey: "enter",
+    defaultMode: "build",
+    subagentSidebar: "inline",
   },
   appearance: { fontSize: 14, mono: "", sans: "", terminal: "", tabLayout: "horizontal", reduceMotion: "system" },
   keybinds: {},
@@ -637,6 +643,14 @@ export const { use: useSettings, provider: SettingsProvider } = createSimpleCont
         showCustomAgents,
         setShowCustomAgents(value: boolean) {
           setStore("general", "showCustomAgents", value)
+        },
+        defaultMode: withFallback(() => store.general?.defaultMode, "build" as const),
+        setDefaultMode(value: "build" | "plan" | "auto") {
+          setStore("general", "defaultMode", value)
+        },
+        subagentSidebar: withFallback(() => store.general?.subagentSidebar, "inline" as const),
+        setSubagentSidebar(value: "inline" | "pane") {
+          setStore("general", "subagentSidebar", value)
         },
         showTurnDiffs: withFallback(() => store.general?.showTurnDiffs, defaultSettings.general.showTurnDiffs),
         setShowTurnDiffs(value: boolean) {

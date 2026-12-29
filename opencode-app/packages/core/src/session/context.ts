@@ -40,6 +40,8 @@ import { SessionMessage } from "./message.js"
 import { SessionModelRequest } from "./model-request.js"
 import { SessionRunnerModel } from "./runner/model.js"
 import { SessionSchema } from "./schema.js"
+import { PlanInstructions } from "../plan/instructions.js"
+import { PlanState } from "../plan/state.js"
 import { SessionStore } from "./store.js"
 
 export interface Selection {
@@ -168,7 +170,33 @@ const layer = Layer.effect(
       const agent = yield* agents.select(session.agent)
       if (!agent.info) return yield* new AgentNotFoundError({ sessionID: session.id, agent: session.agent ?? agent.id })
       // Session permissions narrow discovery the same way they narrow the tool snapshot.
-      const policy = Permission.Policy.fromRules(agent.info.permissions, session.permissions ?? [])
+      const basePolicy = Permission.Policy.fromRules(agent.info.permissions, session.permissions ?? [])
+      const planState = PlanState.read(session.metadata)
+      const planMode = PlanState.readMode(session.metadata)
+      const planReadonly = PlanState.readonly(planMode, planState)
+      const subagentAllow = PlanState.readAllow(session.metadata)
+      const restricted = planReadonly || subagentAllow !== undefined
+      const policy = restricted
+        ? Permission.Policy.override(basePolicy, [
+            { action: "edit", resource: "*", effect: "deny" as const },
+            { action: "shell", resource: "*", effect: "deny" as const },
+            { action: "bash", resource: "*", effect: "deny" as const },
+            { action: "execute", resource: "*", effect: "deny" as const },
+            { action: "write", resource: "*", effect: "deny" as const },
+            { action: "patch", resource: "*", effect: "deny" as const },
+          ])
+        : basePolicy
+      const registered = yield* registry.list()
+      const allowed = planReadonly
+        ? new Set(
+            [...PlanState.READONLY_TOOLS].filter((name) => subagentAllow === undefined || subagentAllow.includes(name)),
+          )
+        : subagentAllow === undefined
+          ? undefined
+          : new Set(subagentAllow)
+      const hidden = allowed
+        ? new Set(registered.map((tool) => tool.id).filter((name) => !allowed.has(name)))
+        : undefined
       const [selected, hasWebSearch, fullCodeMode, opencodeApi, codeModeAgents] = yield* Effect.all(
         [
           models.select(session, model.available).pipe(Effect.orElseSucceed(() => undefined)),
@@ -184,6 +212,7 @@ const layer = Layer.effect(
       const mode = { full: fullCodeMode && Tool.codeModeAvailable(policy), agents: codeModeAgents }
       const tools = yield* registry.snapshot(policy, {
         mode,
+        ...(hidden === undefined ? {} : { tools: { hidden } }),
         services,
         // `opencode://` reaches this server's own API, which a confined workspace environment must not.
         api: Context.make(
@@ -228,6 +257,7 @@ const layer = Layer.effect(
           loaded.builtins,
           loaded.cwd,
           loaded.entries,
+          PlanInstructions.make(planMode, planState, planReadonly),
           // Last: it changes whenever the user switches agents, so the sources above stay cached.
           AgentInstructions.make(agent.info),
         ]),
