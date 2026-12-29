@@ -32,7 +32,7 @@ import { SessionCompactionSubagents } from "./compaction-subagents.js"
 import type { SessionContext } from "./context.js"
 import { SessionEvent } from "./event.js"
 import { SessionHistory } from "./history.js"
-import type { SessionMessage } from "./message.js"
+import { SessionMessage } from "./message.js"
 import { SessionModelRequest } from "./model-request.js"
 import { SessionRunnerModel } from "./runner/model.js"
 import { SessionRunnerRetry } from "./runner/retry.js"
@@ -41,6 +41,7 @@ import { SessionRecentText } from "./recent-text.js"
 import { SessionStore } from "./store.js"
 import { contentFilterError, toSessionError } from "./to-session-error.js"
 import { SessionUsage } from "./usage.js"
+import { WarpPool } from "../warp/index.js"
 
 export type Settings = {
   auto: boolean
@@ -738,6 +739,23 @@ export const layer = Layer.effect(
           retry: SessionRunnerRetry.isRetryable(cause),
         })
         if (!decision.retry) return yield* Effect.fail<Failure>({ error })
+        // A compaction retries the free allowance like a step does, so it must move the exit too: the
+        // builtin WARP pool swaps the session onto a warm tunnel, and desktop-managed engines learn
+        // about it from the retry event they already watch.
+        if (SessionRunnerRetry.isFreeLimit(cause)) {
+          if (WarpPool.enabled()) {
+            yield* Effect.tryPromise(() => WarpPool.rotateFor(context.session.id, error.type)).pipe(Effect.ignore)
+          } else {
+            const scheduled = yield* Clock.currentTimeMillis
+            yield* bus.publish(SessionEvent.RetryScheduled, {
+              sessionID: context.session.id,
+              assistantMessageID: SessionMessage.ID.create(),
+              attempt: decision.attempt,
+              at: scheduled + decision.delay,
+              error,
+            })
+          }
+        }
         yield* Effect.sleep(decision.delay)
       }
     })

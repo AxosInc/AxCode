@@ -906,7 +906,7 @@ export function SessionCompactionMessage(props: { message: SessionMessageCompact
 
   return (
     <Show
-      when={props.message.reason === "manual" || props.message.status === "failed"}
+      when={props.message.status === "failed"}
       fallback={
         <QuietCompaction
           id={props.message.id}

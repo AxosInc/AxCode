@@ -132,6 +132,10 @@ const IDLE_RELEASE_MS = 10 * 60 * 1000
 const SWEEP_MS = 60 * 1000
 /** How many pool events the panel can see, newest last. */
 const EVENTS = 200
+/** A free-allowance exit is assumed spent this long; the provider's reset window is around an hour. */
+const FREE_LIMIT_BURN_MS = 60 * 60 * 1000
+/** An exit that failed for a non-limit reason stays out of rotation for a short cooldown. */
+const EXIT_COOLDOWN_MS = 2 * 60 * 1000
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const debug = (...parts: unknown[]) => {
@@ -214,6 +218,8 @@ class Pool {
   private sweepTimer?: ReturnType<typeof setInterval>
   /** What the pool has done lately, for the settings panel. Bounded: the panel shows a window, not a database. */
   private events: Event[] = []
+  /** Exits known to be spent or cooling down, by IP, with the time they may be used again. */
+  private burned = new Map<string, number>()
 
   get all(): Slot[] {
     return [...this.slots.values()].sort((a, b) => a.id - b.id)
@@ -224,6 +230,24 @@ class Pool {
     const next = this.lock.then(work, work)
     this.lock = next.catch(() => undefined)
     return next
+  }
+
+  /** Whether this exit is spent/cooling and must not sit on the warm bench or be handed to an agent. */
+  private isBurned(ip: string) {
+    const until = this.burned.get(ip)
+    if (until === undefined) return false
+    if (until <= Date.now()) {
+      this.burned.delete(ip)
+      return false
+    }
+    return true
+  }
+
+  /** Keeps an exit out of rotation for `ms`; called when a limit lands so warm slots stop carrying it. */
+  private burn(ip: string, ms: number) {
+    if (!ip) return
+    const until = Date.now() + ms
+    if ((this.burned.get(ip) ?? 0) < until) this.burned.set(ip, until)
   }
 
   /** The one place the pool says what it is doing: the panel reads this, and the log keeps a line. */
@@ -680,6 +704,14 @@ class Pool {
             }
             this.rememberIp(endpoint, identity)
             this.dead.delete(endpoint)
+            // An exit that just ran out of allowance is not a warm slot: testing it only discovers the
+            // same limit again. Skip it and let the next endpoint/device produce an unspent address.
+            if (this.isBurned(identity)) {
+              problem = `the new exit ${identity} is still rate-limited`
+              slot.error = problem
+              await this.stopSlot(slot)
+              continue
+            }
             // A shared exit still carries traffic, and refusing it starved the bench: WARP's free
             // egress is a handful of addresses per network, so the sixth tunnel always duplicates one
             // of the first five. Keep the tunnel, mark it, and let the swap prefer a different address.
@@ -753,7 +785,7 @@ class Pool {
   /** A ready slot nobody owns, and nobody is carrying a registration on. */
   private takeWarm(avoid?: string): Slot | undefined {
     const warm = this.all.filter(
-      (slot) => slot.status === "ready" && !slot.assigned && slot.ip && !this.leased(slot),
+      (slot) => slot.status === "ready" && !slot.assigned && slot.ip && !this.leased(slot) && !this.isBurned(slot.ip),
     )
     // A swap onto the address the agent just spent is not a swap: try a different one first.
     warm.sort(
@@ -764,7 +796,7 @@ class Pool {
 
   private warmSlots() {
     return this.all.filter(
-      (slot) => slot.status === "ready" && !slot.assigned && slot.ip && !this.leased(slot),
+      (slot) => slot.status === "ready" && !slot.assigned && slot.ip && !this.leased(slot) && !this.isBurned(slot.ip),
     )
   }
 
@@ -810,6 +842,21 @@ class Pool {
     this.warming = true
     void (async () => {
       try {
+        // A warm slot whose exit was marked spent (a limit landed on that address) is recycled in the
+        // background at once, so the bench only ever holds addresses that still have allowance.
+        for (const slot of this.all) {
+          if (
+            slot.status === "ready" &&
+            !slot.assigned &&
+            slot.ip &&
+            !this.leased(slot) &&
+            !this.busy.has(slot.id) &&
+            this.isBurned(slot.ip)
+          ) {
+            this.record("recycle", `slot ${slot.id}: exit ${slot.ip} is spent, refreshing the bench`)
+            void this.recycle(slot)
+          }
+        }
         let failures = 0
         let duplicates = 0
         const touched = new Set<number>()
@@ -935,7 +982,14 @@ class Pool {
   /** The least recently used ready slot another agent owns, when the pool is at its ceiling. */
   private stale(key: string, avoid?: string) {
     const oldest = this.all
-      .filter((slot) => slot.status === "ready" && slot.assigned && slot.assigned !== key && !this.leased(slot))
+      .filter(
+        (slot) =>
+          slot.status === "ready" &&
+          slot.assigned &&
+          slot.assigned !== key &&
+          !this.leased(slot) &&
+          !this.isBurned(slot.ip),
+      )
       .sort((a, b) => Number(a.ip === avoid) - Number(b.ip === avoid) || a.lastUsed - b.lastUsed)[0]
     if (!oldest) return undefined
     this.assignments.delete(oldest.assigned!)
@@ -965,6 +1019,12 @@ class Pool {
     const current = currentId === undefined ? undefined : this.slots.get(currentId)
     const swap = () =>
       this.serial(async () => {
+        // The failing exit is marked before picking a replacement, so a warm slot that happens to share
+        // the same address cannot be chosen as if it were a fresh one.
+        if (current?.ip) {
+          const limit = reason.toLowerCase().includes("limit")
+          this.burn(current.ip, limit ? FREE_LIMIT_BURN_MS : EXIT_COOLDOWN_MS)
+        }
         // Warm bench first, preferring an address the agent did not just spend. At the ceiling there
         // is no bench, so take the agent that used its exit longest ago: sharing is what a five-address
         // WARP egress does when eight agents want one each. The other agent re-claims on its next call.
@@ -1007,6 +1067,7 @@ class Pool {
   /** Fresh device on the agent's own slot, waited for. The swap of last resort. */
   private async rebuildFor(key: string, slot: Slot): Promise<boolean> {
     const spent = slot.ip
+    if (spent) this.burn(spent, FREE_LIMIT_BURN_MS)
     slot.profile = undefined
     if (!(await this.startSlot(slot, slot.endpoint))) return false
     if (slot.status !== "ready") return false
@@ -1037,8 +1098,12 @@ class Pool {
     // A rebuild in flight is an address about to exist again; calling that exhausted ends a turn that
     // would have cleared on the next attempt.
     if (this.all.some((slot) => slot.status === "starting")) return false
-    const addresses = new Set(this.all.filter((slot) => slot.status === "ready" && slot.ip).map((slot) => slot.ip))
-    if (!addresses.size) return false
+    const addresses = new Set(
+      this.all
+        .filter((slot) => slot.status === "ready" && slot.ip && !this.isBurned(slot.ip))
+        .map((slot) => slot.ip),
+    )
+    if (!addresses.size) return this.all.some((slot) => slot.status === "ready" && slot.ip)
     for (const address of addresses) if (!spent.has(address)) return false
     return true
   }
