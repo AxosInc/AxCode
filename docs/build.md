@@ -26,13 +26,13 @@ The CLI embeds `packages/app/dist`, so a UI change needs this build before eithe
 `build-rune.ts` stages a CLI that is already built and the Tor and WARP helpers from `packages/desktop/resources` (`tor/Tor/tor.exe` and `bin/wireproxy.exe` on Windows, `bin/wireproxy-linux-x64` on Linux; they are not in git). Psiphon and Lantern are not shipped: the engine runs a `psiphon-tunnel-core.exe` / `lantern-radiance.exe` the user installs (`OPENCODE_PSIPHON_CORE` / `OPENCODE_LANTERN_CORE`, `PATH`, or `%LOCALAPPDATA%\Programs\Psiphon3` / `%LOCALAPPDATA%\Programs\Lantern`). URnetwork needs no staged helper: it is a hosted proxy, and the API creates the free account on first use. Build the web UI and the CLI first:
 
 ```bash
-export OPENCODE_CHANNEL=latest OPENCODE_VERSION=2.62.2
+export OPENCODE_CHANNEL=latest OPENCODE_VERSION=2.63.1
 (cd packages/app && bun run build)
 (cd packages/cli && bun run build --single --baseline)   # Linux: --single is enough for Rune
 bun script/build-rune.ts --profile release-thin --out dist/rune
 ```
 
-That builds the native shell and leaves a runnable bundle in `dist/rune`. `--fast` forces a local build (`local` / `0.0.1`), which is what you want while iterating, as long as you are not testing the updater. On Linux (or WSL) set `CARGO_TARGET_DIR` to a Linux path: `.cargo/config.toml` points the target directory at a Windows path.
+That builds the native shell and leaves a runnable bundle in `dist/rune`. It also stages the Blood sidecar from `tools/blood/sidecar/dist/axcode-sidecar.exe` (Windows) into the bundle; build it first with the Blood compiler, or point `AXCODE_SIDECAR_EXE` at an existing binary. `--fast` forces a local build (`local` / `0.0.1`), which is what you want while iterating, as long as you are not testing the updater. On Linux (or WSL) set `CARGO_TARGET_DIR` to a Linux path: `.cargo/config.toml` points the target directory at a Windows path.
 
 For a release, pack the bundle for the updater:
 
@@ -44,8 +44,8 @@ On Windows, wrap the same zip into the setup (per-user install with Start menu a
 
 ```powershell
 $env:OPENCODE_RUNE_VERSION = "2.62.2"; $env:OPENCODE_RUNE_BUILD_CHANNEL = "latest"; $env:CARGO_TARGET_DIR = "C:\Temp\oc-rs-t"
-powershell -File rune\apps\installer\scripts\package.ps1 -Out dist\release-2.62.2\setup -Payload dist\release-2.62.2\publish\opencode-rune-win-x64.zip
-Copy-Item dist\release-2.62.2\setup\AxCode-Rune-2.62.2-windows-x64-setup.exe dist\release-2.62.2\publish\AxCode-Rune-Setup.exe
+powershell -File rune\apps\installer\scripts\package.ps1 -Out dist\release-2.63.1\setup
+Copy-Item dist\release-2.63.1\setup\AxCode-Rune-2.63.1-windows-x64-setup.exe dist\release-2.63.1\publish\AxCode-Rune-Setup.exe
 ```
 
 ```bash

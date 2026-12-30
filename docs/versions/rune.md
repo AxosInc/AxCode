@@ -2,7 +2,7 @@
 
 The Rune desktop is the native shell: the window, the tabs, the menus and the Infinite bar are drawn by Rust (`rune`), and the AxCode engine runs beside it as a bundled CLI sidecar on the loopback interface. There is no Chromium and no Electron runtime.
 
-- Current: **2.63.0**.
+- Current: **2.63.1** (release `v2.0.1`).
 - Windows: `AxCode-Rune-Setup.exe` (installer with in-app updates; about 500 MB installed).
 - Linux: `opencode-rune-linux-x64` (201 MB, portable).
 - macOS: not built; it needs a Mac to compile.
@@ -13,7 +13,7 @@ Looking for the Electron app instead? See [Electron](electron.md).
 ## Install
 
 1. Download the file for your system from the [latest release](https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest).
-2. Run it: on Windows `AxCode-Rune-Setup.exe` installs the app per user into `%LOCALAPPDATA%\Programs\AxCode Rune` with Start menu and desktop shortcuts; on Linux `chmod +x opencode-rune-linux-x64` and then `./opencode-rune-linux-x64`.
+2. Run it: on Windows `AxCode-Rune-Setup.exe` installs the app per user into `%LOCALAPPDATA%\Programs\OpenCode Rune` with Start menu and desktop shortcuts; on Linux `chmod +x opencode-rune-linux-x64` and then `./opencode-rune-linux-x64`.
 
 The Linux file carries the whole app: the window, the CLI sidecar, Tor and the WARP tunnel. The first start unpacks them into `~/.local/share/rune-opencode-portable/<version>`, which takes a few seconds; every start after that opens the app straight away. Nothing is installed system-wide and no administrator rights are needed. The app then copies the CLI into its data folder and starts it; that sidecar is what answers on the loopback interface.
 

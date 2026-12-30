@@ -12,6 +12,6 @@ Two desktop versions, one engine, one repository. Start with the version you run
 
 ## The short version
 
-- **Rune**: unzip and run; roughly 500 MB unpacked; native window; same modes and same recovery.
+- **Rune**: run the Windows setup (app, CLI and Blood sidecar bundled); roughly 500 MB unpacked; native window; same modes and same recovery.
 - **Electron**: an installer per platform plus the single-file terminal launchers; roughly 1.6 GB unpacked.
 - **Engine**: shared. A recovery fix lands in both, because both call the same `infinite-core`.

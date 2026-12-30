@@ -1,57 +1,88 @@
-﻿# AxCode
+<p align="center">
+  <img src="docs/assets/icon.png" alt="AxCode" width="168" />
+</p>
 
-AxCode keeps a chat working when the free-tier allowance runs out. Instead of showing a visible `continue`, it changes the exit IP, checks the new route on a disposable session, and resumes the same conversation. In the interface the app is **AxCode**.
+<h1 align="center">AxCode</h1>
 
-AxCode is built and maintained by **AxosInc**. Everything in this repository is made by AxosInc.
+<p align="center">
+  <strong>A desktop AI coding agent that keeps the conversation alive.</strong><br/>
+  Native Rust shell (Rune) · Blood sidecar · automatic free-limit recovery
+</p>
 
-## Downloads
+<p align="center">
+  <a href="https://github.com/AxosInc/AxCode/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/AxosInc/AxCode?style=flat-square&color=6f6ff7" /></a>
+  <a href="https://github.com/AxosInc/AxCode/releases/latest"><img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20x64-3a9df5?style=flat-square" /></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-22d2ee?style=flat-square" /></a>
+  <img alt="Built with Rust" src="https://img.shields.io/badge/built%20with-Rust-4a3fc4?style=flat-square&logo=rust&logoColor=white" />
+</p>
 
-Every build is a GitHub release of this repository. Open the [releases page](https://github.com/AxosInc/AxCode/releases), take the newest one, and run it.
+---
 
-| Platform / Asset | File | Size | SHA-256 | What it is |
-|---|---|---|---|---|
-| Windows x64 (Rune Setup) | [`AxCode-Rune-Setup.exe`](https://github.com/AxosInc/AxCode/releases/download/v2.0.0/AxCode-Rune-Setup.exe) | 191 MB | `2a8feb05ffefb19370f0bf2327d7976e3bb75ee01248a078d0e14963832ba582` | Windows x64 installer for the native Rune shell |
-| Windows x64 (Rune Portable) | [`axcode-rune-2.63.0-win-x64.zip`](https://github.com/AxosInc/AxCode/releases/download/v2.0.0/axcode-rune-2.63.0-win-x64.zip) | 190 MB | `ad3d3da7bccbf14ca7a7e5c44ac9b86210716e16671cc379de27e21be7d9091c` | Portable Rune build (zip) |
-| Blood Sidecar | [`axcode-sidecar.exe`](https://github.com/AxosInc/AxCode/releases/download/v2.0.0/axcode-sidecar.exe) | 5.9 MB | `a6881f743ef8b7dbb0982db1d00cf7f4e7e250bc189df5516af0bdcdfcd5109b` | Standalone Blood sidecar binary |
-| Checksums | [`SHA256SUMS`](https://github.com/AxosInc/AxCode/releases/download/v2.0.0/SHA256SUMS) | 571 Bytes | â€” | Release checksum manifest |
-Verify a download against `SHA256SUMS` before running it. Nothing is code-signed, so the checksum is the only signature there is.
+AxCode is a desktop coding agent built by **AxosInc**. When a free-tier model limit runs out, AxCode does not stop the session and ask you to press continue: it rotates the exit route, checks the new address on a throwaway probe session, and resumes the same conversation. Everything in this repository is made by AxosInc.
+
+## Download
+
+**Windows x64** - one installer, no separate sidecar download.
+
+<p align="center">
+  <a href="https://github.com/AxosInc/AxCode/releases/latest/download/AxCode-Rune-Setup.exe">
+    <img alt="Download AxCode Rune Setup" src="https://img.shields.io/badge/Download-AxCode%20Rune%20Setup-6f6ff7?style=for-the-badge&logo=windows&logoColor=white" />
+  </a>
+</p>
+
+| File | Size | SHA-256 | What it is |
+|---|---|---|---|
+| [`AxCode-Rune-Setup.exe`](https://github.com/AxosInc/AxCode/releases/latest/download/AxCode-Rune-Setup.exe) | 193.7 MB | `4cd603d09877e2d7bbac6dc80ea00b7716e1758d843853ab71d64c16352cafeb` | Windows x64 installer for the native Rune shell. Installs the app, CLI and bundled Blood sidecar together. |
+| [`SHA256SUMS`](https://github.com/AxosInc/AxCode/releases/latest/download/SHA256SUMS) | - | - | Checksum for the setup. |
+| [`latest.yml`](https://github.com/AxosInc/AxCode/releases/latest/download/latest.yml) | - | - | Update feed. Existing Electron installs see the update and install this Rune release. |
+
+The setup installs per user to `%LOCALAPPDATA%\Programs\OpenCode Rune`. Updates replace the whole install folder, including the bundled sidecar and CLI, after stopping any running app or helper processes.
+
+Verify the download against `SHA256SUMS`. Nothing is code-signed, so the checksum is the only signature there is.
+
+Need to build from source? See [Build from source](docs/build.md).
+
+## Activity
+
+<p align="center">
+  <img src="docs/assets/activity.svg" alt="AxCode development activity heatmap" width="100%" />
+</p>
 
 ## What it does
 
-- **Keeps the chat alive.** A free-tier limit rotates the exit IP, checks the new address on a throwaway probe session, and resumes the conversation. A recovery continues across a restart.
-- **Auto JB.** A model can carry extra instructions from a file. Drop one in a project and it loads like `AGENTS.md`, or point a model at any file in Settings; each jailbreak can re-read every request or stay pinned for the conversation.
-- **Plenty of routes.** WARP, Tor, Psiphon, Lantern, SOCKS, or a proxy of your own, with Auto picking the first that answers.
-- **Native Rune shell.** AxCode ships the Rust/GPU Rune desktop; the previous Electron build is preserved read-only on the `electron-archive` branch.
+| Feature | Detail |
+|---|---|
+| **Keeps the chat alive** | A free-tier limit rotates the exit IP, probes the new address on a disposable session, and resumes the conversation. Recovery survives a restart. |
+| **Auto JB** | Load extra model instructions from a project file like `AGENTS.md`, or point a model at any file in Settings. Each jailbreak can re-read every request or stay pinned for the conversation. |
+| **Plenty of routes** | WARP, Tor, Psiphon, Lantern, SOCKS, or a proxy of your own. Auto picks the first route that answers. |
+| **Build, Plan, Auto** | Switch the composer between direct execution, a reviewed plan with explicit gates, and autonomous runs. |
+| **Subagents** | Child sessions run in their own pane with live progress, steering and cancel. |
+| **Compaction and context** | A visible compaction divider, context-limit menu and session continuity across restarts. |
+| **Native Rune shell** | AxCode ships the Rust/GPU Rune desktop. The previous Electron build is preserved read-only on the `electron-archive` branch. |
 
-## Documentation
+## Updating from Electron
 
-- [Build from source](docs/build.md) â€” Rune and the Blood sidecar from one checkout.
-- [Releases and update feeds](docs/releases.md) â€” what a release publishes and why some files live at the repository root.
-- [Repo map](docs/repo-map.md) â€” every top-level path.
-
-## Star History
-
-<a href="https://www.star-history.com/?repos=axosinc%2Faxcode&type=date&legend=top-left">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=axosinc/axcode&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=axosinc/axcode&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=axosinc/axcode&type=date&legend=top-left" />
- </picture>
-</a>
-
+Electron builds read `latest.yml` from the latest GitHub release. That feed now points at `AxCode-Rune-Setup.exe`, so clicking install on an Electron install downloads and runs the Rune setup. The setup is silent-safe under the Electron updater (`--updated`, `/S`, `--force-run`) and starts Rune when the install finishes.
 
 ## Security and privacy
 
 Nothing is collected and nothing is phoned home. The app talks to the model providers you configure and, when a limit is hit, to the tunnel you picked. Credentials stay on disk in the AxCode profile (`auth.json`, `service.json`) and are never sent anywhere else.
 
+## Documentation
+
+- [Build from source](docs/build.md) - Rune and the Blood sidecar from one checkout.
+- [Releases and update feeds](docs/releases.md) - what a release publishes, how Electron and Rune update, and the root-level files kept for existing installs.
+- [Repo map](docs/repo-map.md) - every top-level path.
+
 ## Credits
 
 AxCode is a fork that stands on two projects:
 
-- [OpenCode](https://github.com/anomalyco/opencode) â€” the agent, the CLI and the editor UI AxCode is built on.
-- [OpenCode-Infinite](https://gitlab.com/jekooo/opencode-infinite) â€” the free-limit recovery engine and the desktop shells AxCode grew out of.
+- [OpenCode](https://github.com/anomalyco/opencode) - the agent, the CLI and the editor UI AxCode is built on.
+- [OpenCode-Infinite](https://gitlab.com/jekooo/opencode-infinite) - the free-limit recovery engine and the desktop shells AxCode grew out of.
 - [The Storys of Jailbreaks](https://discord.gg/ojailbreaks)
-OpenCode is a registered trademark of Anomaly Innovations, Inc.; AxCode is an independent fork, made by AxosInc.
+
+OpenCode is a registered trademark of Anomaly Innovations, Inc. AxCode is an independent fork, made by AxosInc.
 
 ## License
 
