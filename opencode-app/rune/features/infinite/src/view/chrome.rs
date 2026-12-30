@@ -17,9 +17,9 @@ pub fn header_tokens<H: InfiniteHost + PopupHost + 'static>(
     let all_compact = format_compact(stats.all_time.total);
     let ip_compact = format_compact(stats.ip_tokens.total);
     let label = if compact {
-        format!("{all_compact} Â· {ip_compact}")
+        format!("{all_compact} · {ip_compact}")
     } else {
-        format!("Total {all_compact} Â· IP {ip_compact}")
+        format!("Total {all_compact} · IP {ip_compact}")
     };
     let ip_label = if stats.ip.is_empty() {
         "IP".to_string()
@@ -27,7 +27,7 @@ pub fn header_tokens<H: InfiniteHost + PopupHost + 'static>(
         format!("IP ({})", stats.ip)
     };
     let tip = format!(
-        "Total: {} Â· {ip_label}: {}",
+        "Total: {} · {ip_label}: {}",
         format_exact(stats.all_time.total),
         format_exact(stats.ip_tokens.total)
     );
@@ -74,6 +74,25 @@ pub fn header_tokens<H: InfiniteHost + PopupHost + 'static>(
             popup::open_drawn(s, menu, "infinite-tokens", tx, |_, _, _| {});
         })
         .child(text(label).font(PILL_TEXT.features("\"tnum\"")).color(p.faint))
+}
+
+fn mini_switch(p: &Pal, key: &str, on: bool) -> El {
+    // Sizes and colours follow packages/app/src/shell/infinite-bar.css (26×14 track, 10px thumb).
+    row()
+        .key(key)
+        .size(26.0, 14.0)
+        .radius(7.0)
+        .center_y()
+        .shrink()
+        .fill(if on { p.success } else { p.pressed })
+        .child(
+            el()
+                .key(format!("{key}-thumb"))
+                .ml(if on { 14.0 } else { 2.0 })
+                .size(10.0, 10.0)
+                .radius(5.0)
+                .fill(if on { Color::WHITE } else { p.icon_faint }),
+        )
 }
 
 pub fn bottom_bar<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
@@ -162,13 +181,30 @@ pub fn bottom_bar<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
             tx.instant();
             crate::toggle_auto_rotate(s);
         })
-        .child(
-            el().key("inf-auto-dot")
-                .size(7.0, 7.0)
-                .radius(3.5)
-                .fill(if auto_on { p.success } else { p.icon_faint }),
-        )
+        .child(mini_switch(p, "inf-auto-switch", auto_on))
         .child(text("Auto-rotate").font(SMALL).color(p.text));
+
+    let jb_on = st.auto_jb;
+    let auto_jb_btn = row()
+        .key("inf-autojb-toggle")
+        .role("button")
+        .label("Auto JB")
+        .help("Auto JB: carries the instruction set chosen in Settings › Auto JB on every request while this is on.".to_string())
+        .h(26.0)
+        .px(10.0)
+        .radius(6.0)
+        .gap(6.0)
+        .center_y()
+        .focus_inset(p)
+        .fill(p.layer2)
+        .hover(p.hover)
+        .press(p.pressed)
+        .on_press_tx(|s: &mut H, tx: &mut Tx| {
+            tx.instant();
+            crate::toggle_auto_jb(s);
+        })
+        .child(mini_switch(p, "inf-autojb-switch", jb_on))
+        .child(text("Auto JB").font(SMALL).color(p.text));
 
     let settings_btn = bar_btn(p, "inf-settings-btn", "Settings", false)
         .help("Connection options, appearance and window size.".to_string())
@@ -185,16 +221,16 @@ pub fn bottom_bar<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
         p.success
     };
     let mode_text = if st.selected == "AUTO" {
-        format!("Auto Â· {}", mode_label(&st.mode))
+        format!("Auto · {}", mode_label(&st.mode))
     } else {
         mode_label(&st.mode).to_string()
     };
     let busy_word = if st.status_message.starts_with("Switching connection")
-        || st.status_message == "Finding a working routeâ€¦"
+        || st.status_message == "Finding a working route…"
     {
-        "Connectingâ€¦"
+        "Connecting…"
     } else {
-        "Changing IPâ€¦"
+        "Changing IP…"
     };
     let summary = if st.verbose_status {
         let mut parts = vec![mode_text];
@@ -206,7 +242,7 @@ pub fn bottom_bar<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
         } else if !st.status_message.is_empty() {
             parts.push(st.status_message.clone());
         }
-        parts.join(" Â· ")
+        parts.join(" · ")
     } else {
         let state_word = if busy {
             busy_word
@@ -215,7 +251,7 @@ pub fn bottom_bar<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
         } else {
             "Working"
         };
-        format!("{mode_text} Â· {state_word}")
+        format!("{mode_text} · {state_word}")
     };
 
     let status_pill = row()
@@ -250,6 +286,7 @@ pub fn bottom_bar<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
         .child(status_btn)
         .child(new_ip_btn)
         .child(auto_btn)
+        .child(auto_jb_btn)
         .child(settings_btn)
         .child(status_slot);
 

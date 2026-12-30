@@ -21,7 +21,7 @@ pub fn recovery_banner<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> Option<El> 
     let fill_c = scale_alpha(base_bg, st.look.recovery_opacity);
     let border_c = crate::parse_hex_color(&st.look.recovery_color).unwrap_or(p.danger);
     let detail = if st.recovery_message.is_empty() {
-        "Free limit reached. Changing the IPâ€¦".to_string()
+        "Free limit reached. Changing the IP…".to_string()
     } else {
         st.recovery_message.clone()
     };
@@ -38,7 +38,7 @@ pub fn recovery_banner<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> Option<El> 
                     .center()
                     .gap(6.0)
                     .child(el().size(8.0, 8.0).radius(4.0).fill(p.danger))
-                    .child(text("Changing exit IPâ€¦").font(BODY_MED).color(p.text)),
+                    .child(text("Changing exit IP…").font(BODY_MED).color(p.text)),
             )
             .child(
                 row()

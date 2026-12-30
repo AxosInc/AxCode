@@ -59,3 +59,8 @@ pub fn toggle_auto_rotate(host: &mut dyn InfiniteHost) {
     snap.auto = st.auto_rotate;
     worker::spawn_save_options(st.tx.clone(), waker, snap);
 }
+
+pub fn toggle_auto_jb(host: &mut dyn InfiniteHost) {
+    let st = host.infinite_mut();
+    st.auto_jb = !st.auto_jb;
+}

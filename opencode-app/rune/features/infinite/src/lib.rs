@@ -52,7 +52,7 @@ pub use pool_actions::{rotate_pool};
 #[cfg(not(target_arch = "wasm32"))]
 pub use connection::{select_mode, rotate_now, new_ip_now, fix_connection, stop_connection_lock, check_ip_now};
 #[cfg(not(target_arch = "wasm32"))]
-pub use diagnostics::{diagnostics_text, toggle_auto_rotate};
+pub use diagnostics::{diagnostics_text, toggle_auto_jb, toggle_auto_rotate};
 #[cfg(not(target_arch = "wasm32"))]
 pub use actions::{toggle_fast_rotate, set_warp_engine, save_proxies_section, save_rotate_url_section, save_socks_section, save_vpn_section, save_text_options, clear_burned_now, ensure_providers_now, refresh_tokens_now, start_recovering, finish_recovering, toggle_win_dictation, dictate_now, fetch_proxy_url, load_proxy_file, use_free_proxy_list, providers_login_deepai, providers_save_now};
 #[cfg(not(target_arch = "wasm32"))]
