@@ -482,5 +482,7 @@
   "rune.web.stay.title": "Stay signed in on this device?",
   "rune.web.stay.yes": "Stay signed in",
   "session.markRead": "Mark as read",
-  "session.markUnread": "Mark as unread"
+  "session.markUnread": "Mark as unread",
+  "settings.tab.preferences": "General",
+  "settings.general.row.language.description": "Change the display language for AxCode"
 }

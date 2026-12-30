@@ -15,8 +15,8 @@ const BACK: rune::TextStyle = rune::TextStyle::new(13.0, 440.0).lh(16.0);
 const NAV_FADE: rune::Anim = rune::Anim::new(rune::Curve::tween(0.12, rune::Easing::EASE_IN_OUT));
 
 pub fn groups(s: &dyn SettingsHost) -> Vec<Vec<Page>> {
-    let client = vec![Page::General, Page::Appearance, Page::Notifications, Page::Shortcuts, Page::AutoJb, Page::Ambience, Page::Background, Page::Pets];
-    let mut server = vec![Page::Providers, Page::Models, Page::Extensions, Page::Warp, Page::Projects, Page::Worktrees, Page::Servers, Page::Automation];
+    let client = vec![Page::General, Page::Appearance, Page::Background, Page::Ambience, Page::Pets, Page::Notifications, Page::Shortcuts];
+    let mut server = vec![Page::Providers, Page::Models, Page::Extensions, Page::Automation, Page::AutoJb, Page::Warp, Page::Projects, Page::Worktrees, Page::Servers];
     let mut plugins = Vec::new();
     let mut last = Vec::new();
     for p in s.plugin_pages() {
@@ -96,14 +96,14 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, (width, heigh
         .pr(pad_end)
         .sticky_top(0.0)
         .child(nav(s, p, rail_w - pad_start - pad_end, height));
-    let page = col().key("settings-content").grow(1.0).shrink().min_w(0.0).max_w(728.0).ml(margin.0).mr(margin.1).child(content);
+    let page = col().key("settings-content").grow(1.0).shrink().min_w(0.0).ml(margin.0).mr(margin.1).child(content);
     col()
         .key("settings-page")
         .w_full()
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .child(screen(row().w_full().px(24.0).justify_center().child(row().w_full().max_w(1056.0 - 48.0).items_start().child(rail).child(page))))
+        .child(screen(row().w_full().px(24.0).child(row().w_full().items_start().child(rail).child(page))))
 }
 
 fn nav<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, width: f32, height: f32) -> El {

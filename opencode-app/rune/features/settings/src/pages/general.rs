@@ -20,33 +20,69 @@ fn pick_language(s: &mut dyn SettingsHost, id: &str, _tx: &mut Tx) {
     s.set_language(id);
 }
 
-fn pick_start_in(s: &mut dyn SettingsHost, id: &str, _tx: &mut Tx) {
-    change_settings(s, |x| x.start_in = StartIn::parse(Some(id)));
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+enum Environment {
+    #[default]
+    LastUsed,
+    Local,
+    New,
 }
 
-fn pick_worktree(s: &mut dyn SettingsHost, id: &str, _tx: &mut Tx) {
-    change_settings(s, |x| x.worktree = Worktree::parse(Some(id)));
+impl crate::Choice for Environment {
+    const ALL: &'static [Self] = &[Environment::LastUsed, Environment::Local, Environment::New];
+
+    fn name(self) -> &'static str {
+        match self {
+            Environment::LastUsed => "last-used",
+            Environment::Local => "local",
+            Environment::New => "new",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Environment::LastUsed => t!("settings.workspaces.default.lastUsed"),
+            Environment::Local => t!("settings.workspaces.default.local"),
+            Environment::New => t!("settings.workspaces.default.new"),
+        }
+    }
+}
+
+fn current_environment(st: &crate::Settings) -> Environment {
+    match (st.start_in, st.worktree) {
+        (StartIn::Directory, _) => Environment::Local,
+        (StartIn::Project, Worktree::New) => Environment::New,
+        (StartIn::Project, _) => Environment::LastUsed,
+    }
+}
+
+fn pick_environment(s: &mut dyn SettingsHost, id: &str, _tx: &mut Tx) {
+    change_settings(s, |x| match id {
+        "local" => x.start_in = StartIn::Directory,
+        "new" => {
+            x.start_in = StartIn::Project;
+            x.worktree = Worktree::New;
+        }
+        _ => {
+            x.start_in = StartIn::Project;
+            x.worktree = Worktree::LastUsed;
+        }
+    });
 }
 
 fn start_rows<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> Vec<(&'static str, El)> {
-    let st = s.settings();
-    let title = t!("rune.settings.newSession.startIn.title");
-    let about = match (st.start_in, s.server_directory()) {
-        (StartIn::Directory, Some(dir)) => t!("rune.settings.newSession.startIn.directoryDescription", directory = dir).to_string(),
-        (StartIn::Directory, None) => t!("rune.settings.newSession.startIn.directoryUnknown").to_owned(),
-        (StartIn::Project, _) => t!("rune.settings.newSession.startIn.description").to_owned(),
-    };
-    let mut rows = vec![("settings-new-session-start", setting(p, "settings-new-session-start", title, &about, choice(s, p, "settings-new-session-start-select", title, st.start_in, pick_start_in)))];
-    if st.start_in == StartIn::Project {
-        let title = t!("rune.settings.newSession.worktree.title");
-        let about = match st.worktree {
-            Worktree::Default => t!("rune.settings.newSession.worktree.defaultDescription"),
-            Worktree::New => t!("rune.settings.newSession.worktree.newDescription"),
-            Worktree::LastUsed => t!("rune.settings.newSession.worktree.lastUsedDescription"),
-        };
-        rows.push(("settings-new-session-worktree", setting(p, "settings-new-session-worktree", title, about, choice(s, p, "settings-new-session-worktree-select", title, st.worktree, pick_worktree))));
-    }
-    rows
+    let title = t!("settings.workspaces.default.title");
+    let about = t!("settings.workspaces.default.description");
+    vec![(
+        "settings-start-workspace-destination",
+        setting(
+            p,
+            "settings-start-workspace-destination",
+            title,
+            about,
+            choice(s, p, "settings-start-workspace-destination-select", title, current_environment(s.settings()), pick_environment),
+        ),
+    )]
 }
 
 fn toggle_auto_accept(s: &mut dyn SettingsHost) {
