@@ -2,6 +2,8 @@
 include!("../desktop/delay_loaded.rs");
 
 fn main() {
+    let assets = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../desktop/assets/icon.ico");
+    println!("cargo:rerun-if-changed={}", assets.display());
     if std::env::var_os("CARGO_CFG_TARGET_OS").is_none_or(|os| os != "windows") {
         return;
     }

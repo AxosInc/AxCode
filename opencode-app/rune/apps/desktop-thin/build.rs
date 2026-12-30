@@ -2,6 +2,8 @@
 const THIN_VERSION: &str = "1.0.0";
 
 fn main() {
+    let assets = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../desktop/assets/icon.ico");
+    println!("cargo:rerun-if-changed={}", assets.display());
     for name in ["OPENCODE_RUNE_BUILD_CHANNEL", "OPENCODE_RUNE_WINDOW_TITLE"] {
         println!("cargo:rerun-if-env-changed={name}");
     }
