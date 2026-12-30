@@ -190,14 +190,15 @@ priv fn dispatch(cfg: Config, mut req: http.Request) -> http.Response needs { st
                 http.Response.json(200, std.json.ObjectBuilder.finish(move o))
             },
             R_CONFIG => http.Response.json(200, config_payload(cfg.data_dir)),
-            R_MODEL => http.Response.json(200, location_data(req_location_dir(req, cfg), empty_list())),
-            R_MODEL_DEFAULT => {
-                let o = location_object(req_location_dir(req, cfg))
-                o.push("data", std.json.Value.Null)
-                http.Response.json(200, std.json.ObjectBuilder.finish(move o))
+            R_MODEL => http.Response.json(200, location_data(req_location_dir(req, cfg), models_payload())),
+            R_MODEL_DEFAULT => http.Response.json(200, data_of(default_model_payload())),
+            R_PROVIDER => http.Response.json(200, location_data(req_location_dir(req, cfg), providers_payload())),
+            R_PROVIDER_GET => {
+                match find_provider(second) {
+                    .Some(provider) => http.Response.json(200, location_data(req_location_dir(req, cfg), provider)),
+                    .None => json_error(404, "ProviderNotFoundError", "Provider not found"),
+                }
             },
-            R_PROVIDER => http.Response.json(200, location_data(req_location_dir(req, cfg), empty_list())),
-            R_PROVIDER_GET => json_error(404, "ProviderNotFoundError", "Provider not found"),
             R_AGENT => http.Response.json(200, location_data(req_location_dir(req, cfg), agents_payload())),
             R_AGENT_GET => {
                 match find_agent(second) {
@@ -606,6 +607,86 @@ priv fn find_agent(id: str) -> Option<std.json.Value> {
     if id == "explore" { return .Some(make_agent("explore", "Explore", "Read-only codebase explorer.", "subagent", false)) }
     if id == "general" { return .Some(make_agent("general", "General", "General purpose subagent.", "subagent", false)) }
     .None
+}
+
+priv fn provider_info(id: str, name: str, integration: str) -> std.json.Value {
+    let o = std.json.object()
+    o.push("id", jstr(id))
+    o.push("name", jstr(name))
+    o.push("integrationID", jstr(integration))
+    o.push("activation", jstr("enabled"))
+    o.push("package", jstr(id))
+    std.json.ObjectBuilder.finish(move o)
+}
+
+priv fn providers_payload() -> std.json.Value {
+    let items = std.buf.new<std.json.Value>()
+    items.push(provider_info("opencode", "OpenCode", "opencode"))
+    std.json.Value.List { items }
+}
+
+priv fn find_provider(id: str) -> Option<std.json.Value> {
+    if id == "opencode" { return .Some(provider_info("opencode", "OpenCode", "opencode")) }
+    .None
+}
+
+priv fn model_cost() -> std.json.Value {
+    let cache = std.json.object()
+    cache.push("read", jnum(0))
+    cache.push("write", jnum(0))
+    let c = std.json.object()
+    c.push("input", jnum(0))
+    c.push("output", jnum(0))
+    c.push("cache", std.json.ObjectBuilder.finish(move cache))
+    let items = std.buf.new<std.json.Value>()
+    items.push(std.json.ObjectBuilder.finish(move c))
+    std.json.Value.List { items }
+}
+
+priv fn model_info(id: str, name: str, family: str, context: u64, output: u64) -> std.json.Value {
+    let o = std.json.object()
+    o.push("id", jstr(id))
+    o.push("modelID", jstr(id))
+    o.push("providerID", jstr(DEFAULT_PROVIDER))
+    o.push("type", jstr("chat"))
+    o.push("family", jstr(family))
+    o.push("name", jstr(name))
+    let caps = std.json.object()
+    caps.push("tools", jbool(true))
+    let inputs = std.buf.new<std.json.Value>()
+    inputs.push(jstr("text"))
+    inputs.push(jstr("image"))
+    caps.push("input", std.json.Value.List { items: inputs })
+    let outputs = std.buf.new<std.json.Value>()
+    outputs.push(jstr("text"))
+    caps.push("output", std.json.Value.List { items: outputs })
+    caps.push("temperature", jbool(true))
+    o.push("capabilities", std.json.ObjectBuilder.finish(move caps))
+    let variants = std.buf.new<std.json.Value>()
+    o.push("variants", std.json.Value.List { items: variants })
+    let time = std.json.object()
+    time.push("released", jnum(1735689600000))
+    o.push("time", std.json.ObjectBuilder.finish(move time))
+    o.push("cost", model_cost())
+    o.push("status", jstr("active"))
+    o.push("enabled", jbool(true))
+    let limit = std.json.object()
+    limit.push("context", jnum(context))
+    limit.push("output", jnum(output))
+    o.push("limit", std.json.ObjectBuilder.finish(move limit))
+    std.json.ObjectBuilder.finish(move o)
+}
+
+priv fn models_payload() -> std.json.Value {
+    let items = std.buf.new<std.json.Value>()
+    items.push(model_info("big-pickle", "Big Pickle", "big-pickle", 200000, 32000))
+    items.push(model_info("deepseek-v4.1-flash-free", "DeepSeek V4.1 Flash Free", "deepseek", 200000, 32000))
+    items.push(model_info("muse-spark-1.3-contributor-free", "Muse Spark 1.3 Contributor Free", "muse-spark", 200000, 32000))
+    std.json.Value.List { items }
+}
+
+priv fn default_model_payload() -> std.json.Value {
+    model_info("big-pickle", "Big Pickle", "big-pickle", 200000, 32000)
 }
 
 // ---------------------------------------------------------------------------
