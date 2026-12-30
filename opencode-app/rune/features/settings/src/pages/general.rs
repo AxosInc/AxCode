@@ -10,7 +10,7 @@ use opencode_ui::style::UI;
 use super::{choice, header_with, page_with, select};
 use crate::host::SettingsHost;
 use crate::types::{DockPlacement, TerminalMarkShell};
-use crate::{Choice as _, FollowUp, QuestionSubmitKey, StartIn, TitlebarPosition, Worktree, change_settings, list, set_show_agent, set_terminal_placement, setting, setting_at, switch};
+use crate::{Choice as _, FollowUp, QuestionSubmitKey, StartIn, SubagentSidebar, TitlebarPosition, Worktree, change_settings, list, set_show_agent, set_terminal_placement, setting, setting_at, switch};
 
 fn toggle_shared_side_panel(s: &mut dyn SettingsHost) {
     change_settings(s, |x| x.shared_side_panel = !x.shared_side_panel);
@@ -83,6 +83,10 @@ fn start_rows<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> Vec<(&'s
             choice(s, p, "settings-start-workspace-destination-select", title, current_environment(s.settings()), pick_environment),
         ),
     )]
+}
+
+fn pick_subagent_sidebar(s: &mut dyn SettingsHost, id: &str, _tx: &mut Tx) {
+    change_settings(s, |x| x.subagent_sidebar = SubagentSidebar::parse(Some(id)));
 }
 
 fn toggle_auto_accept(s: &mut dyn SettingsHost) {
@@ -208,6 +212,16 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
         ),
     ]);
     rows.extend(start_rows(s, p));
+    rows.push((
+        "settings-subagent-sidebar",
+        setting(
+            p,
+            "settings-subagent-sidebar",
+            t!("settings.general.row.subagentSidebar.title"),
+            t!("settings.general.row.subagentSidebar.description"),
+            choice(s, p, "settings-subagent-sidebar-select", t!("settings.general.row.subagentSidebar.title"), st.subagent_sidebar, pick_subagent_sidebar),
+        ),
+    ));
     rows.extend([
         (
             "settings-auto-accept-permissions",

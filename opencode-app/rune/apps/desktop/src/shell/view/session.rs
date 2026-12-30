@@ -23,7 +23,17 @@ pub(crate) fn session_page(s: &App, p: &Pal, id: &str) -> El {
     if s.narrow() {
         return crate::narrow::session::page(s, p, id, || session_body(s, p, id, col().key("conversation").grow(1.0).w_full().min_h(0.0), false));
     }
-    session_body(s, p, id, col().key("session").grow(1.0).w_full(), true)
+    let chat = session_body(s, p, id, col().key("session-chat").grow(1.0).w_full().min_h(0.0), true);
+    if s.settings.subagent_sidebar == crate::settings::SubagentSidebar::Pane && !crate::panels::side_open(s) {
+        return row()
+            .key("session")
+            .grow(1.0)
+            .w_full()
+            .min_h(0.0)
+            .child(chat)
+            .child(super::subagents_pane::pane(s, p, id).ml(8.0).my(8.0).mr(8.0));
+    }
+    chat
 }
 
 pub(super) fn session_body(s: &App, p: &Pal, id: &str, page: El, with_header: bool) -> El {

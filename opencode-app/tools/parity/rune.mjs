@@ -106,7 +106,7 @@ export const RUNE_SCREENS = {
   "session": { scene: "session", at: 1.5 },
   "settings-general": { scene: "settings-preferences", at: 1.5 },
   "plan-card": { pending: "Plan card and Build/Plan/Auto switch not implemented in Rune yet" },
-  "subagent-pane": { pending: "Dedicated subagent side pane not implemented in Rune yet (Timeline/Subagent rows story exists)" },
+  "subagent-pane": { scene: "subagent-pane", at: 1.5 },
   "context-limit-menu": { pending: "Context limit menu not implemented in Rune yet" },
   "context-panel": { scene: "context-panel", at: 1.5 },
   "compaction-divider": { scene: "compaction-divider", at: 1.5 },

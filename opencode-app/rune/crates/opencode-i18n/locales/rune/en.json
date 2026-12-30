@@ -484,5 +484,16 @@
   "session.markRead": "Mark as read",
   "session.markUnread": "Mark as unread",
   "settings.tab.preferences": "General",
-  "settings.general.row.language.description": "Change the display language for AxCode"
+  "settings.general.row.language.description": "Change the display language for AxCode",
+  "settings.general.row.subagentSidebar.title": "Subagent layout",
+  "settings.general.row.subagentSidebar.description": "Show subagents inline with background tasks, or in a dedicated pane beside the session.",
+  "settings.general.row.subagentSidebar.inline": "Inline",
+  "settings.general.row.subagentSidebar.pane": "Side pane",
+  "subagent.pane.title": "Subagents",
+  "subagent.pane.empty": "No subagents yet",
+  "subagent.pane.open": "Open subagent",
+  "subagent.pane.cancel": "Cancel subagent",
+  "subagent.pane.status.idle": "Idle",
+  "subagent.pane.status.running": "Running",
+  "subagent.pane.count": "{{count}}"
 }

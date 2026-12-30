@@ -49,6 +49,10 @@ impl Worktree {
 }
 
 choice! {
+    SubagentSidebar { Inline => "inline", "settings.general.row.subagentSidebar.inline", Pane => "pane", "settings.general.row.subagentSidebar.pane" } default Inline
+}
+
+choice! {
     FollowUp { Queue => "queue", "settings.general.row.followUpBehavior.queue", Steer => "steer", "settings.general.row.followUpBehavior.steer" } default Steer
 }
 

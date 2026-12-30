@@ -55,6 +55,9 @@ const ORDER: &[&str] = &[
     "status",
     "tab-badges",
     "demo",
+    "subagent-pane",
+    "context-panel",
+    "compaction-divider",
 ];
 
 pub(crate) fn all() -> Vec<Scene> {
@@ -230,5 +233,29 @@ rune_register::register!(SCENE_LIST: Scene = [
         s.finish_stream();
         let id = crate::stories::sid(s);
         s.open_side_tab_for_session(&id, "context:main", Some(crate::panels::SessionPane::Side), false, false);
+    }),
+    ("subagent-pane", |s| {
+        open_scene(s);
+        s.finish_stream();
+        s.settings.subagent_sidebar = crate::settings::SubagentSidebar::Pane;
+        let parent = crate::stories::sid(s);
+        let dir = (*s.default_dir).clone();
+        let rows: [(&str, &str, &str); 3] = [
+            ("ses_sub_1", "Compare plan card styles", "reviewer"),
+            ("ses_sub_2", "Map sidecar route surface", "general"),
+            ("ses_sub_3", "Audit composer mode switch", "explore"),
+        ];
+        for (k, (id, title, agent)) in rows.into_iter().enumerate() {
+            s.sessions.push(opencode_kit::model::SessionInfo {
+                id: id.to_owned(),
+                title: title.to_owned(),
+                agent: agent.to_owned(),
+                directory: dir.clone(),
+                parent: Some(parent.clone()),
+                updated: *s.now_ms - (k as i64 + 1) * 1000,
+                created: *s.now_ms - 60_000,
+                ..Default::default()
+            });
+        }
     }),
 ]);

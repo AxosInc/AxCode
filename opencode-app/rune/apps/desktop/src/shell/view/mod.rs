@@ -31,6 +31,7 @@ mod peek_story;
 mod rhythm_stories;
 mod session;
 mod settings_window;
+mod subagents_pane;
 pub(crate) mod server_unavailable;
 pub(crate) mod sidebar;
 pub(crate) mod tab_strip;

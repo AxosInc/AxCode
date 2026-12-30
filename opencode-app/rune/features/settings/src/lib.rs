@@ -26,7 +26,7 @@ pub use host::{
     build_channel, build_version, configure,
 };
 pub use jobs::{SettingsJob, SettingsReply, SettingsRequest, apply_reply, execute_request};
-pub use prefs::{BackgroundActivity, Choice, FileLinks, FollowUp, Navigation, Organize, QuestionSubmitKey, SOUNDS, Sounds, StartIn, TabGrouping, TimelineWidth, TitlebarPosition, Worktree};
+pub use prefs::{BackgroundActivity, Choice, FileLinks, FollowUp, Navigation, Organize, QuestionSubmitKey, SOUNDS, Sounds, StartIn, SubagentSidebar, TabGrouping, TimelineWidth, TitlebarPosition, Worktree};
 pub use types::{
     CODE_FONTS, DockPlacement, Font, NotifyKind, NotifyKinds, ReduceMotion, Scheme, TERMINAL_FONTS, TabLayout, TerminalMarkShell, TextRenderer, UI_FONTS, ZOOM_LEVELS, ZOOM_MAX, ZOOM_MIN,
     css_family, custom_name, font_index, step_zoom,
@@ -81,6 +81,7 @@ pub struct Settings {
     pub language: Option<String>,
     pub start_in: StartIn,
     pub worktree: Worktree,
+    pub subagent_sidebar: SubagentSidebar,
     pub last_used: BTreeMap<String, String>,
     pub follow_up: FollowUp,
     pub question_submit: QuestionSubmitKey,
@@ -140,6 +141,7 @@ impl Default for Settings {
             language: None,
             start_in: StartIn::default(),
             worktree: Worktree::default(),
+            subagent_sidebar: SubagentSidebar::default(),
             last_used: BTreeMap::new(),
             follow_up: FollowUp::default(),
             question_submit: QuestionSubmitKey::default(),
@@ -215,6 +217,7 @@ impl Settings {
             "terminal": { "optionAsMeta": self.terminal_option_meta, "marks": self.terminal_marks },
             "language": self.language,
             "workspaces": { "startIn": self.start_in.name(), "worktree": self.worktree.name(), "lastUsed": self.last_used },
+            "general": { "subagentSidebar": self.subagent_sidebar.name() },
             "followUpBehavior": self.follow_up.name(),
             "questionSubmitKey": self.question_submit.name(),
             "pinchZoom": self.pinch_zoom,
@@ -289,6 +292,7 @@ impl Settings {
                 Some(name) => Worktree::parse(Some(name)),
                 None => Worktree::migrate(v["workspaces"]["defaultDestination"].as_str()),
             },
+            subagent_sidebar: SubagentSidebar::parse(v["general"]["subagentSidebar"].as_str()),
             last_used: v["workspaces"]["lastUsed"]
                 .as_object()
                 .map(|m| {
