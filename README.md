@@ -1,4 +1,4 @@
-# AxCode
+﻿# AxCode
 
 AxCode keeps a chat working when the free-tier allowance runs out. Instead of showing a visible `continue`, it changes the exit IP, checks the new route on a disposable session, and resumes the same conversation. In the interface the app is **AxCode**.
 
@@ -10,10 +10,10 @@ Every build is a GitHub release of this repository. Open the [releases page](htt
 
 | Platform / Asset | File | Size | SHA-256 | What it is |
 |---|---|---|---|---|
-| Windows x64 (Rune Setup) | [`AxCode-Rune-Setup.exe`](https://github.com/AxosInc/AxCode/releases/download/v2.63.0/AxCode-Rune-Setup.exe) | 191 MB | `2a8feb05ffefb19370f0bf2327d7976e3bb75ee01248a078d0e14963832ba582` | Windows x64 installer for the native Rune shell |
-| Windows x64 (Rune Portable) | [`axcode-rune-2.63.0-win-x64.zip`](https://github.com/AxosInc/AxCode/releases/download/v2.63.0/axcode-rune-2.63.0-win-x64.zip) | 190 MB | `ad3d3da7bccbf14ca7a7e5c44ac9b86210716e16671cc379de27e21be7d9091c` | Portable Rune build (zip) |
-| Blood Sidecar | [`axcode-sidecar.exe`](https://github.com/AxosInc/AxCode/releases/download/v2.63.0/axcode-sidecar.exe) | 5.9 MB | `a6881f743ef8b7dbb0982db1d00cf7f4e7e250bc189df5516af0bdcdfcd5109b` | Standalone Blood sidecar binary |
-| Checksums | [`SHA256SUMS`](https://github.com/AxosInc/AxCode/releases/download/v2.63.0/SHA256SUMS) | 571 Bytes | — | Release checksum manifest |
+| Windows x64 (Rune Setup) | [`AxCode-Rune-Setup.exe`](https://github.com/AxosInc/AxCode/releases/download/v2.0.0/AxCode-Rune-Setup.exe) | 191 MB | `2a8feb05ffefb19370f0bf2327d7976e3bb75ee01248a078d0e14963832ba582` | Windows x64 installer for the native Rune shell |
+| Windows x64 (Rune Portable) | [`axcode-rune-2.63.0-win-x64.zip`](https://github.com/AxosInc/AxCode/releases/download/v2.0.0/axcode-rune-2.63.0-win-x64.zip) | 190 MB | `ad3d3da7bccbf14ca7a7e5c44ac9b86210716e16671cc379de27e21be7d9091c` | Portable Rune build (zip) |
+| Blood Sidecar | [`axcode-sidecar.exe`](https://github.com/AxosInc/AxCode/releases/download/v2.0.0/axcode-sidecar.exe) | 5.9 MB | `a6881f743ef8b7dbb0982db1d00cf7f4e7e250bc189df5516af0bdcdfcd5109b` | Standalone Blood sidecar binary |
+| Checksums | [`SHA256SUMS`](https://github.com/AxosInc/AxCode/releases/download/v2.0.0/SHA256SUMS) | 571 Bytes | â€” | Release checksum manifest |
 Verify a download against `SHA256SUMS` before running it. Nothing is code-signed, so the checksum is the only signature there is.
 
 ## What it does
@@ -25,9 +25,9 @@ Verify a download against `SHA256SUMS` before running it. Nothing is code-signed
 
 ## Documentation
 
-- [Build from source](docs/build.md) — Rune and the Blood sidecar from one checkout.
-- [Releases and update feeds](docs/releases.md) — what a release publishes and why some files live at the repository root.
-- [Repo map](docs/repo-map.md) — every top-level path.
+- [Build from source](docs/build.md) â€” Rune and the Blood sidecar from one checkout.
+- [Releases and update feeds](docs/releases.md) â€” what a release publishes and why some files live at the repository root.
+- [Repo map](docs/repo-map.md) â€” every top-level path.
 
 ## Star History
 
@@ -48,8 +48,8 @@ Nothing is collected and nothing is phoned home. The app talks to the model prov
 
 AxCode is a fork that stands on two projects:
 
-- [OpenCode](https://github.com/anomalyco/opencode) — the agent, the CLI and the editor UI AxCode is built on.
-- [OpenCode-Infinite](https://gitlab.com/jekooo/opencode-infinite) — the free-limit recovery engine and the desktop shells AxCode grew out of.
+- [OpenCode](https://github.com/anomalyco/opencode) â€” the agent, the CLI and the editor UI AxCode is built on.
+- [OpenCode-Infinite](https://gitlab.com/jekooo/opencode-infinite) â€” the free-limit recovery engine and the desktop shells AxCode grew out of.
 - [The Storys of Jailbreaks](https://discord.gg/ojailbreaks)
 OpenCode is a registered trademark of Anomaly Innovations, Inc.; AxCode is an independent fork, made by AxosInc.
 
