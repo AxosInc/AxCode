@@ -109,5 +109,5 @@ export const RUNE_SCREENS = {
   "subagent-pane": { pending: "Dedicated subagent side pane not implemented in Rune yet (Timeline/Subagent rows story exists)" },
   "context-limit-menu": { pending: "Context limit menu not implemented in Rune yet" },
   "context-panel": { pending: "Context usage panel parity not mapped yet" },
-  "compaction-divider": { playground: "Timeline/Compaction", variant: "Done", at: 1.5 },
+  "compaction-divider": { scene: "session", note: "Rune fixture session has no compaction divider yet; pending parity" },
 }

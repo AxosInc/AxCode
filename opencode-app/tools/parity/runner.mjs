@@ -136,7 +136,8 @@ async function main() {
       const diffFile = path.join(outDir, "diffs", "rune-vs-electron-" + screen + ".png")
       mkdirSync(path.dirname(diffFile), { recursive: true })
       const result = diffPngFiles(golden, png, diffFile, { threshold: args.threshold })
-      report.rune.push({ screen, status: "compared", png, tree, log: logFile, diff: diffFile, note: spec.note, ...summarizeDiff(result) })
+      const summary = summarizeDiff(result)
+      report.rune.push({ screen, status: summary.status === "pass" ? "pass" : "diff", png, tree, log: logFile, diff: diffFile, note: spec.note, ...summary })
       console.log("rune diff", screen, result.diffPercent + "%", result.differingPixels, "px")
     }
     } finally {
@@ -145,8 +146,8 @@ async function main() {
   }
 
   const electronDiffs = report.electron.drift.filter((item) => item.status !== "pass")
-  const runeCompared = report.rune.filter((item) => item.status === "compared")
-  const runePending = report.rune.filter((item) => item.status !== "compared")
+  const runeCompared = report.rune.filter((item) => item.status === "compared" || item.status === "pass" || item.status === "diff")
+  const runePending = report.rune.filter((item) => !runeCompared.includes(item))
   report.summary = {
     electronScreens: report.electron.drift.length,
     electronDrift: electronDiffs.length,

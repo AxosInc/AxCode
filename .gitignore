@@ -30,3 +30,8 @@ PROGRESS.md
 # Discord bot - local only, never tracked or pushed.
 discord-bot/
 DC-PLAN.md
+
+# Vendored third-party sidecar source, built locally only.
+/vendor/blood/
+/vendor/blood-target/
+/vendor/blood-compiler/
