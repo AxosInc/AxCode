@@ -98,7 +98,7 @@ priv struct TextRow {
     data: str,
 }
 
-priv layer SidecarExchange(cfg: Config): http.Exchange needs { std.sys.Process, std.sys.Clock, std.sys.Random, sql.Db, std.sys.Fs, http.SseHub } {
+priv layer SidecarExchange(cfg: Config): http.Exchange needs { std.sys.Process, std.sys.Clock, std.sys.Random, sql.Db, std.sys.Fs, http.SseHub, std.sys.Env } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(http.Method.Get, "/api/info", R_INFO)?
         b.add(http.Method.Get, "/api/config", R_CONFIG)?
@@ -181,7 +181,7 @@ priv layer SidecarExchange(cfg: Config): http.Exchange needs { std.sys.Process, 
     }
 }
 
-priv fn dispatch(cfg: Config, mut req: http.Request) -> http.Response needs { std.sys.Process, std.sys.Clock, std.sys.Random, sql.Db, std.sys.Fs, http.SseHub } {
+priv fn dispatch(cfg: Config, mut req: http.Request) -> http.Response needs { std.sys.Process, std.sys.Clock, std.sys.Random, sql.Db, std.sys.Fs, http.SseHub, std.sys.Env } {
     {
         if http.unmatched_response(req) is .Some(answer) { return answer }
         let authorized: bool = match req.header("Authorization") {
@@ -298,7 +298,7 @@ priv fn dispatch(cfg: Config, mut req: http.Request) -> http.Response needs { st
             },
             R_PROMPT => {
                 let body = read_body(req)
-                match prompt_session(sid, body) {
+                match prompt_session(sid, body, cfg) {
                     .Some(item) => http.Response.json(200, data_of(item)),
                     .None => session_not_found(),
                 }
@@ -1150,7 +1150,7 @@ priv fn default_work_dir_safe() -> str {
 // Prompt / mock provider / compaction
 // ---------------------------------------------------------------------------
 
-priv fn prompt_session(sid: str, body: std.json.Value) -> Option<std.json.Value> needs { std.sys.Clock, std.sys.Random, sql.Db, http.SseHub } {
+priv fn prompt_session(sid: str, body: std.json.Value, cfg: Config) -> Option<std.json.Value> needs { std.sys.Clock, std.sys.Random, sql.Db, http.SseHub, std.sys.Process, std.sys.Env } {
     let session = load_session(sid.clone()) ?? return .None
     let text = jget_str(body.clone(), "text") ?? ""
     let msg_id = jget_str(body, "id") ?? rand_id("msg_")
@@ -1166,7 +1166,11 @@ priv fn prompt_session(sid: str, body: std.json.Value) -> Option<std.json.Value>
     let user_val = std.json.ObjectBuilder.finish(move user)
     let _ = insert_message(sid.clone(), user_val)
     let child_id = mock_child_session(session.clone())
-    let reply = mock_reply(session.clone(), created, child_id)
+    let reply_text: str = "contract-ok"
+    if !cfg.upstream.is_empty() {
+        if upstream_completion(cfg, text.clone()) is .Some(up) { reply_text = up }
+    }
+    let reply = mock_reply(session.clone(), created, child_id, reply_text.clone())
     let reply_id = jget_str(reply.clone(), "id") ?? rand_id("msg_")
     let agent = jget_str(session.clone(), "agent") ?? "build"
     let model = jget(session, "model") ?? model_ref(DEFAULT_PROVIDER, DEFAULT_MODEL, "default")
@@ -1193,13 +1197,13 @@ priv fn prompt_session(sid: str, body: std.json.Value) -> Option<std.json.Value>
     ed.push("sessionID", jstr(sid.clone()))
     ed.push("assistantMessageID", jstr(reply_id.clone()))
     ed.push("ordinal", jnum(0))
-    ed.push("delta", jstr("contract-ok"))
+    ed.push("delta", jstr(reply_text.clone()))
     emit_event("session.text.delta", std.json.ObjectBuilder.finish(move ed))
     let ee = std.json.object()
     ee.push("sessionID", jstr(sid.clone()))
     ee.push("assistantMessageID", jstr(reply_id.clone()))
     ee.push("ordinal", jnum(0))
-    ee.push("text", jstr("contract-ok"))
+    ee.push("text", jstr(reply_text.clone()))
     emit_event("session.text.ended", std.json.ObjectBuilder.finish(move ee))
     let se = std.json.object()
     se.push("sessionID", jstr(sid.clone()))
@@ -1237,7 +1241,7 @@ priv fn mock_child_session(parent: std.json.Value) -> str needs { std.sys.Clock,
     child_id
 }
 
-priv fn mock_reply(session: std.json.Value, created: u64, child_id: str) -> std.json.Value needs { std.sys.Random } {
+priv fn mock_reply(session: std.json.Value, created: u64, child_id: str, reply_text: str) -> std.json.Value needs { std.sys.Random } {
     let id = rand_id("msg_")
     let agent = jget_str(session.clone(), "agent") ?? "build"
     let model = jget(session, "model") ?? model_ref(DEFAULT_PROVIDER, DEFAULT_MODEL, "default")
@@ -1270,7 +1274,7 @@ priv fn mock_reply(session: std.json.Value, created: u64, child_id: str) -> std.
     content.push(std.json.ObjectBuilder.finish(move tool))
     let part = std.json.object()
     part.push("type", jstr("text"))
-    part.push("text", jstr("contract-ok"))
+    part.push("text", jstr(reply_text))
     content.push(std.json.ObjectBuilder.finish(move part))
     o.push("content", std.json.Value.List { items: content })
     o.push("finish", jstr("stop"))
@@ -1772,6 +1776,98 @@ priv fn handle_rpc(rpc_id: str, method: str) -> http.Response {
     o.push("type", jstr("rpc.method_not_found"))
     o.push("message", jstr("RPC method not found"))
     http.Response.json(404, std.json.ObjectBuilder.finish(move o))
+}
+
+// ---------------------------------------------------------------------------
+// Upstream provider adapter (AXCODE_UPSTREAM_URL)
+// ---------------------------------------------------------------------------
+
+priv fn jindex(v: std.json.Value, idx: u64) -> Option<std.json.Value> {
+    match v {
+        .List { items } => {
+            if idx < items.len() { .Some(items.get(idx).clone()) } else { .None }
+        },
+        _ => .None,
+    }
+}
+
+priv fn upstream_completion(cfg: Config, prompt_text: str) -> Option<str> needs { std.sys.Process, std.sys.Env } {
+    let body = std.json.object()
+    body.push("model", jstr(DEFAULT_MODEL))
+    let msgs = std.buf.new<std.json.Value>()
+    let m = std.json.object()
+    m.push("role", jstr("user"))
+    m.push("content", jstr(prompt_text))
+    msgs.push(std.json.ObjectBuilder.finish(move m))
+    body.push("messages", std.json.Value.List { items: msgs })
+    let payload: str = std.json.encode(std.json.ObjectBuilder.finish(move body))
+    let cmd: std.sys.Command = std.sys.command("curl.exe")
+    std.sys.arg(mut cmd, "--silent")
+    std.sys.arg(mut cmd, "--show-error")
+    std.sys.arg(mut cmd, "--max-time")
+    std.sys.arg(mut cmd, "120")
+    std.sys.arg(mut cmd, "--request")
+    std.sys.arg(mut cmd, "POST")
+    std.sys.arg(mut cmd, "--header")
+    std.sys.arg(mut cmd, "Content-Type: application/json")
+    if std.sys.Env.var("AXCODE_UPSTREAM_KEY") is .Some(key) {
+        let auth_header: str = "Authorization: Bearer "
+        auth_header.push(key)
+        std.sys.arg(mut cmd, "--header")
+        std.sys.arg(mut cmd, auth_header)
+    }
+    std.sys.arg(mut cmd, "--data-binary")
+    std.sys.arg(mut cmd, payload)
+    std.sys.arg(mut cmd, cfg.upstream.clone())
+    cmd.stdout = std.sys.Stream.Capture
+    let out: std.sys.Output = try { std.sys.Process.run(cmd)? } catch { _ => return .None }
+    if out.stdout.is_empty() { return .None }
+    let parsed = parse_value(out.stdout) ?? return .None
+    extract_upstream_text(parsed)
+}
+
+priv fn extract_upstream_text(v: std.json.Value) -> Option<str> {
+    if jget(v.clone(), "choices") is .Some(choices) {
+        if jindex(choices.clone(), 0u64) is .Some(first) {
+            if jget(first.clone(), "message") is .Some(msg) {
+                if jget_str(msg.clone(), "content") is .Some(t) { return .Some(t) }
+                if jget(msg.clone(), "content") is .Some(content_blocks) {
+                    if content_blocks_text(content_blocks) is .Some(t) { return .Some(t) }
+                }
+            }
+            if jget_str(first.clone(), "text") is .Some(t) { return .Some(t) }
+        }
+    }
+    if jget_str(v.clone(), "output_text") is .Some(t) { return .Some(t) }
+    if jget_str(v.clone(), "text") is .Some(t) { return .Some(t) }
+    if jget_str(v.clone(), "content") is .Some(t) { return .Some(t) }
+    if jget(v.clone(), "content") is .Some(blocks) {
+        if content_blocks_text(blocks) is .Some(t) { return .Some(t) }
+    }
+    if jget(v.clone(), "output") is .Some(out) {
+        if content_blocks_text(out) is .Some(t) { return .Some(t) }
+    }
+    if jget(v.clone(), "data") is .Some(inner) {
+        if jget_str(inner.clone(), "text") is .Some(t) { return .Some(t) }
+        if jget_str(inner, "content") is .Some(t) { return .Some(t) }
+    }
+    .None
+}
+
+priv fn content_blocks_text(v: std.json.Value) -> Option<str> {
+    match v {
+        .List { items } => {
+            let out: str = ""
+            let n = items.len()
+            for i in 0..n {
+                let item = items.get(i).clone()
+                if jget_str(item.clone(), "text") is .Some(t) { out.push(t) }
+            }
+            if out.is_empty() { .None } else { .Some(out) }
+        },
+        .Object { .. } => jget_str(v, "text"),
+        _ => .None,
+    }
 }
 
 // ---------------------------------------------------------------------------
