@@ -60,6 +60,9 @@ pub trait AmbienceHost: 'static {
     fn composer_focused(&self) -> bool;
     fn composer_busy(&self) -> bool;
     fn reduced_motion(&self) -> bool;
+    fn snapshot(&self) -> bool {
+        false
+    }
 }
 
 /// The grains, the pile, the tactile layer and the clock. One value in the app, driven by the frame
@@ -192,6 +195,7 @@ pub fn poll(s: &mut dyn AmbienceHost, now: f64, tx: &mut Tx) -> bool {
     let reduced = s.reduced_motion();
     let focused = s.composer_focused();
     let (composer, caret) = geometry();
+    let snapshot = s.snapshot();
 
     let w = s.weather_mut();
 
@@ -199,6 +203,10 @@ pub fn poll(s: &mut dyn AmbienceHost, now: f64, tx: &mut Tx) -> bool {
         w.refresh_at = now + REFRESH;
         let stored = opencode_ambience::load();
         w.apply(&stored);
+    }
+    if snapshot {
+        w.enabled = false;
+        w.calm = true;
     }
 
     if w.width != width {

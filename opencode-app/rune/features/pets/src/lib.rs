@@ -140,6 +140,9 @@ pub trait PetsHost: 'static {
     fn composer_busy(&self) -> bool;
     fn composer_signal(&self) -> u64;
     fn reduced_motion(&self) -> bool;
+    fn snapshot(&self) -> bool {
+        false
+    }
 }
 
 /// One uniform sample out of the clock's own generator.
@@ -184,11 +187,16 @@ pub fn poll(s: &mut dyn PetsHost, now: f64, tx: &mut Tx) -> bool {
     let width = s.rail_width();
     let busy = s.composer_busy();
     let reduced = s.reduced_motion();
+    let snapshot = s.snapshot();
     let pets = s.pets_mut();
 
     if now >= pets.refresh_at {
         pets.refresh_at = now + REFRESH;
         pets.apply();
+    }
+    if snapshot {
+        pets.enabled = false;
+        pets.calm = true;
     }
     if pets.width != width {
         pets.width = width;

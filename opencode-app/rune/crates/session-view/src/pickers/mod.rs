@@ -231,7 +231,7 @@ impl Pickers {
             let s = |key: &str| v[key].as_str().unwrap_or("").to_owned();
             Model { key: format!("{}:{}", s("provider"), s("id")), id: s("id"), provider: s("provider"),
                 group: s("group"), name: s("name"), variants: v["variants"].as_array().into_iter().flatten()
-                    .filter_map(Value::as_str).map(str::to_owned).collect(), hidden: false, free: false, latest: false,
+                    .filter_map(Value::as_str).map(str::to_owned).collect(), hidden: false, free: v["free"].as_bool().unwrap_or(false), latest: false,
                 inputs: inputs(v), tools: v["capabilities"]["tools"].as_bool().unwrap_or(false), speed: speed::parse(&v["speed"]) }
         }).collect();
         speed::settle(&mut self.models);

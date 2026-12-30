@@ -25,6 +25,44 @@ pub(crate) fn side_tabs(s: &mut App) {
     *s.layout = crate::layout_state::Shell::at_rest(s.settings.tab_layout);
 }
 
+const GOLDEN_PLAN: &str = "ses_goldenplan00000000000001";
+const GOLDEN_COMPACT: &str = "ses_goldencompact0000000001";
+
+pub(crate) fn golden_base(s: &mut App) {
+    s.finish_stream();
+    let inf = s.kernel.slots.get_mut(&crate::surfaces::infinite::INFINITE);
+    inf.mode = "WARP".into();
+    inf.selected = "AUTO".into();
+    inf.auto_rotate = true;
+    inf.status_ok = Some(true);
+    inf.status_message = "Working".into();
+}
+
+fn golden_tabs(s: &mut App, draft: bool) {
+    let dir = (*s.default_dir).clone();
+    let mut tabs = Vec::new();
+    if draft {
+        tabs.push(crate::tabs::Tab::draft("draft_golden", dir.clone()));
+    }
+    tabs.push(crate::tabs::Tab::session(GOLDEN_PLAN, "", dir.clone()));
+    tabs.push(crate::tabs::Tab::session(GOLDEN_COMPACT, "", dir.clone()));
+    *s.tabs = tabs;
+}
+
+pub(crate) fn golden_plan(s: &mut App) {
+    golden_base(s);
+    s.settings.subagent_sidebar = crate::settings::SubagentSidebar::Pane;
+    golden_tabs(s, true);
+    *s.route = Route::here(GOLDEN_PLAN.to_owned());
+}
+
+pub(crate) fn golden_compact(s: &mut App) {
+    golden_base(s);
+    s.settings.subagent_sidebar = crate::settings::SubagentSidebar::Pane;
+    golden_tabs(s, false);
+    *s.route = Route::here(GOLDEN_COMPACT.to_owned());
+}
+
 pub(crate) type Scene = (&'static str, fn(&mut App));
 
 const ORDER: &[&str] = &[
@@ -70,10 +108,7 @@ rune_register::slice!(pub(crate) SCENE_LIST: Scene);
 
 rune_register::register!(SCENE_LIST: Scene = [
     ("home", |_| {}),
-    ("session", |s| {
-        open_scene(s);
-        s.finish_stream();
-    }),
+    ("session", golden_compact),
     ("streaming", |s| {
         open_scene(s);
         if let Some(id) = s.fixture_run.fixture["open"].as_str().map(str::to_owned) {
@@ -116,6 +151,8 @@ rune_register::register!(SCENE_LIST: Scene = [
         *s.fixture_run.playback = [(5.6, "session.inbox.delivered".into(), next("steer")), (6.6, "session.inbox.delivered".into(), next("queue")), (7.6, "session.inbox.delivered".into(), next("queue"))].into();
     }),
     ("draft", |s| {
+        golden_base(s);
+        *s.tabs = Vec::new();
         s.open_draft_tab();
     }),
     ("settings", |s| {
@@ -207,179 +244,13 @@ rune_register::register!(SCENE_LIST: Scene = [
             s.fixture_run.playback.push_back((e["t"].as_f64().unwrap_or(0.0), e["type"].as_str().unwrap_or("").into(), e["data"].clone()));
         }
     }),
-    ("compaction-divider", |s| {
-        open_scene(s);
-        s.finish_stream();
-        if let Route::Session { id, .. } = (*s.route).clone() {
-            if let Some(t) = s.transcripts.get_mut(&id) {
-                let c = opencode_kit::model::Compaction {
-                    id: "msg_goldencompaction1".into(),
-                    status: opencode_kit::model::CompactionStatus::Completed,
-                    manual: false,
-                    summary: "## Goal\nKeep the session history useful after a long run.\n\n## Done\n- Read the timeline and composer.\n- Wrote the tests for reconnect recovery.\n\n## Next\n- Verify the build and report.".into(),
-                    tokens: Some(opencode_kit::model::Tokens { input: 12_400, output: 1_100, cache_read: 8_000, cache_write: 0, reasoning: 90 }),
-                    native: false,
-                    error: None,
-                    created: *s.now_ms - 4000,
-                };
-                t.messages.push(Message::Compaction(c));
-                t.messages.push(Message::User { id: "msg_goldencompaction2".into(), text: "Continue from where the summary left off.".into() });
-            }
-            if let Some(info) = s.sessions.iter_mut().find(|i| i.id == id) {
-                info.title = "Long session compaction".into();
-            }
-        }
-    }),
+    ("compaction-divider", golden_compact),
     ("context-panel", |s| {
-        open_scene(s);
-        s.finish_stream();
-        let id = crate::stories::sid(s);
+        golden_plan(s);
+        let id = GOLDEN_PLAN.to_owned();
         s.open_side_tab_for_session(&id, "context:main", Some(crate::panels::SessionPane::Side), false, false);
     }),
-    ("subagent-pane", |s| {
-        open_scene(s);
-        s.finish_stream();
-        s.settings.subagent_sidebar = crate::settings::SubagentSidebar::Pane;
-        let parent = crate::stories::sid(s);
-        s.sessions.retain(|i| i.parent.as_deref() != Some(parent.as_str()));
-        let dir = (*s.default_dir).clone();
-        let rows: [(&str, &str, &str); 3] = [
-            ("ses_sub_1", "Compare plan card styles", "reviewer"),
-            ("ses_sub_2", "Map sidecar route surface", "general"),
-            ("ses_sub_3", "Audit composer mode switch", "explore"),
-        ];
-        for (k, (id, title, agent)) in rows.into_iter().enumerate() {
-            s.sessions.push(opencode_kit::model::SessionInfo {
-                id: id.to_owned(),
-                title: title.to_owned(),
-                agent: agent.to_owned(),
-                directory: dir.clone(),
-                parent: Some(parent.clone()),
-                updated: *s.now_ms - (k as i64 + 1) * 1000,
-                created: *s.now_ms - 60_000,
-                ..Default::default()
-            });
-        }
-    }),
-    ("context-limit-menu", |s| {
-        open_scene(s);
-        s.finish_stream();
-        s.settings.subagent_sidebar = crate::settings::SubagentSidebar::Pane;
-        let parent = crate::stories::sid(s);
-        s.sessions.retain(|i| i.parent.as_deref() != Some(parent.as_str()));
-        let dir = (*s.default_dir).clone();
-        if let Some(info) = s.sessions.iter_mut().find(|i| i.id == parent) {
-            info.title = "Dark mode toggle for settings".into();
-            info.cost = 0.05;
-        }
-        let rows: [(&str, &str, &str); 3] = [
-            ("ses_sub_1", "Compare plan card styles", "reviewer"),
-            ("ses_sub_2", "Map sidecar route surface", "general"),
-            ("ses_sub_3", "Audit composer mode switch", "explore"),
-        ];
-        for (k, (id, title, agent)) in rows.into_iter().enumerate() {
-            s.sessions.push(opencode_kit::model::SessionInfo {
-                id: id.to_owned(),
-                title: title.to_owned(),
-                agent: agent.to_owned(),
-                directory: dir.clone(),
-                parent: Some(parent.clone()),
-                updated: *s.now_ms - (k as i64 + 1) * 1000,
-                created: *s.now_ms - 60_000,
-                ..Default::default()
-            });
-        }
-        if let Some(t) = s.transcripts.get_mut(&parent) {
-            let reply = opencode_kit::model::Assistant {
-                id: "msg_goldenplan1".into(),
-                completed: Some(*s.now_ms),
-                created: *s.now_ms - 50_000,
-                parts: vec![opencode_kit::model::Part::Text {
-                    text: "I mapped the change into five ordered steps. Nothing is edited until you approve the plan.".into(),
-                }],
-                tokens: Some(opencode_kit::model::Tokens { input: 100, output: 100, reasoning: 100, cache_read: 81_000, cache_write: 500 }),
-                ..Default::default()
-            };
-            t.messages.clear();
-            t.messages.push(opencode_kit::model::Message::User {
-                id: "msg_goldenplan0".into(),
-                text: "Add a dark mode toggle to the settings page, and keep the plan read-only until I approve it.".into(),
-            });
-            t.messages.push(opencode_kit::model::Message::Assistant(reply));
-        }
-    }),
-    ("plan-card", |s| {
-        open_scene(s);
-        s.finish_stream();
-        s.settings.subagent_sidebar = crate::settings::SubagentSidebar::Pane;
-        let parent = crate::stories::sid(s);
-        s.sessions.retain(|i| i.parent.as_deref() != Some(parent.as_str()));
-        let dir = (*s.default_dir).clone();
-        let plan = serde_json::json!({
-            "axcode.mode": "auto",
-            "axcode.plan": {
-                "phase": "awaiting-approval",
-                "revision": 1,
-                "updatedAt": *s.now_ms,
-                "steps": [
-                    { "id": "step-1", "title": "Freeze the current Electron renderer as the visual baseline", "detail": "Capture every key screen under an isolated dev profile (/)", "status": "done" },
-                    { "id": "step-2", "title": "Add a shared screenshot and pixel-diff harness", "detail": "One runner for Electron CDP and Rune --snap captures", "status": "in_progress" },
-                    { "id": "step-3", "title": "Vendor Blood at v0.0.26 and build the Windows binary", "detail": "No publishing, ignored vendor directory", "status": "pending" },
-                    { "id": "step-4", "title": "Capture the sidecar HTTP and SSE contract", "detail": "Doc plus fixture requests and responses", "status": "pending" },
-                    { "id": "step-5", "title": "Port the Rune shell against the goldens", "detail": "Screen-by-screen parity until the diff is clean (/)", "status": "blocked" }
-                ]
-            }
-        });
-        if let Some(info) = s.sessions.iter_mut().find(|i| i.id == parent) {
-            info.title = "Dark mode toggle for settings".into();
-            info.cost = 0.05;
-            info.metadata = plan;
-        }
-        let rows: [(&str, &str, &str); 3] = [
-            ("ses_sub_1", "Compare plan card styles", "reviewer"),
-            ("ses_sub_2", "Map sidecar route surface", "general"),
-            ("ses_sub_3", "Audit composer mode switch", "explore"),
-        ];
-        for (k, (id, title, agent)) in rows.into_iter().enumerate() {
-            s.sessions.push(opencode_kit::model::SessionInfo {
-                id: id.to_owned(),
-                title: title.to_owned(),
-                agent: agent.to_owned(),
-                directory: dir.clone(),
-                parent: Some(parent.clone()),
-                updated: *s.now_ms - (k as i64 + 1) * 1000,
-                created: *s.now_ms - 60_000,
-                ..Default::default()
-            });
-        }
-        if let Some(t) = s.transcripts.get_mut(&parent) {
-            let reply = opencode_kit::model::Assistant {
-                id: "msg_goldenplan1".into(),
-                completed: Some(*s.now_ms),
-                created: *s.now_ms - 50_000,
-                parts: vec![
-                    opencode_kit::model::Part::Text {
-                        text: "I mapped the change into five ordered steps. Nothing is edited until you approve the plan.".into(),
-                    },
-                    opencode_kit::model::Part::Tool {
-                        id: "call_goldenplan1".into(),
-                        name: "read".into(),
-                        status: opencode_kit::model::ToolStatus::Completed,
-                        title: "Read plan.ts".into(),
-                        input: serde_json::json!({ "filePath": "packages/schema/src/plan.ts" }),
-                        files: Vec::new(),
-                        metadata: serde_json::json!({}),
-                    },
-                ],
-                tokens: Some(opencode_kit::model::Tokens { input: 100, output: 100, reasoning: 100, cache_read: 81_000, cache_write: 500 }),
-                ..Default::default()
-            };
-            t.messages.clear();
-            t.messages.push(opencode_kit::model::Message::User {
-                id: "msg_goldenplan0".into(),
-                text: "Add a dark mode toggle to the settings page, and keep the plan read-only until I approve it.".into(),
-            });
-            t.messages.push(opencode_kit::model::Message::Assistant(reply));
-        }
-    }),
+    ("subagent-pane", golden_plan),
+    ("context-limit-menu", golden_plan),
+    ("plan-card", golden_plan),
 ]);

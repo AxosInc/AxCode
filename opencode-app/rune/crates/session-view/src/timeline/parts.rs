@@ -252,6 +252,16 @@ pub fn latest_copy_message<S: TimelineHost>(s: &S, t: &Transcript) -> Option<usi
 
 pub(super) fn reply_meta<S: TimelineHost>(s: &S, t: &Transcript, message: usize) -> Vec<(String, bool)> {
     let mut items = Vec::new();
+    let agent = t.messages[..=message].iter().rev().find_map(|m| match m {
+        Message::Assistant(a) => a.agent.clone().filter(|a| !a.is_empty()),
+        _ => None,
+    });
+    if let Some(agent) = agent {
+        // Matches packages/session-ui/src/message/agent-label.ts: first letter upper-cased.
+        let mut chars = agent.chars();
+        let label = chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or(agent);
+        items.push((label, false));
+    }
     let model = t.messages[..=message].iter().rev().find_map(|m| match m {
         Message::Assistant(a) => a.model.clone(),
         _ => None,

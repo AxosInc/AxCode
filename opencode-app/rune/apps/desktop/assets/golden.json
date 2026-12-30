@@ -1,0 +1,2631 @@
+{
+  "now": 1798587000000,
+  "home": "/Users/demo",
+  "agents": [
+    "build",
+    "plan"
+  ],
+  "agent_list": [
+    {
+      "id": "build",
+      "name": "build",
+      "mode": "primary",
+      "description": "The default agent."
+    },
+    {
+      "id": "general",
+      "name": "general",
+      "mode": "subagent",
+      "description": "General-purpose agent for multi-step tasks."
+    },
+    {
+      "id": "explore",
+      "name": "explore",
+      "mode": "subagent",
+      "description": "Fast agent for exploring codebases."
+    },
+    {
+      "id": "title",
+      "name": "title",
+      "mode": "primary",
+      "hidden": true
+    }
+  ],
+  "files": [
+    {
+      "path": "src/stream/reconnect.rs",
+      "type": "file"
+    },
+    {
+      "path": "src/stream/mod.rs",
+      "type": "file"
+    },
+    {
+      "path": "src/stream/",
+      "type": "directory"
+    },
+    {
+      "path": "src/sidebar/titles.rs",
+      "type": "file"
+    },
+    {
+      "path": "docs/design notes.md",
+      "type": "file"
+    },
+    {
+      "path": "Cargo.toml",
+      "type": "file"
+    }
+  ],
+  "commands": [
+    {
+      "name": "init",
+      "description": "guided AGENTS.md setup"
+    },
+    {
+      "name": "review",
+      "description": "review changes [commit|branch|pr], defaults to uncommitted"
+    }
+  ],
+  "skills": [
+    {
+      "id": "opencode",
+      "name": "OpenCode",
+      "description": "Questions about OpenCode itself."
+    }
+  ],
+  "models": [
+    {
+      "id": "big-pickle",
+      "provider": "opencode",
+      "group": "OpenCode",
+      "name": "Big Pickle",
+      "variants": [],
+      "free": true,
+      "limit": {
+        "context": 305000
+      },
+      "cost": []
+    },
+    {
+      "id": "claude-opus-5-5",
+      "provider": "anthropic",
+      "group": "Anthropic",
+      "name": "Claude Opus 5.5",
+      "variants": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "limit": {
+        "context": 1000000
+      }
+    },
+    {
+      "id": "claude-sonnet-5-5",
+      "provider": "anthropic",
+      "group": "Anthropic",
+      "name": "Claude Sonnet 5.5",
+      "variants": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "limit": {
+        "context": 1000000
+      }
+    },
+    {
+      "id": "gpt-6-astra",
+      "provider": "openai",
+      "group": "OpenAI",
+      "name": "GPT-6 Astra",
+      "variants": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "limit": {
+        "context": 400000
+      }
+    },
+    {
+      "id": "gemini-4-argon",
+      "provider": "google",
+      "group": "Google",
+      "name": "Gemini 4 Argon",
+      "variants": [
+        "low",
+        "high"
+      ],
+      "limit": {
+        "context": 1048576
+      }
+    }
+  ],
+  "projects": [
+    {
+      "id": "64656661756c740000",
+      "canonical": "/Users/demo/documents/Default Project",
+      "vcs": "git",
+      "time": {
+        "created": 1798586900000,
+        "updated": 1798587000000,
+        "active": 1798587000000
+      },
+      "sandboxes": []
+    }
+  ],
+  "sessions": [
+    {
+      "id": "ses_goldenplan00000000000001",
+      "projectID": "64656661756c740000",
+      "agent": "build",
+      "model": {
+        "id": "big-pickle",
+        "providerID": "opencode",
+        "variant": ""
+      },
+      "cost": 0.05,
+      "tokens": {
+        "input": 62000,
+        "output": 1450,
+        "reasoning": 0,
+        "cache": {
+          "read": 18000,
+          "write": 900
+        }
+      },
+      "time": {
+        "created": 1798587000000,
+        "updated": 1798587060000,
+        "idle": 1798587060000,
+        "viewed": 1798587060000
+      },
+      "title": "Dark mode toggle for settings",
+      "location": {
+        "directory": "/Users/demo/documents/Default Project"
+      },
+      "metadata": {
+        "axcode.mode": "auto",
+        "axcode.plan": {
+          "phase": "awaiting-approval",
+          "revision": 1,
+          "summary": "Port the sidecar to Blood and align the Rune shell with Electron.",
+          "updatedAt": 1798587000000,
+          "steps": [
+            {
+              "id": "step-1",
+              "title": "Freeze the current Electron renderer as the visual baseline",
+              "detail": "Capture every key screen under an isolated dev profile",
+              "status": "done",
+              "note": "Electron goldens committed"
+            },
+            {
+              "id": "step-2",
+              "title": "Add a shared screenshot and pixel-diff harness",
+              "detail": "One runner for Electron CDP and Rune --snap captures",
+              "status": "in_progress"
+            },
+            {
+              "id": "step-3",
+              "title": "Vendor Blood at v0.0.26 and build the Windows binary",
+              "detail": "No publishing, ignored vendor directory",
+              "status": "pending"
+            },
+            {
+              "id": "step-4",
+              "title": "Capture the sidecar HTTP and SSE contract",
+              "detail": "Doc plus fixture requests and responses",
+              "status": "pending"
+            },
+            {
+              "id": "step-5",
+              "title": "Port the Rune shell against the goldens",
+              "detail": "Screen-by-screen parity until the diff is clean",
+              "status": "blocked",
+              "note": "Waiting on the Blood sidecar slice"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ses_goldencompact0000000001",
+      "projectID": "64656661756c740000",
+      "agent": "build",
+      "model": {
+        "id": "big-pickle",
+        "providerID": "opencode",
+        "variant": ""
+      },
+      "cost": 0.01,
+      "tokens": {
+        "input": 62000,
+        "output": 1450,
+        "reasoning": 0,
+        "cache": {
+          "read": 18000,
+          "write": 900
+        }
+      },
+      "time": {
+        "created": 1798587000000,
+        "updated": 1798587060000,
+        "idle": 1798587060000,
+        "viewed": 1798587060000
+      },
+      "title": "Long session compaction",
+      "location": {
+        "directory": "/Users/demo/documents/Default Project"
+      },
+      "metadata": {}
+    },
+    {
+      "id": "ses_goldenchild000000000001",
+      "projectID": "64656661756c740000",
+      "agent": "explore",
+      "model": {
+        "id": "big-pickle",
+        "providerID": "opencode",
+        "variant": ""
+      },
+      "cost": 0,
+      "tokens": {
+        "input": 8000,
+        "output": 500,
+        "reasoning": 0,
+        "cache": {
+          "read": 2000,
+          "write": 0
+        }
+      },
+      "time": {
+        "created": 1798587010000,
+        "updated": 1798587040000,
+        "idle": 1798587040000,
+        "viewed": 1798587040000
+      },
+      "title": "Audit composer mode switch",
+      "location": {
+        "directory": "/Users/demo/documents/Default Project"
+      },
+      "metadata": {},
+      "parentID": "ses_goldenplan00000000000001"
+    },
+    {
+      "id": "ses_goldenchild000000000002",
+      "projectID": "64656661756c740000",
+      "agent": "general",
+      "model": {
+        "id": "big-pickle",
+        "providerID": "opencode",
+        "variant": ""
+      },
+      "cost": 0,
+      "tokens": {
+        "input": 8000,
+        "output": 500,
+        "reasoning": 0,
+        "cache": {
+          "read": 2000,
+          "write": 0
+        }
+      },
+      "time": {
+        "created": 1798587011000,
+        "updated": 1798587041000,
+        "idle": 1798587041000,
+        "viewed": 1798587041000
+      },
+      "title": "Map sidecar route surface",
+      "location": {
+        "directory": "/Users/demo/documents/Default Project"
+      },
+      "metadata": {},
+      "parentID": "ses_goldenplan00000000000001"
+    },
+    {
+      "id": "ses_goldenchild000000000003",
+      "projectID": "64656661756c740000",
+      "agent": "reviewer",
+      "model": {
+        "id": "big-pickle",
+        "providerID": "opencode",
+        "variant": ""
+      },
+      "cost": 0,
+      "tokens": {
+        "input": 8000,
+        "output": 500,
+        "reasoning": 0,
+        "cache": {
+          "read": 2000,
+          "write": 0
+        }
+      },
+      "time": {
+        "created": 1798587012000,
+        "updated": 1798587042000,
+        "idle": 1798587042000,
+        "viewed": 1798587042000
+      },
+      "title": "Compare plan card styles",
+      "location": {
+        "directory": "/Users/demo/documents/Default Project"
+      },
+      "metadata": {},
+      "parentID": "ses_goldenplan00000000000001"
+    }
+  ],
+  "messages": {
+    "ses_goldenplan00000000000001": [
+      {
+        "id": "msg_golden0100001",
+        "type": "user",
+        "text": "Add a dark mode toggle to the settings page, and keep the plan read-only until I approve it.",
+        "time": {
+          "created": 1798587000000
+        }
+      },
+      {
+        "id": "msg_golden0100002",
+        "type": "assistant",
+        "agent": "build",
+        "model": {
+          "id": "big-pickle",
+          "providerID": "opencode",
+          "variant": ""
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "I mapped the change into five ordered steps. Nothing is edited until you approve the plan."
+          },
+          {
+            "type": "tool",
+            "id": "call_plan_golden",
+            "name": "plan",
+            "executed": true,
+            "state": {
+              "status": "completed",
+              "input": {
+                "steps": [
+                  {
+                    "title": "Freeze the current Electron renderer as the visual baseline",
+                    "detail": "Capture every key screen under an isolated dev profile"
+                  },
+                  {
+                    "title": "Add a shared screenshot and pixel-diff harness",
+                    "detail": "One runner for Electron CDP and Rune --snap captures"
+                  },
+                  {
+                    "title": "Vendor Blood at v0.0.26 and build the Windows binary",
+                    "detail": "No publishing, ignored vendor directory"
+                  },
+                  {
+                    "title": "Capture the sidecar HTTP and SSE contract",
+                    "detail": "Doc plus fixture requests and responses"
+                  },
+                  {
+                    "title": "Port the Rune shell against the goldens",
+                    "detail": "Screen-by-screen parity until the diff is clean"
+                  }
+                ]
+              },
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Plan submitted for approval."
+                }
+              ],
+              "metadata": {
+                "plan": {
+                  "phase": "awaiting-approval",
+                  "revision": 1,
+                  "summary": "Port the sidecar to Blood and align the Rune shell with Electron.",
+                  "updatedAt": 1798587000000,
+                  "steps": [
+                    {
+                      "id": "step-1",
+                      "title": "Freeze the current Electron renderer as the visual baseline",
+                      "detail": "Capture every key screen under an isolated dev profile",
+                      "status": "done",
+                      "note": "Electron goldens committed"
+                    },
+                    {
+                      "id": "step-2",
+                      "title": "Add a shared screenshot and pixel-diff harness",
+                      "detail": "One runner for Electron CDP and Rune --snap captures",
+                      "status": "in_progress"
+                    },
+                    {
+                      "id": "step-3",
+                      "title": "Vendor Blood at v0.0.26 and build the Windows binary",
+                      "detail": "No publishing, ignored vendor directory",
+                      "status": "pending"
+                    },
+                    {
+                      "id": "step-4",
+                      "title": "Capture the sidecar HTTP and SSE contract",
+                      "detail": "Doc plus fixture requests and responses",
+                      "status": "pending"
+                    },
+                    {
+                      "id": "step-5",
+                      "title": "Port the Rune shell against the goldens",
+                      "detail": "Screen-by-screen parity until the diff is clean",
+                      "status": "blocked",
+                      "note": "Waiting on the Blood sidecar slice"
+                    }
+                  ]
+                }
+              }
+            },
+            "time": {
+              "created": 1798587003000,
+              "ran": 1798587003100,
+              "completed": 1798587003200
+            }
+          }
+        ],
+        "time": {
+          "created": 1798587001000,
+          "completed": 1798587050000
+        },
+        "finish": "stop",
+        "cost": 0.0041,
+        "tokens": {
+          "input": 62000,
+          "output": 1450,
+          "reasoning": 0,
+          "cache": {
+            "read": 18000,
+            "write": 900
+          }
+        }
+      }
+    ],
+    "ses_goldencompact0000000001": [
+      {
+        "id": "msg_golden0200001",
+        "type": "user",
+        "text": "Walk the whole repository and list every place the sidecar protocol is called.",
+        "time": {
+          "created": 1798587000000
+        }
+      },
+      {
+        "id": "msg_golden0200002",
+        "type": "assistant",
+        "agent": "build",
+        "model": {
+          "id": "big-pickle",
+          "providerID": "opencode",
+          "variant": ""
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "The protocol is concentrated in the session handlers, the server machine and the renderer client."
+          }
+        ],
+        "time": {
+          "created": 1798587001000,
+          "completed": 1798587050000
+        },
+        "finish": "stop",
+        "cost": 0.0041,
+        "tokens": {
+          "input": 143000,
+          "output": 3200,
+          "reasoning": 0,
+          "cache": {
+            "read": 50000,
+            "write": 4000
+          }
+        }
+      },
+      {
+        "id": "msg_golden0200003",
+        "type": "compaction",
+        "status": "completed",
+        "reason": "manual",
+        "model": {
+          "id": "big-pickle",
+          "providerID": "opencode",
+          "variant": ""
+        },
+        "summary": "## Session summary\n\n- Ported compaction retry handling so spent free-limit exits rotate out of the WARP pool.\n- Restored the original Compacting/Compacted divider in the timeline.\n- Added the Build / Plan / Auto composer switch with a read-only plan gate.",
+        "cost": 0.0012,
+        "tokens": {
+          "input": 12400,
+          "output": 410,
+          "reasoning": 0,
+          "cache": {
+            "read": 2200,
+            "write": 0
+          }
+        },
+        "time": {
+          "created": 1798587002000
+        },
+        "manual": true
+      },
+      {
+        "id": "msg_golden0200004",
+        "type": "user",
+        "text": "Continue from where the summary left off.",
+        "time": {
+          "created": 1798587003000
+        }
+      },
+      {
+        "id": "msg_golden0200005",
+        "type": "assistant",
+        "agent": "build",
+        "model": {
+          "id": "big-pickle",
+          "providerID": "opencode",
+          "variant": ""
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "Continuing with the remaining sidecar routes."
+          }
+        ],
+        "time": {
+          "created": 1798587004000,
+          "completed": 1798587050000
+        },
+        "finish": "stop",
+        "cost": 0.0041,
+        "tokens": {
+          "input": 31000,
+          "output": 980,
+          "reasoning": 0,
+          "cache": {
+            "read": 12000,
+            "write": 0
+          }
+        }
+      }
+    ],
+    "ses_goldenchild000000000001": [
+      {
+        "id": "msg_golden03001",
+        "type": "user",
+        "text": "Work on Audit composer mode switch and report back.",
+        "time": {
+          "created": 1798587000000
+        }
+      },
+      {
+        "id": "msg_golden03002",
+        "type": "assistant",
+        "agent": "explore",
+        "model": {
+          "id": "big-pickle",
+          "providerID": "opencode",
+          "variant": ""
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "Finished the review and wrote the notes."
+          }
+        ],
+        "time": {
+          "created": 1798587001000,
+          "completed": 1798587050000
+        },
+        "finish": "stop",
+        "cost": 0.0041,
+        "tokens": {
+          "input": 8000,
+          "output": 500,
+          "reasoning": 0,
+          "cache": {
+            "read": 2000,
+            "write": 0
+          }
+        }
+      }
+    ],
+    "ses_goldenchild000000000002": [
+      {
+        "id": "msg_golden03101",
+        "type": "user",
+        "text": "Work on Map sidecar route surface and report back.",
+        "time": {
+          "created": 1798587000000
+        }
+      },
+      {
+        "id": "msg_golden03102",
+        "type": "assistant",
+        "agent": "general",
+        "model": {
+          "id": "big-pickle",
+          "providerID": "opencode",
+          "variant": ""
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "Finished the review and wrote the notes."
+          }
+        ],
+        "time": {
+          "created": 1798587001000,
+          "completed": 1798587050000
+        },
+        "finish": "stop",
+        "cost": 0.0041,
+        "tokens": {
+          "input": 8000,
+          "output": 500,
+          "reasoning": 0,
+          "cache": {
+            "read": 2000,
+            "write": 0
+          }
+        }
+      }
+    ],
+    "ses_goldenchild000000000003": [
+      {
+        "id": "msg_golden03201",
+        "type": "user",
+        "text": "Work on Compare plan card styles and report back.",
+        "time": {
+          "created": 1798587000000
+        }
+      },
+      {
+        "id": "msg_golden03202",
+        "type": "assistant",
+        "agent": "reviewer",
+        "model": {
+          "id": "big-pickle",
+          "providerID": "opencode",
+          "variant": ""
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "Finished the review and wrote the notes."
+          }
+        ],
+        "time": {
+          "created": 1798587001000,
+          "completed": 1798587050000
+        },
+        "finish": "stop",
+        "cost": 0.0041,
+        "tokens": {
+          "input": 8000,
+          "output": 500,
+          "reasoning": 0,
+          "cache": {
+            "read": 2000,
+            "write": 0
+          }
+        }
+      }
+    ]
+  },
+  "open": "ses_goldenplan00000000000001",
+  "tabs": [
+    "ses_goldenplan00000000000001",
+    "ses_goldencompact0000000001"
+  ],
+  "running": [],
+  "requests": [],
+  "status_events": [
+    {
+      "t": 0.5,
+      "type": "session.execution.started",
+      "data": {
+        "sessionID": "ses_fx0004aaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "t": 1.5,
+      "type": "permission.replied",
+      "data": {
+        "sessionID": "ses_fx0008aaaaaaaaaaaaaaaaaa",
+        "requestID": "per_fx0001",
+        "reply": "once"
+      }
+    },
+    {
+      "t": 2.5,
+      "type": "session.execution.succeeded",
+      "data": {
+        "sessionID": "ses_fx0006aaaaaaaaaaaaaaaaaa"
+      }
+    }
+  ],
+  "stream": {
+    "session": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+    "events": [
+      {
+        "t": 0.25,
+        "type": "session.execution.started",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00"
+        }
+      },
+      {
+        "t": 0.25,
+        "type": "session.step.started",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "agent": "build",
+          "model": {
+            "id": "claude-opus-5-5",
+            "providerID": "anthropic",
+            "variant": "high"
+          },
+          "started": 1792659400000
+        }
+      },
+      {
+        "t": 0.6,
+        "type": "session.step.first-token",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00"
+        }
+      },
+      {
+        "t": 0.6,
+        "type": "session.reasoning.started",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0
+        }
+      },
+      {
+        "t": 0.66,
+        "type": "session.reasoning.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "They want a "
+        }
+      },
+      {
+        "t": 0.72,
+        "type": "session.reasoning.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "regression test for "
+        }
+      },
+      {
+        "t": 0.78,
+        "type": "session.reasoning.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "the reset rule. "
+        }
+      },
+      {
+        "t": 0.84,
+        "type": "session.reasoning.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "A fake clock "
+        }
+      },
+      {
+        "t": 0.9,
+        "type": "session.reasoning.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "keeps it deterministic; "
+        }
+      },
+      {
+        "t": 0.96,
+        "type": "session.reasoning.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "cover flapping, the "
+        }
+      },
+      {
+        "t": 1.02,
+        "type": "session.reasoning.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "healthy minute, and "
+        }
+      },
+      {
+        "t": 1.08,
+        "type": "session.reasoning.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "the cap. "
+        }
+      },
+      {
+        "t": 1.28,
+        "type": "session.reasoning.ended",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "text": "They want a regression test for the reset rule. A fake clock keeps it deterministic; cover flapping, the healthy minute, and the cap."
+        }
+      },
+      {
+        "t": 1.53,
+        "type": "session.tool.input.started",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "id": "call_read_reply",
+          "name": "read"
+        }
+      },
+      {
+        "t": 1.68,
+        "type": "session.tool.called",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "id": "call_read_reply",
+          "input": {
+            "filePath": "/Users/demo/code/lumen/src/net/backoff.ts"
+          },
+          "executed": true
+        }
+      },
+      {
+        "t": 2.13,
+        "type": "session.tool.success",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "id": "call_read_reply",
+          "content": [
+            {
+              "type": "text",
+              "text": "…"
+            }
+          ],
+          "executed": true
+        }
+      },
+      {
+        "t": 2.43,
+        "type": "session.text.started",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0
+        }
+      },
+      {
+        "t": 2.476,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "I'll "
+        }
+      },
+      {
+        "t": 2.521,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "add "
+        }
+      },
+      {
+        "t": 2.588,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "a test "
+        }
+      },
+      {
+        "t": 2.667,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "that "
+        }
+      },
+      {
+        "t": 2.722,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "drives "
+        }
+      },
+      {
+        "t": 2.801,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "the "
+        }
+      },
+      {
+        "t": 2.882,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "backoff "
+        }
+      },
+      {
+        "t": 2.962,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "with "
+        }
+      },
+      {
+        "t": 3.012,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "a "
+        }
+      },
+      {
+        "t": 3.055,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "fake "
+        }
+      },
+      {
+        "t": 3.098,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "clock, "
+        }
+      },
+      {
+        "t": 3.14,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "so "
+        }
+      },
+      {
+        "t": 3.182,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "it can "
+        }
+      },
+      {
+        "t": 3.246,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "check "
+        }
+      },
+      {
+        "t": 3.323,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "both the growth and "
+        }
+      },
+      {
+        "t": 3.397,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "the reset "
+        }
+      },
+      {
+        "t": 3.453,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "rule.\n\n"
+        }
+      },
+      {
+        "t": 3.517,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "The "
+        }
+      },
+      {
+        "t": 3.589,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "interesting "
+        }
+      },
+      {
+        "t": 3.625,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "cases "
+        }
+      },
+      {
+        "t": 3.691,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "are:\n\n"
+        }
+      },
+      {
+        "t": 3.768,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "- a flapping "
+        }
+      },
+      {
+        "t": 3.839,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "server "
+        }
+      },
+      {
+        "t": 3.909,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "that "
+        }
+      },
+      {
+        "t": 3.965,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "fails "
+        }
+      },
+      {
+        "t": 4.005,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "right "
+        }
+      },
+      {
+        "t": 4.077,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "after each "
+        }
+      },
+      {
+        "t": 4.126,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "message, "
+        }
+      },
+      {
+        "t": 4.198,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "which must "
+        }
+      },
+      {
+        "t": 4.278,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "keep "
+        }
+      },
+      {
+        "t": 4.33,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "backing off;\n- "
+        }
+      },
+      {
+        "t": 4.382,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "a stream "
+        }
+      },
+      {
+        "t": 4.461,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "that stays healthy "
+        }
+      },
+      {
+        "t": 4.53,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "for a "
+        }
+      },
+      {
+        "t": 4.57,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "minute, "
+        }
+      },
+      {
+        "t": 4.608,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "which resets "
+        }
+      },
+      {
+        "t": 4.648,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "the "
+        }
+      },
+      {
+        "t": 4.725,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "delay;\n"
+        }
+      },
+      {
+        "t": 4.798,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "- the cap, so retries "
+        }
+      },
+      {
+        "t": 4.837,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "never wait longer than "
+        }
+      },
+      {
+        "t": 4.91,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "30 seconds.\n\n"
+        }
+      },
+      {
+        "t": 4.958,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "```ts\nimport "
+        }
+      },
+      {
+        "t": 4.995,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "{ expect, test } from "
+        }
+      },
+      {
+        "t": 5.024,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "\"bun:test\"\n"
+        }
+      },
+      {
+        "t": 5.058,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "import { "
+        }
+      },
+      {
+        "t": 5.08,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "Backoff "
+        }
+      },
+      {
+        "t": 5.099,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "} "
+        }
+      },
+      {
+        "t": 5.146,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "from "
+        }
+      },
+      {
+        "t": 5.183,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "\"./backoff\"\n"
+        }
+      },
+      {
+        "t": 5.217,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "\ntest(\"flapping "
+        }
+      },
+      {
+        "t": 5.263,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "keeps "
+        }
+      },
+      {
+        "t": 5.294,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "backing "
+        }
+      },
+      {
+        "t": 5.338,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "off\", () "
+        }
+      },
+      {
+        "t": 5.381,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "=> "
+        }
+      },
+      {
+        "t": 5.405,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "{\n"
+        }
+      },
+      {
+        "t": 5.431,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "  const clock "
+        }
+      },
+      {
+        "t": 5.458,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "= "
+        }
+      },
+      {
+        "t": 5.483,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "fakeClock()\n"
+        }
+      },
+      {
+        "t": 5.519,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "  const "
+        }
+      },
+      {
+        "t": 5.544,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "b "
+        }
+      },
+      {
+        "t": 5.575,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "= "
+        }
+      },
+      {
+        "t": 5.597,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "new "
+        }
+      },
+      {
+        "t": 5.642,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "Backoff({ "
+        }
+      },
+      {
+        "t": 5.671,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "clock, base: "
+        }
+      },
+      {
+        "t": 5.702,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "1000, "
+        }
+      },
+      {
+        "t": 5.738,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "cap: "
+        }
+      },
+      {
+        "t": 5.783,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "30_000 "
+        }
+      },
+      {
+        "t": 5.814,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "})\n  const "
+        }
+      },
+      {
+        "t": 5.859,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "delays = [1, "
+        }
+      },
+      {
+        "t": 5.892,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "2, 3, 4].map(() => {\n"
+        }
+      },
+      {
+        "t": 5.926,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": " "
+        }
+      },
+      {
+        "t": 5.96,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": " "
+        }
+      },
+      {
+        "t": 5.979,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "  "
+        }
+      },
+      {
+        "t": 6.01,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "b.message()\n"
+        }
+      },
+      {
+        "t": 6.033,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": " "
+        }
+      },
+      {
+        "t": 6.051,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": " "
+        }
+      },
+      {
+        "t": 6.093,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": " "
+        }
+      },
+      {
+        "t": 6.116,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": " "
+        }
+      },
+      {
+        "t": 6.149,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "return "
+        }
+      },
+      {
+        "t": 6.188,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "b.fail()\n"
+        }
+      },
+      {
+        "t": 6.223,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": " "
+        }
+      },
+      {
+        "t": 6.251,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": " "
+        }
+      },
+      {
+        "t": 6.284,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "})\n"
+        }
+      },
+      {
+        "t": 6.319,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "  expect(delays).toEqual([1000, "
+        }
+      },
+      {
+        "t": 6.361,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "2000, "
+        }
+      },
+      {
+        "t": 6.382,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "4000, "
+        }
+      },
+      {
+        "t": 6.417,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "8000])\n"
+        }
+      },
+      {
+        "t": 6.442,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "})\n"
+        }
+      },
+      {
+        "t": 6.488,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "```\n\nWith "
+        }
+      },
+      {
+        "t": 6.559,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "the "
+        }
+      },
+      {
+        "t": 6.616,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "old "
+        }
+      },
+      {
+        "t": 6.676,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "reset-on-every-message "
+        }
+      },
+      {
+        "t": 6.746,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "rule "
+        }
+      },
+      {
+        "t": 6.824,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "this "
+        }
+      },
+      {
+        "t": 6.878,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "test fails "
+        }
+      },
+      {
+        "t": 6.94,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "on "
+        }
+      },
+      {
+        "t": 6.998,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "the second "
+        }
+      },
+      {
+        "t": 7.055,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "delay, "
+        }
+      },
+      {
+        "t": 7.122,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "which "
+        }
+      },
+      {
+        "t": 7.177,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "is "
+        }
+      },
+      {
+        "t": 7.235,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "exactly "
+        }
+      },
+      {
+        "t": 7.291,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "the regression you were "
+        }
+      },
+      {
+        "t": 7.37,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "worried "
+        }
+      },
+      {
+        "t": 7.437,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "about. "
+        }
+      },
+      {
+        "t": 7.513,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "The healthy-minute "
+        }
+      },
+      {
+        "t": 7.592,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "case uses "
+        }
+      },
+      {
+        "t": 7.637,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "the "
+        }
+      },
+      {
+        "t": 7.697,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "same clock and advances it by 61 "
+        }
+      },
+      {
+        "t": 7.776,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "seconds "
+        }
+      },
+      {
+        "t": 7.85,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "before "
+        }
+      },
+      {
+        "t": 7.889,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "the "
+        }
+      },
+      {
+        "t": 7.927,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "next "
+        }
+      },
+      {
+        "t": 7.981,
+        "type": "session.text.delta",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "delta": "failure."
+        }
+      },
+      {
+        "t": 8.181,
+        "type": "session.text.ended",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "ordinal": 0,
+          "text": "I'll add a test that drives the backoff with a fake clock, so it can check both the growth and the reset rule.\n\nThe interesting cases are:\n\n- a flapping server that fails right after each message, which must keep backing off;\n- a stream that stays healthy for a minute, which resets the delay;\n- the cap, so retries never wait longer than 30 seconds.\n\n```ts\nimport { expect, test } from \"bun:test\"\nimport { Backoff } from \"./backoff\"\n\ntest(\"flapping keeps backing off\", () => {\n  const clock = fakeClock()\n  const b = new Backoff({ clock, base: 1000, cap: 30_000 })\n  const delays = [1, 2, 3, 4].map(() => {\n    b.message()\n    return b.fail()\n  })\n  expect(delays).toEqual([1000, 2000, 4000, 8000])\n})\n```\n\nWith the old reset-on-every-message rule this test fails on the second delay, which is exactly the regression you were worried about. The healthy-minute case uses the same clock and advances it by 61 seconds before the next failure."
+        }
+      },
+      {
+        "t": 8.21,
+        "type": "session.tool.called",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "id": "call_question_reply",
+          "name": "question",
+          "input": {
+            "questions": [
+              {
+                "header": "Location",
+                "question": "Where should the test live?",
+                "options": [
+                  {
+                    "label": "Next to backoff.ts (Recommended)",
+                    "description": ""
+                  },
+                  {
+                    "label": "In test/net/",
+                    "description": ""
+                  }
+                ]
+              },
+              {
+                "header": "Cases",
+                "question": "Which other cases should it cover?",
+                "multiple": true,
+                "options": [
+                  {
+                    "label": "Cap at 30 s",
+                    "description": ""
+                  },
+                  {
+                    "label": "Jitter stays in range",
+                    "description": ""
+                  },
+                  {
+                    "label": "Two drops in a row",
+                    "description": ""
+                  }
+                ]
+              }
+            ]
+          },
+          "executed": true
+        }
+      },
+      {
+        "t": 8.25,
+        "type": "session.tool.success",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "id": "call_question_reply",
+          "content": [
+            {
+              "type": "text",
+              "text": "…"
+            }
+          ],
+          "metadata": {
+            "answers": [
+              [
+                "Next to backoff.ts (Recommended)"
+              ],
+              [
+                "Cap at 30 s",
+                "Jitter stays in range"
+              ]
+            ]
+          },
+          "executed": true
+        }
+      },
+      {
+        "t": 8.281,
+        "type": "session.step.streamed",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00"
+        }
+      },
+      {
+        "t": 8.281,
+        "type": "session.step.ended",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00",
+          "finish": "stop",
+          "cost": 0.18,
+          "tokens": {
+            "input": 6,
+            "output": 540,
+            "reasoning": 120,
+            "cache": {
+              "read": 63200,
+              "write": 900
+            }
+          }
+        }
+      },
+      {
+        "t": 8.281,
+        "type": "session.execution.succeeded",
+        "data": {
+          "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+          "assistantMessageID": "msg_001a162cb6dbc013fixture00"
+        }
+      }
+    ]
+  },
+  "reply": [
+    {
+      "t": 0.5,
+      "type": "session.execution.started",
+      "data": {}
+    },
+    {
+      "t": 0.8,
+      "type": "session.step.started",
+      "data": {
+        "agent": "build",
+        "model": {
+          "id": "claude-opus-5-5",
+          "providerID": "anthropic",
+          "variant": "high"
+        }
+      }
+    },
+    {
+      "t": 0.85,
+      "type": "session.reasoning.started",
+      "data": {
+        "ordinal": 0
+      }
+    },
+    {
+      "t": 0.88,
+      "type": "session.reasoning.delta",
+      "data": {
+        "ordinal": 0,
+        "delta": "The "
+      }
+    },
+    {
+      "t": 0.9,
+      "type": "session.reasoning.delta",
+      "data": {
+        "ordinal": 0,
+        "delta": "reconnect "
+      }
+    },
+    {
+      "t": 0.92,
+      "type": "session.reasoning.delta",
+      "data": {
+        "ordinal": 0,
+        "delta": "path "
+      }
+    },
+    {
+      "t": 0.94,
+      "type": "session.reasoning.delta",
+      "data": {
+        "ordinal": 0,
+        "delta": "owns "
+      }
+    },
+    {
+      "t": 0.96,
+      "type": "session.reasoning.delta",
+      "data": {
+        "ordinal": 0,
+        "delta": "the "
+      }
+    },
+    {
+      "t": 0.98,
+      "type": "session.reasoning.delta",
+      "data": {
+        "ordinal": 0,
+        "delta": "jitter; "
+      }
+    },
+    {
+      "t": 1,
+      "type": "session.reasoning.delta",
+      "data": {
+        "ordinal": 0,
+        "delta": "read "
+      }
+    },
+    {
+      "t": 1.02,
+      "type": "session.reasoning.delta",
+      "data": {
+        "ordinal": 0,
+        "delta": "it "
+      }
+    },
+    {
+      "t": 1.04,
+      "type": "session.reasoning.delta",
+      "data": {
+        "ordinal": 0,
+        "delta": "first."
+      }
+    },
+    {
+      "t": 1.08,
+      "type": "session.reasoning.ended",
+      "data": {
+        "ordinal": 0,
+        "text": "The reconnect path owns the jitter; read it first."
+      }
+    },
+    {
+      "t": 1.1,
+      "type": "session.text.started",
+      "data": {
+        "ordinal": 0
+      }
+    },
+    {
+      "t": 1.45,
+      "type": "session.text.delta",
+      "data": {
+        "ordinal": 0,
+        "delta": "Got "
+      }
+    },
+    {
+      "t": 1.5,
+      "type": "session.text.delta",
+      "data": {
+        "ordinal": 0,
+        "delta": "it. "
+      }
+    },
+    {
+      "t": 1.55,
+      "type": "session.text.delta",
+      "data": {
+        "ordinal": 0,
+        "delta": "I'll "
+      }
+    },
+    {
+      "t": 1.6,
+      "type": "session.text.delta",
+      "data": {
+        "ordinal": 0,
+        "delta": "take "
+      }
+    },
+    {
+      "t": 1.65,
+      "type": "session.text.delta",
+      "data": {
+        "ordinal": 0,
+        "delta": "a "
+      }
+    },
+    {
+      "t": 1.7,
+      "type": "session.text.delta",
+      "data": {
+        "ordinal": 0,
+        "delta": "look "
+      }
+    },
+    {
+      "t": 1.75,
+      "type": "session.text.delta",
+      "data": {
+        "ordinal": 0,
+        "delta": "and "
+      }
+    },
+    {
+      "t": 1.8,
+      "type": "session.text.delta",
+      "data": {
+        "ordinal": 0,
+        "delta": "report "
+      }
+    },
+    {
+      "t": 1.85,
+      "type": "session.text.delta",
+      "data": {
+        "ordinal": 0,
+        "delta": "back "
+      }
+    },
+    {
+      "t": 1.9,
+      "type": "session.text.delta",
+      "data": {
+        "ordinal": 0,
+        "delta": "with "
+      }
+    },
+    {
+      "t": 1.95,
+      "type": "session.text.delta",
+      "data": {
+        "ordinal": 0,
+        "delta": "what "
+      }
+    },
+    {
+      "t": 2,
+      "type": "session.text.delta",
+      "data": {
+        "ordinal": 0,
+        "delta": "I "
+      }
+    },
+    {
+      "t": 2.05,
+      "type": "session.text.delta",
+      "data": {
+        "ordinal": 0,
+        "delta": "find. "
+      }
+    },
+    {
+      "t": 2.2,
+      "type": "session.tool.input.started",
+      "data": {
+        "id": "call_reply_read",
+        "name": "read"
+      }
+    },
+    {
+      "t": 2.3,
+      "type": "session.tool.called",
+      "data": {
+        "id": "call_reply_read",
+        "input": {
+          "filePath": "src/net/reconnect.ts"
+        },
+        "executed": true
+      }
+    },
+    {
+      "t": 2.7,
+      "type": "session.tool.success",
+      "data": {
+        "id": "call_reply_read",
+        "content": [
+          {
+            "type": "text",
+            "text": "…"
+          }
+        ],
+        "executed": true
+      }
+    },
+    {
+      "t": 2.9,
+      "type": "session.tool.input.started",
+      "data": {
+        "id": "call_reply_grep",
+        "name": "grep"
+      }
+    },
+    {
+      "t": 3,
+      "type": "session.tool.called",
+      "data": {
+        "id": "call_reply_grep",
+        "input": {
+          "pattern": "jitter"
+        },
+        "executed": true
+      }
+    },
+    {
+      "t": 3.4,
+      "type": "session.tool.success",
+      "data": {
+        "id": "call_reply_grep",
+        "content": [
+          {
+            "type": "text",
+            "text": "…"
+          }
+        ],
+        "executed": true
+      }
+    },
+    {
+      "t": 3.6,
+      "type": "session.step.ended",
+      "data": {
+        "finish": "stop",
+        "cost": 0.01
+      }
+    },
+    {
+      "t": 3.65,
+      "type": "session.execution.succeeded",
+      "data": {}
+    }
+  ],
+  "question": {
+    "id": "frm_fx0001",
+    "sessionID": "ses_fx0001aaaaaaaaaaaaaaaaaa",
+    "title": "",
+    "fields": [
+      {
+        "key": "q0",
+        "type": "string",
+        "title": "Backoff test",
+        "description": "How should the backoff test control time?",
+        "custom": true,
+        "options": [
+          {
+            "value": "Fake clock",
+            "label": "Fake clock",
+            "description": "Inject a clock into the reconnect loop and step it by hand."
+          },
+          {
+            "value": "Real timers",
+            "label": "Real timers",
+            "description": "Shrink the delays to milliseconds and wait for them."
+          },
+          {
+            "value": "Only the math",
+            "label": "Only the math",
+            "description": "Test the delay sequence as a pure function."
+          }
+        ]
+      },
+      {
+        "key": "q1",
+        "type": "multiselect",
+        "title": "Cases",
+        "description": "Which cases should it cover?",
+        "custom": true,
+        "options": [
+          {
+            "value": "Reset after success",
+            "label": "Reset after success"
+          },
+          {
+            "value": "Cap at 30 s",
+            "label": "Cap at 30 s"
+          },
+          {
+            "value": "Jitter stays in range",
+            "label": "Jitter stays in range"
+          }
+        ]
+      }
+    ]
+  },
+  "vcs": {
+    "provider": "git",
+    "branch": {
+      "current": "fix/reconnect-watchdog",
+      "default": "main"
+    }
+  },
+  "diffs": {
+    "git": [
+      {
+        "file": "src/net/stream.ts",
+        "status": "modified",
+        "additions": 13,
+        "deletions": 1,
+        "patch": "diff --git a/src/net/stream.ts b/src/net/stream.ts\n--- a/src/net/stream.ts\n+++ b/src/net/stream.ts\n@@ -1,6 +1,8 @@\n import type { EventStream } from \"./types\"\n import { Backoff } from \"./backoff\"\n \n+const QUIET_MS = 25_000\n+\n export interface StreamOptions {\n   url: string\n   backoff?: Backoff\n@@ -9,8 +11,21 @@ export interface StreamOptions {\n }\n \n export function watchdog(stream: EventStream, reconnect: () => void) {\n-  stream.on(\"error\", () => {\n+  let timer = setTimeout(fire, QUIET_MS)\n+  function fire() {\n     stream.close()\n     reconnect()\n+  }\n+  const reset = () => {\n+    clearTimeout(timer)\n+    timer = setTimeout(fire, QUIET_MS)\n+  }\n+  stream.on(\"message\", reset)\n+  document.addEventListener(\"visibilitychange\", () => {\n+    if (document.visibilityState === \"visible\") reset()\n   })\n+  return () => clearTimeout(timer)\n }\n"
+      },
+      {
+        "file": "src/net/backoff.ts",
+        "status": "modified",
+        "additions": 17,
+        "deletions": 2,
+        "patch": "diff --git a/src/net/backoff.ts b/src/net/backoff.ts\n--- a/src/net/backoff.ts\n+++ b/src/net/backoff.ts\n@@ -1,19 +1,32 @@\n+const HEALTHY_MS = 60_000\n+\n export interface BackoffConfig {\n   base: number\n   cap: number\n+  clock?: () => number\n }\n \n export class Backoff {\n   private attempts = 0\n+  private healthySince: number | null = null\n+  private readonly now: () => number\n \n-  constructor(private readonly cfg: BackoffConfig) {}\n+  constructor(private readonly cfg: BackoffConfig) {\n+    this.now = cfg.clock ?? Date.now\n+  }\n \n   message() {\n-    this.attempts = 0\n+    const t = this.now()\n+    if (this.healthySince === null) {\n+      this.healthySince = t\n+      return\n+    }\n+    if (t - this.healthySince >= HEALTHY_MS) {\n+      this.attempts = 0\n+    }\n   }\n \n   fail(): number {\n+    this.healthySince = null\n     const delay = Math.min(this.cfg.cap, this.cfg.base * 2 ** this.attempts)\n     this.attempts += 1\n     return delay\n"
+      },
+      {
+        "file": "src/net/backoff.test.ts",
+        "status": "added",
+        "additions": 24,
+        "deletions": 0,
+        "patch": "diff --git a/src/net/backoff.test.ts b/src/net/backoff.test.ts\nnew file mode 100644\n--- /dev/null\n+++ b/src/net/backoff.test.ts\n@@ -0,0 +1,24 @@\n+import { expect, test } from \"bun:test\"\n+import { Backoff } from \"./backoff\"\n+\n+test(\"flapping server keeps backing off\", () => {\n+  let now = 0\n+  const b = new Backoff({ base: 1000, cap: 30_000, clock: () => now })\n+  const delays = [1, 2, 3, 4].map(() => {\n+    b.message()\n+    now += 200\n+    return b.fail()\n+  })\n+  expect(delays).toEqual([1000, 2000, 4000, 8000])\n+})\n+\n+test(\"healthy minute resets retry delay\", () => {\n+  let now = 0\n+  const b = new Backoff({ base: 1000, cap: 30_000, clock: () => now })\n+  expect(b.fail()).toBe(1000)\n+  expect(b.fail()).toBe(2000)\n+  b.message()\n+  now += 61_000\n+  b.message()\n+  expect(b.fail()).toBe(1000)\n+})\n"
+      },
+      {
+        "file": "src/sidebar/store.ts",
+        "status": "modified",
+        "additions": 14,
+        "deletions": 3,
+        "patch": "diff --git a/src/sidebar/store.ts b/src/sidebar/store.ts\n--- a/src/sidebar/store.ts\n+++ b/src/sidebar/store.ts\n@@ -1,14 +1,27 @@\n import type { SessionSummary } from \"../types\"\n \n export function createSidebarStore() {\n+  let loaded = false\n+  const pending: Array<{ sessionID: string; title?: string }> = []\n   const items = new Map<string, SessionSummary>()\n \n+  function applyUpdate(ev: { sessionID: string; title?: string }) {\n+    const cur = items.get(ev.sessionID)\n+    if (cur && ev.title) {\n+      items.set(ev.sessionID, { ...cur, title: ev.title })\n+    }\n+  }\n+\n   return {\n     hydrate(list: SessionSummary[]) {\n       for (const s of list) items.set(s.id, s)\n+      loaded = true\n+      for (const ev of pending.splice(0)) applyUpdate(ev)\n     },\n     onEvent(ty: string, ev: { sessionID: string; title?: string }) {\n-      if (ty === \"session.updated\") {\n-        const cur = items.get(ev.sessionID)\n-        if (cur && ev.title) items.set(ev.sessionID, { ...cur, title: ev.title })\n+      if (ty === \"session.updated\" || ty === \"session.renamed\") {\n+        if (!loaded) pending.push(ev)\n+        else applyUpdate(ev)\n       }\n     },\n   }\n"
+      }
+    ],
+    "branch": [
+      {
+        "file": "src/net/stream.ts",
+        "status": "modified",
+        "additions": 13,
+        "deletions": 1,
+        "patch": "diff --git a/src/net/stream.ts b/src/net/stream.ts\n--- a/src/net/stream.ts\n+++ b/src/net/stream.ts\n@@ -1,6 +1,8 @@\n import type { EventStream } from \"./types\"\n import { Backoff } from \"./backoff\"\n \n+const QUIET_MS = 25_000\n+\n export interface StreamOptions {\n   url: string\n   backoff?: Backoff\n@@ -9,8 +11,21 @@ export interface StreamOptions {\n }\n \n export function watchdog(stream: EventStream, reconnect: () => void) {\n-  stream.on(\"error\", () => {\n+  let timer = setTimeout(fire, QUIET_MS)\n+  function fire() {\n     stream.close()\n     reconnect()\n+  }\n+  const reset = () => {\n+    clearTimeout(timer)\n+    timer = setTimeout(fire, QUIET_MS)\n+  }\n+  stream.on(\"message\", reset)\n+  document.addEventListener(\"visibilitychange\", () => {\n+    if (document.visibilityState === \"visible\") reset()\n   })\n+  return () => clearTimeout(timer)\n }\n"
+      },
+      {
+        "file": "src/net/backoff.ts",
+        "status": "modified",
+        "additions": 17,
+        "deletions": 2,
+        "patch": "diff --git a/src/net/backoff.ts b/src/net/backoff.ts\n--- a/src/net/backoff.ts\n+++ b/src/net/backoff.ts\n@@ -1,19 +1,32 @@\n+const HEALTHY_MS = 60_000\n+\n export interface BackoffConfig {\n   base: number\n   cap: number\n+  clock?: () => number\n }\n \n export class Backoff {\n   private attempts = 0\n+  private healthySince: number | null = null\n+  private readonly now: () => number\n \n-  constructor(private readonly cfg: BackoffConfig) {}\n+  constructor(private readonly cfg: BackoffConfig) {\n+    this.now = cfg.clock ?? Date.now\n+  }\n \n   message() {\n-    this.attempts = 0\n+    const t = this.now()\n+    if (this.healthySince === null) {\n+      this.healthySince = t\n+      return\n+    }\n+    if (t - this.healthySince >= HEALTHY_MS) {\n+      this.attempts = 0\n+    }\n   }\n \n   fail(): number {\n+    this.healthySince = null\n     const delay = Math.min(this.cfg.cap, this.cfg.base * 2 ** this.attempts)\n     this.attempts += 1\n     return delay\n"
+      },
+      {
+        "file": "src/net/backoff.test.ts",
+        "status": "added",
+        "additions": 24,
+        "deletions": 0,
+        "patch": "diff --git a/src/net/backoff.test.ts b/src/net/backoff.test.ts\nnew file mode 100644\n--- /dev/null\n+++ b/src/net/backoff.test.ts\n@@ -0,0 +1,24 @@\n+import { expect, test } from \"bun:test\"\n+import { Backoff } from \"./backoff\"\n+\n+test(\"flapping server keeps backing off\", () => {\n+  let now = 0\n+  const b = new Backoff({ base: 1000, cap: 30_000, clock: () => now })\n+  const delays = [1, 2, 3, 4].map(() => {\n+    b.message()\n+    now += 200\n+    return b.fail()\n+  })\n+  expect(delays).toEqual([1000, 2000, 4000, 8000])\n+})\n+\n+test(\"healthy minute resets retry delay\", () => {\n+  let now = 0\n+  const b = new Backoff({ base: 1000, cap: 30_000, clock: () => now })\n+  expect(b.fail()).toBe(1000)\n+  expect(b.fail()).toBe(2000)\n+  b.message()\n+  now += 61_000\n+  b.message()\n+  expect(b.fail()).toBe(1000)\n+})\n"
+      },
+      {
+        "file": "src/sidebar/store.ts",
+        "status": "modified",
+        "additions": 14,
+        "deletions": 3,
+        "patch": "diff --git a/src/sidebar/store.ts b/src/sidebar/store.ts\n--- a/src/sidebar/store.ts\n+++ b/src/sidebar/store.ts\n@@ -1,14 +1,27 @@\n import type { SessionSummary } from \"../types\"\n \n export function createSidebarStore() {\n+  let loaded = false\n+  const pending: Array<{ sessionID: string; title?: string }> = []\n   const items = new Map<string, SessionSummary>()\n \n+  function applyUpdate(ev: { sessionID: string; title?: string }) {\n+    const cur = items.get(ev.sessionID)\n+    if (cur && ev.title) {\n+      items.set(ev.sessionID, { ...cur, title: ev.title })\n+    }\n+  }\n+\n   return {\n     hydrate(list: SessionSummary[]) {\n       for (const s of list) items.set(s.id, s)\n+      loaded = true\n+      for (const ev of pending.splice(0)) applyUpdate(ev)\n     },\n     onEvent(ty: string, ev: { sessionID: string; title?: string }) {\n-      if (ty === \"session.updated\") {\n-        const cur = items.get(ev.sessionID)\n-        if (cur && ev.title) items.set(ev.sessionID, { ...cur, title: ev.title })\n+      if (ty === \"session.updated\" || ty === \"session.renamed\") {\n+        if (!loaded) pending.push(ev)\n+        else applyUpdate(ev)\n       }\n     },\n   }\n"
+      }
+    ],
+    "turn": [
+      {
+        "file": "src/net/backoff.test.ts",
+        "status": "added",
+        "additions": 24,
+        "deletions": 0,
+        "patch": "diff --git a/src/net/backoff.test.ts b/src/net/backoff.test.ts\nnew file mode 100644\n--- /dev/null\n+++ b/src/net/backoff.test.ts\n@@ -0,0 +1,24 @@\n+import { expect, test } from \"bun:test\"\n+import { Backoff } from \"./backoff\"\n+\n+test(\"flapping server keeps backing off\", () => {\n+  let now = 0\n+  const b = new Backoff({ base: 1000, cap: 30_000, clock: () => now })\n+  const delays = [1, 2, 3, 4].map(() => {\n+    b.message()\n+    now += 200\n+    return b.fail()\n+  })\n+  expect(delays).toEqual([1000, 2000, 4000, 8000])\n+})\n+\n+test(\"healthy minute resets retry delay\", () => {\n+  let now = 0\n+  const b = new Backoff({ base: 1000, cap: 30_000, clock: () => now })\n+  expect(b.fail()).toBe(1000)\n+  expect(b.fail()).toBe(2000)\n+  b.message()\n+  now += 61_000\n+  b.message()\n+  expect(b.fail()).toBe(1000)\n+})\n"
+      }
+    ]
+  },
+  "file_contents": {
+    "scripts/release.sh": "#!/bin/sh\nset -e\nTOOLCHAIN=2026.1\nkiln fetch --toolchain \"$TOOLCHAIN\" --verify\nkiln build --release --locked\n",
+    "ci/toolchain.env": "# Shared by CI and scripts/release.sh.\nKILN_TOOLCHAIN=2026.1\nKILN_LINKER=lld\nKILN_TARGETS=x86_64-linux,aarch64-darwin,x86_64-windows\n",
+    "ci/build.yml": "name: build\non: [push, pull_request]\n\njobs:\n  build:\n    runs-on: ubuntu-24.04\n    steps:\n      - uses: actions/checkout@v4\n      - run: kiln fetch --toolchain 2026.1 --verify\n      - run: kiln doctor\n      - run: kiln build --release\n      - run: kiln test\n",
+    "docs/toolchain.md": "# Toolchain\n\nKiln builds with toolchain 2026.1. To upgrade, change `KILN_TOOLCHAIN`\nin `ci/toolchain.env`; CI and `scripts/release.sh` both read it.\n\nRun `kiln doctor` after an upgrade.\n",
+    "src/net/stream.ts": "import type { EventStream } from \"./types\"\nimport { Backoff } from \"./backoff\"\n\nconst QUIET_MS = 25_000\n\nexport interface StreamOptions {\n  url: string\n  backoff?: Backoff\n  onEvent: (ty: string, payload: unknown) => void\n}\n\nexport function watchdog(stream: EventStream, reconnect: () => void) {\n  let timer = setTimeout(fire, QUIET_MS)\n  function fire() {\n    stream.close()\n    reconnect()\n  }\n  const reset = () => {\n    clearTimeout(timer)\n    timer = setTimeout(fire, QUIET_MS)\n  }\n  stream.on(\"message\", reset)\n  document.addEventListener(\"visibilitychange\", () => {\n    if (document.visibilityState === \"visible\") reset()\n  })\n  return () => clearTimeout(timer)\n}\n\nexport function connectStream(opts: StreamOptions) {\n  const backoff = opts.backoff ?? new Backoff({ base: 1_000, cap: 30_000 })\n  let active: EventStream | undefined\n  function open() {\n    active?.close()\n    const s = createEventStream(opts.url)\n    active = s\n    watchdog(s, () => setTimeout(open, backoff.fail()))\n    s.on(\"message\", (ev) => {\n      backoff.message()\n      opts.onEvent(ev.type, ev.data)\n    })\n  }\n  open()\n}\n",
+    "src/net/backoff.ts": "const HEALTHY_MS = 60_000\n\nexport interface BackoffConfig {\n  base: number\n  cap: number\n  clock?: () => number\n}\n\nexport class Backoff {\n  private attempts = 0\n  private healthySince: number | null = null\n  private readonly now: () => number\n\n  constructor(private readonly cfg: BackoffConfig) {\n    this.now = cfg.clock ?? Date.now\n  }\n\n  message() {\n    const t = this.now()\n    if (this.healthySince === null) {\n      this.healthySince = t\n      return\n    }\n    if (t - this.healthySince >= HEALTHY_MS) {\n      this.attempts = 0\n    }\n  }\n\n  fail(): number {\n    this.healthySince = null\n    const delay = Math.min(this.cfg.cap, this.cfg.base * 2 ** this.attempts)\n    this.attempts += 1\n    return delay\n  }\n}\n",
+    "src/net/backoff.test.ts": "import { expect, test } from \"bun:test\"\nimport { Backoff } from \"./backoff\"\n\ntest(\"flapping server keeps backing off\", () => {\n  let now = 0\n  const b = new Backoff({ base: 1000, cap: 30_000, clock: () => now })\n  const delays = [1, 2, 3, 4].map(() => {\n    b.message()\n    now += 200\n    return b.fail()\n  })\n  expect(delays).toEqual([1000, 2000, 4000, 8000])\n})\n\ntest(\"healthy minute resets retry delay\", () => {\n  let now = 0\n  const b = new Backoff({ base: 1000, cap: 30_000, clock: () => now })\n  expect(b.fail()).toBe(1000)\n  expect(b.fail()).toBe(2000)\n  b.message()\n  now += 61_000\n  b.message()\n  expect(b.fail()).toBe(1000)\n})\n",
+    "src/sidebar/store.ts": "import type { SessionSummary } from \"../types\"\n\nexport function createSidebarStore() {\n  let loaded = false\n  const pending: Array<{ sessionID: string; title?: string }> = []\n  const items = new Map<string, SessionSummary>()\n\n  function applyUpdate(ev: { sessionID: string; title?: string }) {\n    const cur = items.get(ev.sessionID)\n    if (cur && ev.title) {\n      items.set(ev.sessionID, { ...cur, title: ev.title })\n    }\n  }\n\n  return {\n    hydrate(list: SessionSummary[]) {\n      for (const s of list) items.set(s.id, s)\n      loaded = true\n      for (const ev of pending.splice(0)) applyUpdate(ev)\n    },\n    onEvent(ty: string, ev: { sessionID: string; title?: string }) {\n      if (ty === \"session.updated\" || ty === \"session.renamed\") {\n        if (!loaded) pending.push(ev)\n        else applyUpdate(ev)\n      }\n    },\n  }\n}\n",
+    "src/stream/reconnect.rs": "pub struct Watchdog {\n    pub quiet_ms: u64,\n}\n\nimpl Watchdog {\n    pub fn new(quiet_ms: u64) -> Self {\n        Self { quiet_ms }\n    }\n}\n",
+    "Cargo.toml": "[package]\nname = \"lumen\"\nversion = \"0.4.0\"\nedition = \"2024\"\n",
+    "Makefile": "test:\n\tcargo test\n",
+    "docs/proposal.md": "# Live session titles\n\nRenaming a session should update every place that shows its title within a frame, without a restart. Today the sidebar copies titles once, when the list loads, and never hears about a rename.\n\nSee [first principles](first-principles.md) for why the store, not each view, should own the title.\n\n## Plan\n\n1. Listen for `session.renamed` in the sidebar store.\n2. Update the one entry in place, keeping its position and selection.\n3. Drop the copied title from the tab strip, so it reads from the store too.\n\n- Keep the list's sort stable while a rename lands.\n- Leave the server event as it is.\n\n## Where titles show\n\n| Place | Reads from | After |\n| --- | --- | --- |\n| Sidebar row | Copied at load | Store |\n| Tab strip | Copied at open | Store |\n| Window title | Store | Store |\n\n## The handler\n\n```ts\nevents.on(\"session.renamed\", ({ sessionID, title }) => {\n  store.update(sessionID, (s) => ({ ...s, title }))\n})\n```\n\n## Notes\n\nA long line, to show wrapping: the store already batches updates per frame, so a burst of renames from another client (a script renaming fifty sessions, say) still costs one layout pass, and the sidebar never flickers between the old and the new title while the batch is applied.\n",
+    "docs/first-principles.md": "# First principles\n\n## Why titles go stale\n\nA view that copies a value owns a second copy of it, and the second copy only changes when that view remembers to listen. The sidebar copied each title when its list loaded, so a rename that arrived later had nowhere to go.\n\n## The rule\n\nOne store owns each session's title. Views read it; none of them copy it.\n"
+  },
+  "providers": [
+    {
+      "id": "opencode",
+      "name": "OpenCode"
+    }
+  ]
+}

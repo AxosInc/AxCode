@@ -32,6 +32,9 @@ impl PetsHost for App {
     fn reduced_motion(&self) -> bool {
         *self.appearance_state.reduced_motion
     }
+    fn snapshot(&self) -> bool {
+        crate::headless()
+    }
 }
 
 /// The companions: one scheduled frame that walks them along the rail, and the layer the window draws.

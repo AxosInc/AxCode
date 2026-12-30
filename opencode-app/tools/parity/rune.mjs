@@ -101,13 +101,17 @@ export function snapRune(options) {
   return runRune({ ...options, args })
 }
 
+const GOLDEN_FIXTURE = path.join(RUNE_DIR, "apps/desktop/assets/golden.json")
+const golden = (spec) => ({ fixture: GOLDEN_FIXTURE, ...spec })
+
 export const RUNE_SCREENS = {
-  "new-session": { scene: "draft", at: 1.5 },
-  "session": { scene: "session", at: 1.5 },
+  // Golden screenshots are seeded from the Electron parity fixture.
+  "new-session": golden({ scene: "draft", at: 1.5 }),
+  "session": golden({ scene: "session", at: 1.5 }),
   "settings-general": { scene: "settings-preferences", at: 1.5 },
-  "plan-card": { scene: "plan-card", at: 1.6 },
-  "subagent-pane": { scene: "subagent-pane", at: 1.5 },
-  "context-limit-menu": { scene: "context-limit-menu", at: 1.6, script: path.join(import.meta.dir, "scripts/context-limit-menu.json") },
-  "context-panel": { scene: "context-panel", at: 1.5 },
-  "compaction-divider": { scene: "compaction-divider", at: 1.5 },
+  "plan-card": golden({ scene: "plan-card", at: 1.6 }),
+  "subagent-pane": golden({ scene: "subagent-pane", at: 1.5 }),
+  "context-limit-menu": golden({ scene: "context-limit-menu", at: 1.6, script: path.join(import.meta.dir, "scripts/context-limit-menu.json") }),
+  "context-panel": golden({ scene: "context-panel", at: 1.5 }),
+  "compaction-divider": golden({ scene: "compaction-divider", at: 1.5 }),
 }

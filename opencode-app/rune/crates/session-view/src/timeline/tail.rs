@@ -274,7 +274,7 @@ fn meta_row(p: &Pal, items: Vec<(String, bool)>) -> El {
         }
         r = r.child(text(label).key(format!("item{k}")).font(META).color(p.faint));
     }
-    crate::style::hover_reveal(r)
+    r
 }
 
 fn copy_press<S: TimelineHost>(s: &S, p: &Pal, button: El, session: &str, id: &str, copy_key: String) -> El {

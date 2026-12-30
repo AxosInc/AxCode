@@ -112,6 +112,7 @@ async function main() {
         out: png,
         tree,
         logFile,
+        fixture: spec.fixture,
         scene: spec.scene,
         playground: spec.playground,
         variant: spec.variant,

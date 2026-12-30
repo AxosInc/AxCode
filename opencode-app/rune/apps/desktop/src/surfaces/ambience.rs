@@ -37,6 +37,9 @@ impl AmbienceHost for App {
     fn reduced_motion(&self) -> bool {
         *self.appearance_state.reduced_motion
     }
+    fn snapshot(&self) -> bool {
+        crate::headless()
+    }
 }
 
 /// The ambient weather above the composer: one scheduled frame that moves the grains, and the band
