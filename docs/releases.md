@@ -41,7 +41,7 @@ The Rune setup accepts those: `/S` makes it silent, `--updated` installs silentl
 - `latest-rune.yml` is the legacy Rune manifest (GitLab generic registry targets). Left in place for existing readers; the GitHub setup is the current distribution channel.
 - `themes/themes.txt` and `langs/*.json` are downloaded by the terminal launchers from `raw/main`.
 - `AxCode.bat` and `axcode.sh` are the published launchers; `.bat` updates itself from the release permalink.
-- `SHA256SUMS` at the root is the historical checksum manifest.
+- `SHA256SUMS` at the root mirrors the release checksum for the current setup.
 
 ## Versioning
 
