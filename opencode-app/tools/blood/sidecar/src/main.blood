@@ -87,7 +87,7 @@ priv struct TextRow {
     data: str,
 }
 
-priv layer SidecarApp(cfg: Config): http.App needs { std.sys.Process, std.sys.Clock, std.sys.Random, sql.Db, std.sys.Fs } {
+priv layer SidecarExchange(cfg: Config): http.Exchange needs { std.sys.Process, std.sys.Clock, std.sys.Random, sql.Db, std.sys.Fs, http.SseHub } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(http.Method.Get, "/api/info", R_INFO)?
         b.add(http.Method.Get, "/api/config", R_CONFIG)?
@@ -129,7 +129,7 @@ priv layer SidecarApp(cfg: Config): http.App needs { std.sys.Process, std.sys.Cl
         b.add(http.Method.Post, "/api/session/{sessionID}/permission", R_SESSION_PERM_CREATE)?
         b.add(http.Method.Get, "/api/session/{sessionID}/permission/{requestID}", R_SESSION_PERM_GET)?
         b.add(http.Method.Post, "/api/session/{sessionID}/permission/{requestID}/reply", R_SESSION_PERM_REPLY)?
-        b.add(http.Method.Get, "/api/event", R_EVENT)?
+        b.add_stream(http.Method.Get, "/api/event", R_EVENT)?
         b.add(http.Method.Get, "/api/experimental/session/{sessionID}/export", R_EXPORT)?
         b.add(http.Method.Post, "/api/experimental/session/import", R_IMPORT)?
         b.add(http.Method.Get, "/api/experimental/session/{sessionID}/log", R_LOG)?
@@ -151,7 +151,16 @@ priv layer SidecarApp(cfg: Config): http.App needs { std.sys.Process, std.sys.Cl
         b.add(http.Method.Get, "/api/experimental/warp/configure", R_WARP_CONFIGURE)?
     }
 
-    fn handle(mut req: http.Request) -> http.Response {
+    fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        if req.route_id == R_EVENT && req.match_status == 200u16 {
+            return open_event_stream(meta, mut req, cfg)
+        }
+        http.Outcome.Reply(dispatch(cfg, mut req))
+    }
+}
+
+priv fn dispatch(cfg: Config, mut req: http.Request) -> http.Response needs { std.sys.Process, std.sys.Clock, std.sys.Random, sql.Db, std.sys.Fs, http.SseHub } {
+    {
         if http.unmatched_response(req) is .Some(answer) { return answer }
         let authorized: bool = match req.header("Authorization") {
             .Some(value) => value == cfg.auth,
@@ -302,7 +311,7 @@ priv layer SidecarApp(cfg: Config): http.App needs { std.sys.Process, std.sys.Cl
             R_PERM_REQUESTS => http.Response.json(200, location_data(req_location_dir(req, cfg), empty_list())),
             R_PERM_SAVED_PATCH | R_PERM_SAVED_DELETE | R_FORM_REPLY | R_FORM_DELETE | R_SESSION_PERM_REPLY => http.Response.no_content(),
             R_FORM_GET | R_SESSION_PERM_GET => json_error(404, "NotFoundError", "Not found"),
-            R_EVENT => sse_response(),
+            R_EVENT => json_error(500, "InternalError", "SSE handled by exchange"),
             R_EXPORT => match load_session(sid) {
                 .Some(s) => {
                     let o = std.json.object()
@@ -614,33 +623,38 @@ priv fn rand_id(prefix: str) -> str needs { std.sys.Random } {
     out
 }
 
-priv fn emit_event(kind: str, data: std.json.Value) needs { sql.Db, std.sys.Random } {
+priv fn emit_event(kind: str, data: std.json.Value) needs { sql.Db, std.sys.Random, http.SseHub } {
     let o = std.json.object()
     o.push("id", jstr(rand_id("evt_")))
     o.push("type", jstr(kind))
     o.push("data", data)
     let payload: str = std.json.encode(std.json.ObjectBuilder.finish(move o))
-    let _ = try { sql.exec("INSERT INTO events(data) VALUES(?)", [sql.text(payload)])? } catch { _ => 0i64 }
+    let _ = try { sql.exec("INSERT INTO events(data) VALUES(?)", [sql.text(payload.clone())])? } catch { _ => 0i64 }
+    let _ = http.SseHub.publish("events", http.SseFrame { event: "message", id: "", data: payload })
 }
 
-priv fn sse_response() -> http.Response needs { sql.Db, std.sys.Random } {
+priv fn open_event_stream(meta: http.RequestMeta, mut req: http.Request, cfg: Config) -> http.Outcome needs { sql.Db, std.sys.Random, http.SseHub } {
+    let authorized: bool = match req.header("Authorization") {
+        .Some(value) => value == cfg.auth,
+        .None => false,
+    }
+    if !authorized {
+        return http.Outcome.Reply(json_error(401, "UnauthorizedError", "Authentication required"))
+    }
     let connected = std.json.object()
     connected.push("id", jstr(rand_id("evt_")))
     connected.push("type", jstr("server.connected"))
     let d = std.json.object()
     d.push("stream", jstr(rand_id("stream-")))
     connected.push("data", std.json.ObjectBuilder.finish(move d))
-    let body: str = ""
-    body.push("event: message\ndata: ")
-    body.push(std.json.encode(std.json.ObjectBuilder.finish(move connected)))
-    body.push("\n\n")
+    let connected_text: str = std.json.encode(std.json.ObjectBuilder.finish(move connected))
+    let _ = http.SseHub.subscribe(meta.conn_id, "events")
+    let _ = http.SseHub.push_to(meta.conn_id, http.SseFrame { event: "message", id: "", data: connected_text })
     let rows: Vec<TextRow> = try { sql.query_as<TextRow>("SELECT data FROM events ORDER BY id ASC", [])? } catch { _ => Vec.new<TextRow>() }
     for row in rows {
-        body.push("event: message\ndata: ")
-        body.push(row.data)
-        body.push("\n\n")
+        let _ = http.SseHub.push_to(meta.conn_id, http.SseFrame { event: "message", id: "", data: row.data.clone() })
     }
-    http.Response.text(200, move body).with_content_type("text/event-stream").with_header("Cache-Control", "no-cache")
+    http.Outcome.Sse { head: http.ResponseHead.sse(), flight: http.FlightId.new(48u64) }
 }
 
 // ---------------------------------------------------------------------------
@@ -843,7 +857,7 @@ priv fn new_session(id: str, title: str, agent: str, model: std.json.Value, meta
     std.json.ObjectBuilder.finish(move o)
 }
 
-priv fn create_session(body: std.json.Value, cfg: Config) -> Option<std.json.Value> needs { std.sys.Clock, std.sys.Random, sql.Db } {
+priv fn create_session(body: std.json.Value, cfg: Config) -> Option<std.json.Value> needs { std.sys.Clock, std.sys.Random, sql.Db, http.SseHub } {
     let provided_id = jget_str(body.clone(), "id")
     let parent = jget_str(body.clone(), "parentID")
     let id = provided_id ?? rand_id("ses_")
@@ -923,7 +937,7 @@ priv fn default_work_dir_safe() -> str {
 // Prompt / mock provider / compaction
 // ---------------------------------------------------------------------------
 
-priv fn prompt_session(sid: str, body: std.json.Value) -> Option<std.json.Value> needs { std.sys.Clock, std.sys.Random, sql.Db } {
+priv fn prompt_session(sid: str, body: std.json.Value) -> Option<std.json.Value> needs { std.sys.Clock, std.sys.Random, sql.Db, http.SseHub } {
     let session = load_session(sid.clone()) ?? return .None
     let text = jget_str(body.clone(), "text") ?? ""
     let msg_id = jget_str(body, "id") ?? rand_id("msg_")
@@ -1034,7 +1048,7 @@ priv fn idle_message(created: u64) -> std.json.Value needs { std.sys.Random } {
     std.json.ObjectBuilder.finish(move o)
 }
 
-priv fn compact_session(sid: str, body: std.json.Value) -> Option<std.json.Value> needs { std.sys.Clock, std.sys.Random, sql.Db } {
+priv fn compact_session(sid: str, body: std.json.Value) -> Option<std.json.Value> needs { std.sys.Clock, std.sys.Random, sql.Db, http.SseHub } {
     let session = load_session(sid.clone()) ?? return .None
     let item_id = jget_str(body, "id") ?? rand_id("msg_")
     let created = now_ms()
@@ -1209,11 +1223,11 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Random, std.sys.Fs, std.sys.Pro
     if !dirs_ok { return 1 }
     let cfg = Config { port, data_dir: data_dir.clone(), db_path: db_path.clone(), work_dir, hostname, password, auth, url, version: VERSION, provider, upstream }
     if !write_service_file(state_dir, cfg) { return 1 }
-    provide { std.sys.Host, sql.sqlite.Open(db_path, .{}), SidecarApp(cfg) } {
+    provide { std.sys.Host, sql.sqlite.Open(db_path, .{}), http.SseHub.Memory(http.SseHubConfig {}), http.Ticker.None, http.WorkerLane.None, http.PipeLane.None, SidecarExchange(cfg) } {
         if !init_db() { return 1 }
         let failures: u64 = 0u64
         while true {
-            let ok: bool = try { http.serve(port)?; true } catch { _ => false }
+            let ok: bool = try { http.serve_exchange(port)?; true } catch { _ => false }
             if ok { break }
             failures = failures + 1u64
             let so = std.json.object()
