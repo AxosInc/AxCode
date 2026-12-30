@@ -27,5 +27,11 @@
   "export.success.title": "Session exported",
   "export.success.description": "Saved session to {{filename}}",
   "export.failed.title": "Failed to export session",
-  "export.failed.description": "An error occurred while exporting the session"
+  "export.failed.description": "An error occurred while exporting the session",
+  "common.default": "Default",
+  "common.save": "Save",
+  "common.cancel": "Cancel",
+  "limit.title": "Context limit",
+  "limit.description": "Context window used for the free models, in tokens. Reset returns to each model's default.",
+  "limit.custom": "Custom"
 }

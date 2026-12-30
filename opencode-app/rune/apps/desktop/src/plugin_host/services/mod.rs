@@ -6,6 +6,7 @@ pub mod audio;
 pub mod browser_contract;
 pub mod comments;
 pub mod composer_state;
+pub mod context_limit;
 pub mod diag;
 mod i18n;
 pub mod images;

@@ -160,6 +160,8 @@ The server's model catalog. Halves: window, app.
 | `.List` | `() => ModelEntry[]` | Every model currently in the host's catalog. Since 1.5. |
 | `.SetBadges` | `(badges: ModelBadge[]) => void` | Replaces this plugin's inline model-picker badges. Pass an empty list to clear them. Window halves only. Since 1.5. |
 | `.SetGoUsage` | `(go?: GoUsage) => void` | Replaces this plugin's OpenCode Go usage meter in the model picker header. Pass `null \| undefined` to clear it. Window halves only. Since 1.15. |
+| `.GetContextLimit` | `() => number \| null` | The saved context-window limit override, or `null \| undefined` when each model uses its default. |
+| `.SetContextLimit` | `(limit?: number) => void` | Saves the context-window limit override (`null \| undefined` restores each model's default). Persisted to the data folder as `context-limit.json`. |
 | `.Changed` | `Signal<[]>` | Fires when the catalog changes. |
 
 ### Server

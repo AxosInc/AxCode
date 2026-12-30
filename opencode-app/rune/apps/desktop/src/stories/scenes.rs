@@ -56,6 +56,7 @@ const ORDER: &[&str] = &[
     "tab-badges",
     "demo",
     "subagent-pane",
+    "context-limit-menu",
     "context-panel",
     "compaction-divider",
 ];
@@ -239,6 +240,7 @@ rune_register::register!(SCENE_LIST: Scene = [
         s.finish_stream();
         s.settings.subagent_sidebar = crate::settings::SubagentSidebar::Pane;
         let parent = crate::stories::sid(s);
+        s.sessions.retain(|i| i.parent.as_deref() != Some(parent.as_str()));
         let dir = (*s.default_dir).clone();
         let rows: [(&str, &str, &str); 3] = [
             ("ses_sub_1", "Compare plan card styles", "reviewer"),
@@ -256,6 +258,53 @@ rune_register::register!(SCENE_LIST: Scene = [
                 created: *s.now_ms - 60_000,
                 ..Default::default()
             });
+        }
+    }),
+    ("context-limit-menu", |s| {
+        open_scene(s);
+        s.finish_stream();
+        s.settings.subagent_sidebar = crate::settings::SubagentSidebar::Pane;
+        let parent = crate::stories::sid(s);
+        s.sessions.retain(|i| i.parent.as_deref() != Some(parent.as_str()));
+        let dir = (*s.default_dir).clone();
+        if let Some(info) = s.sessions.iter_mut().find(|i| i.id == parent) {
+            info.title = "Dark mode toggle for settings".into();
+            info.cost = 0.05;
+        }
+        let rows: [(&str, &str, &str); 3] = [
+            ("ses_sub_1", "Compare plan card styles", "reviewer"),
+            ("ses_sub_2", "Map sidecar route surface", "general"),
+            ("ses_sub_3", "Audit composer mode switch", "explore"),
+        ];
+        for (k, (id, title, agent)) in rows.into_iter().enumerate() {
+            s.sessions.push(opencode_kit::model::SessionInfo {
+                id: id.to_owned(),
+                title: title.to_owned(),
+                agent: agent.to_owned(),
+                directory: dir.clone(),
+                parent: Some(parent.clone()),
+                updated: *s.now_ms - (k as i64 + 1) * 1000,
+                created: *s.now_ms - 60_000,
+                ..Default::default()
+            });
+        }
+        if let Some(t) = s.transcripts.get_mut(&parent) {
+            let reply = opencode_kit::model::Assistant {
+                id: "msg_goldenplan1".into(),
+                completed: Some(*s.now_ms),
+                created: *s.now_ms - 50_000,
+                parts: vec![opencode_kit::model::Part::Text {
+                    text: "I mapped the change into five ordered steps. Nothing is edited until you approve the plan.".into(),
+                }],
+                tokens: Some(opencode_kit::model::Tokens { input: 100, output: 100, reasoning: 100, cache_read: 81_000, cache_write: 500 }),
+                ..Default::default()
+            };
+            t.messages.clear();
+            t.messages.push(opencode_kit::model::Message::User {
+                id: "msg_goldenplan0".into(),
+                text: "Add a dark mode toggle to the settings page, and keep the plan read-only until I approve it.".into(),
+            });
+            t.messages.push(opencode_kit::model::Message::Assistant(reply));
         }
     }),
 ]);

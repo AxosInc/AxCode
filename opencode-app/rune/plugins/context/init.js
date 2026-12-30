@@ -28,6 +28,8 @@ module.exports = plugin.defineWindow((ctx) => {
         Workspace: ctx.GetService("Workspace"),
         Layout: ctx.GetService("Layout"),
         Popover: ctx.GetService("Popover"),
+        Menu: ctx.GetService("Menu"),
+        Dialog: ctx.GetService("Dialog"),
         state,
         refresh: () => {
             if (handle) handle.Refresh();

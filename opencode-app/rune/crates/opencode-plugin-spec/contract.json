@@ -2502,6 +2502,8 @@
       { "name": "List", "kind": "method", "sig": "() -> { ModelEntry }", "since": "1.5", "doc": "Every model currently in the host's catalog." },
       { "name": "SetBadges", "kind": "method", "sig": "(badges: { ModelBadge }) -> ()", "since": "1.5", "doc": "Replaces this plugin's inline model-picker badges. Pass an empty list to clear them. Window halves only." },
       { "name": "SetGoUsage", "kind": "method", "sig": "(go: GoUsage?) -> ()", "since": "1.15", "doc": "Replaces this plugin's OpenCode Go usage meter in the model picker header. Pass `null | undefined` to clear it. Window halves only." },
+      { "name": "GetContextLimit", "kind": "method", "sig": "() -> number?", "doc": "The saved context-window limit override, or `null | undefined` when each model uses its default." },
+      { "name": "SetContextLimit", "kind": "method", "sig": "(limit: number?) -> ()", "doc": "Saves the context-window limit override (`null | undefined` restores each model's default). Persisted to the data folder as `context-limit.json`." },
       { "name": "Changed", "kind": "signal", "payload": "()", "doc": "Fires when the catalog changes." }
     ] },
     { "name": "Server", "halves": ["window", "app"], "doc": "The OpenCode server this window works with: the server of the session or draft it shows, so a panel in a tab from another server talks to that server. A path that starts with `local:` goes to the app's own server. In the app half, the app's own server.", "members": [

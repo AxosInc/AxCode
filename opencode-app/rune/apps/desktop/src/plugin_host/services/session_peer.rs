@@ -6,8 +6,8 @@ use opencode_kit::servers::ServerKey;
 
 use super::session::{other_server_session, server_id};
 use super::{
-    HostCtx, JsError, JsResult, Val, arg_opt_str, arg_str, arg_val, data_to_val, lazy_signals, method, record,
-    snapshot, with_app,
+    HostCtx, JsError, JsResult, Val, arg_opt_f64, arg_opt_str, arg_str, arg_val, data_to_val, lazy_signals, method,
+    record, snapshot, with_app,
 };
 use crate::App;
 use crate::plugin_host::cx::{self, Dep};
@@ -472,6 +472,7 @@ pub fn model_version(app: &App, provider: &str, model: &str) -> u64 {
         p.providers.get(provider),
         p.limits.get(&key),
         p.paid.contains(&key),
+        super::context_limit::get(),
     )
         .hash(&mut h);
     h.finish()
@@ -506,11 +507,12 @@ pub(super) fn build_models(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> Js
                                 .any(|m| m.provider == provider)
                                 .then_some(provider.as_str())
                         });
+                    let limit = super::context_limit::get().or_else(|| p.limits.get(&key).copied());
                     Ok(record(ctx, 4, |m| {
                         m.opt_str("providerName", provider_name);
                         m.opt_str("modelName", listed.map(|m| m.name.as_str()));
-                        if let Some(l) = p.limits.get(&key) {
-                            m.num("contextLimit", *l as f64);
+                        if let Some(l) = limit {
+                            m.num("contextLimit", l as f64);
                         }
                         m.bool("paid", p.paid.contains(&key));
                     }))
@@ -555,6 +557,22 @@ pub(super) fn build_models(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> Js
         })?;
         cx::read(Dep::Models);
         Ok(list)
+    });
+    method(ctx, obj, "GetContextLimit", |ctx, _| {
+        Ok(match super::context_limit::get() {
+            Some(limit) => Val::num(limit as f64),
+            None => Val::NULL,
+        })
+    });
+    method(ctx, obj, "SetContextLimit", |_ctx, args| {
+        let limit = arg_opt_f64(args, 0)?;
+        if let Some(n) = limit
+            && (!n.is_finite() || n < 1024.0 || n.fract() != 0.0)
+        {
+            return Err(JsError::type_error("Models.SetContextLimit expects a whole number of at least 1024, or null"));
+        }
+        super::context_limit::set(limit.map(|n| n as u64)).map_err(JsError::runtime)?;
+        Ok(Val::UNDEFINED)
     });
     let window = vmx.half.kind == crate::plugin_host::plugin::Kind::Window;
     let v = vmx.clone();

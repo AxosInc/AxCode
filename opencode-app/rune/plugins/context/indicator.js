@@ -10,8 +10,9 @@ indicator.usage = function (env, s) {
     const u = s.usage;
     const total = u ? u.input + u.output + u.reasoning + u.cacheRead + u.cacheWrite : 0;
     let percent = null;
+    let limit = null;
     if (u && s.usageProviderId && s.usageModelId) {
-        const limit = env.Models.Get(s.usageProviderId, s.usageModelId).contextLimit;
+        limit = env.Models.Get(s.usageProviderId, s.usageModelId).contextLimit;
         if (limit != null && limit > 0) {
             percent = Math.round((total / limit) * 100);
         }
@@ -35,8 +36,68 @@ indicator.usage = function (env, s) {
             showCost = info.modelName == null || info.paid === true;
         }
     }
-    return { total, percent, cost: s.cost, showCost };
+    return { total, percent, limit, cost: s.cost, showCost };
 };
+
+// Context limit menu: right-click on the usage button (SessionContextUsage's withLimitMenu).
+async function pickLimit(env, picked, current) {
+    if (!picked) return;
+    if (picked === "default") {
+        env.Models.SetContextLimit(null);
+        return;
+    }
+    if (picked === "200000" || picked === "1000000") {
+        env.Models.SetContextLimit(Number(picked));
+        return;
+    }
+    if (picked !== "custom") return;
+    const text = await env.Dialog.PromptAsync({
+        title: env.I18n.T("limit.custom"),
+        body: env.I18n.T("limit.description"),
+        initial: current != null ? String(current) : "",
+        placeholder: "262144",
+        confirmLabel: env.I18n.T("common.save"),
+        cancelLabel: env.I18n.T("common.cancel"),
+    });
+    if (text == null) return;
+    const digits = String(text).trim();
+    if (!/^\d+$/.test(digits)) return;
+    const value = Number(digits);
+    if (!Number.isSafeInteger(value) || value < 1024) return;
+    env.Models.SetContextLimit(value);
+}
+
+function withLimitMenu(env, view, trigger) {
+    return ui.frame(
+        {
+            key: "context-usage-limit-wrap",
+            direction: "row",
+            align: "center",
+            onContextMenu: view.Handler(async (event) => {
+                const current = env.Models.GetContextLimit();
+                const selected =
+                    current == null ? "default" : current === 200000 || current === 1000000 ? String(current) : "custom";
+                const picked = await env.Menu.OpenAsync({
+                    x: event.x,
+                    y: event.y,
+                    width: 200,
+                    label: env.I18n.T("limit.title"),
+                    items: [
+                        { kind: "group", title: env.I18n.T("limit.title") },
+                        { id: "default", title: env.I18n.T("common.default"), checked: selected === "default" },
+                        { id: "200000", title: "200K", checked: selected === "200000" },
+                        { id: "1000000", title: "1M", checked: selected === "1000000" },
+                        { id: "custom", title: env.I18n.T("limit.custom"), checked: selected === "custom" },
+                    ],
+                });
+                if (!picked) return;
+                await pickLimit(env, picked, current);
+                env.refresh();
+            }),
+        },
+        [trigger]
+    );
+}
 
 // The ring at `percent`: Desktop's ProgressCircle, the header's look or the tab's.
 function ring(percent, indicatorLook) {
@@ -66,7 +127,7 @@ indicator.header = function (env, view, props) {
     const usage = indicator.usage(env, session);
     const open = env.Popover.IsOpen("usage");
     const compact = props.compact === true;
-    const version = `${usage.total}:${usage.percent}:${usage.cost}:${usage.showCost}:${compact}:${open}:${themeKey(env)}`;
+    const version = `${usage.total}:${usage.percent}:${usage.limit}:${usage.cost}:${usage.showCost}:${compact}:${open}:${themeKey(env)}`;
     return view.Memo(`header-${sid}`, version, () => {
         function button(label, children, onPress, pressed) {
             return ui.row(
@@ -94,19 +155,23 @@ indicator.header = function (env, view, props) {
             const label = env.I18n.T("usage.view");
             // The memo keys its root, so the button's own key sits a level down.
             return ui.row({}, [
-                button(
-                    label,
-                    [circle],
-                    view.Handler(() => {
-                        env.Popover.Toggle({
-                            id: "usage",
-                            anchorKey: "context-usage",
-                            side: "bottom",
-                            align: "end",
-                            gap: 4,
-                        });
-                    }),
-                    open
+                withLimitMenu(
+                    env,
+                    view,
+                    button(
+                        label,
+                        [circle],
+                        view.Handler(() => {
+                            env.Popover.Toggle({
+                                id: "usage",
+                                anchorKey: "context-usage",
+                                side: "bottom",
+                                align: "end",
+                                gap: 4,
+                            });
+                        }),
+                        open
+                    )
                 ),
             ]);
         }
@@ -150,13 +215,17 @@ indicator.header = function (env, view, props) {
         }
         const label = env.I18n.T("usage.toggle");
         return ui.row({}, [
-            button(
-                label,
-                children,
-                view.Handler(() => {
-                    env.Layout.TogglePanel("main");
-                }),
-                false
+            withLimitMenu(
+                env,
+                view,
+                button(
+                    label,
+                    children,
+                    view.Handler(() => {
+                        env.Layout.TogglePanel("main");
+                    }),
+                    false
+                )
             ),
         ]);
     });

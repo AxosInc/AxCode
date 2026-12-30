@@ -107,7 +107,7 @@ export const RUNE_SCREENS = {
   "settings-general": { scene: "settings-preferences", at: 1.5 },
   "plan-card": { pending: "Plan card and Build/Plan/Auto switch not implemented in Rune yet" },
   "subagent-pane": { scene: "subagent-pane", at: 1.5 },
-  "context-limit-menu": { pending: "Context limit menu not implemented in Rune yet" },
+  "context-limit-menu": { scene: "context-limit-menu", at: 1.6, script: path.join(import.meta.dir, "scripts/context-limit-menu.json") },
   "context-panel": { scene: "context-panel", at: 1.5 },
   "compaction-divider": { scene: "compaction-divider", at: 1.5 },
 }

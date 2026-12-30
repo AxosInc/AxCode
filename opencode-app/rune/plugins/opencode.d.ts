@@ -9318,6 +9318,10 @@ interface ModelsService {
      * @since 1.15
      */
     SetGoUsage(go?: GoUsage): void;
+    /** The saved context-window limit override, or `null | undefined` when each model uses its default. */
+    GetContextLimit(): number | null;
+    /** Saves the context-window limit override (`null | undefined` restores each model's default). Persisted to the data folder as `context-limit.json`. */
+    SetContextLimit(limit?: number): void;
     /** Fires when the catalog changes. */
     readonly Changed: Signal<[]>;
 }
