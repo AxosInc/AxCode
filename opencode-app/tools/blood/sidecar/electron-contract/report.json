@@ -1,0 +1,187 @@
+{
+  "root": "C:\\Users\\Matti\\AppData\\Local\\Temp\\axcode-blood-electron-Lg5JwP",
+  "sidecarPid": 105980,
+  "sidecarUrl": "http://127.0.0.1:15449",
+  "checks": {
+    "profileSeeded": true,
+    "electronLaunched": true,
+    "adoptedBlood": true,
+    "rendererReady": true,
+    "composerVisible": true,
+    "uiTurnReply": true,
+    "apiTurnReply": true
+  },
+  "notes": [],
+  "serviceFileBefore": {
+    "url": "http://127.0.0.1:15449",
+    "password": "blood-mya6pfzh",
+    "pid": 105980,
+    "version": "1.0.18"
+  },
+  "standalone": {
+    "checks": 28,
+    "failed": []
+  },
+  "watch": [
+    {
+      "t": 14,
+      "st": 200,
+      "exitAt": null
+    },
+    {
+      "t": 0,
+      "st": 200,
+      "exitAt": null
+    },
+    {
+      "t": 0,
+      "st": 200,
+      "exitAt": null
+    },
+    {
+      "t": 1,
+      "st": 200,
+      "exitAt": null
+    },
+    {
+      "t": 1,
+      "st": 200,
+      "exitAt": null
+    },
+    {
+      "t": 0,
+      "st": 200,
+      "exitAt": null
+    },
+    {
+      "t": 1,
+      "st": 200,
+      "exitAt": null
+    },
+    {
+      "t": 0,
+      "st": 200,
+      "exitAt": null
+    },
+    {
+      "t": 0,
+      "st": 200,
+      "exitAt": null
+    },
+    {
+      "t": 2,
+      "st": 200,
+      "exitAt": null
+    },
+    {
+      "t": 1,
+      "st": 200,
+      "exitAt": null
+    },
+    {
+      "t": 0,
+      "st": 200,
+      "exitAt": null
+    },
+    {
+      "t": 0,
+      "st": 200,
+      "exitAt": null
+    },
+    {
+      "t": 134,
+      "st": 200,
+      "exitAt": null
+    },
+    {
+      "t": 8,
+      "st": 200,
+      "exitAt": null
+    },
+    {
+      "t": 13,
+      "st": 200,
+      "exitAt": null
+    },
+    {
+      "t": 29,
+      "st": 200,
+      "exitAt": null
+    },
+    {
+      "t": 2,
+      "st": 200,
+      "exitAt": null
+    },
+    {
+      "t": 1,
+      "st": 200,
+      "exitAt": null
+    },
+    {
+      "t": 1,
+      "st": 200,
+      "exitAt": null
+    },
+    {
+      "t": 0,
+      "st": 200,
+      "exitAt": null
+    },
+    {
+      "t": 0,
+      "st": 200,
+      "exitAt": null
+    }
+  ],
+  "serviceFileAfter": {
+    "url": "http://127.0.0.1:15449",
+    "password": "blood-mya6pfzh",
+    "pid": 105980,
+    "version": "1.0.18"
+  },
+  "sidecarExit": null,
+  "sidecarLog": "",
+  "sidecarExitAfter": null,
+  "sidecarLogAfter": "",
+  "serviceFiles": [],
+  "withElectron": {
+    "checks": 28,
+    "failed": []
+  },
+  "rendererBodyText": "Session\nAsk anything, / for commands, @ for context…\nBuild\nSelect model\nstill cold out here. good.\nD\nDefault Project\nC:\\Users\\Matti\\AppData\\Local\\Temp\\axcode-blood-electron-Lg5JwP\\documents\\Default Project\nConnect to 75+ providers to use other models, including Claude, GPT, Gemini, etc\nAuto\nNone\nAdvanced\nStatus\nChange IP\nAuto-rotate\nAuto JB\nSettings\nAuto · WARP · Working",
+  "failedRequests": [
+    "GET http://127.0.0.1:15449/api/experimental/automation -> net::ERR_ABORTED",
+    "GET http://127.0.0.1:15449/api/worktree?projectID=b100d000000000000000000000000001 -> 404",
+    "GET http://127.0.0.1:15449/api/worktree?projectID=b100d000000000000000000000000001 -> net::ERR_ABORTED",
+    "GET http://127.0.0.1:15449/api/reference?location%5Bdirectory%5D=C%3A%5CUsers%5CMatti%5CAppData%5CLocal%5CTemp%5Caxcode-blood-electron-Lg5JwP%5Cdocuments%5CDefault+Project -> 404",
+    "GET http://127.0.0.1:15449/api/form?location%5Bdirectory%5D=C%3A%5CUsers%5CMatti%5CAppData%5CLocal%5CTemp%5Caxcode-blood-electron-Lg5JwP%5Cdocuments%5CDefault+Project -> 404",
+    "GET http://127.0.0.1:15449/api/reference?location%5Bdirectory%5D=C%3A%5CUsers%5CMatti%5CAppData%5CLocal%5CTemp%5Caxcode-blood-electron-Lg5JwP%5Cdocuments%5CDefault+Project -> net::ERR_ABORTED",
+    "GET http://127.0.0.1:15449/api/form?location%5Bdirectory%5D=C%3A%5CUsers%5CMatti%5CAppData%5CLocal%5CTemp%5Caxcode-blood-electron-Lg5JwP%5Cdocuments%5CDefault+Project -> net::ERR_ABORTED",
+    "GET http://127.0.0.1:15449/api/experimental/migration/v1 -> 404",
+    "GET http://127.0.0.1:15449/api/experimental/migration/v1 -> net::ERR_ABORTED",
+    "POST http://127.0.0.1:15449/api/worktree/refresh -> net::ERR_FAILED"
+  ],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Access to fetch at 'http://127.0.0.1:15449/api/worktree/refresh' from origin 'oc://renderer' has been blocked by CORS policy: Response to preflight request doesn't pass access control check: It does not have HTTP ok status.",
+    "Failed to load resource: net::ERR_FAILED"
+  ],
+  "apiTurn": {
+    "session": "ses_ae5477d84b3ca94bd00633c0",
+    "prompt": "user",
+    "messageTypes": [
+      "user",
+      "assistant",
+      "idle"
+    ],
+    "assistantText": "[{\"type\":\"text\",\"text\":\"contract-ok\"}]",
+    "compact": "compaction",
+    "afterCompactTypes": [
+      "user",
+      "assistant",
+      "idle",
+      "compaction"
+    ]
+  }
+}

@@ -74,13 +74,41 @@ Prompt handling runs a deterministic mock provider turn (assistant message
 with `contract-ok`, then an idle marker, plus `message.updated` event). A real
 provider adapter plugs in at `prompt_session`/`mock_reply`.
 
+## Electron conformance (step 7)
+
+`electron-conformance.mjs` runs the packaged renderer bundle (`packages/desktop`,
+unpackaged Electron) against an isolated dev profile, pre-registers the Blood
+sidecar in `<root>/state/axcode/service-prod.json`, and verifies adoption,
+renderer boot, a real session turn, compaction, and the 28-check contract while
+Electron is connected.
+
+```powershell
+cd opencode-app\tools\blood\sidecar
+$env:AXCODE_KEEP_ROOT = "1"   # optional: keep the temp root for diagnosis
+& 'C:\Users\Matti\.bun\bin\bun.exe' run electron-conformance.mjs
+```
+
+Latest run: all checks true — `profileSeeded`, `electronLaunched`,
+`adoptedBlood`, `rendererReady`, `composerVisible`, `uiTurnReply`,
+`apiTurnReply`; 28/28 contract checks standalone and with Electron attached.
+Report: `electron-contract/report.json`.
+
+Electron boot traffic that Blood still answers with minimal or 404 payloads:
+`/api/worktree`, `/api/reference`, `/api/form`, `/api/experimental/automation`
+(seen as aborted/404 in the renderer network log, non-fatal). The renderer's
+provider/model lists are still empty arrays from Blood; the bundled TS sidecar
+remains the default until parity of those lists lands.
+
 ## Known gaps
 
 - Plain loopback HTTP only; no TLS (Blood crypto/TLS is not audited yet).
-- No streaming LLM provider adapter (mock reply is synchronous, SSE route is a
-  finite frame dump rather than a live subscription).
+- No streaming LLM provider adapter (mock reply is synchronous). `/api/event`
+  sends `server.connected` plus replayed events and closes; converting it to a
+  live `StreamApp` subscription is the next slice.
 - `/api/experimental/session/import` unsupported (400); plugin RPC 404.
 - Permissions/forms return empty lists; no interactive approval flow yet.
+- `/api/worktree`, `/api/reference`, `/api/form`, `/api/experimental/automation`
+  missing; `/api/provider` and `/api/model` return empty lists.
 
 ## Contract check
 

@@ -50,8 +50,23 @@ priv const R_EXPORT: u32 = 42
 priv const R_IMPORT: u32 = 43
 priv const R_LOG: u32 = 44
 priv const R_RPC: u32 = 45
+priv const R_LOCATION: u32 = 50
+priv const R_PROJECT: u32 = 51
+priv const R_PROJECT_PATCH: u32 = 52
+priv const R_AUTOMATION: u32 = 53
 priv const R_PERM_SAVED_PATCH: u32 = 46
 priv const R_PERM_SAVED_DELETE: u32 = 47
+priv const R_VCS: u32 = 54
+priv const R_SHELL: u32 = 55
+priv const R_FLAG: u32 = 56
+priv const R_USAGE_LIMITS: u32 = 57
+priv const R_MCP: u32 = 58
+priv const R_MCP_RESOURCE: u32 = 59
+priv const R_COMMANDS: u32 = 60
+priv const R_SKILLS: u32 = 61
+priv const R_PLUGIN: u32 = 62
+priv const R_INTEGRATION: u32 = 63
+priv const R_WARP_CONFIGURE: u32 = 64
 
 priv struct Config {
     port: u16,
@@ -72,7 +87,7 @@ priv struct TextRow {
     data: str,
 }
 
-priv layer SidecarApp(cfg: Config): http.App needs { std.sys.Process, std.sys.Clock, std.sys.Random, sql.Db } {
+priv layer SidecarApp(cfg: Config): http.App needs { std.sys.Process, std.sys.Clock, std.sys.Random, sql.Db, std.sys.Fs } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(http.Method.Get, "/api/info", R_INFO)?
         b.add(http.Method.Get, "/api/config", R_CONFIG)?
@@ -119,6 +134,21 @@ priv layer SidecarApp(cfg: Config): http.App needs { std.sys.Process, std.sys.Cl
         b.add(http.Method.Post, "/api/experimental/session/import", R_IMPORT)?
         b.add(http.Method.Get, "/api/experimental/session/{sessionID}/log", R_LOG)?
         b.add(http.Method.Post, "/api/rpc/{rpcID}/{method}", R_RPC)?
+        b.add(http.Method.Get, "/api/location", R_LOCATION)?
+        b.add(http.Method.Get, "/api/project", R_PROJECT)?
+        b.add(http.Method.Patch, "/api/project/{projectID}", R_PROJECT_PATCH)?
+        b.add(http.Method.Get, "/api/experimental/automation", R_AUTOMATION)?
+        b.add(http.Method.Get, "/api/vcs", R_VCS)?
+        b.add(http.Method.Get, "/api/shell", R_SHELL)?
+        b.add(http.Method.Get, "/api/experimental/flag", R_FLAG)?
+        b.add(http.Method.Get, "/api/experimental/usage/limits", R_USAGE_LIMITS)?
+        b.add(http.Method.Get, "/api/mcp", R_MCP)?
+        b.add(http.Method.Get, "/api/mcp/resource", R_MCP_RESOURCE)?
+        b.add(http.Method.Get, "/api/command", R_COMMANDS)?
+        b.add(http.Method.Get, "/api/skill", R_SKILLS)?
+        b.add(http.Method.Get, "/api/plugin", R_PLUGIN)?
+        b.add(http.Method.Get, "/api/integration", R_INTEGRATION)?
+        b.add(http.Method.Get, "/api/experimental/warp/configure", R_WARP_CONFIGURE)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -151,18 +181,18 @@ priv layer SidecarApp(cfg: Config): http.App needs { std.sys.Process, std.sys.Cl
                 http.Response.json(200, std.json.ObjectBuilder.finish(move o))
             },
             R_CONFIG => http.Response.json(200, config_payload(cfg.data_dir)),
-            R_MODEL => http.Response.json(200, location_data(cfg.work_dir, empty_list())),
+            R_MODEL => http.Response.json(200, location_data(req_location_dir(req, cfg), empty_list())),
             R_MODEL_DEFAULT => {
-                let o = location_object(cfg.work_dir)
+                let o = location_object(req_location_dir(req, cfg))
                 o.push("data", std.json.Value.Null)
                 http.Response.json(200, std.json.ObjectBuilder.finish(move o))
             },
-            R_PROVIDER => http.Response.json(200, location_data(cfg.work_dir, empty_list())),
+            R_PROVIDER => http.Response.json(200, location_data(req_location_dir(req, cfg), empty_list())),
             R_PROVIDER_GET => json_error(404, "ProviderNotFoundError", "Provider not found"),
-            R_AGENT => http.Response.json(200, location_data(cfg.work_dir, agents_payload())),
+            R_AGENT => http.Response.json(200, location_data(req_location_dir(req, cfg), agents_payload())),
             R_AGENT_GET => {
                 match find_agent(second) {
-                    .Some(agent) => http.Response.json(200, location_data(cfg.work_dir, agent)),
+                    .Some(agent) => http.Response.json(200, location_data(req_location_dir(req, cfg), agent)),
                     .None => json_error(404, "AgentNotFoundError", "Agent not found"),
                 }
             },
@@ -269,7 +299,7 @@ priv layer SidecarApp(cfg: Config): http.App needs { std.sys.Process, std.sys.Cl
                 http.Response.no_content()
             },
             R_FORMS | R_FORM_CREATE | R_PERM_SAVED | R_SESSION_PERMS | R_SESSION_PERM_CREATE => http.Response.json(200, data_of(empty_list())),
-            R_PERM_REQUESTS => http.Response.json(200, location_data(cfg.work_dir, empty_list())),
+            R_PERM_REQUESTS => http.Response.json(200, location_data(req_location_dir(req, cfg), empty_list())),
             R_PERM_SAVED_PATCH | R_PERM_SAVED_DELETE | R_FORM_REPLY | R_FORM_DELETE | R_SESSION_PERM_REPLY => http.Response.no_content(),
             R_FORM_GET | R_SESSION_PERM_GET => json_error(404, "NotFoundError", "Not found"),
             R_EVENT => sse_response(),
@@ -289,10 +319,37 @@ priv layer SidecarApp(cfg: Config): http.App needs { std.sys.Process, std.sys.Cl
                 .None => session_not_found(),
             },
             R_RPC => json_error(404, "NotFoundError", "Plugin RPC not loaded"),
+            R_LOCATION => {
+                let requested = query_param(req, "location[directory]") ?? cfg.work_dir
+                http.Response.json(200, location_public(requested))
+            },
+            R_PROJECT => http.Response.json(200, project_list(cfg)),
+            R_PROJECT_PATCH => http.Response.json(200, project_info(second, cfg.work_dir)),
+            R_AUTOMATION => http.Response.json(200, data_of(empty_list())),
+            R_VCS => {
+                let o = std.json.object()
+                o.push("branch", empty_object())
+                http.Response.json(200, location_data(req_location_dir(req, cfg), std.json.ObjectBuilder.finish(move o)))
+            },
+            R_SHELL | R_MCP | R_COMMANDS | R_SKILLS | R_PLUGIN | R_INTEGRATION => http.Response.json(200, location_data(req_location_dir(req, cfg), empty_list())),
+            R_FLAG => {
+                let f = std.json.object()
+                f.push("full_codemode", jbool(true))
+                http.Response.json(200, location_data(req_location_dir(req, cfg), std.json.ObjectBuilder.finish(move f)))
+            },
+            R_USAGE_LIMITS => http.Response.json(200, location_data(req_location_dir(req, cfg), std.json.Value.Null)),
+            R_MCP_RESOURCE => {
+                let o = std.json.object()
+                o.push("resources", empty_list())
+                o.push("templates", empty_list())
+                http.Response.json(200, location_data(req_location_dir(req, cfg), std.json.ObjectBuilder.finish(move o)))
+            },
+            R_WARP_CONFIGURE => json_error(404, "NotFoundError", "Not found"),
             _ => json_error(404, "NotFoundError", "Not found"),
         }
     }
 }
+
 
 // ---------------------------------------------------------------------------
 // JSON helpers
@@ -430,7 +487,8 @@ priv fn location_of(dir: str) -> std.json.Value {
 }
 
 priv fn location_data(dir: str, data: std.json.Value) -> std.json.Value {
-    let o = location_object(dir)
+    let o = std.json.object()
+    o.push("location", location_of(dir))
     o.push("data", data)
     std.json.ObjectBuilder.finish(move o)
 }
@@ -976,6 +1034,64 @@ priv fn read_body(req: http.Request) -> std.json.Value {
     empty_object()
 }
 
+
+priv fn query_param(req: http.Request, name: str) -> Option<str> {
+    let raw: str = std.bytes.to_str(req.query()) ?? ""
+    for pair in raw.split("&") {
+        if pair.is_empty() { continue }
+        let parts: Vec<str> = pair.split("=")
+        let key = parts.get(0) ?? ""
+        let decoded_key: str = ""
+        std.enc.push_percent_decode_form_lossy(mut decoded_key, key)
+        if decoded_key == name {
+            let value = parts.get(1) ?? ""
+            let decoded: str = ""
+            std.enc.push_percent_decode_form_lossy(mut decoded, value)
+            return .Some(decoded)
+        }
+    }
+    .None
+}
+
+priv fn req_location_dir(req: http.Request, cfg: Config) -> str {
+    let requested = query_param(req, "location[directory]") ?? ""
+    if requested.is_empty() { return cfg.work_dir.clone() }
+    requested
+}
+
+priv fn location_public(dir: str) -> std.json.Value needs { std.sys.Clock } {
+    let t = now_ms()
+    let project = std.json.object()
+    project.push("id", jstr(PROJECT_ID))
+    project.push("directory", jstr(dir.clone()))
+    project.push("canonical", jstr(dir.clone()))
+    let o = std.json.object()
+    o.push("directory", jstr(dir))
+    o.push("project", std.json.ObjectBuilder.finish(move project))
+    std.json.ObjectBuilder.finish(move o)
+}
+
+priv fn project_info(id: str, dir: str) -> std.json.Value needs { std.sys.Clock } {
+    let t = now_ms()
+    let o = std.json.object()
+    o.push("id", jstr(id))
+    o.push("canonical", jstr(dir.clone()))
+    o.push("name", jstr("Default Project"))
+    let time = std.json.object()
+    time.push("created", jnum(t))
+    time.push("updated", jnum(t))
+    time.push("active", jnum(t))
+    o.push("time", std.json.ObjectBuilder.finish(move time))
+    o.push("sandboxes", empty_list())
+    std.json.ObjectBuilder.finish(move o)
+}
+
+priv fn project_list(cfg: Config) -> std.json.Value needs { std.sys.Clock } {
+    let items = std.buf.new<std.json.Value>()
+    items.push(project_info(PROJECT_ID, cfg.work_dir))
+    std.json.Value.List { items }
+}
+
 // ---------------------------------------------------------------------------
 // Entry point
 // ---------------------------------------------------------------------------
@@ -1014,10 +1130,10 @@ priv fn write_service_file(state_dir: str, cfg: Config) -> bool needs { std.sys.
     try { std.sys.Fs.write(path, std.bytes.of_str(text))?; true } catch { _ => false }
 }
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Random, std.sys.Fs, std.sys.Process } fails { sql.Error, std.sys.IoError, http.RouteConflict } {
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Random, std.sys.Fs, std.sys.Process, std.sys.Clock } fails { sql.Error, std.sys.IoError, http.RouteConflict } {
     let port = resolve_port()
     let data_dir = resolve_data_dir()
-    let state_dir = std.path.join(data_dir, "state")
+    let state_dir = std.sys.Env.var("AXCODE_STATE_DIR") ?? std.path.join(data_dir, "state")
     let db_dir = std.path.join(data_dir, "db")
     let db_path = std.path.join(db_dir, "axcode.db")
     let password = resolve_password()
@@ -1037,11 +1153,22 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Random, std.sys.Fs, std.sys.Pro
         true
     } catch { _ => false }
     if !dirs_ok { return 1 }
-    let cfg = Config { port, data_dir, db_path: db_path.clone(), work_dir, hostname, password, auth, url, version: VERSION, provider, upstream }
+    let cfg = Config { port, data_dir: data_dir.clone(), db_path: db_path.clone(), work_dir, hostname, password, auth, url, version: VERSION, provider, upstream }
     if !write_service_file(state_dir, cfg) { return 1 }
     provide { std.sys.Host, sql.sqlite.Open(db_path, .{}), SidecarApp(cfg) } {
         if !init_db() { return 1 }
-        http.serve(port)?
-        0
+        let failures: u64 = 0u64
+        while true {
+            let ok: bool = try { http.serve(port)?; true } catch { _ => false }
+            if ok { break }
+            failures = failures + 1u64
+            let so = std.json.object()
+            so.push("serveFailures", jnum(failures))
+            let stxt = std.json.encode(std.json.ObjectBuilder.finish(move so))
+            let spath = std.path.join(cfg.data_dir.clone(), "serve-errors.json")
+            let _ = try { std.sys.Fs.write(spath, std.bytes.of_str(stxt))?; true } catch { _ => false }
+            std.sys.Clock.sleep(std.time.Duration { ns: 200_000_000i64 })
+        }
+        0u8
     }
 }

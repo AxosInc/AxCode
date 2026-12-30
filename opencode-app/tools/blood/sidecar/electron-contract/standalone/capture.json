@@ -1,0 +1,1231 @@
+{
+  "capturedAt": "2026-12-30T13:42:24.511Z",
+  "service": {
+    "url": "http://127.0.0.1:15449"
+  },
+  "captures": [
+    {
+      "name": "model-default",
+      "method": "GET",
+      "route": "/api/model/default",
+      "request": {
+        "headers": {}
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json",
+        "ok": true,
+        "shape": {
+          "data": "null",
+          "directory": "string"
+        },
+        "body": {
+          "directory": "C:\\Users\\Matti",
+          "data": null
+        }
+      }
+    },
+    {
+      "name": "info",
+      "method": "GET",
+      "route": "/api/info",
+      "request": {
+        "headers": {}
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json",
+        "ok": true,
+        "shape": {
+          "capabilities": {
+            "persistentPty": "boolean"
+          },
+          "hostname": "string",
+          "paths": {
+            "tmp": "string"
+          },
+          "pid": "number",
+          "urls": [
+            "string"
+          ],
+          "version": "string"
+        },
+        "body": {
+          "version": "1.0.18",
+          "pid": 105980,
+          "hostname": "DESKTOP-12TGUFU",
+          "urls": [
+            "http://127.0.0.1:15449"
+          ],
+          "paths": {
+            "tmp": "C:\\Users\\Matti\\AppData\\Local\\Temp\\axcode-blood-electron-Lg5JwP\\blood-data"
+          },
+          "capabilities": {
+            "persistentPty": false
+          }
+        }
+      }
+    },
+    {
+      "name": "unauthorized",
+      "method": "GET",
+      "route": "/api/info",
+      "request": {
+        "headers": {}
+      },
+      "response": {
+        "status": 401,
+        "contentType": "application/json",
+        "ok": true,
+        "shape": {
+          "_tag": "string",
+          "message": "string"
+        },
+        "body": {
+          "_tag": "UnauthorizedError",
+          "message": "Authentication required"
+        }
+      }
+    },
+    {
+      "name": "providers",
+      "method": "GET",
+      "route": "/api/provider",
+      "request": {
+        "headers": {}
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json",
+        "ok": true,
+        "shape": {
+          "data": [
+            "undefined"
+          ],
+          "location": {
+            "directory": "string"
+          }
+        },
+        "body": {
+          "location": {
+            "directory": "C:\\Users\\Matti"
+          },
+          "data": []
+        }
+      }
+    },
+    {
+      "name": "models",
+      "method": "GET",
+      "route": "/api/model",
+      "request": {
+        "headers": {}
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json",
+        "ok": true,
+        "shape": {
+          "data": [
+            "undefined"
+          ],
+          "location": {
+            "directory": "string"
+          }
+        },
+        "body": {
+          "location": {
+            "directory": "C:\\Users\\Matti"
+          },
+          "data": []
+        }
+      }
+    },
+    {
+      "name": "agents",
+      "method": "GET",
+      "route": "/api/agent",
+      "request": {
+        "headers": {}
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json",
+        "ok": true,
+        "shape": {
+          "data": [
+            {
+              "description": "string",
+              "hidden": "boolean",
+              "id": "string",
+              "mode": "string",
+              "name": "string",
+              "permissions": "array",
+              "request": {
+                "body": "object",
+                "headers": "object",
+                "settings": "object"
+              }
+            }
+          ],
+          "location": {
+            "directory": "string"
+          }
+        },
+        "body": {
+          "location": {
+            "directory": "C:\\Users\\Matti"
+          },
+          "data": [
+            {
+              "id": "build",
+              "name": "Build",
+              "request": {
+                "settings": {},
+                "headers": {},
+                "body": {}
+              },
+              "description": "The default agent. Executes tools based on configured permissions.",
+              "mode": "primary",
+              "hidden": false,
+              "permissions": [
+                {
+                  "action": "*",
+                  "resource": "*",
+                  "effect": "allow"
+                }
+              ]
+            },
+            {
+              "id": "plan",
+              "name": "Plan",
+              "request": {
+                "settings": {},
+                "headers": {},
+                "body": {}
+              },
+              "description": "Read-only planning agent.",
+              "mode": "primary",
+              "hidden": false,
+              "permissions": [
+                {
+                  "action": "*",
+                  "resource": "*",
+                  "effect": "allow"
+                }
+              ]
+            },
+            {
+              "id": "explore",
+              "name": "Explore",
+              "request": {
+                "settings": {},
+                "headers": {},
+                "body": {}
+              },
+              "description": "Read-only codebase explorer.",
+              "mode": "subagent",
+              "hidden": false,
+              "permissions": [
+                {
+                  "action": "*",
+                  "resource": "*",
+                  "effect": "allow"
+                }
+              ]
+            },
+            {
+              "id": "general",
+              "name": "General",
+              "request": {
+                "settings": {},
+                "headers": {},
+                "body": {}
+              },
+              "description": "General purpose subagent.",
+              "mode": "subagent",
+              "hidden": false,
+              "permissions": [
+                {
+                  "action": "*",
+                  "resource": "*",
+                  "effect": "allow"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "config",
+      "method": "GET",
+      "route": "/api/config",
+      "request": {
+        "headers": {}
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json",
+        "ok": true,
+        "shape": [
+          {
+            "path": "string",
+            "type": "string"
+          }
+        ],
+        "body": [
+          {
+            "type": "directory",
+            "path": "C:\\Users\\Matti\\AppData\\Local\\Temp\\axcode-blood-electron-Lg5JwP\\blood-data/config"
+          },
+          {
+            "type": "document",
+            "path": "C:\\Users\\Matti\\AppData\\Local\\Temp\\axcode-blood-electron-Lg5JwP\\blood-data/config/axcode.json",
+            "info": {
+              "instructions": [],
+              "providers": {
+                "opencode": {
+                  "models": {
+                    "big-pickle": {
+                      "limit": {
+                        "context": 262144
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "session-list",
+      "method": "GET",
+      "route": "/api/session",
+      "request": {
+        "headers": {}
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json",
+        "ok": true,
+        "shape": {
+          "cursor": {
+            "next": "null",
+            "previous": "null"
+          },
+          "data": [
+            "undefined"
+          ]
+        },
+        "body": {
+          "data": [],
+          "cursor": {
+            "previous": null,
+            "next": null
+          }
+        }
+      }
+    },
+    {
+      "name": "session-create-parent",
+      "method": "POST",
+      "route": "/api/session",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "id": "ses_contract_parent_mya6pmgc",
+          "title": "Contract parent",
+          "agent": "build",
+          "model": {
+            "providerID": "opencode",
+            "id": "big-pickle"
+          },
+          "metadata": {
+            "axcode.mode": "build"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json",
+        "ok": true,
+        "shape": {
+          "data": {
+            "agent": "string",
+            "cost": "number",
+            "id": "string",
+            "location": {
+              "directory": "string"
+            },
+            "metadata": {
+              "axcode.mode": "string"
+            },
+            "model": {
+              "id": "string",
+              "providerID": "string",
+              "variant": "string"
+            },
+            "projectID": "string",
+            "time": {
+              "created": "number",
+              "updated": "number"
+            },
+            "title": "string",
+            "tokens": {
+              "cache": {
+                "read": "number",
+                "write": "number"
+              },
+              "input": "number",
+              "output": "number",
+              "reasoning": "number"
+            }
+          }
+        },
+        "body": {
+          "data": {
+            "id": "ses_contract_parent_mya6pmgc",
+            "projectID": "b100d000000000000000000000000001",
+            "agent": "build",
+            "model": {
+              "providerID": "opencode",
+              "id": "big-pickle",
+              "variant": "default"
+            },
+            "cost": 0,
+            "tokens": {
+              "input": 0,
+              "output": 0,
+              "reasoning": 0,
+              "cache": {
+                "read": 0,
+                "write": 0
+              }
+            },
+            "time": {
+              "created": 1798638144495,
+              "updated": 1798638144495
+            },
+            "title": "Contract parent",
+            "metadata": {
+              "axcode.mode": "build"
+            },
+            "location": {
+              "directory": "C:\\Users\\Matti"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "session-create-child",
+      "method": "POST",
+      "route": "/api/session",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "id": "ses_contract_child_mya6pmgc",
+          "parentID": "ses_contract_parent_mya6pmgc",
+          "title": "Contract child",
+          "agent": "explore",
+          "model": {
+            "providerID": "opencode",
+            "id": "big-pickle"
+          },
+          "metadata": {
+            "axcode.subagent.allow": [
+              "read",
+              "grep"
+            ]
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json",
+        "ok": true,
+        "shape": {
+          "data": {
+            "agent": "string",
+            "cost": "number",
+            "id": "string",
+            "location": {
+              "directory": "string"
+            },
+            "metadata": {
+              "axcode.mode": "string",
+              "axcode.subagent.allow": "array"
+            },
+            "model": {
+              "id": "string",
+              "providerID": "string",
+              "variant": "string"
+            },
+            "parentID": "string",
+            "projectID": "string",
+            "time": {
+              "created": "number",
+              "updated": "number"
+            },
+            "title": "string",
+            "tokens": {
+              "cache": {
+                "read": "number",
+                "write": "number"
+              },
+              "input": "number",
+              "output": "number",
+              "reasoning": "number"
+            }
+          }
+        },
+        "body": {
+          "data": {
+            "id": "ses_contract_child_mya6pmgc",
+            "parentID": "ses_contract_parent_mya6pmgc",
+            "projectID": "b100d000000000000000000000000001",
+            "agent": "explore",
+            "model": {
+              "providerID": "opencode",
+              "id": "big-pickle",
+              "variant": "default"
+            },
+            "cost": 0,
+            "tokens": {
+              "input": 0,
+              "output": 0,
+              "reasoning": 0,
+              "cache": {
+                "read": 0,
+                "write": 0
+              }
+            },
+            "time": {
+              "created": 1798638144497,
+              "updated": 1798638144497
+            },
+            "title": "Contract child",
+            "metadata": {
+              "axcode.mode": "build",
+              "axcode.subagent.allow": [
+                "read",
+                "grep"
+              ]
+            },
+            "location": {
+              "directory": "C:\\Users\\Matti"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "session-get",
+      "method": "GET",
+      "route": "/api/session/ses_contract_parent_mya6pmgc",
+      "request": {
+        "headers": {}
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json",
+        "ok": true,
+        "shape": {
+          "data": {
+            "agent": "string",
+            "cost": "number",
+            "id": "string",
+            "location": {
+              "directory": "string"
+            },
+            "metadata": {
+              "axcode.mode": "string"
+            },
+            "model": {
+              "id": "string",
+              "providerID": "string",
+              "variant": "string"
+            },
+            "projectID": "string",
+            "time": {
+              "created": "number",
+              "updated": "number"
+            },
+            "title": "string",
+            "tokens": {
+              "cache": {
+                "read": "number",
+                "write": "number"
+              },
+              "input": "number",
+              "output": "number",
+              "reasoning": "number"
+            }
+          }
+        },
+        "body": {
+          "data": {
+            "id": "ses_contract_parent_mya6pmgc",
+            "projectID": "b100d000000000000000000000000001",
+            "agent": "build",
+            "model": {
+              "providerID": "opencode",
+              "id": "big-pickle",
+              "variant": "default"
+            },
+            "cost": 0,
+            "tokens": {
+              "input": 0,
+              "output": 0,
+              "reasoning": 0,
+              "cache": {
+                "read": 0,
+                "write": 0
+              }
+            },
+            "time": {
+              "created": 1798638144495,
+              "updated": 1798638144495
+            },
+            "title": "Contract parent",
+            "metadata": {
+              "axcode.mode": "build"
+            },
+            "location": {
+              "directory": "C:\\Users\\Matti"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "session-active",
+      "method": "GET",
+      "route": "/api/session/active",
+      "request": {
+        "headers": {}
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json",
+        "ok": true,
+        "shape": {
+          "data": {}
+        },
+        "body": {
+          "data": {}
+        }
+      }
+    },
+    {
+      "name": "session-update-metadata",
+      "method": "PATCH",
+      "route": "/api/session/ses_contract_parent_mya6pmgc",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "metadata": {
+            "axcode.mode": "plan",
+            "axcode.plan": {
+              "phase": "drafting",
+              "revision": 1,
+              "steps": []
+            }
+          }
+        }
+      },
+      "response": {
+        "status": 204,
+        "contentType": "",
+        "ok": true,
+        "shape": "undefined",
+        "body": ""
+      }
+    },
+    {
+      "name": "session-prompt",
+      "method": "POST",
+      "route": "/api/session/ses_contract_parent_mya6pmgc/prompt",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "id": "msg_contract_mya6pmgc",
+          "text": "Reply with exactly: contract-ok",
+          "model": {
+            "providerID": "opencode",
+            "id": "big-pickle"
+          },
+          "agent": "build"
+        }
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json",
+        "ok": true,
+        "shape": {
+          "data": {
+            "delivery": "string",
+            "id": "string",
+            "payload": {
+              "text": "string"
+            },
+            "sessionID": "string",
+            "time": {
+              "created": "number"
+            },
+            "type": "string"
+          }
+        },
+        "body": {
+          "data": {
+            "id": "msg_contract_mya6pmgc",
+            "sessionID": "ses_contract_parent_mya6pmgc",
+            "time": {
+              "created": 1798638144499
+            },
+            "type": "user",
+            "payload": {
+              "text": "Reply with exactly: contract-ok"
+            },
+            "delivery": "steer"
+          }
+        }
+      }
+    },
+    {
+      "name": "session-wait",
+      "method": "POST",
+      "route": "/api/experimental/session/ses_contract_parent_mya6pmgc/wait",
+      "request": {},
+      "response": {
+        "status": 204,
+        "contentType": "",
+        "ok": true,
+        "shape": "undefined",
+        "body": null
+      }
+    },
+    {
+      "name": "session-messages",
+      "method": "GET",
+      "route": "/api/session/ses_contract_parent_mya6pmgc/message",
+      "request": {
+        "headers": {}
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json",
+        "ok": true,
+        "shape": {
+          "cursor": {
+            "next": "null",
+            "previous": "null"
+          },
+          "data": [
+            {
+              "id": "string",
+              "text": "string",
+              "time": {
+                "created": "number"
+              },
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "data": [
+            {
+              "id": "msg_contract_mya6pmgc",
+              "time": {
+                "created": 1798638144499
+              },
+              "text": "Reply with exactly: contract-ok",
+              "type": "user"
+            },
+            {
+              "id": "msg_f29161f8b221a85c8a0f84ea",
+              "time": {
+                "created": 1798638144499,
+                "completed": 1798638144499
+              },
+              "type": "assistant",
+              "agent": "build",
+              "model": {
+                "providerID": "opencode",
+                "id": "big-pickle",
+                "variant": "default"
+              },
+              "content": [
+                {
+                  "type": "text",
+                  "text": "contract-ok"
+                }
+              ],
+              "finish": "stop",
+              "cost": 0,
+              "tokens": {
+                "input": 0,
+                "output": 0,
+                "reasoning": 0,
+                "cache": {
+                  "read": 0,
+                  "write": 0
+                }
+              }
+            },
+            {
+              "id": "msg_4a223d720c2334965613f039",
+              "time": {
+                "created": 1798638144499
+              },
+              "type": "idle",
+              "outcome": "completed"
+            }
+          ],
+          "cursor": {
+            "previous": null,
+            "next": null
+          }
+        }
+      }
+    },
+    {
+      "name": "session-context",
+      "method": "GET",
+      "route": "/api/session/ses_contract_parent_mya6pmgc/context",
+      "request": {
+        "headers": {}
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json",
+        "ok": true,
+        "shape": {
+          "data": [
+            {
+              "id": "string",
+              "text": "string",
+              "time": {
+                "created": "number"
+              },
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "data": [
+            {
+              "id": "msg_contract_mya6pmgc",
+              "time": {
+                "created": 1798638144499
+              },
+              "text": "Reply with exactly: contract-ok",
+              "type": "user"
+            },
+            {
+              "id": "msg_f29161f8b221a85c8a0f84ea",
+              "time": {
+                "created": 1798638144499,
+                "completed": 1798638144499
+              },
+              "type": "assistant",
+              "agent": "build",
+              "model": {
+                "providerID": "opencode",
+                "id": "big-pickle",
+                "variant": "default"
+              },
+              "content": [
+                {
+                  "type": "text",
+                  "text": "contract-ok"
+                }
+              ],
+              "finish": "stop",
+              "cost": 0,
+              "tokens": {
+                "input": 0,
+                "output": 0,
+                "reasoning": 0,
+                "cache": {
+                  "read": 0,
+                  "write": 0
+                }
+              }
+            },
+            {
+              "id": "msg_4a223d720c2334965613f039",
+              "time": {
+                "created": 1798638144499
+              },
+              "type": "idle",
+              "outcome": "completed"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "session-message-get",
+      "method": "GET",
+      "route": "/api/session/ses_contract_parent_mya6pmgc/message/msg_contract_mya6pmgc",
+      "request": {
+        "headers": {}
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json",
+        "ok": true,
+        "shape": {
+          "data": {
+            "id": "string",
+            "text": "string",
+            "time": {
+              "created": "number"
+            },
+            "type": "string"
+          }
+        },
+        "body": {
+          "data": {
+            "id": "msg_contract_mya6pmgc",
+            "time": {
+              "created": 1798638144499
+            },
+            "text": "Reply with exactly: contract-ok",
+            "type": "user"
+          }
+        }
+      }
+    },
+    {
+      "name": "session-forms",
+      "method": "GET",
+      "route": "/api/session/ses_contract_parent_mya6pmgc/form",
+      "request": {
+        "headers": {}
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json",
+        "ok": true,
+        "shape": {
+          "data": [
+            "undefined"
+          ]
+        },
+        "body": {
+          "data": []
+        }
+      }
+    },
+    {
+      "name": "session-inbox",
+      "method": "GET",
+      "route": "/api/session/ses_contract_parent_mya6pmgc/inbox",
+      "request": {
+        "headers": {}
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json",
+        "ok": true,
+        "shape": {
+          "data": [
+            "undefined"
+          ]
+        },
+        "body": {
+          "data": []
+        }
+      }
+    },
+    {
+      "name": "permission-requests",
+      "method": "GET",
+      "route": "/api/permission/request",
+      "request": {
+        "headers": {}
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json",
+        "ok": true,
+        "shape": {
+          "data": [
+            "undefined"
+          ],
+          "location": {
+            "directory": "string"
+          }
+        },
+        "body": {
+          "location": {
+            "directory": "C:\\Users\\Matti"
+          },
+          "data": []
+        }
+      }
+    },
+    {
+      "name": "permission-saved",
+      "method": "GET",
+      "route": "/api/permission/saved",
+      "request": {
+        "headers": {}
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json",
+        "ok": true,
+        "shape": {
+          "data": [
+            "undefined"
+          ]
+        },
+        "body": {
+          "data": []
+        }
+      }
+    },
+    {
+      "name": "session-permissions",
+      "method": "GET",
+      "route": "/api/session/ses_contract_parent_mya6pmgc/permission",
+      "request": {
+        "headers": {}
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json",
+        "ok": true,
+        "shape": {
+          "data": [
+            "undefined"
+          ]
+        },
+        "body": {
+          "data": []
+        }
+      }
+    },
+    {
+      "name": "session-fork",
+      "method": "POST",
+      "route": "/api/session/ses_contract_parent_mya6pmgc/fork",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "id": "ses_contract_fork_mya6pmgc"
+        }
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json",
+        "ok": true,
+        "shape": {
+          "data": {
+            "agent": "string",
+            "cost": "number",
+            "fork": {
+              "boundary": {
+                "messageID": "string",
+                "type": "string"
+              },
+              "sessionID": "string"
+            },
+            "id": "string",
+            "location": {
+              "directory": "string"
+            },
+            "metadata": {
+              "axcode.mode": "string",
+              "axcode.plan": {
+                "phase": "string",
+                "revision": "number",
+                "steps": "array"
+              }
+            },
+            "model": {
+              "id": "string",
+              "providerID": "string",
+              "variant": "string"
+            },
+            "projectID": "string",
+            "time": {
+              "created": "number",
+              "updated": "number"
+            },
+            "title": "string",
+            "tokens": {
+              "cache": {
+                "read": "number",
+                "write": "number"
+              },
+              "input": "number",
+              "output": "number",
+              "reasoning": "number"
+            }
+          }
+        },
+        "body": {
+          "data": {
+            "id": "ses_contract_fork_mya6pmgc",
+            "projectID": "b100d000000000000000000000000001",
+            "agent": "build",
+            "model": {
+              "providerID": "opencode",
+              "id": "big-pickle",
+              "variant": "default"
+            },
+            "cost": 0,
+            "tokens": {
+              "input": 0,
+              "output": 0,
+              "reasoning": 0,
+              "cache": {
+                "read": 0,
+                "write": 0
+              }
+            },
+            "time": {
+              "created": 1798638144504,
+              "updated": 1798638144504
+            },
+            "title": "Contract parent",
+            "metadata": {
+              "axcode.mode": "plan",
+              "axcode.plan": {
+                "phase": "drafting",
+                "revision": 1,
+                "steps": []
+              }
+            },
+            "location": {
+              "directory": "C:\\Users\\Matti"
+            },
+            "fork": {
+              "sessionID": "ses_contract_parent_mya6pmgc",
+              "boundary": {
+                "type": "through",
+                "messageID": "msg_4a223d720c2334965613f039"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "session-compact",
+      "method": "POST",
+      "route": "/api/session/ses_contract_parent_mya6pmgc/compact",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "id": "msg_contract_compact_mya6pmgc"
+        }
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json",
+        "ok": true,
+        "shape": {
+          "data": {
+            "delivery": "string",
+            "id": "string",
+            "payload": {},
+            "sessionID": "string",
+            "time": {
+              "created": "number"
+            },
+            "type": "string"
+          }
+        },
+        "body": {
+          "data": {
+            "id": "msg_contract_compact_mya6pmgc",
+            "sessionID": "ses_contract_parent_mya6pmgc",
+            "time": {
+              "created": 1798638144506
+            },
+            "type": "compaction",
+            "payload": {},
+            "delivery": "steer"
+          }
+        }
+      }
+    },
+    {
+      "name": "event-stream",
+      "method": "GET",
+      "route": "/api/event",
+      "request": {
+        "headers": {
+          "accept": "text/event-stream"
+        }
+      },
+      "response": {
+        "status": 200,
+        "contentType": "text/event-stream",
+        "ok": true,
+        "eventCount": 6,
+        "eventTypes": [
+          "server.connected",
+          "session.compacted",
+          "message.updated",
+          "session.updated",
+          "session.created"
+        ],
+        "firstEvent": {
+          "event": "message",
+          "data": "{\"id\":\"evt_03f6ac8584a898d5a8794368\",\"type\":\"server.connected\",\"data\":{\"stream\":\"stream-074f0d4b0fca91e8c9b293f2\"}}"
+        }
+      }
+    },
+    {
+      "name": "session-delete-child",
+      "method": "DELETE",
+      "route": "/api/session/ses_contract_child_mya6pmgc",
+      "request": {
+        "headers": {}
+      },
+      "response": {
+        "status": 204,
+        "contentType": "",
+        "ok": true,
+        "shape": "undefined",
+        "body": ""
+      }
+    },
+    {
+      "name": "session-delete-parent",
+      "method": "DELETE",
+      "route": "/api/session/ses_contract_parent_mya6pmgc",
+      "request": {
+        "headers": {}
+      },
+      "response": {
+        "status": 204,
+        "contentType": "",
+        "ok": true,
+        "shape": "undefined",
+        "body": ""
+      }
+    }
+  ]
+}
