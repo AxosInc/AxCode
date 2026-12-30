@@ -67,6 +67,17 @@ priv const R_SKILLS: u32 = 61
 priv const R_PLUGIN: u32 = 62
 priv const R_INTEGRATION: u32 = 63
 priv const R_WARP_CONFIGURE: u32 = 64
+priv const R_FORM_LIST: u32 = 65
+priv const R_REFERENCE: u32 = 66
+priv const R_WORKTREE: u32 = 67
+priv const R_WORKTREE_CREATE: u32 = 68
+priv const R_WORKTREE_REMOVE: u32 = 69
+priv const R_WORKTREE_REFRESH: u32 = 70
+priv const R_AUTOMATION_CREATE: u32 = 71
+priv const R_AUTOMATION_GET: u32 = 72
+priv const R_AUTOMATION_PAUSE: u32 = 73
+priv const R_AUTOMATION_RESUME: u32 = 74
+priv const R_AUTOMATION_DELETE: u32 = 75
 
 priv struct Config {
     port: u16,
@@ -149,6 +160,17 @@ priv layer SidecarExchange(cfg: Config): http.Exchange needs { std.sys.Process, 
         b.add(http.Method.Get, "/api/plugin", R_PLUGIN)?
         b.add(http.Method.Get, "/api/integration", R_INTEGRATION)?
         b.add(http.Method.Get, "/api/experimental/warp/configure", R_WARP_CONFIGURE)?
+        b.add(http.Method.Get, "/api/form", R_FORM_LIST)?
+        b.add(http.Method.Get, "/api/reference", R_REFERENCE)?
+        b.add(http.Method.Get, "/api/worktree", R_WORKTREE)?
+        b.add(http.Method.Post, "/api/worktree", R_WORKTREE_CREATE)?
+        b.add(http.Method.Delete, "/api/worktree", R_WORKTREE_REMOVE)?
+        b.add(http.Method.Post, "/api/worktree/refresh", R_WORKTREE_REFRESH)?
+        b.add(http.Method.Post, "/api/experimental/automation", R_AUTOMATION_CREATE)?
+        b.add(http.Method.Get, "/api/experimental/automation/{automationID}", R_AUTOMATION_GET)?
+        b.add(http.Method.Post, "/api/experimental/automation/{automationID}/pause", R_AUTOMATION_PAUSE)?
+        b.add(http.Method.Post, "/api/experimental/automation/{automationID}/resume", R_AUTOMATION_RESUME)?
+        b.add(http.Method.Delete, "/api/experimental/automation/{automationID}", R_AUTOMATION_DELETE)?
     }
 
     fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
@@ -308,10 +330,71 @@ priv fn dispatch(cfg: Config, mut req: http.Request) -> http.Response needs { st
                 if load_session(sid) is .None { return session_not_found() }
                 http.Response.no_content()
             },
-            R_FORMS | R_FORM_CREATE | R_PERM_SAVED | R_SESSION_PERMS | R_SESSION_PERM_CREATE => http.Response.json(200, data_of(empty_list())),
-            R_PERM_REQUESTS => http.Response.json(200, location_data(req_location_dir(req, cfg), empty_list())),
-            R_PERM_SAVED_PATCH | R_PERM_SAVED_DELETE | R_FORM_REPLY | R_FORM_DELETE | R_SESSION_PERM_REPLY => http.Response.no_content(),
-            R_FORM_GET | R_SESSION_PERM_GET => json_error(404, "NotFoundError", "Not found"),
+            R_FORMS => {
+                if load_session(sid) is .None { return session_not_found() }
+                http.Response.json(200, data_of(forms_for_session(sid)))
+            },
+            R_FORM_LIST => http.Response.json(200, location_data(req_location_dir(req, cfg), all_pending_forms())),
+            R_FORM_CREATE => {
+                if load_session(sid) is .None { return session_not_found() }
+                let body = read_body(req)
+                let created = create_form(sid.clone(), req_location_dir(req, cfg), body)
+                emit_event("form.created", created.clone())
+                let info = jget(created, "form") ?? empty_object()
+                http.Response.json(200, data_of(info))
+            },
+            R_FORM_GET => match find_form(sid.clone(), second.clone()) {
+                .Some(detail) => http.Response.json(200, data_of(detail)),
+                .None => json_error(404, "FormNotFoundError", "Form not found"),
+            },
+            R_FORM_REPLY => {
+                let body = read_body(req)
+                let answer = jget(body, "answer") ?? empty_object()
+                let reply = reply_form(sid.clone(), second.clone(), answer)
+                if jget_str(reply.clone(), "id") is .None { return json_error(404, "FormNotFoundError", "Form not found") }
+                emit_event("form.replied", reply)
+                http.Response.no_content()
+            },
+            R_FORM_DELETE => {
+                let cancelled = cancel_form(sid.clone(), second.clone())
+                if jget_str(cancelled.clone(), "id") is .None { return json_error(404, "FormNotFoundError", "Form not found") }
+                emit_event("form.cancelled", cancelled)
+                http.Response.no_content()
+            },
+            R_PERM_SAVED => http.Response.json(200, data_of(empty_list())),
+            R_PERM_SAVED_PATCH | R_PERM_SAVED_DELETE => http.Response.no_content(),
+            R_PERM_REQUESTS => http.Response.json(200, data_of(all_pending_permissions())),
+            R_SESSION_PERMS => {
+                if load_session(sid) is .None { return session_not_found() }
+                http.Response.json(200, data_of(permissions_for_session(sid)))
+            },
+            R_SESSION_PERM_CREATE => {
+                if load_session(sid) is .None { return session_not_found() }
+                let body = read_body(req)
+                let created = create_permission(sid.clone(), body)
+                emit_event("permission.asked", created.clone())
+                http.Response.json(200, data_of(created))
+            },
+            R_SESSION_PERM_GET => match find_permission(sid.clone(), second.clone()) {
+                .Some(request) => http.Response.json(200, data_of(request)),
+                .None => json_error(404, "PermissionNotFoundError", "Permission request not found"),
+            },
+            R_SESSION_PERM_REPLY => {
+                let body = read_body(req)
+                let reply: str = jget_str(body, "decision") ?? jget_str(body, "reply") ?? "reject"
+                match find_permission(sid.clone(), second.clone()) {
+                    .Some(request) => {
+                        delete_permission(second.clone())
+                        let ev = std.json.object()
+                        ev.push("sessionID", jstr(sid.clone()))
+                        ev.push("requestID", jstr(second.clone()))
+                        ev.push("reply", jstr(reply))
+                        emit_event("permission.replied", std.json.ObjectBuilder.finish(move ev))
+                        http.Response.no_content()
+                    },
+                    .None => json_error(404, "PermissionNotFoundError", "Permission request not found"),
+                }
+            },
             R_EVENT => json_error(500, "InternalError", "SSE handled by exchange"),
             R_EXPORT => match load_session(sid) {
                 .Some(s) => {
@@ -323,19 +406,68 @@ priv fn dispatch(cfg: Config, mut req: http.Request) -> http.Response needs { st
                 },
                 .None => session_not_found(),
             },
-            R_IMPORT => json_error(400, "InvalidRequestError", "Import not supported in this slice"),
+            R_IMPORT => {
+                let body = read_body(req)
+                match import_session(body, cfg) {
+                    .Some(s) => http.Response.json(200, data_of(s)),
+                    .None => json_error(400, "InvalidRequestError", "Invalid session import"),
+                }
+            },
             R_LOG => match load_session(sid) {
                 .Some(s) => http.Response.json(200, data_of(empty_list())),
                 .None => session_not_found(),
             },
-            R_RPC => json_error(404, "NotFoundError", "Plugin RPC not loaded"),
+            R_RPC => handle_rpc(sid, second),
             R_LOCATION => {
                 let requested = query_param(req, "location[directory]") ?? cfg.work_dir
                 http.Response.json(200, location_public(requested))
             },
             R_PROJECT => http.Response.json(200, project_list(cfg)),
             R_PROJECT_PATCH => http.Response.json(200, project_info(second, cfg.work_dir)),
-            R_AUTOMATION => http.Response.json(200, data_of(empty_list())),
+            R_AUTOMATION => http.Response.json(200, data_of(automations_list())),
+            R_AUTOMATION_CREATE => {
+                let body = read_body(req)
+                let created = create_automation(body, req_location_dir(req, cfg))
+                http.Response.json(200, data_of(created))
+            },
+            R_AUTOMATION_GET => match find_automation(sid) {
+                .Some(a) => http.Response.json(200, data_of(a)),
+                .None => json_error(404, "AutomationNotFoundError", "Automation not found"),
+            },
+            R_AUTOMATION_PAUSE => match update_automation_status(sid, "paused") {
+                .Some(a) => http.Response.json(200, data_of(a)),
+                .None => json_error(404, "AutomationNotFoundError", "Automation not found"),
+            },
+            R_AUTOMATION_RESUME => match update_automation_status(sid, "active") {
+                .Some(a) => http.Response.json(200, data_of(a)),
+                .None => json_error(404, "AutomationNotFoundError", "Automation not found"),
+            },
+            R_AUTOMATION_DELETE => {
+                if find_automation(sid.clone()) is .None { return json_error(404, "AutomationNotFoundError", "Automation not found") }
+                delete_automation(sid)
+                http.Response.no_content()
+            },
+            R_REFERENCE => http.Response.json(200, location_data(req_location_dir(req, cfg), empty_list())),
+            R_WORKTREE => {
+                let pid = query_param(req, "projectID") ?? PROJECT_ID
+                http.Response.json(200, worktree_list_payload(pid, cfg.work_dir))
+            },
+            R_WORKTREE_CREATE => {
+                let body = read_body(req)
+                match create_worktree(body, cfg) {
+                    .Some(info) => http.Response.json(200, data_of(info)),
+                    .None => worktree_error("Could not create worktree"),
+                }
+            },
+            R_WORKTREE_REMOVE => {
+                let body = read_body(req)
+                if remove_worktree(body, cfg) {
+                    http.Response.no_content()
+                } else {
+                    worktree_error("Could not remove worktree")
+                }
+            },
+            R_WORKTREE_REFRESH => http.Response.no_content(),
             R_VCS => {
                 let o = std.json.object()
                 o.push("branch", empty_object())
@@ -743,7 +875,7 @@ priv fn open_event_stream(meta: http.RequestMeta, mut req: http.Request, cfg: Co
 // ---------------------------------------------------------------------------
 
 priv fn init_db() -> bool needs { sql.Db } {
-    let script: str = "CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, data TEXT NOT NULL, updated INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS messages (session_id TEXT NOT NULL, id TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (session_id, id)); CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, seq); CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT NOT NULL);"
+    let script: str = "CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, data TEXT NOT NULL, updated INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS messages (session_id TEXT NOT NULL, id TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (session_id, id)); CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, seq); CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT NOT NULL); CREATE TABLE IF NOT EXISTS forms (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, directory TEXT NOT NULL, state TEXT NOT NULL, data TEXT NOT NULL); CREATE INDEX IF NOT EXISTS idx_forms_session ON forms(session_id, state); CREATE TABLE IF NOT EXISTS permissions (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, data TEXT NOT NULL); CREATE TABLE IF NOT EXISTS automations (id TEXT PRIMARY KEY, data TEXT NOT NULL); CREATE TABLE IF NOT EXISTS worktrees (project_id TEXT NOT NULL, directory TEXT NOT NULL, PRIMARY KEY(project_id, directory));"
     try { sql.exec_script(script)?; true } catch { _ => false }
 }
 
@@ -1239,6 +1371,378 @@ priv fn project_list(cfg: Config) -> std.json.Value needs { std.sys.Clock } {
     let items = std.buf.new<std.json.Value>()
     items.push(project_info(PROJECT_ID, cfg.work_dir))
     std.json.Value.List { items }
+}
+
+// ---------------------------------------------------------------------------
+// Forms, permissions, automations, worktrees, import, rpc
+// ---------------------------------------------------------------------------
+
+priv fn form_id(body: std.json.Value) -> str needs { std.sys.Random } {
+    jget_str(body, "id") ?? rand_id("frm_")
+}
+
+priv fn create_form(sid: str, directory: str, body: std.json.Value) -> std.json.Value needs { std.sys.Random, sql.Db } {
+    let fid = form_id(body)
+    let info = std.json.object()
+    info.push("id", jstr(fid.clone()))
+    info.push("sessionID", jstr(sid.clone()))
+    if jget_str(body, "title") is .Some(title) { info.push("title", jstr(title)) }
+    if jget(body, "metadata") is .Some(meta) { info.push("metadata", meta) }
+    if jget(body, "fields") is .Some(fields) { info.push("fields", fields) }
+    let info_v = std.json.ObjectBuilder.finish(move info)
+    let detail = obj_set(info_v.clone(), "state", pending_state())
+    let text: str = std.json.encode(detail)
+    let _ = try { sql.exec("INSERT OR REPLACE INTO forms(id, session_id, directory, state, data) VALUES(?, ?, ?, ?, ?)", [sql.text(fid.clone()), sql.text(sid.clone()), sql.text(directory), sql.text("pending"), sql.text(text)])? } catch { _ => 0i64 }
+    let o = std.json.object()
+    o.push("form", info_v)
+    std.json.ObjectBuilder.finish(move o)
+}
+
+priv fn pending_state() -> std.json.Value {
+    let s = std.json.object()
+    s.push("status", jstr("pending"))
+    std.json.ObjectBuilder.finish(move s)
+}
+
+priv fn forms_for_session(sid: str) -> std.json.Value needs { sql.Db } {
+    let rows: Vec<TextRow> = try { sql.query_as<TextRow>("SELECT data FROM forms WHERE session_id = ? AND state = ? ORDER BY rowid ASC", [sql.text(sid), sql.text("pending")])? } catch { _ => Vec.new<TextRow>() }
+    let items = std.buf.new<std.json.Value>()
+    for row in rows {
+        if parse_value(row.data) is .Some(v) { items.push(strip_form_state(v)) }
+    }
+    std.json.Value.List { items }
+}
+
+priv fn all_pending_forms() -> std.json.Value needs { sql.Db } {
+    let rows: Vec<TextRow> = try { sql.query_as<TextRow>("SELECT data FROM forms WHERE state = ? ORDER BY rowid ASC", [sql.text("pending")])? } catch { _ => Vec.new<TextRow>() }
+    let items = std.buf.new<std.json.Value>()
+    for row in rows {
+        if parse_value(row.data) is .Some(v) { items.push(strip_form_state(v)) }
+    }
+    std.json.Value.List { items }
+}
+
+priv fn strip_form_state(detail: std.json.Value) -> std.json.Value {
+    match detail {
+        .Object { keys, values } => {
+            let nk = std.buf.new<str>()
+            let nv = std.buf.new<std.json.Value>()
+            let n = std.num.min<u64>(keys.len(), values.len())
+            for i in 0..n {
+                let k = keys.get(i).clone()
+                if k == "state" { continue }
+                nk.push(k)
+                nv.push(values.get(i).clone())
+            }
+            .Object { keys: nk, values: nv }
+        },
+        _ => detail,
+    }
+}
+
+priv fn find_form(sid: str, fid: str) -> Option<std.json.Value> needs { sql.Db } {
+    let raw: Option<str> = try { sql.scalar_opt<str>("SELECT data FROM forms WHERE id = ? AND session_id = ?", [sql.text(fid), sql.text(sid)])? } catch { _ => .None }
+    if raw is .Some(text) { return parse_value(text) }
+    .None
+}
+
+priv fn reply_form(sid: str, fid: str, answer: std.json.Value) -> std.json.Value needs { sql.Db } {
+    match find_form(sid.clone(), fid.clone()) {
+        .Some(detail) => {
+            let sid_value: str = jget_str(detail.clone(), "sessionID") ?? sid.clone()
+            let st = std.json.object()
+            st.push("status", jstr("answered"))
+            st.push("answer", answer.clone())
+            let next = obj_set(detail.clone(), "state", std.json.ObjectBuilder.finish(move st))
+            let text: str = std.json.encode(next)
+            let _ = try { sql.exec("UPDATE forms SET state = ?, data = ? WHERE id = ? AND session_id = ?", [sql.text("answered"), sql.text(text), sql.text(fid.clone()), sql.text(sid)])? } catch { _ => 0i64 }
+            let o = std.json.object()
+            o.push("id", jstr(fid))
+            o.push("sessionID", jstr(sid_value))
+            o.push("answer", answer)
+            std.json.ObjectBuilder.finish(move o)
+        },
+        .None => empty_object(),
+    }
+}
+
+priv fn cancel_form(sid: str, fid: str) -> std.json.Value needs { sql.Db } {
+    match find_form(sid.clone(), fid.clone()) {
+        .Some(detail) => {
+            let sid_value: str = jget_str(detail.clone(), "sessionID") ?? sid.clone()
+            let st = std.json.object()
+            st.push("status", jstr("cancelled"))
+            let next = obj_set(detail, "state", std.json.ObjectBuilder.finish(move st))
+            let text: str = std.json.encode(next)
+            let _ = try { sql.exec("UPDATE forms SET state = ?, data = ? WHERE id = ? AND session_id = ?", [sql.text("cancelled"), sql.text(text), sql.text(fid.clone()), sql.text(sid)])? } catch { _ => 0i64 }
+            let o = std.json.object()
+            o.push("id", jstr(fid))
+            o.push("sessionID", jstr(sid_value))
+            std.json.ObjectBuilder.finish(move o)
+        },
+        .None => empty_object(),
+    }
+}
+
+priv fn create_permission(sid: str, body: std.json.Value) -> std.json.Value needs { std.sys.Random, sql.Db } {
+    let rid = jget_str(body, "id") ?? rand_id("per_")
+    let action = jget_str(body, "action") ?? "tool.execute"
+    let o = std.json.object()
+    o.push("id", jstr(rid.clone()))
+    o.push("sessionID", jstr(sid.clone()))
+    o.push("action", jstr(action.clone()))
+    let resources = jget(body.clone(), "resources") ?? empty_list()
+    o.push("resources", resources)
+    let save = std.json.object()
+    let save_list = jget(body.clone(), "save") ?? empty_list()
+    o.push("save", save_list)
+    let metadata = jget(body.clone(), "metadata") ?? empty_object()
+    o.push("metadata", metadata)
+    let message = jget_str(body, "message") ?? action.clone()
+    o.push("message", jstr(message))
+    let request = std.json.ObjectBuilder.finish(move o)
+    let text: str = std.json.encode(request.clone())
+    let _ = try { sql.exec("INSERT OR REPLACE INTO permissions(id, session_id, data) VALUES(?, ?, ?)", [sql.text(rid), sql.text(sid), sql.text(text)])? } catch { _ => 0i64 }
+    request
+}
+
+priv fn all_pending_permissions() -> std.json.Value needs { sql.Db } {
+    let rows: Vec<TextRow> = try { sql.query_as<TextRow>("SELECT data FROM permissions ORDER BY rowid ASC", [])? } catch { _ => Vec.new<TextRow>() }
+    let items = std.buf.new<std.json.Value>()
+    for row in rows {
+        if parse_value(row.data) is .Some(v) { items.push(v) }
+    }
+    std.json.Value.List { items }
+}
+
+priv fn permissions_for_session(sid: str) -> std.json.Value needs { sql.Db } {
+    let rows: Vec<TextRow> = try { sql.query_as<TextRow>("SELECT data FROM permissions WHERE session_id = ? ORDER BY rowid ASC", [sql.text(sid)])? } catch { _ => Vec.new<TextRow>() }
+    let items = std.buf.new<std.json.Value>()
+    for row in rows {
+        if parse_value(row.data) is .Some(v) { items.push(v) }
+    }
+    std.json.Value.List { items }
+}
+
+priv fn find_permission(sid: str, rid: str) -> Option<std.json.Value> needs { sql.Db } {
+    let raw: Option<str> = try { sql.scalar_opt<str>("SELECT data FROM permissions WHERE id = ? AND session_id = ?", [sql.text(rid), sql.text(sid)])? } catch { _ => .None }
+    if raw is .Some(text) { return parse_value(text) }
+    .None
+}
+
+priv fn delete_permission(rid: str) needs { sql.Db } {
+    let _ = try { sql.exec("DELETE FROM permissions WHERE id = ?", [sql.text(rid)])? } catch { _ => 0i64 }
+}
+
+priv fn automations_list() -> std.json.Value needs { sql.Db } {
+    let rows: Vec<TextRow> = try { sql.query_as<TextRow>("SELECT data FROM automations ORDER BY rowid ASC", [])? } catch { _ => Vec.new<TextRow>() }
+    let items = std.buf.new<std.json.Value>()
+    for row in rows {
+        if parse_value(row.data) is .Some(v) { items.push(v) }
+    }
+    std.json.Value.List { items }
+}
+
+priv fn find_automation(id: str) -> Option<std.json.Value> needs { sql.Db } {
+    let raw: Option<str> = try { sql.scalar_opt<str>("SELECT data FROM automations WHERE id = ?", [sql.text(id)])? } catch { _ => .None }
+    if raw is .Some(text) { return parse_value(text) }
+    .None
+}
+
+priv fn save_automation(id: str, info: std.json.Value) needs { sql.Db } {
+    let text: str = std.json.encode(info)
+    let _ = try { sql.exec("INSERT OR REPLACE INTO automations(id, data) VALUES(?, ?)", [sql.text(id), sql.text(text)])? } catch { _ => 0i64 }
+}
+
+priv fn create_automation(body: std.json.Value, directory: str) -> std.json.Value needs { std.sys.Clock, std.sys.Random, sql.Db } {
+    let id = rand_id("aut_")
+    let t = now_ms()
+    let name = jget_str(body.clone(), "name") ?? "Automation"
+    let trigger = jget(body.clone(), "trigger") ?? empty_object()
+    let action_in = jget(body.clone(), "action") ?? empty_object()
+    let action = normalize_automation_action(action_in, body.clone())
+    let tz = jget_str(trigger.clone(), "tz") ?? "UTC"
+    let status = "active"
+    let o = std.json.object()
+    o.push("id", jstr(id.clone()))
+    o.push("name", jstr(name))
+    o.push("projectID", jstr(PROJECT_ID))
+    if jget_str(body.clone(), "sessionID") is .Some(sid) { o.push("sessionID", jstr(sid)) }
+    let dir = jget_str(body.clone(), "directory") ?? directory
+    o.push("directory", jstr(dir))
+    o.push("trigger", trigger)
+    o.push("tz", jstr(tz))
+    o.push("action", action)
+    o.push("status", jstr(status))
+    o.push("runCount", jnum(0))
+    let time = std.json.object()
+    time.push("created", jnum(t))
+    time.push("updated", jnum(t))
+    o.push("time", std.json.ObjectBuilder.finish(move time))
+    let info = std.json.ObjectBuilder.finish(move o)
+    save_automation(id, info.clone())
+    info
+}
+
+priv fn normalize_automation_action(action: std.json.Value, body: std.json.Value) -> std.json.Value {
+    let kind = jget_str(action.clone(), "type") ?? "prompt"
+    if kind != "prompt" { return action.clone() }
+    if jget(action.clone(), "to") is .Some(to) {
+        match to {
+            .Object { .. } => return action.clone(),
+            _ => {}
+        }
+    }
+    let target = std.json.object()
+    let sid = jget_str(body.clone(), "sessionID") ?? ""
+    if !sid.is_empty() {
+        target.push("session", jstr(sid))
+    } else {
+        target.push("subagent", jstr("general"))
+    }
+    obj_set(action, "to", std.json.ObjectBuilder.finish(move target))
+}
+
+priv fn update_automation_status(id: str, status: str) -> Option<std.json.Value> needs { std.sys.Clock, sql.Db } {
+    let info = find_automation(id.clone()) ?? return .None
+    let updated = obj_set(info.clone(), "status", jstr(status))
+    let time_v = jget(updated.clone(), "time") ?? empty_object()
+    let created = jget_u64(time_v, "created") ?? now_ms()
+    let t = std.json.object()
+    t.push("created", jnum(created))
+    t.push("updated", jnum(now_ms()))
+    let updated = obj_set(updated, "time", std.json.ObjectBuilder.finish(move t))
+    save_automation(id, updated.clone())
+    .Some(updated)
+}
+
+priv fn delete_automation(id: str) needs { sql.Db } {
+    let _ = try { sql.exec("DELETE FROM automations WHERE id = ?", [sql.text(id)])? } catch { _ => 0i64 }
+}
+
+priv fn worktree_list_payload(pid: str, root: str) -> std.json.Value needs { sql.Db } {
+    let items = std.buf.new<std.json.Value>()
+    let root_entry = std.json.object()
+    root_entry.push("directory", jstr(root.clone()))
+    root_entry.push("strategy", jstr("git"))
+    root_entry.push("type", jstr("root"))
+    items.push(std.json.ObjectBuilder.finish(move root_entry))
+    let dirs = stored_worktrees(pid)
+    for dir in dirs {
+        let entry = std.json.object()
+        entry.push("directory", jstr(dir))
+        entry.push("strategy", jstr("git"))
+        entry.push("type", jstr("worktree"))
+        items.push(std.json.ObjectBuilder.finish(move entry))
+    }
+    std.json.Value.List { items }
+}
+
+priv fn stored_worktrees(pid: str) -> Vec<str> needs { sql.Db } {
+    let rows: Vec<TextRow> = try { sql.query_as<TextRow>("SELECT directory AS data FROM worktrees WHERE project_id = ? ORDER BY rowid ASC", [sql.text(pid)])? } catch { _ => Vec.new<TextRow>() }
+    let out = Vec.new<str>()
+    for row in rows { out.push(row.data.clone()) }
+    out
+}
+
+priv fn create_worktree(body: std.json.Value, cfg: Config) -> Option<std.json.Value> needs { std.sys.Process, sql.Db, std.sys.Random } {
+    let from = jget_str(body.clone(), "from") ?? cfg.work_dir.clone()
+    let directory = jget_str(body.clone(), "directory") ?? default_worktree_dir(body.clone(), cfg)
+    let branch = jget_str(body.clone(), "branch") ?? ""
+    let cmd: std.sys.Command = std.sys.command("git")
+    std.sys.in_dir(mut cmd, from.clone())
+    std.sys.arg(mut cmd, "worktree")
+    std.sys.arg(mut cmd, "add")
+    if !branch.is_empty() {
+        std.sys.arg(mut cmd, "-b")
+        std.sys.arg(mut cmd, branch)
+    }
+    std.sys.arg(mut cmd, directory.clone())
+    let ok: bool = try { let _out = std.sys.Process.run(cmd)?; true } catch { _ => false }
+    if !ok { return .None }
+    let pid = jget_str(body, "projectID") ?? PROJECT_ID
+    let _ = try { sql.exec("INSERT OR REPLACE INTO worktrees(project_id, directory) VALUES(?, ?)", [sql.text(pid), sql.text(directory.clone())])? } catch { _ => 0i64 }
+    let o = std.json.object()
+    o.push("directory", jstr(directory))
+    .Some(std.json.ObjectBuilder.finish(move o))
+}
+
+priv fn default_worktree_dir(body: std.json.Value, cfg: Config) -> str needs { std.sys.Random } {
+    let name = jget_str(body, "name") ?? jget_str(body, "branch") ?? rand_id("wt_")
+    let base = std.path.join(cfg.data_dir, "worktrees")
+    std.path.join(base, name)
+}
+
+priv fn remove_worktree(body: std.json.Value, cfg: Config) -> bool needs { std.sys.Process, sql.Db } {
+    let directory = jget_str(body.clone(), "directory") ?? ""
+    if directory.is_empty() { return false }
+    let force = jget_bool(body.clone(), "force") ?? false
+    let cmd: std.sys.Command = std.sys.command("git")
+    std.sys.in_dir(mut cmd, cfg.work_dir.clone())
+    std.sys.arg(mut cmd, "worktree")
+    std.sys.arg(mut cmd, "remove")
+    if force { std.sys.arg(mut cmd, "--force") }
+    std.sys.arg(mut cmd, directory.clone())
+    let ok: bool = try { let _out = std.sys.Process.run(cmd)?; true } catch { _ => false }
+    if !ok { return false }
+    let pid = jget_str(body, "projectID") ?? PROJECT_ID
+    let _ = try { sql.exec("DELETE FROM worktrees WHERE project_id = ? AND directory = ?", [sql.text(pid), sql.text(directory)])? } catch { _ => 0i64 }
+    true
+}
+
+priv fn worktree_error(message: str) -> http.Response {
+    let data = std.json.object()
+    data.push("message", jstr(message))
+    let o = std.json.object()
+    o.push("_tag", jstr("WorktreeError"))
+    o.push("name", jstr("WorktreeError"))
+    o.push("data", std.json.ObjectBuilder.finish(move data))
+    o.push("message", jstr(message))
+    http.Response.json(400, std.json.ObjectBuilder.finish(move o))
+}
+
+priv fn import_session(body: std.json.Value, cfg: Config) -> Option<std.json.Value> needs { std.sys.Clock, std.sys.Random, sql.Db } {
+    let info = jget(body.clone(), "info") ?? return .None
+    let sid = jget_str(info.clone(), "id") ?? rand_id("ses_")
+    if load_session(sid.clone()) is .Some(_) { return .None }
+    let doc = jget(body.clone(), "location") ?? empty_object()
+    let directory = jget_str(doc, "directory") ?? cfg.work_dir.clone()
+    let created = now_ms()
+    let o = std.json.object()
+    o.push("id", jstr(sid.clone()))
+    let t = std.json.object()
+    t.push("created", jnum(created))
+    t.push("updated", jnum(created))
+    o.push("time", std.json.ObjectBuilder.finish(move t))
+    let loc = std.json.object()
+    loc.push("directory", jstr(directory))
+    o.push("location", std.json.ObjectBuilder.finish(move loc))
+    let merged = obj_merge(std.json.ObjectBuilder.finish(move o), info)
+    let session = obj_set(merged, "id", jstr(sid.clone()))
+    if !save_session(session.clone()) { return .None }
+    if jget(body, "messages") is .Some(msgs) {
+        match msgs {
+            .List { items } => {
+                for m in items.view_of() {
+                    let _ = insert_message(sid.clone(), m.clone());
+                }
+            },
+            _ => {}
+        }
+    }
+    .Some(session)
+}
+
+priv fn handle_rpc(rpc_id: str, method: str) -> http.Response {
+    if rpc_id == "opencode.goal" && method == "get" {
+        let o = std.json.object()
+        o.push("output", std.json.Value.Null)
+        return http.Response.json(200, std.json.ObjectBuilder.finish(move o))
+    }
+    let o = std.json.object()
+    o.push("type", jstr("rpc.method_not_found"))
+    o.push("message", jstr("RPC method not found"))
+    http.Response.json(404, std.json.ObjectBuilder.finish(move o))
 }
 
 // ---------------------------------------------------------------------------
