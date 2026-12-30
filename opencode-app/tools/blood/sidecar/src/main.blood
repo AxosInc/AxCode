@@ -1,0 +1,1047 @@
+namespace axcode_sidecar
+
+const VERSION: str = "1.0.18"
+const DEFAULT_MODEL: str = "big-pickle"
+const DEFAULT_PROVIDER: str = "opencode"
+const PROJECT_ID: str = "b100d000000000000000000000000001"
+
+// Route ids: every route names its handler by number.
+priv const R_INFO: u32 = 1
+priv const R_CONFIG: u32 = 2
+priv const R_MODEL: u32 = 3
+priv const R_MODEL_DEFAULT: u32 = 4
+priv const R_PROVIDER: u32 = 5
+priv const R_PROVIDER_GET: u32 = 6
+priv const R_AGENT: u32 = 7
+priv const R_AGENT_GET: u32 = 8
+priv const R_SESSION_LIST: u32 = 10
+priv const R_SESSION_CREATE: u32 = 11
+priv const R_SESSION_ACTIVE: u32 = 12
+priv const R_SESSION_GET: u32 = 13
+priv const R_SESSION_PATCH: u32 = 14
+priv const R_SESSION_DELETE: u32 = 15
+priv const R_FORK: u32 = 16
+priv const R_AGENT_SET: u32 = 17
+priv const R_MODEL_SET: u32 = 18
+priv const R_PROMPT: u32 = 19
+priv const R_COMMAND: u32 = 20
+priv const R_COMPACT: u32 = 21
+priv const R_WAIT: u32 = 22
+priv const R_MESSAGES: u32 = 23
+priv const R_MESSAGE_GET: u32 = 24
+priv const R_CONTEXT: u32 = 25
+priv const R_DIFF: u32 = 26
+priv const R_INBOX: u32 = 27
+priv const R_INTERRUPT: u32 = 28
+priv const R_FORMS: u32 = 29
+priv const R_FORM_CREATE: u32 = 30
+priv const R_FORM_GET: u32 = 31
+priv const R_FORM_REPLY: u32 = 32
+priv const R_FORM_DELETE: u32 = 33
+priv const R_PERM_REQUESTS: u32 = 34
+priv const R_PERM_SAVED: u32 = 35
+priv const R_PERM_SAVED_ITEM: u32 = 36
+priv const R_SESSION_PERMS: u32 = 37
+priv const R_SESSION_PERM_CREATE: u32 = 38
+priv const R_SESSION_PERM_GET: u32 = 39
+priv const R_SESSION_PERM_REPLY: u32 = 40
+priv const R_EVENT: u32 = 41
+priv const R_EXPORT: u32 = 42
+priv const R_IMPORT: u32 = 43
+priv const R_LOG: u32 = 44
+priv const R_RPC: u32 = 45
+priv const R_PERM_SAVED_PATCH: u32 = 46
+priv const R_PERM_SAVED_DELETE: u32 = 47
+
+priv struct Config {
+    port: u16,
+    data_dir: str,
+    db_path: str,
+    work_dir: str,
+    hostname: str,
+    password: str,
+    auth: str,
+    url: str,
+    version: str,
+    provider: str,
+    upstream: str,
+}
+
+@derive(sql.Row)
+priv struct TextRow {
+    data: str,
+}
+
+priv layer SidecarApp(cfg: Config): http.App needs { std.sys.Process, std.sys.Clock, std.sys.Random, sql.Db } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(http.Method.Get, "/api/info", R_INFO)?
+        b.add(http.Method.Get, "/api/config", R_CONFIG)?
+        b.add(http.Method.Get, "/api/model", R_MODEL)?
+        b.add(http.Method.Get, "/api/model/default", R_MODEL_DEFAULT)?
+        b.add(http.Method.Get, "/api/provider", R_PROVIDER)?
+        b.add(http.Method.Get, "/api/provider/{providerID}", R_PROVIDER_GET)?
+        b.add(http.Method.Get, "/api/agent", R_AGENT)?
+        b.add(http.Method.Get, "/api/agent/{agentID}", R_AGENT_GET)?
+        b.add(http.Method.Get, "/api/session", R_SESSION_LIST)?
+        b.add(http.Method.Post, "/api/session", R_SESSION_CREATE)?
+        b.add(http.Method.Get, "/api/session/active", R_SESSION_ACTIVE)?
+        b.add(http.Method.Get, "/api/session/{sessionID}", R_SESSION_GET)?
+        b.add(http.Method.Patch, "/api/session/{sessionID}", R_SESSION_PATCH)?
+        b.add(http.Method.Delete, "/api/session/{sessionID}", R_SESSION_DELETE)?
+        b.add(http.Method.Post, "/api/session/{sessionID}/fork", R_FORK)?
+        b.add(http.Method.Post, "/api/session/{sessionID}/agent", R_AGENT_SET)?
+        b.add(http.Method.Post, "/api/session/{sessionID}/model", R_MODEL_SET)?
+        b.add(http.Method.Post, "/api/session/{sessionID}/prompt", R_PROMPT)?
+        b.add(http.Method.Post, "/api/session/{sessionID}/command", R_COMMAND)?
+        b.add(http.Method.Post, "/api/session/{sessionID}/compact", R_COMPACT)?
+        b.add(http.Method.Post, "/api/experimental/session/{sessionID}/wait", R_WAIT)?
+        b.add(http.Method.Get, "/api/session/{sessionID}/message", R_MESSAGES)?
+        b.add(http.Method.Get, "/api/session/{sessionID}/message/{messageID}", R_MESSAGE_GET)?
+        b.add(http.Method.Get, "/api/session/{sessionID}/context", R_CONTEXT)?
+        b.add(http.Method.Get, "/api/session/{sessionID}/diff", R_DIFF)?
+        b.add(http.Method.Get, "/api/session/{sessionID}/inbox", R_INBOX)?
+        b.add(http.Method.Post, "/api/session/{sessionID}/interrupt", R_INTERRUPT)?
+        b.add(http.Method.Get, "/api/session/{sessionID}/form", R_FORMS)?
+        b.add(http.Method.Post, "/api/session/{sessionID}/form", R_FORM_CREATE)?
+        b.add(http.Method.Get, "/api/session/{sessionID}/form/{formID}", R_FORM_GET)?
+        b.add(http.Method.Post, "/api/session/{sessionID}/form/{formID}/reply", R_FORM_REPLY)?
+        b.add(http.Method.Delete, "/api/session/{sessionID}/form/{formID}", R_FORM_DELETE)?
+        b.add(http.Method.Get, "/api/permission/request", R_PERM_REQUESTS)?
+        b.add(http.Method.Get, "/api/permission/saved", R_PERM_SAVED)?
+        b.add(http.Method.Patch, "/api/permission/saved/{permissionID}", R_PERM_SAVED_PATCH)?
+        b.add(http.Method.Delete, "/api/permission/saved/{permissionID}", R_PERM_SAVED_DELETE)?
+        b.add(http.Method.Get, "/api/session/{sessionID}/permission", R_SESSION_PERMS)?
+        b.add(http.Method.Post, "/api/session/{sessionID}/permission", R_SESSION_PERM_CREATE)?
+        b.add(http.Method.Get, "/api/session/{sessionID}/permission/{requestID}", R_SESSION_PERM_GET)?
+        b.add(http.Method.Post, "/api/session/{sessionID}/permission/{requestID}/reply", R_SESSION_PERM_REPLY)?
+        b.add(http.Method.Get, "/api/event", R_EVENT)?
+        b.add(http.Method.Get, "/api/experimental/session/{sessionID}/export", R_EXPORT)?
+        b.add(http.Method.Post, "/api/experimental/session/import", R_IMPORT)?
+        b.add(http.Method.Get, "/api/experimental/session/{sessionID}/log", R_LOG)?
+        b.add(http.Method.Post, "/api/rpc/{rpcID}/{method}", R_RPC)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        if http.unmatched_response(req) is .Some(answer) { return answer }
+        let authorized: bool = match req.header("Authorization") {
+            .Some(value) => value == cfg.auth,
+            .None => false,
+        }
+        if !authorized {
+            return json_error(401, "UnauthorizedError", "Authentication required")
+        }
+        let rid: u32 = req.route_id()
+        let sid: str = req.param(0) ?? ""
+        let second: str = req.param(1) ?? ""
+        match rid {
+            R_INFO => {
+                let o = std.json.object()
+                o.push("version", jstr(cfg.version))
+                o.push("pid", jnum(std.sys.Process.pid().to_u64()))
+                o.push("hostname", jstr(cfg.hostname))
+                let urls = std.buf.new<std.json.Value>()
+                urls.push(jstr(cfg.url))
+                o.push("urls", std.json.Value.List { items: urls })
+                let p = std.json.object()
+                p.push("tmp", jstr(cfg.data_dir))
+                o.push("paths", std.json.ObjectBuilder.finish(move p))
+                let c = std.json.object()
+                c.push("persistentPty", jbool(false))
+                o.push("capabilities", std.json.ObjectBuilder.finish(move c))
+                http.Response.json(200, std.json.ObjectBuilder.finish(move o))
+            },
+            R_CONFIG => http.Response.json(200, config_payload(cfg.data_dir)),
+            R_MODEL => http.Response.json(200, location_data(cfg.work_dir, empty_list())),
+            R_MODEL_DEFAULT => {
+                let o = location_object(cfg.work_dir)
+                o.push("data", std.json.Value.Null)
+                http.Response.json(200, std.json.ObjectBuilder.finish(move o))
+            },
+            R_PROVIDER => http.Response.json(200, location_data(cfg.work_dir, empty_list())),
+            R_PROVIDER_GET => json_error(404, "ProviderNotFoundError", "Provider not found"),
+            R_AGENT => http.Response.json(200, location_data(cfg.work_dir, agents_payload())),
+            R_AGENT_GET => {
+                match find_agent(second) {
+                    .Some(agent) => http.Response.json(200, location_data(cfg.work_dir, agent)),
+                    .None => json_error(404, "AgentNotFoundError", "Agent not found"),
+                }
+            },
+            R_SESSION_LIST => http.Response.json(200, sessions_payload()),
+            R_SESSION_CREATE => {
+                let body = read_body(req)
+                match create_session(body, cfg) {
+                    .Some(s) => http.Response.json(200, data_of(s)),
+                    .None => json_error(500, "InternalError", "Could not create session"),
+                }
+            },
+            R_SESSION_ACTIVE => {
+                let o = std.json.object()
+                o.push("data", empty_object())
+                http.Response.json(200, std.json.ObjectBuilder.finish(move o))
+            },
+            R_SESSION_GET => match load_session(sid) {
+                .Some(s) => http.Response.json(200, data_of(s)),
+                .None => session_not_found(),
+            },
+            R_SESSION_PATCH => {
+                let body = read_body(req)
+                match load_session(sid) {
+                    .Some(s) => {
+                        let updated = patch_session(mut s, body)
+                        if save_session(updated.clone()) {
+                            emit_event("session.updated", obj_with_id(sid))
+                        }
+                        http.Response.no_content()
+                    },
+                    .None => session_not_found(),
+                }
+            },
+            R_SESSION_DELETE => {
+                if load_session(sid) is .None { return session_not_found() }
+                delete_session_tree(sid)
+                http.Response.no_content()
+            },
+            R_FORK => {
+                let body = read_body(req)
+                match fork_session(sid, body) {
+                    .Some(s) => http.Response.json(200, data_of(s)),
+                    .None => session_not_found(),
+                }
+            },
+            R_AGENT_SET => {
+                let body = read_body(req)
+                match load_session(sid) {
+                    .Some(s) => {
+                        let agent = jget_str(body, "agent") ?? "build"
+                        let updated = obj_set(s, "agent", jstr(agent))
+                        let updated = touch_session(updated)
+                        if save_session(updated.clone()) { emit_event("session.updated", obj_with_id(sid)) }
+                        http.Response.json(200, data_of(updated))
+                    },
+                    .None => session_not_found(),
+                }
+            },
+            R_MODEL_SET => {
+                let body = read_body(req)
+                match load_session(sid) {
+                    .Some(s) => {
+                        let model = ref_from_body(body)
+                        let updated = obj_set(s, "model", model)
+                        let updated = touch_session(updated)
+                        if save_session(updated.clone()) { emit_event("session.updated", obj_with_id(sid)) }
+                        http.Response.json(200, data_of(updated))
+                    },
+                    .None => session_not_found(),
+                }
+            },
+            R_PROMPT => {
+                let body = read_body(req)
+                match prompt_session(sid, body) {
+                    .Some(item) => http.Response.json(200, data_of(item)),
+                    .None => session_not_found(),
+                }
+            },
+            R_COMMAND => {
+                if load_session(sid) is .None { return session_not_found() }
+                http.Response.no_content()
+            },
+            R_COMPACT => {
+                let body = read_body(req)
+                match compact_session(sid, body) {
+                    .Some(item) => http.Response.json(200, data_of(item)),
+                    .None => session_not_found(),
+                }
+            },
+            R_WAIT => {
+                if load_session(sid) is .None { return session_not_found() }
+                http.Response.no_content()
+            },
+            R_MESSAGES => http.Response.json(200, messages_payload(sid)),
+            R_MESSAGE_GET => match find_message(sid, second) {
+                .Some(m) => http.Response.json(200, data_of(m)),
+                .None => json_error(404, "MessageNotFoundError", "Message not found"),
+            },
+            R_CONTEXT => http.Response.json(200, context_payload(sid)),
+            R_DIFF => http.Response.json(200, data_of(empty_list())),
+            R_INBOX => http.Response.json(200, data_of(empty_list())),
+            R_INTERRUPT => {
+                if load_session(sid) is .None { return session_not_found() }
+                http.Response.no_content()
+            },
+            R_FORMS | R_FORM_CREATE | R_PERM_SAVED | R_SESSION_PERMS | R_SESSION_PERM_CREATE => http.Response.json(200, data_of(empty_list())),
+            R_PERM_REQUESTS => http.Response.json(200, location_data(cfg.work_dir, empty_list())),
+            R_PERM_SAVED_PATCH | R_PERM_SAVED_DELETE | R_FORM_REPLY | R_FORM_DELETE | R_SESSION_PERM_REPLY => http.Response.no_content(),
+            R_FORM_GET | R_SESSION_PERM_GET => json_error(404, "NotFoundError", "Not found"),
+            R_EVENT => sse_response(),
+            R_EXPORT => match load_session(sid) {
+                .Some(s) => {
+                    let o = std.json.object()
+                    o.push("info", s)
+                    o.push("messages", std.json.Value.List { items: messages_vec(sid) })
+                    o.push("location", location_of(cfg.work_dir))
+                    http.Response.json(200, data_of(std.json.ObjectBuilder.finish(move o)))
+                },
+                .None => session_not_found(),
+            },
+            R_IMPORT => json_error(400, "InvalidRequestError", "Import not supported in this slice"),
+            R_LOG => match load_session(sid) {
+                .Some(s) => http.Response.json(200, data_of(empty_list())),
+                .None => session_not_found(),
+            },
+            R_RPC => json_error(404, "NotFoundError", "Plugin RPC not loaded"),
+            _ => json_error(404, "NotFoundError", "Not found"),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// JSON helpers
+// ---------------------------------------------------------------------------
+
+priv fn jstr(s: str) -> std.json.Value {
+    std.json.Value.Str { value: s.clone() }
+}
+
+priv fn jnum(n: u64) -> std.json.Value {
+    std.json.Value.from_u64(n)
+}
+
+priv fn jbool(b: bool) -> std.json.Value {
+    std.json.Value.Bool { value: b }
+}
+
+priv fn empty_object() -> std.json.Value {
+    std.json.Value.Object { keys: std.buf.new<str>(), values: std.buf.new<std.json.Value>() }
+}
+
+priv fn empty_list() -> std.json.Value {
+    std.json.Value.List { items: std.buf.new<std.json.Value>() }
+}
+
+priv fn list_of(items: Vec<std.json.Value>) -> std.json.Value {
+    let b = std.buf.new<std.json.Value>()
+    for item in items { b.push(item) }
+    std.json.Value.List { items: b }
+}
+
+priv fn jget(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = std.num.min<u64>(keys.len(), values.len())
+            for i in 0..n {
+                if keys.get(i) == key { return .Some(values.get(i).clone()) }
+            }
+            .None
+        },
+        _ => .None,
+    }
+}
+
+priv fn jget_str(v: std.json.Value, key: str) -> Option<str> {
+    match jget(v, key) {
+        .Some(x) => match x {
+            .Str { value } => .Some(value),
+            _ => .None,
+        },
+        .None => .None,
+    }
+}
+
+priv fn jget_bool(v: std.json.Value, key: str) -> Option<bool> {
+    match jget(v, key) {
+        .Some(x) => match x {
+            .Bool { value } => .Some(value),
+            _ => .None,
+        },
+        .None => .None,
+    }
+}
+
+priv fn jget_u64(v: std.json.Value, key: str) -> Option<u64> {
+    match jget(v, key) {
+        .Some(x) => x.as_u64(),
+        .None => .None,
+    }
+}
+
+priv fn obj_set(v: std.json.Value, key: str, value: std.json.Value) -> std.json.Value {
+    match v {
+        .Object { keys, values } => {
+            let nk = std.buf.new<str>()
+            let nv = std.buf.new<std.json.Value>()
+            let found = false
+            let n = std.num.min<u64>(keys.len(), values.len())
+            for i in 0..n {
+                let k = keys.get(i).clone()
+                if k == key {
+                    nk.push(k.clone())
+                    nv.push(value.clone())
+                    found = true
+                } else {
+                    nk.push(k)
+                    nv.push(values.get(i).clone())
+                }
+            }
+            if !found {
+                nk.push(key.clone())
+                nv.push(value.clone())
+            }
+            .Object { keys: nk, values: nv }
+        },
+        _ => v,
+    }
+}
+
+priv fn obj_merge(base: std.json.Value, patch: std.json.Value) -> std.json.Value {
+    match patch {
+        .Object { keys, values } => {
+            let out = base.clone()
+            let n = std.num.min<u64>(keys.len(), values.len())
+            for i in 0..n {
+                out = obj_set(out, keys.get(i).clone(), values.get(i).clone())
+            }
+            out
+        },
+        _ => base,
+    }
+}
+
+priv fn data_of(v: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    o.push("data", v)
+    std.json.ObjectBuilder.finish(move o)
+}
+
+priv fn obj_with_id(id: str) -> std.json.Value {
+    let o = std.json.object()
+    o.push("id", jstr(id))
+    o.push("sessionID", jstr(id))
+    std.json.ObjectBuilder.finish(move o)
+}
+
+priv fn location_object(dir: str) -> std.json.ObjectBuilder {
+    let loc = std.json.object()
+    loc.push("directory", jstr(dir))
+    loc
+}
+
+priv fn location_of(dir: str) -> std.json.Value {
+    std.json.ObjectBuilder.finish(location_object(dir))
+}
+
+priv fn location_data(dir: str, data: std.json.Value) -> std.json.Value {
+    let o = location_object(dir)
+    o.push("data", data)
+    std.json.ObjectBuilder.finish(move o)
+}
+
+priv fn json_error(status: u16, tag: str, message: str) -> http.Response {
+    let o = std.json.object()
+    o.push("_tag", jstr(tag))
+    o.push("message", jstr(message))
+    http.Response.json(status, std.json.ObjectBuilder.finish(move o))
+}
+
+priv fn session_not_found() -> http.Response {
+    json_error(404, "SessionNotFoundError", "Session not found")
+}
+
+// ---------------------------------------------------------------------------
+// Static config, agents, models
+// ---------------------------------------------------------------------------
+
+priv fn model_ref(provider: str, model: str, variant: str) -> std.json.Value {
+    let m = std.json.object()
+    m.push("providerID", jstr(provider))
+    m.push("id", jstr(model))
+    m.push("variant", jstr(variant))
+    std.json.ObjectBuilder.finish(move m)
+}
+
+priv fn zero_tokens() -> std.json.Value {
+    let t = std.json.object()
+    t.push("input", jnum(0))
+    t.push("output", jnum(0))
+    t.push("reasoning", jnum(0))
+    let cache = std.json.object()
+    cache.push("read", jnum(0))
+    cache.push("write", jnum(0))
+    t.push("cache", std.json.ObjectBuilder.finish(move cache))
+    std.json.ObjectBuilder.finish(move t)
+}
+
+priv fn config_payload(data_dir: str) -> std.json.Value {
+    let config_dir = std.path.join(data_dir, "config")
+    let items = std.buf.new<std.json.Value>()
+    let dir_entry = std.json.object()
+    dir_entry.push("type", jstr("directory"))
+    dir_entry.push("path", jstr(config_dir))
+    items.push(std.json.ObjectBuilder.finish(move dir_entry))
+    let doc_entry = std.json.object()
+    doc_entry.push("type", jstr("document"))
+    doc_entry.push("path", jstr(std.path.join(config_dir, "axcode.json")))
+    let info = std.json.object()
+    info.push("instructions", empty_list())
+    let providers = std.json.object()
+    let opencode = std.json.object()
+    let models = std.json.object()
+    let big = std.json.object()
+    let limit = std.json.object()
+    limit.push("context", jnum(262144))
+    big.push("limit", std.json.ObjectBuilder.finish(move limit))
+    models.push(DEFAULT_MODEL, std.json.ObjectBuilder.finish(move big))
+    opencode.push("models", std.json.ObjectBuilder.finish(move models))
+    providers.push(DEFAULT_PROVIDER, std.json.ObjectBuilder.finish(move opencode))
+    info.push("providers", std.json.ObjectBuilder.finish(move providers))
+    doc_entry.push("info", std.json.ObjectBuilder.finish(move info))
+    items.push(std.json.ObjectBuilder.finish(move doc_entry))
+    std.json.Value.List { items }
+}
+
+priv fn permission_entry(action: str, resource: str, effect: str) -> std.json.Value {
+    let p = std.json.object()
+    p.push("action", jstr(action))
+    p.push("resource", jstr(resource))
+    p.push("effect", jstr(effect))
+    std.json.ObjectBuilder.finish(move p)
+}
+
+priv fn make_agent(id: str, name: str, description: str, mode: str, hidden: bool) -> std.json.Value {
+    let a = std.json.object()
+    a.push("id", jstr(id))
+    a.push("name", jstr(name))
+    let request = std.json.object()
+    request.push("settings", empty_object())
+    request.push("headers", empty_object())
+    request.push("body", empty_object())
+    a.push("request", std.json.ObjectBuilder.finish(move request))
+    a.push("description", jstr(description))
+    a.push("mode", jstr(mode))
+    a.push("hidden", jbool(hidden))
+    let perms = std.buf.new<std.json.Value>()
+    perms.push(permission_entry("*", "*", "allow"))
+    a.push("permissions", std.json.Value.List { items: perms })
+    std.json.ObjectBuilder.finish(move a)
+}
+
+priv fn agents_payload() -> std.json.Value {
+    let items = std.buf.new<std.json.Value>()
+    items.push(make_agent("build", "Build", "The default agent. Executes tools based on configured permissions.", "primary", false))
+    items.push(make_agent("plan", "Plan", "Read-only planning agent.", "primary", false))
+    items.push(make_agent("explore", "Explore", "Read-only codebase explorer.", "subagent", false))
+    items.push(make_agent("general", "General", "General purpose subagent.", "subagent", false))
+    std.json.Value.List { items }
+}
+
+priv fn find_agent(id: str) -> Option<std.json.Value> {
+    if id == "build" { return .Some(make_agent("build", "Build", "The default agent. Executes tools based on configured permissions.", "primary", false)) }
+    if id == "plan" { return .Some(make_agent("plan", "Plan", "Read-only planning agent.", "primary", false)) }
+    if id == "explore" { return .Some(make_agent("explore", "Explore", "Read-only codebase explorer.", "subagent", false)) }
+    if id == "general" { return .Some(make_agent("general", "General", "General purpose subagent.", "subagent", false)) }
+    .None
+}
+
+// ---------------------------------------------------------------------------
+// Time, ids, events
+// ---------------------------------------------------------------------------
+
+priv fn now_ms() -> u64 needs { std.sys.Clock } {
+    (std.sys.Clock.wall().ns / 1_000_000i64).to_u64()
+}
+
+priv fn rand_id(prefix: str) -> str needs { std.sys.Random } {
+    let bytes: Vec<u8> = std.sys.Random.bytes(12) ?? Vec.new<u8>()
+    let out: str = prefix.clone()
+    out.push(std.enc.hex_str(bytes.view_of()))
+    out
+}
+
+priv fn emit_event(kind: str, data: std.json.Value) needs { sql.Db, std.sys.Random } {
+    let o = std.json.object()
+    o.push("id", jstr(rand_id("evt_")))
+    o.push("type", jstr(kind))
+    o.push("data", data)
+    let payload: str = std.json.encode(std.json.ObjectBuilder.finish(move o))
+    let _ = try { sql.exec("INSERT INTO events(data) VALUES(?)", [sql.text(payload)])? } catch { _ => 0i64 }
+}
+
+priv fn sse_response() -> http.Response needs { sql.Db, std.sys.Random } {
+    let connected = std.json.object()
+    connected.push("id", jstr(rand_id("evt_")))
+    connected.push("type", jstr("server.connected"))
+    let d = std.json.object()
+    d.push("stream", jstr(rand_id("stream-")))
+    connected.push("data", std.json.ObjectBuilder.finish(move d))
+    let body: str = ""
+    body.push("event: message\ndata: ")
+    body.push(std.json.encode(std.json.ObjectBuilder.finish(move connected)))
+    body.push("\n\n")
+    let rows: Vec<TextRow> = try { sql.query_as<TextRow>("SELECT data FROM events ORDER BY id DESC LIMIT 20", [])? } catch { _ => Vec.new<TextRow>() }
+    for row in rows {
+        body.push("event: message\ndata: ")
+        body.push(row.data)
+        body.push("\n\n")
+    }
+    http.Response.text(200, move body).with_content_type("text/event-stream").with_header("Cache-Control", "no-cache")
+}
+
+// ---------------------------------------------------------------------------
+// SQLite storage
+// ---------------------------------------------------------------------------
+
+priv fn init_db() -> bool needs { sql.Db } {
+    let script: str = "CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, data TEXT NOT NULL, updated INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS messages (session_id TEXT NOT NULL, id TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (session_id, id)); CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, seq); CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT NOT NULL);"
+    try { sql.exec_script(script)?; true } catch { _ => false }
+}
+
+priv fn parse_value(text: str) -> Option<std.json.Value> {
+    let parsed: Option<std.json.Value> = try { .Some(std.json.Value.parse(text)?) } catch { _ => .None }
+    parsed
+}
+
+priv fn load_session(id: str) -> Option<std.json.Value> needs { sql.Db } {
+    let raw: Option<str> = try { sql.scalar_opt<str>("SELECT data FROM sessions WHERE id = ?", [sql.text(id.clone())])? } catch { _ => .None }
+    if raw is .Some(text) { return parse_value(text) }
+    .None
+}
+
+priv fn save_session(s: std.json.Value) -> bool needs { sql.Db, std.sys.Clock } {
+    let id: str = jget_str(s.clone(), "id") ?? ""
+    if id.is_empty() { return false }
+    let updated: u64 = read_time_updated(s.clone())
+    let text: str = std.json.encode(s)
+    let count: i64 = try { sql.exec("INSERT OR REPLACE INTO sessions(id, data, updated) VALUES(?, ?, ?)", [sql.text(id), sql.text(text), sql.int(updated.to_i64())])? } catch { _ => -1i64 }
+    count >= 0
+}
+
+priv fn read_time_updated(s: std.json.Value) -> u64 needs { std.sys.Clock } {
+    if jget(s, "time") is .Some(t) { return jget_u64(t, "updated") ?? now_ms() }
+    now_ms()
+}
+
+priv fn touch_session(s: std.json.Value) -> std.json.Value needs { std.sys.Clock } {
+    let created: u64 = if jget(s.clone(), "time") is .Some(t) { jget_u64(t, "created") ?? now_ms() } else { now_ms() }
+    let t = std.json.object()
+    t.push("created", jnum(created))
+    t.push("updated", jnum(now_ms()))
+    obj_set(s, "time", std.json.ObjectBuilder.finish(move t))
+}
+
+priv fn all_sessions() -> Vec<std.json.Value> needs { sql.Db } {
+    let rows: Vec<TextRow> = try { sql.query_as<TextRow>("SELECT data FROM sessions ORDER BY updated DESC", [])? } catch { _ => Vec.new<TextRow>() }
+    let out = Vec.new<std.json.Value>()
+    for row in rows {
+        if parse_value(row.data) is .Some(v) { out.push(v) }
+    }
+    out
+}
+
+priv fn sessions_payload() -> std.json.Value needs { sql.Db } {
+    let items = std.buf.new<std.json.Value>()
+    for s in all_sessions() { items.push(s.clone()) }
+    let o = std.json.object()
+    o.push("data", std.json.Value.List { items })
+    let cur = std.json.object()
+    cur.push("previous", std.json.Value.Null)
+    cur.push("next", std.json.Value.Null)
+    o.push("cursor", std.json.ObjectBuilder.finish(move cur))
+    std.json.ObjectBuilder.finish(move o)
+}
+
+priv fn delete_session_tree(root: str) needs { sql.Db } {
+    let doomed = Vec.new<str>()
+    doomed.push(root.clone())
+    let sessions = all_sessions()
+    let changed = true
+    while changed {
+        changed = false
+        for s in sessions {
+            let id = jget_str(s.clone(), "id") ?? ""
+            if id.is_empty() { continue }
+            if contains_str(doomed, id.clone()) { continue }
+            if jget_str(s, "parentID") is .Some(parent) {
+                if contains_str(doomed, parent) {
+                    doomed.push(id)
+                    changed = true
+                }
+            }
+        }
+    }
+    for id in doomed {
+        let _ = try { sql.exec("DELETE FROM messages WHERE session_id = ?", [sql.text(id.clone())])? } catch { _ => 0i64 }
+        let _ = try { sql.exec("DELETE FROM sessions WHERE id = ?", [sql.text(id)])? } catch { _ => 0i64 }
+    }
+}
+
+priv fn contains_str(items: Vec<str>, needle: str) -> bool {
+    for item in items {
+        if item == needle { return true }
+    }
+    false
+}
+
+priv fn messages_rows(sid: str) -> Vec<std.json.Value> needs { sql.Db } {
+    let rows: Vec<TextRow> = try { sql.query_as<TextRow>("SELECT data FROM messages WHERE session_id = ? ORDER BY seq ASC", [sql.text(sid.clone())])? } catch { _ => Vec.new<TextRow>() }
+    let out = Vec.new<std.json.Value>()
+    for row in rows {
+        if parse_value(row.data) is .Some(v) { out.push(v) }
+    }
+    out
+}
+
+priv fn messages_vec(sid: str) -> buf<std.json.Value> needs { sql.Db } {
+    let items = std.buf.new<std.json.Value>()
+    for m in messages_rows(sid) { items.push(m.clone()) }
+    items
+}
+
+priv fn insert_message(sid: str, msg: std.json.Value) -> bool needs { sql.Db } {
+    let id: str = jget_str(msg.clone(), "id") ?? ""
+    if id.is_empty() { return false }
+    let seq: i64 = try { sql.scalar<i64>("SELECT COALESCE(MAX(seq), 0) + 1 FROM messages WHERE session_id = ?", [sql.text(sid.clone())])? } catch { _ => 1i64 }
+    let text: str = std.json.encode(msg)
+    let count: i64 = try { sql.exec("INSERT OR REPLACE INTO messages(session_id, id, seq, data) VALUES(?, ?, ?, ?)", [sql.text(sid.clone()), sql.text(id), sql.int(seq), sql.text(text)])? } catch { _ => -1i64 }
+    count >= 0
+}
+
+priv fn find_message(sid: str, mid: str) -> Option<std.json.Value> needs { sql.Db } {
+    let raw: Option<str> = try { sql.scalar_opt<str>("SELECT data FROM messages WHERE session_id = ? AND id = ?", [sql.text(sid.clone()), sql.text(mid.clone())])? } catch { _ => .None }
+    if raw is .Some(text) { return parse_value(text) }
+    .None
+}
+
+priv fn messages_payload(sid: str) -> std.json.Value needs { sql.Db } {
+    let o = std.json.object()
+    o.push("data", std.json.Value.List { items: messages_vec(sid) })
+    let cur = std.json.object()
+    cur.push("previous", std.json.Value.Null)
+    cur.push("next", std.json.Value.Null)
+    o.push("cursor", std.json.ObjectBuilder.finish(move cur))
+    std.json.ObjectBuilder.finish(move o)
+}
+
+priv fn context_payload(sid: str) -> std.json.Value needs { sql.Db } {
+    let msgs = messages_rows(sid)
+    let start: u64 = 0
+    for i in 0..msgs.len() {
+        if jget_str(msgs[i].clone(), "type") is .Some(kind) {
+            if kind == "compaction" { start = i + 1 }
+        }
+    }
+    let items = std.buf.new<std.json.Value>()
+    for i in start..msgs.len() { items.push(msgs[i].clone()) }
+    data_of(std.json.Value.List { items })
+}
+
+// ---------------------------------------------------------------------------
+// Sessions
+// ---------------------------------------------------------------------------
+
+priv fn default_work_dir() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("USERPROFILE") is .Some(v) { return v }
+    if std.sys.Env.var("HOME") is .Some(v) { return v }
+    "C:\\Temp"
+}
+
+priv fn ref_from_body(body: std.json.Value) -> std.json.Value {
+    if jget(body, "model") is .Some(m) {
+        let provider = jget_str(m.clone(), "providerID") ?? DEFAULT_PROVIDER
+        let model = jget_str(m.clone(), "id") ?? (jget_str(m.clone(), "modelID") ?? DEFAULT_MODEL)
+        let variant = jget_str(m, "variant") ?? "default"
+        return model_ref(provider, model, variant)
+    }
+    model_ref(DEFAULT_PROVIDER, DEFAULT_MODEL, "default")
+}
+
+priv fn directory_from_body(body: std.json.Value, fallback: str) -> str {
+    if jget(body, "location") is .Some(loc) {
+        if jget_str(loc, "directory") is .Some(dir) { return dir }
+    }
+    fallback.clone()
+}
+
+priv fn resolve_model_from_body(body: std.json.Value) -> std.json.Value needs { std.sys.Random } {
+    std.json.Value.Null
+}
+
+priv fn new_session(id: str, title: str, agent: str, model: std.json.Value, metadata: std.json.Value, parent: Option<str>, permissions: Option<std.json.Value>, loc_dir: str) -> std.json.Value needs { std.sys.Clock } {
+    let created = now_ms()
+    let o = std.json.object()
+    o.push("id", jstr(id))
+    if parent is .Some(pid) { o.push("parentID", jstr(pid)) }
+    o.push("projectID", jstr(PROJECT_ID))
+    o.push("agent", jstr(agent))
+    o.push("model", model)
+    o.push("cost", jnum(0))
+    o.push("tokens", zero_tokens())
+    let t = std.json.object()
+    t.push("created", jnum(created))
+    t.push("updated", jnum(created))
+    o.push("time", std.json.ObjectBuilder.finish(move t))
+    o.push("title", jstr(title))
+    o.push("metadata", metadata)
+    if permissions is .Some(p) { o.push("permissions", p) }
+    o.push("location", location_of(loc_dir))
+    std.json.ObjectBuilder.finish(move o)
+}
+
+priv fn create_session(body: std.json.Value, cfg: Config) -> Option<std.json.Value> needs { std.sys.Clock, std.sys.Random, sql.Db } {
+    let provided_id = jget_str(body.clone(), "id")
+    let parent = jget_str(body.clone(), "parentID")
+    let id = provided_id ?? rand_id("ses_")
+    if load_session(id.clone()) is .Some(existing) { return .Some(existing) }
+    let parent_session: Option<std.json.Value> = if parent is .Some(pid) { load_session(pid) } else { .None }
+    let metadata = empty_object()
+    let agent = jget_str(body.clone(), "agent") ?? "build"
+    let title = jget_str(body.clone(), "title") ?? "New session"
+    let model = ref_from_body(body.clone())
+    if parent_session is .Some(ps) {
+        if jget(ps.clone(), "metadata") is .Some(pm) { metadata = pm }
+        if jget_str(body.clone(), "agent") is .None {
+            if jget_str(ps.clone(), "agent") is .Some(pa) { agent = pa }
+        }
+        if jget_str(ps.clone(), "model") is .None {
+            if jget(ps.clone(), "model") is .Some(pmodel) { model = pmodel }
+        }
+    }
+    if jget(body.clone(), "metadata") is .Some(patch) { metadata = obj_merge(metadata, patch) }
+    let permissions = jget(body.clone(), "permissions")
+    let loc_dir = directory_from_body(body, cfg.work_dir)
+    let session = new_session(id, title, agent, model, metadata, parent, permissions, loc_dir)
+    if !save_session(session.clone()) { return .None }
+    emit_event("session.created", session.clone())
+    .Some(session)
+}
+
+priv fn patch_session(mut s: std.json.Value, body: std.json.Value) -> std.json.Value needs { std.sys.Clock } {
+    if jget_str(body.clone(), "title") is .Some(title) { s = obj_set(s, "title", jstr(title)) }
+    if jget_str(body.clone(), "agent") is .Some(agent) { s = obj_set(s, "agent", jstr(agent)) }
+    if jget(body.clone(), "model") is .Some(_) { s = obj_set(s, "model", ref_from_body(body.clone())) }
+    if jget(body.clone(), "metadata") is .Some(patch) {
+        let current = jget(s.clone(), "metadata") ?? empty_object()
+        s = obj_set(s, "metadata", obj_merge(current, patch))
+    }
+    touch_session(s)
+}
+
+priv fn fork_session(parent_id: str, body: std.json.Value) -> Option<std.json.Value> needs { std.sys.Clock, std.sys.Random, sql.Db } {
+    let parent = load_session(parent_id.clone()) ?? return .None
+    let id = jget_str(body.clone(), "id") ?? rand_id("ses_")
+    let title = jget_str(body.clone(), "title") ?? (jget_str(parent.clone(), "title") ?? "Fork")
+    let agent = jget_str(parent.clone(), "agent") ?? "build"
+    let model = jget(parent.clone(), "model") ?? model_ref(DEFAULT_PROVIDER, DEFAULT_MODEL, "default")
+    let metadata = jget(parent.clone(), "metadata") ?? empty_object()
+    let permissions = jget(parent.clone(), "permissions")
+    let loc_dir = directory_from_body(parent.clone(), default_work_dir_safe())
+    let forked = new_session(id, title, agent, model, metadata, .None, permissions, loc_dir)
+    let msgs = messages_rows(parent_id.clone())
+    let boundary = jget_str(body, "messageID")
+    let last_id: str = ""
+    for m in msgs {
+        let mid = jget_str(m.clone(), "id") ?? ""
+        let _ = insert_message(jget_str(forked.clone(), "id") ?? "", m)
+        last_id = mid.clone()
+        if boundary is .Some(b) {
+            if b == mid { break }
+        }
+    }
+    if boundary is .Some(b) { last_id = b }
+    let fork = std.json.object()
+    fork.push("sessionID", jstr(parent_id.clone()))
+    let b = std.json.object()
+    b.push("type", jstr("through"))
+    b.push("messageID", jstr(last_id))
+    fork.push("boundary", std.json.ObjectBuilder.finish(move b))
+    let with_fork = obj_set(forked, "fork", std.json.ObjectBuilder.finish(move fork))
+    if !save_session(with_fork.clone()) { return .None }
+    .Some(with_fork)
+}
+
+priv fn default_work_dir_safe() -> str {
+    "."
+}
+
+// ---------------------------------------------------------------------------
+// Prompt / mock provider / compaction
+// ---------------------------------------------------------------------------
+
+priv fn prompt_session(sid: str, body: std.json.Value) -> Option<std.json.Value> needs { std.sys.Clock, std.sys.Random, sql.Db } {
+    let session = load_session(sid.clone()) ?? return .None
+    let text = jget_str(body.clone(), "text") ?? ""
+    let msg_id = jget_str(body, "id") ?? rand_id("msg_")
+    let created = now_ms()
+    let t = std.json.object()
+    t.push("created", jnum(created))
+    let time_val = std.json.ObjectBuilder.finish(move t)
+    let user = std.json.object()
+    user.push("id", jstr(msg_id))
+    user.push("time", time_val.clone())
+    user.push("text", jstr(text.clone()))
+    user.push("type", jstr("user"))
+    let user_val = std.json.ObjectBuilder.finish(move user)
+    let _ = insert_message(sid.clone(), user_val)
+    let reply = mock_reply(session, created)
+    let _ = insert_message(sid.clone(), reply);
+    let _ = insert_message(sid.clone(), idle_message(created));
+    let updated = touch_session(session);
+    let _ = save_session(updated);
+    emit_event("message.updated", obj_with_id(sid.clone()))
+    let item = std.json.object()
+    item.push("id", jstr(msg_id.clone()))
+    item.push("sessionID", jstr(sid))
+    let it = std.json.object()
+    it.push("created", jnum(created))
+    item.push("time", std.json.ObjectBuilder.finish(move it))
+    item.push("type", jstr("user"))
+    let payload = std.json.object()
+    payload.push("text", jstr(text))
+    item.push("payload", std.json.ObjectBuilder.finish(move payload))
+    item.push("delivery", jstr("steer"))
+    .Some(std.json.ObjectBuilder.finish(move item))
+}
+
+priv fn mock_reply(session: std.json.Value, created: u64) -> std.json.Value needs { std.sys.Random } {
+    let id = rand_id("msg_")
+    let agent = jget_str(session.clone(), "agent") ?? "build"
+    let model = jget(session, "model") ?? model_ref(DEFAULT_PROVIDER, DEFAULT_MODEL, "default")
+    let o = std.json.object()
+    o.push("id", jstr(id))
+    let t = std.json.object()
+    t.push("created", jnum(created))
+    t.push("completed", jnum(created))
+    o.push("time", std.json.ObjectBuilder.finish(move t))
+    o.push("type", jstr("assistant"))
+    o.push("agent", jstr(agent))
+    o.push("model", model)
+    let content = std.buf.new<std.json.Value>()
+    let part = std.json.object()
+    part.push("type", jstr("text"))
+    part.push("text", jstr("contract-ok"))
+    content.push(std.json.ObjectBuilder.finish(move part))
+    o.push("content", std.json.Value.List { items: content })
+    o.push("finish", jstr("stop"))
+    o.push("cost", jnum(0))
+    o.push("tokens", zero_tokens())
+    std.json.ObjectBuilder.finish(move o)
+}
+
+priv fn idle_message(created: u64) -> std.json.Value needs { std.sys.Random } {
+    let o = std.json.object()
+    o.push("id", jstr(rand_id("msg_")))
+    let t = std.json.object()
+    t.push("created", jnum(created))
+    o.push("time", std.json.ObjectBuilder.finish(move t))
+    o.push("type", jstr("idle"))
+    o.push("outcome", jstr("completed"))
+    std.json.ObjectBuilder.finish(move o)
+}
+
+priv fn compact_session(sid: str, body: std.json.Value) -> Option<std.json.Value> needs { std.sys.Clock, std.sys.Random, sql.Db } {
+    let session = load_session(sid.clone()) ?? return .None
+    let item_id = jget_str(body, "id") ?? rand_id("msg_")
+    let created = now_ms()
+    let model = jget(session.clone(), "model") ?? model_ref(DEFAULT_PROVIDER, DEFAULT_MODEL, "default")
+    let msg = std.json.object()
+    msg.push("id", jstr(rand_id("msg_")))
+    let t = std.json.object()
+    t.push("created", jnum(created))
+    msg.push("time", std.json.ObjectBuilder.finish(move t))
+    msg.push("type", jstr("compaction"))
+    msg.push("status", jstr("completed"))
+    msg.push("reason", jstr("manual"))
+    msg.push("model", model)
+    msg.push("summary", jstr("Compacted conversation."))
+    msg.push("cost", jnum(0))
+    msg.push("tokens", zero_tokens())
+    let _ = insert_message(sid.clone(), std.json.ObjectBuilder.finish(move msg));
+    let _ = save_session(touch_session(session));
+    emit_event("session.compacted", obj_with_id(sid.clone()))
+    let item = std.json.object()
+    item.push("id", jstr(item_id))
+    item.push("sessionID", jstr(sid))
+    let it = std.json.object()
+    it.push("created", jnum(created))
+    item.push("time", std.json.ObjectBuilder.finish(move it))
+    item.push("type", jstr("compaction"))
+    item.push("payload", empty_object())
+    item.push("delivery", jstr("steer"))
+    .Some(std.json.ObjectBuilder.finish(move item))
+}
+
+priv fn read_body(req: http.Request) -> std.json.Value {
+    let bytes: [u8] = req.body_bytes()
+    if bytes.len == 0 { return empty_object() }
+    let parsed: Option<std.json.Value> = try { .Some(std.json.Value.parse_bytes(bytes)?) } catch { _ => .None }
+    if parsed is .Some(v) { return v }
+    empty_object()
+}
+
+// ---------------------------------------------------------------------------
+// Entry point
+// ---------------------------------------------------------------------------
+
+priv fn resolve_port() -> u16 needs { std.sys.Env } {
+    if std.sys.Env.var("AXCODE_PORT") is .Some(text) {
+        return std.num.parse_u16(text) ?? 14500u16
+    }
+    14500
+}
+
+priv fn resolve_data_dir() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("AXCODE_DATA_DIR") is .Some(v) { return v }
+    if std.sys.Env.var("LOCALAPPDATA") is .Some(v) { return std.path.join(v, "axcode-blood") }
+    "C:\\Temp\\axcode-blood"
+}
+
+priv fn resolve_password() -> str needs { std.sys.Env, std.sys.Random } {
+    if std.sys.Env.var("AXCODE_PASSWORD") is .Some(v) { return v }
+    rand_id("")
+}
+
+priv fn resolve_hostname() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("COMPUTERNAME") is .Some(v) { return v }
+    "axcode-blood"
+}
+
+priv fn write_service_file(state_dir: str, cfg: Config) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let o = std.json.object()
+    o.push("url", jstr(cfg.url))
+    o.push("password", jstr(cfg.password))
+    o.push("pid", jnum(std.sys.Process.pid().to_u64()))
+    o.push("version", jstr(cfg.version))
+    let text = std.json.encode(std.json.ObjectBuilder.finish(move o))
+    let path = std.path.join(state_dir, "service-prod.json")
+    try { std.sys.Fs.write(path, std.bytes.of_str(text))?; true } catch { _ => false }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Random, std.sys.Fs, std.sys.Process } fails { sql.Error, std.sys.IoError, http.RouteConflict } {
+    let port = resolve_port()
+    let data_dir = resolve_data_dir()
+    let state_dir = std.path.join(data_dir, "state")
+    let db_dir = std.path.join(data_dir, "db")
+    let db_path = std.path.join(db_dir, "axcode.db")
+    let password = resolve_password()
+    let hostname = resolve_hostname()
+    let work_dir = default_work_dir()
+    let url: str = "http://127.0.0.1:"
+    url.push_u64(port.to_u64())
+    let raw_auth: str = "opencode:"
+    raw_auth.push(password.clone())
+    let auth: str = "Basic "
+    auth.push(std.enc.base64_str(raw_auth, std.enc.Base64.Standard))
+    let provider = std.sys.Env.var("AXCODE_PROVIDER") ?? "mock"
+    let upstream = std.sys.Env.var("AXCODE_UPSTREAM_URL") ?? ""
+    let dirs_ok: bool = try {
+        std.sys.Fs.make_dir_all(state_dir.clone())?
+        std.sys.Fs.make_dir_all(db_dir)?
+        true
+    } catch { _ => false }
+    if !dirs_ok { return 1 }
+    let cfg = Config { port, data_dir, db_path: db_path.clone(), work_dir, hostname, password, auth, url, version: VERSION, provider, upstream }
+    if !write_service_file(state_dir, cfg) { return 1 }
+    provide { std.sys.Host, sql.sqlite.Open(db_path, .{}), SidecarApp(cfg) } {
+        if !init_db() { return 1 }
+        http.serve(port)?
+        0
+    }
+}
