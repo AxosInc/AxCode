@@ -22,6 +22,7 @@
     "install:rune": "bun run script/install-rune.ts",
     "test:electron": "bun --cwd packages/desktop test",
     "test:rune": "bun run script/cargo.ts test -p opencode-feature-infinite -p infinite-core -p infinite-tokens",
+    "parity": "bun run tools/parity/runner.mjs",
     "sync:shared-assets": "bun run script/sync-shared-assets.ts",
     "dev:stats": "bun sst shell --stage=production -- bun run --cwd packages/stats/app dev",
     "dev:site": "bun run --cwd services/site dev",

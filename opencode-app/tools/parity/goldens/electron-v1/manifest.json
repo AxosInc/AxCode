@@ -6,56 +6,55 @@
     "height": 900
   },
   "locale": "en-US",
-  "capturedAt": "2026-12-29T23:54:53.639Z",
+  "capturedAt": "2026-12-30T00:06:56.114Z",
   "screens": [
     {
       "name": "new-session",
-      "file": "tools/parity/goldens/electron-v1/new-session.png",
+      "file": "D:\\apps\\Jewish-Code\\opencode-app\\tools\\parity\\goldens\\electron-v1\\new-session.png",
       "width": 1440,
       "height": 900
     },
     {
       "name": "settings-general",
-      "file": "tools/parity/goldens/electron-v1/settings-general.png",
+      "file": "D:\\apps\\Jewish-Code\\opencode-app\\tools\\parity\\goldens\\electron-v1\\settings-general.png",
       "width": 1440,
       "height": 900
     },
     {
       "name": "plan-card",
-      "file": "tools/parity/goldens/electron-v1/plan-card.png",
+      "file": "D:\\apps\\Jewish-Code\\opencode-app\\tools\\parity\\goldens\\electron-v1\\plan-card.png",
       "width": 1440,
       "height": 900
     },
     {
       "name": "context-limit-menu",
-      "file": "tools/parity/goldens/electron-v1/context-limit-menu.png",
+      "file": "D:\\apps\\Jewish-Code\\opencode-app\\tools\\parity\\goldens\\electron-v1\\context-limit-menu.png",
       "width": 1440,
       "height": 900
     },
     {
       "name": "context-panel",
-      "file": "tools/parity/goldens/electron-v1/context-panel.png",
+      "file": "D:\\apps\\Jewish-Code\\opencode-app\\tools\\parity\\goldens\\electron-v1\\context-panel.png",
       "width": 1440,
       "height": 900
     },
     {
       "name": "subagent-pane",
-      "file": "tools/parity/goldens/electron-v1/subagent-pane.png",
+      "file": "D:\\apps\\Jewish-Code\\opencode-app\\tools\\parity\\goldens\\electron-v1\\subagent-pane.png",
       "width": 1440,
       "height": 900
     },
     {
       "name": "compaction-divider",
-      "file": "tools/parity/goldens/electron-v1/compaction-divider.png",
+      "file": "D:\\apps\\Jewish-Code\\opencode-app\\tools\\parity\\goldens\\electron-v1\\compaction-divider.png",
       "width": 1440,
       "height": 900
     },
     {
       "name": "session",
-      "file": "tools/parity/goldens/electron-v1/session.png",
+      "file": "D:\\apps\\Jewish-Code\\opencode-app\\tools\\parity\\goldens\\electron-v1\\session.png",
       "width": 1440,
-      "height": 900,
-      "note": "session timeline screen with visible conversation"
+      "height": 900
     }
   ],
   "model": {

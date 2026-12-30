@@ -4,17 +4,18 @@ import { launchElectron, connectPage, stopElectron } from "./electron.mjs"
 import { waitForService, createApi, seedGoldens } from "./fixtures.mjs"
 
 const ROOT = path.resolve(import.meta.dir, "../..")
-const OUT = path.join(ROOT, "tools/parity/goldens/electron-v1")
-const VIEWPORT = { width: 1440, height: 900 }
-const port = Number(process.env.AXCODE_PARITY_PORT || 9222)
-const keep = process.env.AXCODE_PARITY_KEEP === "1"
-
-async function shot(page, name, manifest) {
-  const file = path.join(OUT, name + ".png")
-  await page.screenshot({ path: file, animations: "disabled" })
-  manifest.screens.push({ name, file: path.relative(ROOT, file).replaceAll("\\", "/"), width: VIEWPORT.width, height: VIEWPORT.height })
-  console.log("captured", name)
-}
+const DEFAULT_OUT = path.join(ROOT, "tools/parity/goldens/electron-v1")
+const DEFAULT_VIEWPORT = { width: 1440, height: 900 }
+export const ELECTRON_SCREENS = [
+  "new-session",
+  "settings-general",
+  "plan-card",
+  "context-limit-menu",
+  "context-panel",
+  "subagent-pane",
+  "compaction-divider",
+  "session",
+]
 
 async function waitForApp(page) {
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -40,6 +41,19 @@ async function ensureComposer(page) {
   }
 }
 
+async function disablePets(page) {
+  await page.getByRole("button", { name: "Open settings", exact: true }).click()
+  await page.getByRole("tab", { name: "Pets", exact: true }).click()
+  await page.waitForTimeout(500)
+  const root = page.locator('[data-action="settings-pets-enabled"]').first()
+  const input = root.locator('[role="switch"], input').first()
+  const checked = await input.getAttribute("aria-checked")
+  if (checked !== "false") await root.locator('[data-slot="switch-control"]').first().click()
+  await page.waitForTimeout(400)
+  await page.getByRole("button", { name: "Back to app", exact: true }).click()
+  await page.waitForTimeout(600)
+}
+
 async function openSession(page, title) {
   await page.getByRole("button", { name: "Home", exact: true }).click()
   await page.waitForTimeout(800)
@@ -49,27 +63,49 @@ async function openSession(page, title) {
   await page.waitForTimeout(1500)
 }
 
-async function main() {
-  mkdirSync(OUT, { recursive: true })
+export async function captureElectron(options = {}) {
+  const outDir = options.outDir ?? DEFAULT_OUT
+  const viewport = options.viewport ?? DEFAULT_VIEWPORT
+  const wanted = new Set(options.screens ?? ELECTRON_SCREENS)
+  const port = Number(options.port || process.env.AXCODE_PARITY_PORT || 9222)
+  const keep = options.keep ?? process.env.AXCODE_PARITY_KEEP === "1"
+  mkdirSync(outDir, { recursive: true })
+
   const manifest = {
-    name: "electron-v1",
+    name: options.manifestName ?? "electron-v1",
     app: "AxCode unpackaged Electron (packages/desktop) on isolated dev profile",
-    viewport: VIEWPORT,
+    viewport,
     locale: "en-US",
     capturedAt: new Date().toISOString(),
     screens: [],
   }
-  const proc = await launchElectron({ root: path.join(process.env.AXCODE_PARITY_TMP || "C:/Users/Matti/AppData/Local/Temp/axcode", "goldens-" + Date.now()), port, lang: "en-US" })
+
+  const shot = async (page, name) => {
+    if (!wanted.has(name)) return
+    const file = path.join(outDir, name + ".png")
+    await page.screenshot({ path: file, animations: "disabled" })
+    manifest.screens.push({
+      name,
+      file,
+      width: viewport.width,
+      height: viewport.height,
+    })
+    console.log("captured electron", name)
+  }
+
+  const root = options.root ?? path.join(process.env.AXCODE_PARITY_TMP || "C:/Users/Matti/AppData/Local/Temp/axcode", "goldens-" + Date.now())
+  const proc = await launchElectron({ root, port, lang: "en-US", logDir: options.logDir })
   let browser
   try {
-    const connected = await connectPage(proc, { viewport: VIEWPORT })
+    const connected = await connectPage(proc, { viewport })
     browser = connected.browser
     const page = connected.page
     const service = await waitForService(proc.root)
     await page.reload().catch(() => {})
     await waitForApp(page)
+    await disablePets(page)
     await ensureComposer(page)
-    await shot(page, "new-session", manifest)
+    await shot(page, "new-session")
 
     const api = createApi(service)
     const seeded = await seedGoldens(api, proc.root)
@@ -82,7 +118,7 @@ async function main() {
     await page.getByRole("button", { name: "Open settings", exact: true }).click()
     await page.getByRole("tab", { name: "General", exact: true }).click()
     await page.waitForTimeout(1000)
-    await shot(page, "settings-general", manifest)
+    await shot(page, "settings-general")
     await page.locator('[data-action="settings-subagent-sidebar"]').click()
     await page.getByRole("option", { name: "Side pane", exact: true }).click()
     await page.waitForTimeout(500)
@@ -90,31 +126,30 @@ async function main() {
     await page.waitForTimeout(800)
 
     await openSession(page, "Dark mode toggle for settings")
-    await shot(page, "plan-card", manifest)
+    await shot(page, "plan-card")
 
     const contextButton = page.locator('[aria-label="Toggle session context"]').first()
     await contextButton.click({ button: "right" })
     await page.waitForSelector('[role="menu"]', { timeout: 8000 })
     await page.waitForTimeout(400)
-    await shot(page, "context-limit-menu", manifest)
+    await shot(page, "context-limit-menu")
     await page.keyboard.press("Escape")
     await page.waitForTimeout(300)
 
     await contextButton.click()
     await page.waitForSelector("text=Context Limit", { timeout: 8000 })
     await page.waitForTimeout(600)
-    await shot(page, "context-panel", manifest)
+    await shot(page, "context-panel")
     await contextButton.click()
     await page.waitForTimeout(800)
-    await shot(page, "subagent-pane", manifest)
+    await shot(page, "subagent-pane")
 
     await openSession(page, "Long session compaction")
-    await shot(page, "compaction-divider", manifest)
+    await shot(page, "compaction-divider")
+    await shot(page, "session")
 
-    await shot(page, "session", manifest)
-
-    writeFileSync(path.join(OUT, "manifest.json"), JSON.stringify(manifest, null, 2))
-    console.log("manifest written", manifest.screens.length, "screens")
+    writeFileSync(path.join(outDir, "manifest.json"), JSON.stringify(manifest, null, 2))
+    return manifest
   } finally {
     try { await browser?.close() } catch {}
     await stopElectron(proc)
@@ -122,4 +157,8 @@ async function main() {
   }
 }
 
-main().catch((error) => { console.error(error); process.exitCode = 1 })
+if (import.meta.main) {
+  captureElectron({ outDir: DEFAULT_OUT })
+    .then((manifest) => console.log("manifest written", manifest.screens.length, "screens"))
+    .catch((error) => { console.error(error); process.exitCode = 1 })
+}
