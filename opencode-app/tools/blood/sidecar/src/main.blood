@@ -1165,7 +1165,8 @@ priv fn prompt_session(sid: str, body: std.json.Value) -> Option<std.json.Value>
     user.push("type", jstr("user"))
     let user_val = std.json.ObjectBuilder.finish(move user)
     let _ = insert_message(sid.clone(), user_val)
-    let reply = mock_reply(session.clone(), created)
+    let child_id = mock_child_session(session.clone())
+    let reply = mock_reply(session.clone(), created, child_id)
     let reply_id = jget_str(reply.clone(), "id") ?? rand_id("msg_")
     let agent = jget_str(session.clone(), "agent") ?? "build"
     let model = jget(session, "model") ?? model_ref(DEFAULT_PROVIDER, DEFAULT_MODEL, "default")
@@ -1225,7 +1226,18 @@ priv fn prompt_session(sid: str, body: std.json.Value) -> Option<std.json.Value>
     .Some(std.json.ObjectBuilder.finish(move item))
 }
 
-priv fn mock_reply(session: std.json.Value, created: u64) -> std.json.Value needs { std.sys.Random } {
+priv fn mock_child_session(parent: std.json.Value) -> str needs { std.sys.Clock, std.sys.Random, sql.Db, http.SseHub } {
+    let child_id = rand_id("ses_")
+    let model = jget(parent.clone(), "model") ?? model_ref(DEFAULT_PROVIDER, DEFAULT_MODEL, "default")
+    let loc_dir = if jget(parent.clone(), "location") is .Some(loc) { jget_str(loc, "directory") ?? "." } else { "." }
+    let parent_id = jget_str(parent, "id")
+    let child = new_session(child_id.clone(), "Mock subagent", "general", model, empty_object(), parent_id, .None, loc_dir)
+    let _ = save_session(child.clone());
+    emit_event("session.created", child);
+    child_id
+}
+
+priv fn mock_reply(session: std.json.Value, created: u64, child_id: str) -> std.json.Value needs { std.sys.Random } {
     let id = rand_id("msg_")
     let agent = jget_str(session.clone(), "agent") ?? "build"
     let model = jget(session, "model") ?? model_ref(DEFAULT_PROVIDER, DEFAULT_MODEL, "default")
@@ -1239,6 +1251,23 @@ priv fn mock_reply(session: std.json.Value, created: u64) -> std.json.Value need
     o.push("agent", jstr(agent))
     o.push("model", model)
     let content = std.buf.new<std.json.Value>()
+    let tool = std.json.object()
+    tool.push("id", jstr(rand_id("prt_")))
+    tool.push("type", jstr("tool"))
+    tool.push("name", jstr("subagent"))
+    let st = std.json.object()
+    st.push("status", jstr("completed"))
+    st.push("title", jstr("Mock subagent"))
+    let input = std.json.object()
+    input.push("agent", jstr("general"))
+    input.push("description", jstr("Mock subagent"))
+    st.push("input", std.json.ObjectBuilder.finish(move input))
+    let meta = std.json.object()
+    meta.push("sessionId", jstr(child_id))
+    meta.push("status", jstr("completed"))
+    st.push("metadata", std.json.ObjectBuilder.finish(move meta))
+    tool.push("state", std.json.ObjectBuilder.finish(move st))
+    content.push(std.json.ObjectBuilder.finish(move tool))
     let part = std.json.object()
     part.push("type", jstr("text"))
     part.push("text", jstr("contract-ok"))
