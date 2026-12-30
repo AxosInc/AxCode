@@ -62,8 +62,8 @@ pub struct Geo {
 impl Geo {
     pub fn stage(&self) -> Stage {
         let [x, y, w, h] = self.logo;
-        let pitch = (w / 78.0).round().max(3.0);
-        Stage { x: (x + (w - pitch * 78.0) / 2.0).round(), y: (y + (h - pitch * 14.0) / 2.0).round(), k: pitch / 3.0 }
+        let pitch = (w / 60.0).round().max(3.0);
+        Stage { x: (x + (w - pitch * 60.0) / 2.0).round(), y: (y + (h - pitch * 14.0) / 2.0).round(), k: pitch / 3.0 }
     }
 }
 
