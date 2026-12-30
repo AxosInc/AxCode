@@ -74,14 +74,14 @@ Output lands in `C:/Temp/oc-rs-t/dev-fast/opencode-desktop.exe` (via `opencode-a
 
 | Screen | Electron source | Rune mapping |
 | --- | --- | --- |
-| new-session | clean composer | `--scene home` |
+| new-session | clean composer | `--scene draft` |
 | session | seeded transcript | `--scene session` |
-| settings-general | Settings > General | `--scene settings` (default tab; General selection pending) |
-| plan-card | plan tool metadata | pending Rune port |
-| subagent-pane | subagent right pane | pending Rune port |
-| context-limit-menu | context indicator right-click | pending Rune port |
-| context-panel | Context side panel | pending mapping |
-| compaction-divider | completed compaction divider | `--playground "Timeline/Compaction" --variant Done` |
+| settings-general | Settings > General | `--scene settings-preferences` |
+| plan-card | plan approval gate + Auto mode badge | `--scene plan-card` |
+| subagent-pane | subagent right pane | `--scene subagent-pane` |
+| context-limit-menu | context indicator right-click | `--scene context-limit-menu` + `scripts/context-limit-menu.json` |
+| context-panel | Context side panel | `--scene context-panel` |
+| compaction-divider | completed compaction divider | `--scene compaction-divider` |
 
 Pending screens are reported as `missing-rune-screen` instead of failing the whole run.
 
