@@ -71,8 +71,13 @@ Storage: SQLite at `<data>/db/axcode.db` via `sql.sqlite.Open`; tables
 `events(id, data)`; session/message rows are canonical JSON documents.
 
 Prompt handling runs a deterministic mock provider turn (assistant message
-with `contract-ok`, then an idle marker, plus `message.updated` event). A real
-provider adapter plugs in at `prompt_session`/`mock_reply`.
+with `contract-ok`, then an idle marker) and emits the v2 session events Rune
+consumes: `session.prompted`, `session.step.started`, `session.text.started`,
+`session.text.delta`, `session.text.ended`, `session.step.ended`,
+`session.execution.succeeded`. Compaction emits `session.compaction.started`
+and `session.compaction.ended` with the same message id stored in SQLite, so
+live replay and a later message fetch render one divider. A real provider
+adapter plugs in at `prompt_session`/`mock_reply`.
 
 ## Electron conformance (step 7)
 
@@ -109,6 +114,38 @@ remains the default until parity of those lists lands.
 - Permissions/forms return empty lists; no interactive approval flow yet.
 - `/api/worktree`, `/api/reference`, `/api/form`, `/api/experimental/automation`
   missing; `/api/provider` and `/api/model` return empty lists.
+
+## Rune conformance (step 11)
+
+Rune selects Blood when `AXCODE_SIDECAR_BACKEND=blood` (or `AXCODE_BLOOD_URL`
+is set). Endpoint resolution order: `AXCODE_BLOOD_URL` + `AXCODE_BLOOD_PASSWORD`,
+`AXCODE_BLOOD_SERVICE_FILE`, `AXCODE_STATE_DIR/service-prod.json`,
+`AXCODE_DATA_DIR/state/service-prod.json`, then the app data service file. A
+`GET /api/info` probe must succeed; otherwise Rune falls back to the existing
+TS sidecar path. Under `--live`, Rune runs the sidecar manager even when
+headless so the conformance harness exercises the same adoption path.
+
+```powershell
+cd opencode-app\tools\blood\sidecar
+& 'C:\Users\Matti\.bun\bin\bun.exe' run rune-blood-conformance.mjs
+```
+
+The harness starts Blood and Rune with isolated `HOME`/`APPDATA`/`XDG_*`,
+`RUNE_DIRS_ROOT`, and Blood `AXCODE_DATA_DIR`. Checks: Blood health, Rune turn
+create (`--live --script`), streamed mock reply visible in Rune and stored in
+Blood, compaction accepted and rendered once, child session create, and the
+subagent page (`--session ses_child_test`) with the subagent status bar and
+Main session/ESC control. Latest run: 16/16 checks true; screenshots and
+`report.json` land in the temp root printed by the run.
+
+Rune notes while attached to Blood:
+
+- Because `/api/event` replays and closes, Rune reconnects after each batch;
+  the header can flash `Reconnecting...` for a moment. The events still arrive
+  and the transcript renders correctly. A live SSE subscription removes this.
+- Rune's subagent pane is verified by opening a child session; Blood does not
+  yet emit a live `subagent` tool part from the mock provider, so the spawn
+  strip above the timeline is not driven by a mock turn.
 
 ## Contract check
 

@@ -36,7 +36,7 @@ static MANAGER: OnceLock<Manager> = OnceLock::new();
 static STARTED: Once = Once::new();
 
 pub fn managed() -> bool {
-    if crate::headless() || crate::arg("--server").is_some() || crate::arg("--fixture").is_some() || crate::demo::requested() {
+    if (crate::headless() && !crate::flag("--live")) || crate::arg("--server").is_some() || crate::arg("--fixture").is_some() || crate::demo::requested() {
         return false;
     }
     let explicit_env = std::env::var_os("OPENCODE_SERVER_URL")
@@ -295,7 +295,65 @@ fn spawn_verify(attempt: Attempt) {
     });
 }
 
+/// Optional Blood sidecar. Enabled by AXCODE_SIDECAR_BACKEND=blood or AXCODE_BLOOD_URL.
+/// A reachable Blood endpoint wins; otherwise the existing TS sidecar path runs as fallback.
+fn blood_endpoint() -> Option<HttpBase> {
+    let enabled = std::env::var("AXCODE_SIDECAR_BACKEND").ok().is_some_and(|v| v.eq_ignore_ascii_case("blood"))
+        || std::env::var("AXCODE_BLOOD_URL").ok().is_some_and(|v| !v.trim().is_empty());
+    if !enabled {
+        return None;
+    }
+    let (url, password) = blood_registration()?;
+    let password = password.trim().to_owned();
+    if url.trim().is_empty() || password.is_empty() {
+        return None;
+    }
+    let origin = service::normalize_origin(&url)?;
+    let candidate = Server::anonymous(&origin).with_password(&password);
+    candidate.read("/api/info").ok()?;
+    Some(HttpBase { url: origin, password: Some(password) })
+}
+
+fn blood_registration() -> Option<(String, String)> {
+    if let Some(url) = std::env::var("AXCODE_BLOOD_URL").ok().filter(|v| !v.trim().is_empty()) {
+        let password = std::env::var("AXCODE_BLOOD_PASSWORD").ok().unwrap_or_default();
+        return Some((url, password));
+    }
+    let mut files: Vec<PathBuf> = Vec::new();
+    if let Ok(file) = std::env::var("AXCODE_BLOOD_SERVICE_FILE") {
+        if !file.trim().is_empty() {
+            files.push(PathBuf::from(file));
+        }
+    }
+    if let Ok(dir) = std::env::var("AXCODE_STATE_DIR") {
+        if !dir.trim().is_empty() {
+            files.push(PathBuf::from(dir).join("service-prod.json"));
+        }
+    }
+    if let Ok(dir) = std::env::var("AXCODE_DATA_DIR") {
+        if !dir.trim().is_empty() {
+            files.push(PathBuf::from(dir).join("state").join("service-prod.json"));
+        }
+    }
+    if let Some(dir) = crate::dirs::data() {
+        files.push(dir.join("state").join("axcode").join("service-prod.json"));
+    }
+    for file in files {
+        let Ok(raw) = std::fs::read_to_string(&file) else { continue };
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) else { continue };
+        let url = value["url"].as_str().unwrap_or_default().to_owned();
+        let password = value["password"].as_str().unwrap_or_default().to_owned();
+        if !url.is_empty() && !password.is_empty() {
+            return Some((url, password));
+        }
+    }
+    None
+}
+
 fn probe_initial() -> Option<HttpBase> {
+    if let Some(data) = blood_endpoint() {
+        return Some(data);
+    }
     let (reuse, isolated) = server_flags();
     let required = if reuse || isolated { None } else { cli::bundled_probe_version() };
     let file = registration_file(reuse, isolated, required.as_deref(), None)?;
@@ -370,6 +428,9 @@ fn registration_file(
 }
 
 fn ensure_service(mode: ConnectMode, disposed: &AtomicBool) -> Result<HttpBase, String> {
+    if let Some(data) = blood_endpoint() {
+        return Ok(data);
+    }
     let (reuse, isolated) = server_flags();
     let env = shell_env::service_env(isolated);
     let resolved = cli::resolve(&env, isolated)?;

@@ -287,9 +287,11 @@ pub fn run_native() {
         return launch::trace::finish(0);
     }
     storage::claimed();
-    if !headless() && !drive {
+    if (!headless() || flag("--live")) && !drive {
         servers::sidecar::start();
-        launch::head_start();
+        if !headless() {
+            launch::head_start();
+        }
     }
     launch::last_exit::init_hooks();
     notifications::take_activation(rune::extra_args());
