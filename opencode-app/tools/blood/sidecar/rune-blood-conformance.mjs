@@ -105,7 +105,20 @@ try {
   const compact = sid ? await api("/api/session/" + sid + "/compact", { method: "POST", body: JSON.stringify({ id: "msg_compact_test" }) }) : { status: 0 };
   checks.compactAccepted = compact.status === 200;
   const events = await fetch(url + "/api/event", { headers: { Authorization: auth, Accept: "text/event-stream" } });
-  const stream = await events.text();
+  const reader = events.body.getReader();
+  const dec = new TextDecoder();
+  let stream = "";
+  const sseDeadline = Date.now() + 4000;
+  while (Date.now() < sseDeadline) {
+    const chunk = await Promise.race([
+      reader.read(),
+      new Promise((r) => setTimeout(() => r({ done: true, value: null }), 500)),
+    ]);
+    if (chunk.done) break;
+    stream += dec.decode(chunk.value, { stream: true });
+    if (stream.includes("session.execution.succeeded") && stream.includes("session.compaction.ended")) break;
+  }
+  try { await reader.cancel(); } catch {}
   checks.compactionEvents = stream.includes("session.compaction.started") && stream.includes("session.compaction.ended");
   checks.turnEvents = stream.includes("session.step.started") && stream.includes("session.text.delta") && stream.includes("session.step.ended") && stream.includes("session.execution.succeeded");
 
@@ -120,6 +133,70 @@ try {
   const r3 = sid ? rune("subagent", ["--live", "--harness-writes", "--session", childId, "--at", "7"]) : { status: 1, texts: "", keys: "", stderr: "" };
   checks.runeSubagentExit = r3.status === 0;
   checks.uiSubagentPage = r3.keys.includes("subagent-bar") && r3.texts.includes("Explore child") && (r3.texts.includes("Main session") || r3.texts.includes("Back to"));
+
+  const models = await api("/api/model");
+  checks.modelsListed = (models.json?.data || []).some((m) => m.id === "big-pickle" && m.providerID === "opencode");
+  const providers = await api("/api/provider");
+  checks.providersListed = (providers.json?.data || []).some((p) => p.id === "opencode" && p.name === "OpenCode");
+
+  const locQuery = "?location%5Bdirectory%5D=" + encodeURIComponent(path.join(APP_ROOT, "rune"));
+  const ref = await api("/api/reference" + locQuery);
+  checks.referenceOk = ref.status === 200 && Array.isArray(ref.json?.data) && typeof ref.json?.location?.directory === "string";
+  const wt = await api("/api/worktree?projectID=b100d000000000000000000000000001");
+  checks.worktreeList = wt.status === 200 && Array.isArray(wt.json) && wt.json.length > 0 && typeof wt.json[0].directory === "string";
+  const wtr = await api("/api/worktree/refresh", { method: "POST", body: JSON.stringify({ projectID: "b100d000000000000000000000000001" }) });
+  checks.worktreeRefresh = wtr.status === 204;
+
+  const fc = sid ? await api("/api/session/" + sid + "/form", { method: "POST", body: JSON.stringify({ title: "Pick one", fields: [{ key: "choice", type: "string", title: "Choice", options: [{ value: "a", label: "A" }] }] }) }) : { status: 0, json: null };
+  const fid = fc.json?.data?.id;
+  checks.formCreate = fc.status === 200 && typeof fid === "string" && fid.startsWith("frm_") && fc.json?.data?.sessionID === sid;
+  const fl = sid ? await api("/api/session/" + sid + "/form") : { json: null };
+  checks.formList = (fl.json?.data || []).some((f) => f.id === fid);
+  const fg = sid && fid ? await api("/api/session/" + sid + "/form/" + fid) : { json: null };
+  checks.formGet = fg.status === 200 && fg.json?.data?.state?.status === "pending" && fg.json?.data?.id === fid;
+  const fgl = await api("/api/form" + locQuery);
+  checks.formGlobal = fgl.status === 200 && (fgl.json?.data || []).some((f) => f.id === fid);
+  const fr = sid && fid ? await api("/api/session/" + sid + "/form/" + fid + "/reply", { method: "POST", body: JSON.stringify({ answer: { choice: "a" } }) }) : { status: 0 };
+  checks.formReply = fr.status === 204;
+  const fl2 = sid ? await api("/api/session/" + sid + "/form") : { json: null };
+  checks.formListAfterReply = !(fl2.json?.data || []).some((f) => f.id === fid);
+
+  const pc = sid ? await api("/api/session/" + sid + "/permission", { method: "POST", body: JSON.stringify({ action: "bash", resources: ["rm"], save: ["bash"], metadata: { input: { command: "ls" }, required: true }, message: "Run?" }) }) : { status: 0, json: null };
+  const pid = pc.json?.data?.id;
+  checks.permissionCreate = pc.status === 200 && typeof pid === "string" && pid.startsWith("per_") && pc.json?.data?.sessionID === sid;
+  const pl = sid ? await api("/api/session/" + sid + "/permission") : { json: null };
+  checks.permissionList = (pl.json?.data || []).some((p) => p.id === pid);
+  const pg = sid && pid ? await api("/api/session/" + sid + "/permission/" + pid) : { json: null };
+  checks.permissionGet = pg.status === 200 && pg.json?.data?.action === "bash";
+  const pr = sid && pid ? await api("/api/session/" + sid + "/permission/" + pid + "/reply", { method: "POST", body: JSON.stringify({ decision: "once" }) }) : { status: 0 };
+  checks.permissionReply = pr.status === 204;
+  const pl2 = sid ? await api("/api/session/" + sid + "/permission") : { json: null };
+  checks.permissionListAfterReply = !(pl2.json?.data || []).some((p) => p.id === pid);
+
+  const ac = sid ? await api("/api/experimental/automation", { method: "POST", body: JSON.stringify({ name: "Nightly", sessionID: sid, trigger: { type: "every", every: "1 hour" }, action: { type: "prompt", prompt: "check" } }) }) : { status: 0, json: null };
+  const aid = ac.json?.data?.id;
+  checks.automationCreate = ac.status === 200 && typeof aid === "string" && aid.startsWith("aut_") && ac.json?.data?.action?.to?.session === sid;
+  const al = await api("/api/experimental/automation");
+  checks.automationList = (al.json?.data || []).some((a) => a.id === aid);
+  const ap = aid ? await api("/api/experimental/automation/" + aid + "/pause", { method: "POST" }) : { json: null };
+  checks.automationPause = ap.json?.data?.status === "paused";
+  const ar = aid ? await api("/api/experimental/automation/" + aid + "/resume", { method: "POST" }) : { json: null };
+  checks.automationResume = ar.json?.data?.status === "active";
+  const ad = aid ? await api("/api/experimental/automation/" + aid, { method: "DELETE" }) : { status: 0 };
+  checks.automationDelete = ad.status === 204;
+
+  const rpc = await api("/api/rpc/opencode.goal/get" + locQuery, { method: "POST", body: JSON.stringify({ input: { sessionID: sid } }) });
+  checks.rpcGoal = rpc.status === 200 && rpc.json !== null && "output" in rpc.json;
+  const rpc404 = await api("/api/rpc/nope/x", { method: "POST", body: JSON.stringify({}) });
+  checks.rpcUnknown = rpc404.status === 404;
+
+  const exp = sid ? await api("/api/experimental/session/" + sid + "/export") : { status: 0, json: null };
+  checks.sessionExport = exp.status === 200 && exp.json?.data?.info?.id === sid;
+  const impId = "ses_imported_" + Date.now().toString(36);
+  const imp = exp.status === 200 ? await api("/api/experimental/session/import", { method: "POST", body: JSON.stringify({ info: { ...exp.json.data.info, id: impId }, messages: exp.json.data.messages || [], location: exp.json.data.location }) }) : { status: 0, json: null };
+  checks.sessionImport = imp.status === 200 && imp.json?.data?.id === impId;
+  const impGet = impId ? await api("/api/session/" + impId) : { status: 0 };
+  checks.sessionImportedReadable = impGet.status === 200;
 
   const allOk = Object.values(checks).every(Boolean);
   const report = { ok: allOk, root, sessionID: sid, checks, notes, snapshots: { turn: r1.snap, compact: r2.snap, subagent: r3.snap }, eventsInStream: (stream.match(/event: message/g) || []).length };
