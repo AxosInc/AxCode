@@ -202,4 +202,33 @@ rune_register::register!(SCENE_LIST: Scene = [
             s.fixture_run.playback.push_back((e["t"].as_f64().unwrap_or(0.0), e["type"].as_str().unwrap_or("").into(), e["data"].clone()));
         }
     }),
+    ("compaction-divider", |s| {
+        open_scene(s);
+        s.finish_stream();
+        if let Route::Session { id, .. } = (*s.route).clone() {
+            if let Some(t) = s.transcripts.get_mut(&id) {
+                let c = opencode_kit::model::Compaction {
+                    id: "msg_goldencompaction1".into(),
+                    status: opencode_kit::model::CompactionStatus::Completed,
+                    manual: false,
+                    summary: "## Goal\nKeep the session history useful after a long run.\n\n## Done\n- Read the timeline and composer.\n- Wrote the tests for reconnect recovery.\n\n## Next\n- Verify the build and report.".into(),
+                    tokens: Some(opencode_kit::model::Tokens { input: 12_400, output: 1_100, cache_read: 8_000, cache_write: 0, reasoning: 90 }),
+                    native: false,
+                    error: None,
+                    created: *s.now_ms - 4000,
+                };
+                t.messages.push(Message::Compaction(c));
+                t.messages.push(Message::User { id: "msg_goldencompaction2".into(), text: "Continue from where the summary left off.".into() });
+            }
+            if let Some(info) = s.sessions.iter_mut().find(|i| i.id == id) {
+                info.title = "Long session compaction".into();
+            }
+        }
+    }),
+    ("context-panel", |s| {
+        open_scene(s);
+        s.finish_stream();
+        let id = crate::stories::sid(s);
+        s.open_side_tab_for_session(&id, "context:main", Some(crate::panels::SessionPane::Side), false, false);
+    }),
 ]);

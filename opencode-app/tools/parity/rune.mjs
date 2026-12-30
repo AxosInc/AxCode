@@ -102,12 +102,12 @@ export function snapRune(options) {
 }
 
 export const RUNE_SCREENS = {
-  "new-session": { scene: "home", at: 1.5 },
+  "new-session": { scene: "draft", at: 1.5 },
   "session": { scene: "session", at: 1.5 },
-  "settings-general": { scene: "settings", at: 1.5, note: "Rune settings default tab; General tab selection pending" },
+  "settings-general": { scene: "settings-preferences", at: 1.5 },
   "plan-card": { pending: "Plan card and Build/Plan/Auto switch not implemented in Rune yet" },
   "subagent-pane": { pending: "Dedicated subagent side pane not implemented in Rune yet (Timeline/Subagent rows story exists)" },
   "context-limit-menu": { pending: "Context limit menu not implemented in Rune yet" },
-  "context-panel": { pending: "Context usage panel parity not mapped yet" },
-  "compaction-divider": { scene: "session", note: "Rune fixture session has no compaction divider yet; pending parity" },
+  "context-panel": { scene: "context-panel", at: 1.5 },
+  "compaction-divider": { scene: "compaction-divider", at: 1.5 },
 }
