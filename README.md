@@ -48,6 +48,12 @@ Need to build from source? See [Build from source](docs/build.md).
   <img src="docs/assets/activity.svg" alt="AxCode development activity heatmap" width="100%" />
 </p>
 
+## Star history
+
+<p align="center">
+  <img src="docs/assets/star-history.svg" alt="AxCode GitHub star history" width="100%" />
+</p>
+
 ## What it does
 
 | Feature | Detail |

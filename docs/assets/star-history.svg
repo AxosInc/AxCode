@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="420" viewBox="0 0 1120 420" role="img" aria-label="AxCode GitHub star history">
+<defs>
+  <linearGradient id="panel" x1="0" y1="0" x2="1120" y2="420" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#0d1320"/><stop offset="1" stop-color="#090d15"/>
+  </linearGradient>
+  <linearGradient id="line" x1="72" y1="0" x2="762" y2="0" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#a56bff"/><stop offset="0.55" stop-color="#4b8bf5"/><stop offset="1" stop-color="#22d2ee"/>
+  </linearGradient>
+  <linearGradient id="area" x1="0" y1="142" x2="0" y2="338" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#4b8bf5" stop-opacity="0.25"/><stop offset="1" stop-color="#4b8bf5" stop-opacity="0.02"/>
+  </linearGradient>
+</defs>
+<rect x="1" y="1" width="1118" height="418" rx="26" fill="url(#panel)" stroke="#1b2434"/>
+<text x="72" y="62" fill="#f3f6fb" font-size="28" font-weight="700" font-family="Inter, Segoe UI, sans-serif">AxCode stars</text>
+<text x="72" y="90" fill="#76839b" font-size="15" font-family="Inter, Segoe UI, sans-serif">GitHub stargazers over time · generated 2026-12-30</text>
+<line x1="72" y1="338" x2="762" y2="338" stroke="#1b2434" stroke-width="1"/><text x="58" y="342" text-anchor="end" fill="#536079" font-size="13" font-family="Inter, Segoe UI, sans-serif">0</text><line x1="72" y1="289" x2="762" y2="289" stroke="#1b2434" stroke-width="1"/><text x="58" y="293" text-anchor="end" fill="#536079" font-size="13" font-family="Inter, Segoe UI, sans-serif">1</text><line x1="72" y1="240" x2="762" y2="240" stroke="#1b2434" stroke-width="1"/><text x="58" y="244" text-anchor="end" fill="#536079" font-size="13" font-family="Inter, Segoe UI, sans-serif">2</text><line x1="72" y1="191" x2="762" y2="191" stroke="#1b2434" stroke-width="1"/><text x="58" y="195" text-anchor="end" fill="#536079" font-size="13" font-family="Inter, Segoe UI, sans-serif">3</text><line x1="72" y1="142" x2="762" y2="142" stroke="#1b2434" stroke-width="1"/><text x="58" y="146" text-anchor="end" fill="#536079" font-size="13" font-family="Inter, Segoe UI, sans-serif">4</text>
+<path d="M 72 338 L 228.8181818181818 338 L 228.8181818181818 289 L 448.3636363636363 289 L 448.3636363636363 240 L 542.4545454545455 240 L 542.4545454545455 191 L 762 191 L 762 338 L 72 338 Z" fill="url(#area)"/>
+<path d="M 72 338 L 228.8181818181818 338 L 228.8181818181818 289 L 448.3636363636363 289 L 448.3636363636363 240 L 542.4545454545455 240 L 542.4545454545455 191 L 762 191" fill="none" stroke="url(#line)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="228.8181818181818" cy="289" r="7" fill="#0d1320" stroke="#8fe6ff" stroke-width="3"><title>2026-12-13: RAZIKSCRD</title></circle><circle cx="448.3636363636363" cy="240" r="7" fill="#0d1320" stroke="#8fe6ff" stroke-width="3"><title>2026-12-20: h3xxyy</title></circle><circle cx="542.4545454545455" cy="191" r="7" fill="#0d1320" stroke="#8fe6ff" stroke-width="3"><title>2026-12-23: lostylostlost</title></circle>
+<text x="72" y="366" text-anchor="middle" fill="#76839b" font-size="13" font-family="Inter, Segoe UI, sans-serif">Dec 8</text><text x="228.8181818181818" y="366" text-anchor="middle" fill="#76839b" font-size="13" font-family="Inter, Segoe UI, sans-serif">Dec 13</text><text x="448.3636363636363" y="366" text-anchor="middle" fill="#76839b" font-size="13" font-family="Inter, Segoe UI, sans-serif">Dec 20</text><text x="542.4545454545455" y="366" text-anchor="middle" fill="#76839b" font-size="13" font-family="Inter, Segoe UI, sans-serif">Dec 23</text><text x="762" y="366" text-anchor="middle" fill="#76839b" font-size="13" font-family="Inter, Segoe UI, sans-serif">Dec 30</text>
+<g font-family="Inter, Segoe UI, sans-serif">
+  <text x="870" y="154" fill="#76839b" font-size="13" letter-spacing="2">TOTAL STARS</text>
+  <text x="870" y="210" fill="#f3f6fb" font-size="52" font-weight="700">3</text>
+  <text x="870" y="266" fill="#76839b" font-size="13" letter-spacing="2">FIRST STAR</text>
+  <text x="870" y="296" fill="#c39bff" font-size="24" font-weight="600">Dec 13</text>
+  <text x="870" y="332" fill="#76839b" font-size="13" letter-spacing="2">LATEST STAR</text>
+  <text x="870" y="362" fill="#8fe6ff" font-size="24" font-weight="600">Dec 23</text>
+</g>
+<text x="1048" y="394" text-anchor="end" fill="#536079" font-size="13" font-family="Inter, Segoe UI, sans-serif">AxosInc / AxCode</text>
+</svg>
