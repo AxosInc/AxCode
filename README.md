@@ -45,13 +45,13 @@ Need to build from source? See [Build from source](docs/build.md).
 ## Activity
 
 <p align="center">
-  <img src="docs/assets/activity.svg" alt="AxCode development activity heatmap" width="100%" />
+  <img src="https://axstats.hehe0399.cc/activity.svg" alt="AxCode development activity heatmap" width="100%" />
 </p>
 
 ## Star history
 
 <p align="center">
-  <img src="docs/assets/star-history.svg" alt="AxCode GitHub star history" width="100%" />
+  <img src="https://axstats.hehe0399.cc/star-history.svg" alt="AxCode GitHub star history" width="100%" />
 </p>
 
 ## What it does
