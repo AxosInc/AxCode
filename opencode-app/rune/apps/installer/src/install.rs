@@ -43,7 +43,9 @@ impl Args {
             match flag.as_str() {
                 "--silent" | "/S" => a.silent = true,
                 "--desktop-shortcut" => a.desktop_shortcut = true,
-                "--launch" => a.launch = true,
+                // electron-updater runs the setup with --updated [--force-run]; after a silent
+                // install it expects the app to come back, so these imply --launch.
+                "--launch" | "--updated" | "--force-run" => a.launch = true,
                 "--dir" => a.dir = it.next().map(PathBuf::from),
                 "--log" => a.log = it.next().map(PathBuf::from),
                 _ => {}

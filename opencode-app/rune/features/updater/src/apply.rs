@@ -76,6 +76,11 @@ fn run(product: &win_install::Product) -> i32 {
         return 1;
     }
     log(&format!("process {} exited", a.wait));
+    if !win_install::close_running(&a.root, Duration::from_secs(10)) {
+        log("some background helpers did not close; trying the swap anyway");
+    } else {
+        log("closed running background helpers");
+    }
     let old = beside(&a.root, &format!("old-{}", std::process::id()));
     let expected = match super::windows::bundle::identify(&a.staged) {
         Ok(expected) => expected,

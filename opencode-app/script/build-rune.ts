@@ -65,6 +65,16 @@ await stageRuneTools({
   requireTools: !fast,
 })
 
+// Bundled Blood sidecar. A release package without it cannot refresh or exercise the Blood backend.
+const sidecarName = process.platform === "win32" ? "axcode-sidecar.exe" : "axcode-sidecar"
+const sidecarSrc = process.env["AXCODE_SIDECAR_EXE"] || path.join(root, "tools", "blood", "sidecar", "dist", sidecarName)
+if (existsSync(sidecarSrc)) {
+  await cp(sidecarSrc, path.join(outDir, sidecarName))
+  console.log(`[build-rune] staged ${sidecarName}`)
+} else if (!fast) {
+  throw new Error(`Build is missing ${sidecarName} (looked at ${sidecarSrc})`)
+}
+
 // AGENTS.md presets (`agents/*.md` at the repository root) are read from beside the executable.
 await cp(path.join(root, "..", "agents"), path.join(outDir, "agents"), { recursive: true })
 

@@ -112,6 +112,12 @@ if ($Payload) {
         & $js (Join-Path $root 'scripts/fetch-cli.mjs') --target "windows-$Arch" --dest $stage --channel $channel
         if ($LASTEXITCODE -ne 0) { throw 'fetching bundled opencode-cli failed' }
     }
+    $sidecar = if ($env:AXCODE_SIDECAR_EXE) { $env:AXCODE_SIDECAR_EXE } else { Join-Path $root '../tools/blood/sidecar/dist/axcode-sidecar.exe' }
+    if (Test-Path -LiteralPath $sidecar) {
+        Copy-Item -LiteralPath $sidecar (Join-Path $stage 'axcode-sidecar.exe')
+    } elseif ($Arch -eq 'x64' -and $env:OPENCODE_RUNE_SIDECAR_OPTIONAL -ne '1') {
+        throw "missing Blood sidecar at $sidecar; build it or set AXCODE_SIDECAR_EXE"
+    }
     Copy-Item (Join-Path $root 'apps/desktop/assets/icon/art-512.png') (Join-Path $stage 'notification-icon.png')
     Copy-Item (Join-Path $root 'LICENSE') (Join-Path $stage 'LICENSE')
     Copy-Item (Join-Path $root 'THIRD_PARTY_NOTICES.md') (Join-Path $stage 'THIRD_PARTY_NOTICES.md')
