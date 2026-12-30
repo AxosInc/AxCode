@@ -89,6 +89,11 @@ fn pick_subagent_sidebar(s: &mut dyn SettingsHost, id: &str, _tx: &mut Tx) {
     change_settings(s, |x| x.subagent_sidebar = SubagentSidebar::parse(Some(id)));
 }
 
+fn pick_default_mode(s: &mut dyn SettingsHost, id: &str, _tx: &mut Tx) {
+    let mode = <opencode_runtime::SessionMode as crate::Choice>::parse(Some(id));
+    change_settings(s, |x| x.default_mode = mode);
+}
+
 fn toggle_auto_accept(s: &mut dyn SettingsHost) {
     let on = !s.settings().auto_accept;
     s.set_auto_accept(on);
@@ -212,6 +217,16 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
         ),
     ]);
     rows.extend(start_rows(s, p));
+    rows.push((
+        "settings-default-mode",
+        setting(
+            p,
+            "settings-default-mode",
+            t!("settings.general.row.defaultMode.title"),
+            t!("settings.general.row.defaultMode.description"),
+            choice(s, p, "settings-default-mode-select", t!("settings.general.row.defaultMode.title"), st.default_mode, pick_default_mode),
+        ),
+    ));
     rows.push((
         "settings-subagent-sidebar",
         setting(

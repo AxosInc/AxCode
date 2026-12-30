@@ -39,6 +39,22 @@ choice! {
     Worktree { Default => "default", "rune.settings.newSession.worktree.default", New => "new", "rune.settings.newSession.worktree.new", LastUsed => "last-used", "rune.settings.newSession.worktree.lastUsed" } default Default
 }
 
+impl crate::prefs::Choice for opencode_runtime::SessionMode {
+    const ALL: &'static [Self] = &[
+        opencode_runtime::SessionMode::Build,
+        opencode_runtime::SessionMode::Plan,
+        opencode_runtime::SessionMode::Auto,
+    ];
+    fn name(self) -> &'static str { opencode_runtime::SessionMode::name(self) }
+    fn label(self) -> &'static str {
+        match self {
+            opencode_runtime::SessionMode::Build => opencode_i18n::t!("settings.general.row.defaultMode.build"),
+            opencode_runtime::SessionMode::Plan => opencode_i18n::t!("settings.general.row.defaultMode.plan"),
+            opencode_runtime::SessionMode::Auto => opencode_i18n::t!("settings.general.row.defaultMode.auto"),
+        }
+    }
+}
+
 impl Worktree {
     pub fn migrate(old: Option<&str>) -> Worktree {
         match old {

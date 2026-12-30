@@ -105,7 +105,7 @@ export const RUNE_SCREENS = {
   "new-session": { scene: "draft", at: 1.5 },
   "session": { scene: "session", at: 1.5 },
   "settings-general": { scene: "settings-preferences", at: 1.5 },
-  "plan-card": { pending: "Plan card and Build/Plan/Auto switch not implemented in Rune yet" },
+  "plan-card": { scene: "plan-card", at: 1.6 },
   "subagent-pane": { scene: "subagent-pane", at: 1.5 },
   "context-limit-menu": { scene: "context-limit-menu", at: 1.6, script: path.join(import.meta.dir, "scripts/context-limit-menu.json") },
   "context-panel": { scene: "context-panel", at: 1.5 },

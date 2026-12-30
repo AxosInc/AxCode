@@ -6,6 +6,7 @@ pub mod drum;
 pub mod focus;
 pub mod inline;
 pub mod keymap;
+pub mod mode_switch;
 pub mod model_paint;
 pub mod odometer;
 pub mod palette;

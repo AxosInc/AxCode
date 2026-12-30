@@ -82,6 +82,7 @@ pub struct Settings {
     pub start_in: StartIn,
     pub worktree: Worktree,
     pub subagent_sidebar: SubagentSidebar,
+    pub default_mode: opencode_runtime::SessionMode,
     pub last_used: BTreeMap<String, String>,
     pub follow_up: FollowUp,
     pub question_submit: QuestionSubmitKey,
@@ -142,6 +143,7 @@ impl Default for Settings {
             start_in: StartIn::default(),
             worktree: Worktree::default(),
             subagent_sidebar: SubagentSidebar::default(),
+            default_mode: opencode_runtime::SessionMode::default(),
             last_used: BTreeMap::new(),
             follow_up: FollowUp::default(),
             question_submit: QuestionSubmitKey::default(),
@@ -217,7 +219,7 @@ impl Settings {
             "terminal": { "optionAsMeta": self.terminal_option_meta, "marks": self.terminal_marks },
             "language": self.language,
             "workspaces": { "startIn": self.start_in.name(), "worktree": self.worktree.name(), "lastUsed": self.last_used },
-            "general": { "subagentSidebar": self.subagent_sidebar.name() },
+            "general": { "subagentSidebar": self.subagent_sidebar.name(), "defaultMode": self.default_mode.name() },
             "followUpBehavior": self.follow_up.name(),
             "questionSubmitKey": self.question_submit.name(),
             "pinchZoom": self.pinch_zoom,
@@ -293,6 +295,7 @@ impl Settings {
                 None => Worktree::migrate(v["workspaces"]["defaultDestination"].as_str()),
             },
             subagent_sidebar: SubagentSidebar::parse(v["general"]["subagentSidebar"].as_str()),
+            default_mode: opencode_runtime::SessionMode::parse(v["general"]["defaultMode"].as_str()),
             last_used: v["workspaces"]["lastUsed"]
                 .as_object()
                 .map(|m| {

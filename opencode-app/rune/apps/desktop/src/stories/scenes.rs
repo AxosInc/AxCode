@@ -57,6 +57,7 @@ const ORDER: &[&str] = &[
     "demo",
     "subagent-pane",
     "context-limit-menu",
+    "plan-card",
     "context-panel",
     "compaction-divider",
 ];
@@ -296,6 +297,80 @@ rune_register::register!(SCENE_LIST: Scene = [
                 parts: vec![opencode_kit::model::Part::Text {
                     text: "I mapped the change into five ordered steps. Nothing is edited until you approve the plan.".into(),
                 }],
+                tokens: Some(opencode_kit::model::Tokens { input: 100, output: 100, reasoning: 100, cache_read: 81_000, cache_write: 500 }),
+                ..Default::default()
+            };
+            t.messages.clear();
+            t.messages.push(opencode_kit::model::Message::User {
+                id: "msg_goldenplan0".into(),
+                text: "Add a dark mode toggle to the settings page, and keep the plan read-only until I approve it.".into(),
+            });
+            t.messages.push(opencode_kit::model::Message::Assistant(reply));
+        }
+    }),
+    ("plan-card", |s| {
+        open_scene(s);
+        s.finish_stream();
+        s.settings.subagent_sidebar = crate::settings::SubagentSidebar::Pane;
+        let parent = crate::stories::sid(s);
+        s.sessions.retain(|i| i.parent.as_deref() != Some(parent.as_str()));
+        let dir = (*s.default_dir).clone();
+        let plan = serde_json::json!({
+            "axcode.mode": "auto",
+            "axcode.plan": {
+                "phase": "awaiting-approval",
+                "revision": 1,
+                "updatedAt": *s.now_ms,
+                "steps": [
+                    { "id": "step-1", "title": "Freeze the current Electron renderer as the visual baseline", "detail": "Capture every key screen under an isolated dev profile (/)", "status": "done" },
+                    { "id": "step-2", "title": "Add a shared screenshot and pixel-diff harness", "detail": "One runner for Electron CDP and Rune --snap captures", "status": "in_progress" },
+                    { "id": "step-3", "title": "Vendor Blood at v0.0.26 and build the Windows binary", "detail": "No publishing, ignored vendor directory", "status": "pending" },
+                    { "id": "step-4", "title": "Capture the sidecar HTTP and SSE contract", "detail": "Doc plus fixture requests and responses", "status": "pending" },
+                    { "id": "step-5", "title": "Port the Rune shell against the goldens", "detail": "Screen-by-screen parity until the diff is clean (/)", "status": "blocked" }
+                ]
+            }
+        });
+        if let Some(info) = s.sessions.iter_mut().find(|i| i.id == parent) {
+            info.title = "Dark mode toggle for settings".into();
+            info.cost = 0.05;
+            info.metadata = plan;
+        }
+        let rows: [(&str, &str, &str); 3] = [
+            ("ses_sub_1", "Compare plan card styles", "reviewer"),
+            ("ses_sub_2", "Map sidecar route surface", "general"),
+            ("ses_sub_3", "Audit composer mode switch", "explore"),
+        ];
+        for (k, (id, title, agent)) in rows.into_iter().enumerate() {
+            s.sessions.push(opencode_kit::model::SessionInfo {
+                id: id.to_owned(),
+                title: title.to_owned(),
+                agent: agent.to_owned(),
+                directory: dir.clone(),
+                parent: Some(parent.clone()),
+                updated: *s.now_ms - (k as i64 + 1) * 1000,
+                created: *s.now_ms - 60_000,
+                ..Default::default()
+            });
+        }
+        if let Some(t) = s.transcripts.get_mut(&parent) {
+            let reply = opencode_kit::model::Assistant {
+                id: "msg_goldenplan1".into(),
+                completed: Some(*s.now_ms),
+                created: *s.now_ms - 50_000,
+                parts: vec![
+                    opencode_kit::model::Part::Text {
+                        text: "I mapped the change into five ordered steps. Nothing is edited until you approve the plan.".into(),
+                    },
+                    opencode_kit::model::Part::Tool {
+                        id: "call_goldenplan1".into(),
+                        name: "read".into(),
+                        status: opencode_kit::model::ToolStatus::Completed,
+                        title: "Read plan.ts".into(),
+                        input: serde_json::json!({ "filePath": "packages/schema/src/plan.ts" }),
+                        files: Vec::new(),
+                        metadata: serde_json::json!({}),
+                    },
+                ],
                 tokens: Some(opencode_kit::model::Tokens { input: 100, output: 100, reasoning: 100, cache_read: 81_000, cache_write: 500 }),
                 ..Default::default()
             };

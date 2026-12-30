@@ -389,7 +389,9 @@ fn reply(s: &mut App, m: Incoming, tx: &mut Tx) -> bool {
             return false;
         }
         Incoming::Created(info) if s.queue.starts.has(&info.id) => {
+            let id = info.id.clone();
             s.started(info, tx);
+            s.apply_new_session_mode(&id);
         }
         Incoming::Created(info) => {
             if s.handle_cancelled_created(info.clone()) {
@@ -404,6 +406,7 @@ fn reply(s: &mut App, m: Incoming, tx: &mut Tx) -> bool {
             if s.session(&id).is_none() {
                 s.sessions.insert(0, info);
             }
+            s.apply_new_session_mode(&id);
             *s.diag.status = s.live_status();
             s.open(&id, tx);
         }

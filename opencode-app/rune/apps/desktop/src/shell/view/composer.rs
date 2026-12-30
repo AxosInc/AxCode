@@ -10,6 +10,20 @@ use opencode_i18n::t;
 pub(super) mod touch;
 
 
+fn plan_fingerprint(s: &App) -> u64 {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    let id = s.session_route_id();
+    let updated = id.as_deref().and_then(|i| s.session(i)).and_then(|i| crate::session::plan::read_state(&i.metadata)).map(|st| st.updated_at.to_bits());
+    updated.hash(&mut h);
+    s.plan_mode_for(id.as_deref()).name().hash(&mut h);
+    s.plan_ui().editing.hash(&mut h);
+    s.plan_ui().renaming.hash(&mut h);
+    s.plan_ui().noting.hash(&mut h);
+    s.plan_ui().draft_mode.map(|m| m.name()).hash(&mut h);
+    h.finish()
+}
+
 pub(super) fn composer_dock(s: &App, p: &Pal) -> El {
     let (session_ver, is_child, compact_state) = match &*s.route {
         Route::Session { id, .. } => {
@@ -49,7 +63,7 @@ pub(super) fn composer_dock(s: &App, p: &Pal) -> El {
             (session_ver, is_child, compact_state),
             crate::surfaces::infinite::composer_ui_key(s),
         ),
-        rune::Tracked::untracked(&s.composer),
+        (rune::Tracked::untracked(&s.composer), plan_fingerprint(s)),
     );
     rune::region_with("composer-dock", inputs, || {
         if let Route::Session { id, .. } = &*s.route
@@ -82,6 +96,15 @@ pub(super) fn composer_dock(s: &App, p: &Pal) -> El {
             composer(s, p)
         };
         let band = crate::surfaces::ambience::band(s, p);
+        let plan_card = match &*s.route {
+            Route::Session { id, .. } if !missing => s
+                .session(id)
+                .filter(|i| i.parent.is_none())
+                .and_then(|i| { let st = crate::session::plan::read_state(&i.metadata)?; (st.phase == "awaiting-approval").then_some((id.clone(), st)) })
+                .map(|(id, st)| super::plan_gate::gate(s, p, &id, &st)),
+            _ => None,
+        };
+        let plan_badge = (!missing).then(|| super::plan_gate::badge(s, p)).flatten();
         col()
             .key("composer-dock")
             .w_full()
@@ -91,6 +114,8 @@ pub(super) fn composer_dock(s: &App, p: &Pal) -> El {
             .children(recovery)
             .children(queue)
             .children(band)
+            .children(plan_card)
+            .children(plan_badge)
             .child(body)
     })
 }
@@ -400,7 +425,12 @@ fn toolbar_items(s: &App, p: &Pal, scope: &str, queues: bool) -> Vec<El> {
     });
     let hidden = |el: El| crate::add_menu::shell_hidden(s, el);
     let mut out = vec![crate::add_menu::trigger(s, p)];
-    out.extend(agent.map(hidden));
+    let plan_id = s.session_route_id();
+    out.push(opencode_ui::mode_switch::switch::<App>(p, "composer-mode", s.plan_mode_for(plan_id.as_deref()), |s, m, tx| {
+        let id = s.session_route_id();
+        s.set_plan_mode(id.as_deref(), m, tx);
+    }));
+    let _ = agent;
     out.push(hidden(session_view::pickers::view::model_trigger(s, p, provider.as_deref(), &model_name, badge.as_ref().map(|(l, d)| (l.as_str(), *d)), fold.chevrons).shrink().min_w(0.0)));
     if fold.compact {
         out.push(hidden(quick_compact_button(s, p, !model.key().is_empty())));

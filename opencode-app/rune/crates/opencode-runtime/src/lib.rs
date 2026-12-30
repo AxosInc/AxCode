@@ -15,6 +15,7 @@ pub mod window;
 
 pub use catalog::Catalog;
 pub use draft::{Entry, SavedDraft};
+pub use opencode_kit::SessionMode;
 pub use server_pool::ServerPool;
 pub use types::{
     ContextFile, DockPlacement, NotifyKind, NotifyKinds, SendResult, TabStatus, TabSummary,

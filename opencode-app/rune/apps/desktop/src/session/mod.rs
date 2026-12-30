@@ -4,4 +4,5 @@ pub mod inbox;
 pub mod menu;
 pub mod meta;
 pub mod pages;
+pub mod plan;
 pub mod timeline;

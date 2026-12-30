@@ -19,6 +19,7 @@ mod composer;
 mod draft;
 pub(crate) mod draft_location;
 mod header;
+pub(crate) mod plan_gate;
 mod header_fit;
 pub(crate) mod home;
 pub(crate) mod location;
