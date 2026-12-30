@@ -308,7 +308,7 @@ fn shell(s: &App, cx: &mut Cx<App>) -> El {
         .h_full()
         .fill(if wall { rune::Color::TRANSPARENT } else { p.bg_deep })
         .child(el().key("window-main").w_full().grow(1.0).min_h(0.0).child(root))
-        .children((!crate::headless() && s.fixture_run.stage.is_none()).then(|| crate::surfaces::infinite::bottom_bar(s, p)))
+        .children(s.fixture_run.stage.is_none().then(|| crate::surfaces::infinite::bottom_bar(s, p)))
         .children((!bottom.is_empty()).then(|| col().key("plugin-window-bottom").w_full().children(bottom)))
         .children(touch_bar)
         .pb(foot_clear);

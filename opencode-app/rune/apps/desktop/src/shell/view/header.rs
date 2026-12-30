@@ -127,7 +127,7 @@ pub(crate) fn header_in(s: &App, p: &Pal, info: Option<&SessionInfo>, _t: Option
         .center_y()
         .children(crate::session_state::status(s, p))
         .children(crate::find::bar(s, p).map(|bar| bar.shrink().min_w(0.0)))
-        .children((!crate::headless() && s.fixture_run.stage.is_none()).then(|| crate::surfaces::infinite::header_tokens(s, p, compact)))
+        .children(s.fixture_run.stage.is_none().then(|| crate::surfaces::infinite::header_tokens(s, p, compact)))
         .children(slots)
         .children(s.fixture_run.stage.is_none().then(|| {
             el().key("header-side-slot")
