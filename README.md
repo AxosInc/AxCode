@@ -10,10 +10,10 @@ Every build is a GitHub release of this repository. Open the [releases page](htt
 
 | Platform / Asset | File | Size | SHA-256 | What it is |
 |---|---|---|---|---|
-| Windows x64 (Desktop) | [`axcode-desktop-win-x64.exe`](https://github.com/AxosInc/AxCode/releases/download/v1.0.18/axcode-desktop-win-x64.exe) | 297 MB | `9b1a39dcf9bf3c78239e6d9d7a63346fc972a9ea85a78be2051d13387e7d8a05` | Windows x64 desktop installer |
-| Windows x64 (Blockmap) | [`axcode-desktop-win-x64.exe.blockmap`](https://github.com/AxosInc/AxCode/releases/download/v1.0.18/axcode-desktop-win-x64.exe.blockmap) | 320 KB | `f35df6cca6fdfbd1dbfbbd607ac3d67a94db4e7d428cabb32447318f6315a30a` | Delta update blockmap for the installer |
-| Auto-Updater Metadata | [`latest.yml`](https://github.com/AxosInc/AxCode/releases/download/v1.0.18/latest.yml) | 350 Bytes | `f1859dae4d3a6a7b1582de18ab8b1b55a7c9176ef5aa251546dba31baaa400fb` | Release metadata for automatic updates |
-| Checksums | [`SHA256SUMS`](https://github.com/AxosInc/AxCode/releases/download/v1.0.18/SHA256SUMS) | 272 Bytes | `50eedf7084a3daed31add13ecb3ab321d1bc47576ab2804bdddb5d28acd23344` | Release checksum manifest |
+| Windows x64 (Rune Setup) | [`AxCode-Rune-Setup.exe`](https://github.com/AxosInc/AxCode/releases/download/v2.63.0/AxCode-Rune-Setup.exe) | 191 MB | `2a8feb05ffefb19370f0bf2327d7976e3bb75ee01248a078d0e14963832ba582` | Windows x64 installer for the native Rune shell |
+| Windows x64 (Rune Portable) | [`axcode-rune-2.63.0-win-x64.zip`](https://github.com/AxosInc/AxCode/releases/download/v2.63.0/axcode-rune-2.63.0-win-x64.zip) | 190 MB | `ad3d3da7bccbf14ca7a7e5c44ac9b86210716e16671cc379de27e21be7d9091c` | Portable Rune build (zip) |
+| Blood Sidecar | [`axcode-sidecar.exe`](https://github.com/AxosInc/AxCode/releases/download/v2.63.0/axcode-sidecar.exe) | 5.9 MB | `a6881f743ef8b7dbb0982db1d00cf7f4e7e250bc189df5516af0bdcdfcd5109b` | Standalone Blood sidecar binary |
+| Checksums | [`SHA256SUMS`](https://github.com/AxosInc/AxCode/releases/download/v2.63.0/SHA256SUMS) | 571 Bytes | — | Release checksum manifest |
 Verify a download against `SHA256SUMS` before running it. Nothing is code-signed, so the checksum is the only signature there is.
 
 ## What it does
@@ -21,11 +21,11 @@ Verify a download against `SHA256SUMS` before running it. Nothing is code-signed
 - **Keeps the chat alive.** A free-tier limit rotates the exit IP, checks the new address on a throwaway probe session, and resumes the conversation. A recovery continues across a restart.
 - **Auto JB.** A model can carry extra instructions from a file. Drop one in a project and it loads like `AGENTS.md`, or point a model at any file in Settings; each jailbreak can re-read every request or stay pinned for the conversation.
 - **Plenty of routes.** WARP, Tor, Psiphon, Lantern, SOCKS, or a proxy of your own, with Auto picking the first that answers.
-- **Two shells.** The Electron desktop and the native Rune shell share the same engine and the same recovery behaviour.
+- **Native Rune shell.** AxCode ships the Rust/GPU Rune desktop; the previous Electron build is preserved read-only on the `electron-archive` branch.
 
 ## Documentation
 
-- [Build from source](docs/build.md) — both versions, from one checkout.
+- [Build from source](docs/build.md) — Rune and the Blood sidecar from one checkout.
 - [Releases and update feeds](docs/releases.md) — what a release publishes and why some files live at the repository root.
 - [Repo map](docs/repo-map.md) — every top-level path.
 
