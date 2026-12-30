@@ -33,6 +33,7 @@ AxCode is a desktop coding agent built by **AxosInc**. When a free-tier model li
 | File | Size | SHA-256 | What it is |
 |---|---|---|---|
 | [`AxCode-Rune-Setup.exe`](https://github.com/AxosInc/AxCode/releases/latest/download/AxCode-Rune-Setup.exe) | 193.7 MB | `492db29625095ba2929808e7be3ccf965c3fc7f00b5ec3df2c14a586b0674639` | Windows x64 installer for the native Rune shell. Installs the app, CLI and bundled Blood sidecar together. |
+| [`AxCode-Rune-Setup.exe.blockmap`](https://github.com/AxosInc/AxCode/releases/latest/download/AxCode-Rune-Setup.exe.blockmap) | 208.4 KB | - | Differential update block map referenced by `latest.yml`. |
 | [`SHA256SUMS`](https://github.com/AxosInc/AxCode/releases/latest/download/SHA256SUMS) | - | - | Checksum for the setup. |
 | [`latest.yml`](https://github.com/AxosInc/AxCode/releases/latest/download/latest.yml) | - | - | Update feed. Existing Electron installs see the update and install this Rune release. |
 

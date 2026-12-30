@@ -1,4 +1,4 @@
-version: 2.63.1
+version: 2.0.1
 files:
   - url: https://github.com/AxosInc/AxCode/releases/latest/download/AxCode-Rune-Setup.exe
     sha512: 4IFqT1u705fMjb01vDlF+Wxkeq0ksP3HEDlFPC/9lxqL91wVSIwIj7m0jpxzFtEnsr6S9JJ1nLnFT20vsL5kdg==

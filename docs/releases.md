@@ -1,10 +1,11 @@
 ﻿# Releases and update feeds
 
-Every user-facing build is a GitHub release of this repository. A release publishes exactly three assets:
+Every user-facing build is a GitHub release of this repository. A release publishes four assets:
 
 | Asset | Purpose |
 |---|---|
 | `AxCode-Rune-Setup.exe` | Windows x64 installer. Embeds the Rune app, the bundled CLI and the Blood sidecar (`axcode-sidecar.exe`) in one payload. |
+| `AxCode-Rune-Setup.exe.blockmap` | Differential update block map for the setup, served next to it as `<setup-url>.blockmap` and read by electron-updater. |
 | `SHA256SUMS` | SHA-256 of the setup. |
 | `latest.yml` | electron-updater feed used by existing Electron installs to discover and install this Rune release. |
 
@@ -18,7 +19,7 @@ Electron builds read `<feed>/latest.yml` from:
 https://github.com/AxosInc/AxCode/releases/latest/download
 ```
 
-The asset is a standard electron-updater manifest (`version`, `files` with `url`, `sha512`, `size`, plus `path`, `sha512`, `releaseDate`). Its `url` is `AxCode-Rune-Setup.exe`, so pressing update in an Electron install downloads the Rune setup and runs it with electron-updater's arguments:
+The asset is a standard electron-updater manifest (`version`, `files` with `url`, `sha512`, `size`, plus `path`, `sha512`, `releaseDate`). Its `url` is `AxCode-Rune-Setup.exe`, paired with the release asset `AxCode-Rune-Setup.exe.blockmap` for differential downloads. Pressing update in an Electron install downloads the Rune setup and runs it with electron-updater's arguments:
 
 ```
 --updated /NCRC [ /S ] [ --force-run ]
@@ -26,7 +27,7 @@ The asset is a standard electron-updater manifest (`version`, `files` with `url`
 
 The Rune setup accepts those: `/S` makes it silent, `--updated` installs silently and launches Rune afterwards so the Electron handoff ends with Rune open, `--force-run` launches after a silent install, and unknown flags are ignored. The installed Electron app is left in place; Rune installs to its own folder and becomes the app the user runs.
 
-`version` in `latest.yml` is the Rune app version (`2.63.1` for release `v2.0.1`) and must stay above every released Electron version (`1.0.18` and earlier) so the update is offered.
+`version` in `latest.yml` is the release version (`2.0.1` for release `v2.0.1`, `2.0.0` for `v2.0.0`). It stays above every released Electron version (`1.0.18` and earlier) so the update is offered.
 
 ## Install and update behavior
 
@@ -47,4 +48,4 @@ The Rune setup accepts those: `/S` makes it silent, `--updated` installs silentl
 
 - The Rune desktop follows its own app version (`2.63.1` for `v2.0.1`); the release tag is `v2.0.1`.
 - The Electron desktop has its own line (`1.0.18` was the last Electron release), preserved read-only on `electron-archive`.
-- `latest.yml` reports the Rune version so Electron's updater sees a newer build and installs the Rune setup.
+- `latest.yml` reports the release version (`2.0.1` for `v2.0.1`), so Electron's updater sees a newer build and installs the Rune setup. The Rune app itself still reports its own version (`2.63.1`).
