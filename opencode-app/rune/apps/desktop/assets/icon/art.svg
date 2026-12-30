@@ -1,0 +1,27 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
+<defs>
+  <linearGradient id="a" x1="250" y1="200" x2="680" y2="560" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#b66ef5"/>
+    <stop offset="0.55" stop-color="#8c74f7"/>
+    <stop offset="1" stop-color="#5a84f8"/>
+  </linearGradient>
+  <linearGradient id="x" x1="470" y1="800" x2="880" y2="390" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#2d8ff5"/>
+    <stop offset="0.55" stop-color="#3c9df5"/>
+    <stop offset="1" stop-color="#52b7f4"/>
+  </linearGradient>
+  <linearGradient id="x2" x1="700" y1="650" x2="890" y2="830" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#3c9df5"/>
+    <stop offset="0.5" stop-color="#2abcf1"/>
+    <stop offset="1" stop-color="#22d2ee"/>
+  </linearGradient>
+</defs>
+<rect width="1024" height="1024" rx="228" fill="#0b0f17"/>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M 165 790 L 400 232 L 632 528" stroke="url(#a)" stroke-width="112"/>
+  <path d="M 300 540 L 600 540" stroke="url(#a)" stroke-width="112" stroke-linecap="butt"/>
+  <path d="M 500 788 L 858 414" stroke="#0b0f17" stroke-width="176"/>
+  <path d="M 500 788 L 858 414" stroke="url(#x)" stroke-width="110"/>
+  <path d="M 724 686 L 858 806" stroke="url(#x2)" stroke-width="110"/>
+</g>
+</svg>
