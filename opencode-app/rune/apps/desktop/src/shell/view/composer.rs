@@ -402,14 +402,19 @@ fn toolbar_items(s: &App, p: &Pal, scope: &str, queues: bool) -> Vec<El> {
         Some(provider) => format!("{provider} / {model_name}"),
         None => model_name.clone(),
     };
-    let mic = crate::dictation::toolbar(s, p).or_else(|| {
-        crate::surfaces::infinite::dictate_button(s, p, |s: &mut App, tx: &mut Tx| {
-            let end = s.composer.text.len();
-            s.composer.set_selection(end, end);
-            s.composer.focused = true;
-            tx.focus("prompt", false);
+    let draft = matches!(*s.route, Route::Draft(_));
+    let mic = if crate::headless() {
+        None
+    } else {
+        crate::dictation::toolbar(s, p).or_else(|| {
+            crate::surfaces::infinite::dictate_button(s, p, |s: &mut App, tx: &mut Tx| {
+                let end = s.composer.text.len();
+                s.composer.set_selection(end, end);
+                s.composer.focused = true;
+                tx.focus("prompt", false);
+            })
         })
-    });
+    };
     let dictating = crate::dictation::is_active(s);
     let default_effort = model.variant.is_empty() || model.variant == "default";
     let speed = s.speed_shown().then(|| model::capitalize(&s.picker_current(Kind::Speed)));
@@ -426,13 +431,20 @@ fn toolbar_items(s: &App, p: &Pal, scope: &str, queues: bool) -> Vec<El> {
     let hidden = |el: El| crate::add_menu::shell_hidden(s, el);
     let mut out = vec![crate::add_menu::trigger(s, p)];
     let plan_id = s.session_route_id();
-    out.push(opencode_ui::mode_switch::switch::<App>(p, "composer-mode", s.plan_mode_for(plan_id.as_deref()), |s, m, tx| {
-        let id = s.session_route_id();
-        s.set_plan_mode(id.as_deref(), m, tx);
-    }));
-    let _ = agent;
+    if draft {
+        // A new-session draft has no plan mode control in packages/app/src/new-session/view.tsx; the agent trigger reads Build.
+        if let Some(agent) = agent {
+            out.push(agent);
+        }
+    } else {
+        out.push(opencode_ui::mode_switch::switch::<App>(p, "composer-mode", s.plan_mode_for(plan_id.as_deref()), |s, m, tx| {
+            let id = s.session_route_id();
+            s.set_plan_mode(id.as_deref(), m, tx);
+        }));
+    }
     out.push(hidden(session_view::pickers::view::model_trigger(s, p, provider.as_deref(), &model_name, badge.as_ref().map(|(l, d)| (l.as_str(), *d)), fold.chevrons).shrink().min_w(0.0)));
-    if fold.compact {
+    let has_user_msg = s.open_root_session().and_then(|id| s.transcripts.get(&id)).is_some_and(|t| t.messages.iter().any(|m| matches!(m, opencode_kit::model::Message::User { .. })));
+    if fold.compact && has_user_msg {
         out.push(hidden(quick_compact_button(s, p, !model.key().is_empty())));
     }
     if effort_shows {

@@ -140,6 +140,9 @@ fn step_row(s: &App, p: &Pal, id: &str, state: &State, index: usize, step: &Step
     if let Some(note) = step.note.as_deref().filter(|n| !n.is_empty()).filter(|_| !noting) {
         head = head.child(text(format!("({note})")).font(TextStyle::new(12.0, 400.0).lh(16.0).italic()).color(p.faint));
     }
+    if !renaming && let Some(d) = step.detail.as_deref().filter(|d| !d.is_empty()) {
+        head = head.child(text(format!(" \u{2014} {d}")).font(BODY).color(p.muted).grow(1.0).min_w(0.0).truncate());
+    }
     let can_up = editable && index > 0;
     let can_down = editable && index + 1 < total;
     let mut acts = row().key("actions").gap(0.0).items_center().center_y();
@@ -150,7 +153,7 @@ fn step_row(s: &App, p: &Pal, id: &str, state: &State, index: usize, step: &Step
     }));
     let down_id = sid.clone();
     let down_owner = owner.clone();
-    acts = acts.child(action(p, format!("plan-down-{}", step.id), icon(&ic::ARROW_UNDO_DOWN, 12.0), t!("plan.gate.moveDown").to_owned(), can_down).on_press_tx(move |s: &mut App, tx| {
+    acts = acts.child(action(p, format!("plan-down-{}", step.id), icon(&ic::ARROW_UP, 12.0).rotate(std::f32::consts::PI), t!("plan.gate.moveDown").to_owned(), can_down).on_press_tx(move |s: &mut App, tx| {
         s.edit_plan(&down_owner, Edit::Move { step_id: down_id.clone(), to: index + 1 }, tx);
     }));
     let note_id = sid.clone();
@@ -164,11 +167,7 @@ fn step_row(s: &App, p: &Pal, id: &str, state: &State, index: usize, step: &Step
     acts = acts.child(action(p, format!("plan-del-{}", step.id), icon(&ic::CLOSE, 12.0), t!("plan.gate.deleteStep").to_owned(), editable).on_press_tx(move |s: &mut App, tx| {
         s.edit_plan(&del_owner, Edit::Remove { step_id: del_id.clone() }, tx);
     }));
-    let detail = step.detail.clone();
-    let mut body = col().key("step-body").grow(1.0).min_w(0.0).gap(0.0).child(head);
-    if !renaming && let Some(d) = detail.filter(|d| !d.is_empty()) {
-        body = body.child(text(format!(" — {d}")).font(BODY).color(p.muted).w_full().min_w(0.0).truncate());
-    }
+    let body = col().key("step-body").grow(1.0).min_w(0.0).gap(0.0).child(head);
     let mut out = row()
         .key(format!("plan-step-{}", step.id))
         .w_full()

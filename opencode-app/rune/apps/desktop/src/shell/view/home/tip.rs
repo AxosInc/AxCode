@@ -39,8 +39,13 @@ pub fn dismiss(s: &mut App, tx: &mut Tx) {
 }
 
 fn any_connection(s: &App) -> Option<bool> {
-    let models = &s.composer_ext.pickers.models;
-    let beyond_free = models.iter().any(|m| m.provider != "opencode");
+    let pickers = &s.composer_ext.pickers;
+    // Connected providers, not the full catalog: fixture/offline model lists carry every provider.
+    let beyond_free = if pickers.provider_order.is_empty() {
+        pickers.models.iter().any(|m| m.provider != "opencode")
+    } else {
+        pickers.provider_order.iter().any(|p| p != "opencode")
+    };
     if beyond_free {
         return Some(true);
     }

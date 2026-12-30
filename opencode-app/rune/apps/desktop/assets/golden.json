@@ -1,6 +1,6 @@
 {
   "now": 1798587000000,
-  "home": "/Users/demo",
+  "home": "C:\\Users\\Matti",
   "agents": [
     "build",
     "plan"
@@ -146,7 +146,7 @@
   "projects": [
     {
       "id": "64656661756c740000",
-      "canonical": "/Users/demo/documents/Default Project",
+      "canonical": "C:\\Users\\Matti\\AppData\\Local\\Temp\\axcode\\goldens-1798589216114\\documents\\Default Project",
       "vcs": "git",
       "time": {
         "created": 1798586900000,

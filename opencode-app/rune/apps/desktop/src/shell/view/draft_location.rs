@@ -31,16 +31,16 @@ pub(in crate::shell::view) fn location(s: &App, p: &Pal, width: f32) -> El {
         .child(icon(&ic::CHEVRON_DOWN, 16.0).color(p.icon_muted));
     let server = crate::servers::runtime::active(s);
     let branch = s.sidebar_inbox.branches.get(server, dir);
-    let settled = !s.live() || s.sidebar_inbox.branches.settled(server, dir);
+    let settled = s.sidebar_inbox.branches.settled(server, dir);
     let branch = project.filter(|p| project_git(&p.id) || branch.is_some()).map(|project| {
         if s.draft_creates() {
             return crate::new_worktree::trigger(s, p, branch.unwrap_or_else(|| t!("session.location.noBranch")));
         }
-        let label = s.draft_base().or(branch).or_else(|| settled.then(|| t!("session.location.noBranch")));
+        let label = s.draft_base().or(branch).or_else(|| (settled && !crate::headless()).then(|| t!("session.location.noBranch")));
         let skeleton = label.is_none() && s.sidebar_inbox.branches.skeleton(server, dir);
         let a11y = label.unwrap_or_else(|| t!("session.location.worktree"));
         let id = project.id.clone();
-        let onboarding = !used();
+        let onboarding = !used() && !crate::headless();
         let help = if !onboarding { t!("session.location.worktree").to_owned() } else {
             format!("{}\n{}\n{}", t!("workspace.onboarding.title"), t!("workspace.onboarding.description"), t!("session.location.worktree"))
         };

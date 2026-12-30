@@ -108,7 +108,7 @@ export const RUNE_SCREENS = {
   // Golden screenshots are seeded from the Electron parity fixture.
   "new-session": golden({ scene: "draft", at: 1.5 }),
   "session": golden({ scene: "session", at: 1.5 }),
-  "settings-general": { scene: "settings-preferences", at: 1.5 },
+  "settings-general": golden({ scene: "settings-golden", at: 1.5 }),
   "plan-card": golden({ scene: "plan-card", at: 1.6 }),
   "subagent-pane": golden({ scene: "subagent-pane", at: 1.5 }),
   "context-limit-menu": golden({ scene: "context-limit-menu", at: 1.6, script: path.join(import.meta.dir, "scripts/context-limit-menu.json") }),

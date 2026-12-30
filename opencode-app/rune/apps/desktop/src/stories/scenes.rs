@@ -28,8 +28,16 @@ pub(crate) fn side_tabs(s: &mut App) {
 const GOLDEN_PLAN: &str = "ses_goldenplan00000000000001";
 const GOLDEN_COMPACT: &str = "ses_goldencompact0000000001";
 
+pub(crate) fn golden_draft(s: &mut App) {
+    golden_base(s);
+    let dir = (*s.default_dir).clone();
+    *s.tabs = vec![crate::tabs::Tab::draft("draft_golden", dir)];
+    *s.route = Route::Draft("draft_golden".into());
+}
+
 pub(crate) fn golden_base(s: &mut App) {
     s.finish_stream();
+    s.seed_catalogs(Vec::new(), Vec::new());
     let inf = s.kernel.slots.get_mut(&crate::surfaces::infinite::INFINITE);
     inf.mode = "WARP".into();
     inf.selected = "AUTO".into();
@@ -154,6 +162,10 @@ rune_register::register!(SCENE_LIST: Scene = [
         golden_base(s);
         *s.tabs = Vec::new();
         s.open_draft_tab();
+    }),
+    ("settings-golden", |s| {
+        golden_draft(s);
+        s.open_settings_at(crate::dialogs::settings::pages::Page::General);
     }),
     ("settings", |s| {
         open_scene(s);
