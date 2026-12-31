@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "@axcode/jarvis",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local voice assistant (mic in via Windows speech recognition, reply out via SAPI or OpenAI-compatible TTS) backed by the AxCode sidecar, CLI, or an OpenAI-compatible endpoint.",
+  "bin": {
+    "jarvis": "./main.mjs"
+  },
+  "scripts": {
+    "start": "bun run main.mjs",
+    "doctor": "bun run main.mjs --doctor",
+    "test": "bun test",
+    "smoke": "bun run smoke.mjs"
+  }
+}

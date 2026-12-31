@@ -1,0 +1,363 @@
+import { test, expect, beforeAll, afterAll } from "bun:test"
+import { createServer } from "node:http"
+import { spawn, spawnSync } from "node:child_process"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
+
+import { loadConfig, findSidecarService } from "../src/config.mjs"
+import { ConversationHistory } from "../src/history.mjs"
+import { Assistant } from "../src/assistant.mjs"
+import { createBackend, extractMessageText, resolveBackendName } from "../src/backend.mjs"
+import { speak, transcribeFile, ttsProvider, sttProvider, listRecognizers, listVoices, hasWindowsSpeech } from "../src/audio.mjs"
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const TOOL = path.dirname(HERE)
+const tempRoots = []
+
+function tempDir(prefix) {
+  const dir = mkdtempSync(path.join(os.tmpdir(), prefix))
+  tempRoots.push(dir)
+  return dir
+}
+
+afterAll(() => {
+  for (const dir of tempRoots) rmSync(dir, { recursive: true, force: true })
+})
+
+function listen(server) {
+  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve("http://127.0.0.1:" + server.address().port)))
+}
+
+function readBody(req) {
+  return new Promise((resolve) => {
+    const chunks = []
+    req.on("data", (c) => chunks.push(c))
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")))
+  })
+}
+
+function cleanEnv(extra = {}) {
+  const base = { ...process.env }
+  for (const key of Object.keys(base)) {
+    if (key.startsWith("JARVIS_") || key === "AXCODE_DEV_PROFILE_DIR") delete base[key]
+  }
+  return { ...base, ...extra }
+}
+
+test("config parses flags and env, flags override env", () => {
+  const env = cleanEnv({
+    JARVIS_BACKEND: "openai",
+    JARVIS_LLM_BASE_URL: "http://127.0.0.1:9999/v1/",
+    JARVIS_LLM_API_KEY: "sk-test",
+    JARVIS_LLM_MODEL: "local-model",
+    JARVIS_STATE_DIR: tempDir("jarvis-cfg-"),
+  })
+  const config = loadConfig(["--backend", "echo", "--text", "hi there", "--no-speak"], env)
+  expect(config.mode).toBe("text")
+  expect(config.text).toBe("hi there")
+  expect(config.backend).toBe("echo")
+  expect(config.noSpeak).toBe(true)
+  expect(config.llm.baseUrl).toBe("http://127.0.0.1:9999/v1")
+  expect(config.llm.model).toBe("local-model")
+})
+
+test("config keeps per-provider endpoints and falls back to the llm endpoint", () => {
+  const env = cleanEnv({ JARVIS_LLM_BASE_URL: "http://127.0.0.1:1234/v1", JARVIS_LLM_API_KEY: "k", JARVIS_STATE_DIR: tempDir("jarvis-cfg2-") })
+  const config = loadConfig([], env)
+  expect(config.ttsConfig.baseUrl).toBe("http://127.0.0.1:1234/v1")
+  expect(config.sttConfig.apiKey).toBe("k")
+  expect(config.mode).toBe("interactive")
+})
+
+test("history persists, trims and resets inside a temp dir", () => {
+  const dir = tempDir("jarvis-history-")
+  const history = new ConversationHistory({ dir, maxMessages: 4 })
+  for (let i = 0; i < 6; i++) history.add(i % 2 === 0 ? "user" : "assistant", "m" + i)
+  expect(history.prior().length).toBe(4)
+  expect(history.prior()[0].content).toBe("m2")
+  const reloaded = new ConversationHistory({ dir, maxMessages: 4 })
+  expect(reloaded.prior().map((m) => m.content)).toEqual(["m2", "m3", "m4", "m5"])
+  reloaded.clear()
+  expect(new ConversationHistory({ dir }).prior().length).toBe(0)
+})
+
+test("history ignores a corrupt file", () => {
+  const dir = tempDir("jarvis-history-bad-")
+  writeFileSync(path.join(dir, "history.json"), "{not json")
+  const history = new ConversationHistory({ dir })
+  expect(history.prior().length).toBe(0)
+})
+
+test("assistant sends prior history to the backend and returns echo replies", async () => {
+  const config = loadConfig(["--backend", "echo", "--state-dir", tempDir("jarvis-assistant-")], cleanEnv())
+  const backend = createBackend(config)
+  const assistant = new Assistant({ config, backend })
+  expect(await assistant.send("hello bench")).toBe("Echo: hello bench")
+  expect(await assistant.send("ping")).toBe("pong")
+  expect(assistant.priorMessages().map((m) => m.role)).toEqual(["user", "assistant", "user", "assistant"])
+  assistant.reset()
+  expect(assistant.priorMessages().length).toBe(0)
+  await expect(assistant.send("   ")).rejects.toThrow("Empty prompt")
+})
+
+test("extractMessageText handles content parts and strings", () => {
+  expect(extractMessageText({ type: "assistant", content: [{ type: "text", text: "a" }, { type: "text", text: "b" }] })).toBe("a\nb")
+  expect(extractMessageText({ type: "assistant", content: "plain" })).toBe("plain")
+  expect(extractMessageText({ type: "assistant", content: [{ type: "tool" }] })).toBe("")
+})
+
+test("sidecar backend creates a session, prompts, polls messages, and enforces auth", async () => {
+  const state = { sessions: 0, prompts: [], messages: [] }
+  const server = createServer(async (req, res) => {
+    const auth = req.headers.authorization || ""
+    const expected = "Basic " + Buffer.from("opencode:secret").toString("base64")
+    if (auth !== expected) {
+      res.writeHead(401, { "Content-Type": "application/json" })
+      res.end(JSON.stringify({ _tag: "UnauthorizedError", message: "Authentication required" }))
+      return
+    }
+    const url = req.url.split("?")[0]
+    const body = req.method === "POST" ? JSON.parse((await readBody(req)) || "{}") : undefined
+    const json = (status, value) => {
+      res.writeHead(status, { "Content-Type": "application/json" })
+      res.end(JSON.stringify(value))
+    }
+    if (req.method === "POST" && url === "/api/session") {
+      state.sessions++
+      json(200, { data: { id: "ses_mock", title: body.title } })
+      return
+    }
+    if (req.method === "POST" && url === "/api/session/ses_mock/prompt") {
+      state.prompts.push(body.text)
+      state.messages.push({ id: "msg_u", type: "user", text: body.text, time: { created: Date.now() } })
+      state.messages.push({
+        id: "msg_a",
+        type: "assistant",
+        agent: "build",
+        model: { providerID: "mock", id: "mock-1" },
+        content: [{ type: "text", text: "Mock sidecar reply to " + body.text }],
+        finish: "stop",
+        time: { created: Date.now() },
+      })
+      json(200, { data: { id: "inb_1", sessionID: "ses_mock", type: "user", payload: { text: body.text }, delivery: "steer" } })
+      return
+    }
+    if (req.method === "GET" && url === "/api/session/ses_mock/message") {
+      json(200, { data: state.messages, cursor: { next: null, previous: null } })
+      return
+    }
+    if (req.method === "GET" && url === "/api/info") {
+      json(200, { version: "mock", pid: process.pid })
+      return
+    }
+    json(404, { _tag: "NotFoundError", message: "not found" })
+  })
+  const url = await listen(server)
+  try {
+    const config = loadConfig([], cleanEnv({
+      JARVIS_BACKEND: "sidecar",
+      JARVIS_SIDECAR_URL: url,
+      JARVIS_SIDECAR_PASSWORD: "secret",
+      JARVIS_STATE_DIR: tempDir("jarvis-sidecar-"),
+      JARVIS_BACKEND_TIMEOUT_MS: "5000",
+    }))
+    const backend = createBackend(config)
+    const assistant = new Assistant({ config, backend })
+    const reply = await assistant.send("hello sidecar")
+    expect(reply).toBe("Mock sidecar reply to hello sidecar")
+    expect(state.sessions).toBe(1)
+    expect(state.prompts).toEqual(["hello sidecar"])
+    const second = await assistant.send("second turn")
+    expect(second).toBe("Mock sidecar reply to second turn")
+    expect(state.sessions).toBe(1)
+
+    const bad = loadConfig([], cleanEnv({
+      JARVIS_BACKEND: "sidecar",
+      JARVIS_SIDECAR_URL: url,
+      JARVIS_SIDECAR_PASSWORD: "wrong",
+      JARVIS_STATE_DIR: tempDir("jarvis-sidecar-bad-"),
+      JARVIS_BACKEND_TIMEOUT_MS: "5000",
+    }))
+    await expect(new Assistant({ config: bad, backend: createBackend(bad) }).send("hi")).rejects.toThrow("401")
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+  }
+})
+
+test("sidecar discovery reads a service-prod.json file", () => {
+  const root = tempDir("jarvis-profile-")
+  const stateDir = path.join(root, "state", "axcode")
+  mkdirSync(stateDir, { recursive: true })
+  const file = path.join(stateDir, "service-prod.json")
+  writeFileSync(file, JSON.stringify({ url: "http://127.0.0.1:13422", password: "pw" }))
+  const config = loadConfig([], cleanEnv({ JARVIS_SIDECAR_SERVICE_FILE: file }))
+  const service = findSidecarService(config)
+  expect(service).toEqual({ url: "http://127.0.0.1:13422", password: "pw", source: file })
+  expect(resolveBackendName(config)).toBe("sidecar")
+})
+
+test("openai-compatible backend sends auth and history", async () => {
+  let seen
+  const server = createServer(async (req, res) => {
+    const body = JSON.parse(await readBody(req))
+    seen = { auth: req.headers.authorization, body, url: req.url }
+    res.writeHead(200, { "Content-Type": "application/json" })
+    res.end(JSON.stringify({ choices: [{ message: { role: "assistant", content: "Provider says hi" } }] }))
+  })
+  const base = await listen(server)
+  try {
+    const config = loadConfig([], cleanEnv({
+      JARVIS_BACKEND: "openai",
+      JARVIS_LLM_BASE_URL: base + "/v1",
+      JARVIS_LLM_API_KEY: "sk-local",
+      JARVIS_LLM_MODEL: "local-model",
+      JARVIS_STATE_DIR: tempDir("jarvis-openai-"),
+    }))
+    const backend = createBackend(config)
+    const assistant = new Assistant({ config, backend })
+    expect(await assistant.send("first")).toBe("Provider says hi")
+    expect(await assistant.send("second")).toBe("Provider says hi")
+    expect(seen.url).toBe("/v1/chat/completions")
+    expect(seen.auth).toBe("Bearer sk-local")
+    expect(seen.body.model).toBe("local-model")
+    expect(seen.body.messages[0].role).toBe("system")
+    expect(seen.body.messages.map((m) => m.content)).toEqual(["You are Jarvis, a concise voice assistant. Answer in short spoken sentences and avoid markdown or lists.", "first", "Provider says hi", "second"])
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+  }
+})
+
+test("cli backend captures stdout from a stub command", () => {
+  const dir = tempDir("jarvis-cli-")
+  const stub = path.join(dir, "stub.mjs")
+  writeFileSync(stub, 'process.stdout.write("CLI reply: " + process.argv.slice(2).join("|"))\n')
+  const config = loadConfig(["--backend", "cli", "--state-dir", dir], cleanEnv({ JARVIS_CLI_CMD: process.execPath, JARVIS_BACKEND_TIMEOUT_MS: "15000" }))
+  const originalArgs = process.env.JARVIS_CLI_ARGS
+  delete process.env.JARVIS_CLI_ARGS
+  config.cli.cmd = process.execPath
+  // JARVIS_CLI_ARGS is the template hook; point it at the stub.
+  process.env.JARVIS_CLI_ARGS = JSON.stringify([stub, "{prompt}"])
+  try {
+    const backend = createBackend(config)
+    return backend.ask("hello cli").then((reply) => {
+      expect(reply).toBe("CLI reply: hello cli")
+    }).finally(() => {
+      if (originalArgs === undefined) delete process.env.JARVIS_CLI_ARGS
+      else process.env.JARVIS_CLI_ARGS = originalArgs
+    })
+  } catch (error) {
+    if (originalArgs === undefined) delete process.env.JARVIS_CLI_ARGS
+    else process.env.JARVIS_CLI_ARGS = originalArgs
+    throw error
+  }
+})
+
+function runNode(args, env, timeoutMs = 20000) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, args, { env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] })
+    const stdout = []
+    const stderr = []
+    const timer = setTimeout(() => {
+      child.kill()
+      resolve({ status: "timeout", stdout: Buffer.concat(stdout).toString("utf8"), stderr: Buffer.concat(stderr).toString("utf8") })
+    }, timeoutMs)
+    child.stdout.on("data", (c) => stdout.push(c))
+    child.stderr.on("data", (c) => stderr.push(c))
+    child.on("close", (status) => {
+      clearTimeout(timer)
+      resolve({ status, stdout: Buffer.concat(stdout).toString("utf8"), stderr: Buffer.concat(stderr).toString("utf8") })
+    })
+  })
+}
+
+test("main.mjs --text runs end to end against a mock sidecar in a temp state dir", async () => {
+  const server = createServer(async (req, res) => {
+    const auth = req.headers.authorization
+    if (auth !== "Basic " + Buffer.from("opencode:pw").toString("base64")) {
+      res.writeHead(401, { "Content-Type": "application/json" })
+      res.end(JSON.stringify({ _tag: "UnauthorizedError", message: "Authentication required" }))
+      return
+    }
+    const url = req.url.split("?")[0]
+    const body = req.method === "POST" ? JSON.parse((await readBody(req)) || "{}") : undefined
+    const json = (value) => {
+      res.writeHead(200, { "Content-Type": "application/json" })
+      res.end(JSON.stringify(value))
+    }
+    if (req.method === "POST" && url === "/api/session") return json({ data: { id: "ses_e2e" } })
+    if (req.method === "POST" && url === "/api/session/ses_e2e/prompt") {
+      server.messages = [
+        { id: "u", type: "user", text: body.text },
+        { id: "a", type: "assistant", content: [{ type: "text", text: "End to end reply" }], finish: "stop" },
+      ]
+      return json({ data: { id: "inb" } })
+    }
+    if (req.method === "GET" && url === "/api/session/ses_e2e/message") return json({ data: server.messages || [] })
+    res.writeHead(404)
+    res.end("{}")
+  })
+  const url = await listen(server)
+  try {
+    const stateDir = tempDir("jarvis-e2e-")
+    const result = await runNode(
+      [path.join(TOOL, "main.mjs"), "--backend", "sidecar", "--text", "hello", "--no-speak", "--state-dir", stateDir],
+      cleanEnv({ JARVIS_SIDECAR_URL: url, JARVIS_SIDECAR_PASSWORD: "pw", JARVIS_BACKEND_TIMEOUT_MS: "5000" }),
+    )
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain("End to end reply")
+    const saved = JSON.parse(readFileSync(path.join(stateDir, "history.json"), "utf8"))
+    expect(saved.messages.map((m) => m.content)).toEqual(["hello", "End to end reply"])
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+  }
+}, 30000)
+
+test("main.mjs --text with the echo backend works offline", () => {
+  const stateDir = tempDir("jarvis-echo-")
+  const result = spawnSync(process.execPath, [path.join(TOOL, "main.mjs"), "--backend", "echo", "--text", "ping", "--dry-run", "--state-dir", stateDir], {
+    encoding: "utf8",
+    windowsHide: true,
+    timeout: 20000,
+    env: cleanEnv(),
+  })
+  expect(result.status).toBe(0)
+  expect(result.stdout.trim()).toBe("pong")
+})
+
+const windowsSpeech = process.platform === "win32" && hasWindowsSpeech()
+
+test.skipIf(!windowsSpeech)("Windows SAPI TTS writes a valid WAV in a temp dir", async () => {
+  const dir = tempDir("jarvis-tts-")
+  const outFile = path.join(dir, "hello.wav")
+  const voices = listVoices()
+  expect(voices.ok).toBe(true)
+  const english = (voices.voices || []).find((v) => String(v.culture).toLowerCase().startsWith("en"))
+  const config = loadConfig([], cleanEnv({ JARVIS_TTS: "sapi", JARVIS_STATE_DIR: dir, ...(english ? { JARVIS_VOICE: english.name } : {}) }))
+  expect(ttsProvider(config)).toBe("sapi")
+  const result = await speak(config, "Hello Ben, the bench is hot today.", { outFile })
+  expect(result.provider).toBe("sapi")
+  expect(result.outFile).toBe(outFile)
+  const bytes = readFileSync(outFile)
+  expect(bytes.subarray(0, 4).toString("ascii")).toBe("RIFF")
+  expect(bytes.subarray(8, 12).toString("ascii")).toBe("WAVE")
+  expect(bytes.length).toBeGreaterThan(4000)
+}, 30000)
+
+test.skipIf(!windowsSpeech)("Windows SAPI STT transcribes the synthesized WAV", async () => {
+  const recognizers = listRecognizers()
+  expect(recognizers.ok).toBe(true)
+  const hasEnglish = (recognizers.recognizers || []).some((r) => r.culture === "en-US")
+  if (!hasEnglish) return
+  const dir = tempDir("jarvis-stt-")
+  const outFile = path.join(dir, "hello.wav")
+  const voices = listVoices()
+  const english = (voices.voices || []).find((v) => String(v.culture).toLowerCase().startsWith("en"))
+  const config = loadConfig([], cleanEnv({ JARVIS_TTS: "sapi", JARVIS_STT: "sapi", JARVIS_STT_CULTURE: "en-US", JARVIS_STATE_DIR: dir, ...(english ? { JARVIS_VOICE: english.name } : {}) }))
+  expect(sttProvider(config)).toBe("sapi")
+  await speak(config, "Hello Ben, the bench is hot today.", { outFile })
+  const result = await transcribeFile(config, outFile)
+  expect(result.provider).toBe("sapi")
+  expect(result.text.length).toBeGreaterThan(0)
+}, 30000)

@@ -1,0 +1,178 @@
+import os from "node:os"
+import path from "node:path"
+import { existsSync, readFileSync } from "node:fs"
+
+export const USAGE = `jarvis — local voice assistant
+
+Usage:
+  bun run tools/jarvis/main.mjs                      push-to-talk loop (Enter records, or type a prompt)
+  bun run tools/jarvis/main.mjs --wake               keep listening for the wake word ("jarvis")
+  bun run tools/jarvis/main.mjs --text "hello"       one text turn, reply printed and spoken
+  bun run tools/jarvis/main.mjs --say "hello"        TTS smoke: speak text (use --out file.wav to write a WAV)
+  bun run tools/jarvis/main.mjs --transcribe x.wav   STT smoke: transcribe a WAV file
+  bun run tools/jarvis/main.mjs --listen             STT smoke: one microphone utterance
+  bun run tools/jarvis/main.mjs --doctor             show resolved config and audio/backend availability
+
+Options:
+  --backend auto|sidecar|openai|cli|echo   assistant backend (default auto)
+  --tts auto|sapi|openai|edge|none         text-to-speech provider
+  --stt auto|sapi|openai|none              speech-to-text provider
+  --voice NAME                             SAPI voice name (or OpenAI/edge voice)
+  --rate N                                 SAPI speech rate, -10..10
+  --state-dir DIR                          conversation history directory
+  --out FILE.wav                           output file for --say / --transcribe source
+  --no-speak                               print replies only
+  --dry-run                                text-only: skip mic capture and speech output
+  --timeout-ms N                           backend timeout in milliseconds
+
+Environment (all optional; nothing is hardcoded):
+  JARVIS_BACKEND, JARVIS_TTS, JARVIS_STT, JARVIS_VOICE, JARVIS_TTS_RATE
+  JARVIS_LLM_BASE_URL, JARVIS_LLM_API_KEY, JARVIS_LLM_MODEL, JARVIS_SYSTEM_PROMPT
+  JARVIS_SIDECAR_URL, JARVIS_SIDECAR_PASSWORD, JARVIS_SIDECAR_SERVICE_FILE, JARVIS_SIDECAR_AGENT
+  JARVIS_CLI_CMD, JARVIS_CLI_AGENT, JARVIS_CLI_MODEL
+  JARVIS_STT_BASE_URL, JARVIS_STT_API_KEY, JARVIS_STT_MODEL, JARVIS_STT_CULTURE
+  JARVIS_TTS_BASE_URL, JARVIS_TTS_API_KEY, JARVIS_TTS_MODEL, JARVIS_TTS_VOICE, JARVIS_EDGE_VOICE
+  JARVIS_STATE_DIR, JARVIS_MAX_HISTORY, JARVIS_LISTEN_TIMEOUT_MS, JARVIS_RECORD_SECONDS
+  JARVIS_BACKEND_TIMEOUT_MS, JARVIS_WAKE_WORD
+`
+
+function readFlag(argv, name) {
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]
+    if (arg === name) {
+      const next = argv[i + 1]
+      if (next === undefined || next.startsWith("--")) return true
+      return next
+    }
+    if (arg.startsWith(name + "=")) return arg.slice(name.length + 1)
+  }
+  return undefined
+}
+
+function boolFlag(argv, name) {
+  const value = readFlag(argv, name)
+  return value === true || value === "1" || value === "true"
+}
+
+function normalizeBase(url) {
+  if (!url) return undefined
+  return url.endsWith("/") ? url.slice(0, -1) : url
+}
+
+function defaultStateDir(env) {
+  if (env.JARVIS_STATE_DIR) return env.JARVIS_STATE_DIR
+  if (process.platform === "win32") {
+    const local = env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local")
+    return path.join(local, "axcode-jarvis")
+  }
+  return path.join(env.XDG_STATE_HOME || path.join(os.homedir(), ".local", "state"), "axcode-jarvis")
+}
+
+function parseNumber(value, fallback) {
+  if (value === undefined || value === "") return fallback
+  const n = Number(value)
+  return Number.isFinite(n) ? n : fallback
+}
+
+export function loadConfig(argv = process.argv.slice(2), env = process.env) {
+  const llmBaseUrl = normalizeBase(env.JARVIS_LLM_BASE_URL || "https://api.openai.com/v1")
+  const llmKey = env.JARVIS_LLM_API_KEY || ""
+
+  const sidecarUrl = normalizeBase(env.JARVIS_SIDECAR_URL || "")
+  const sidecarPassword = env.JARVIS_SIDECAR_PASSWORD || ""
+  const sidecarServiceFile = env.JARVIS_SIDECAR_SERVICE_FILE || ""
+
+  const config = {
+    argv,
+    help: boolFlag(argv, "--help") || argv.includes("-h"),
+    mode: "interactive",
+    backend: String(readFlag(argv, "--backend") ?? env.JARVIS_BACKEND ?? "auto").toLowerCase(),
+    tts: String(readFlag(argv, "--tts") ?? env.JARVIS_TTS ?? "auto").toLowerCase(),
+    stt: String(readFlag(argv, "--stt") ?? env.JARVIS_STT ?? "auto").toLowerCase(),
+    voice: String(readFlag(argv, "--voice") ?? env.JARVIS_VOICE ?? ""),
+    rate: parseNumber(readFlag(argv, "--rate") ?? env.JARVIS_TTS_RATE, 0),
+    stateDir: String(readFlag(argv, "--state-dir") ?? defaultStateDir(env)),
+    outFile: typeof readFlag(argv, "--out") === "string" ? readFlag(argv, "--out") : "",
+    noSpeak: boolFlag(argv, "--no-speak") || env.JARVIS_NO_SPEAK === "1",
+    dryRun: boolFlag(argv, "--dry-run") || env.JARVIS_DRY_RUN === "1",
+    timeoutMs: parseNumber(readFlag(argv, "--timeout-ms") ?? env.JARVIS_BACKEND_TIMEOUT_MS, 120000),
+    listenTimeoutMs: parseNumber(env.JARVIS_LISTEN_TIMEOUT_MS, 10000),
+    recordSeconds: parseNumber(env.JARVIS_RECORD_SECONDS, 6),
+    maxHistory: parseNumber(env.JARVIS_MAX_HISTORY, 20),
+    wakeWord: String(env.JARVIS_WAKE_WORD ?? "jarvis").toLowerCase(),
+    systemPrompt:
+      env.JARVIS_SYSTEM_PROMPT ||
+      "You are Jarvis, a concise voice assistant. Answer in short spoken sentences and avoid markdown or lists.",
+    llm: {
+      baseUrl: llmBaseUrl,
+      key: llmKey,
+      model: env.JARVIS_LLM_MODEL || "gpt-4o-mini",
+    },
+    sidecar: {
+      url: sidecarUrl || undefined,
+      password: sidecarPassword || undefined,
+      serviceFile: sidecarServiceFile || undefined,
+      agent: env.JARVIS_SIDECAR_AGENT || "build",
+    },
+    cli: {
+      cmd: env.JARVIS_CLI_CMD || "opencode",
+      agent: env.JARVIS_CLI_AGENT || "",
+      model: env.JARVIS_CLI_MODEL || "",
+    },
+    sttConfig: {
+      baseUrl: normalizeBase(env.JARVIS_STT_BASE_URL || llmBaseUrl),
+      apiKey: env.JARVIS_STT_API_KEY || llmKey,
+      model: env.JARVIS_STT_MODEL || "whisper-1",
+      culture: env.JARVIS_STT_CULTURE || "en-US",
+    },
+    ttsConfig: {
+      baseUrl: normalizeBase(env.JARVIS_TTS_BASE_URL || llmBaseUrl),
+      apiKey: env.JARVIS_TTS_API_KEY || llmKey,
+      model: env.JARVIS_TTS_MODEL || "tts-1",
+      voice: env.JARVIS_TTS_VOICE || "alloy",
+      edgeVoice: env.JARVIS_EDGE_VOICE || "en-US-AriaNeural",
+    },
+  }
+
+  const text = readFlag(argv, "--text")
+  if (typeof text === "string") {
+    config.mode = "text"
+    config.text = text
+  }
+  const say = readFlag(argv, "--say")
+  if (typeof say === "string") {
+    config.mode = "say"
+    config.sayText = say
+  }
+  const transcribe = readFlag(argv, "--transcribe")
+  if (typeof transcribe === "string") {
+    config.mode = "transcribe"
+    config.wavPath = transcribe
+  }
+  if (boolFlag(argv, "--doctor")) config.mode = "doctor"
+  if (boolFlag(argv, "--listen")) config.mode = "listen"
+  if (boolFlag(argv, "--wake")) config.mode = "wake"
+
+  return config
+}
+
+export function findSidecarService(config) {
+  const configuredUrl = config.sidecar.url
+  if (configuredUrl) {
+    return { url: configuredUrl, password: config.sidecar.password, source: "env" }
+  }
+  const candidates = []
+  if (config.sidecar.serviceFile) candidates.push(config.sidecar.serviceFile)
+  const devRoot = process.env.AXCODE_DEV_PROFILE_DIR
+  if (devRoot) candidates.push(path.join(devRoot, "state", "axcode", "service-prod.json"))
+  for (const file of candidates) {
+    if (!existsSync(file)) continue
+    try {
+      const info = JSON.parse(readFileSync(file, "utf8"))
+      if (info && info.url && info.password) return { url: normalizeBase(info.url), password: info.password, source: file }
+    } catch {
+      // Try the next candidate; a malformed service file is not fatal for discovery.
+    }
+  }
+  return undefined
+}
