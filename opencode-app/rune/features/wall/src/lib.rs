@@ -1,4 +1,6 @@
 #![forbid(unsafe_code)]
+use std::time::Duration;
+
 use opencode_ambience::wall::{self, Wall};
 use rune::{El, ElementShader, ShaderSpec};
 
@@ -30,9 +32,17 @@ pub fn active(s: &dyn WallHost) -> bool {
     layer.loaded && wall::wall_on(&layer.config)
 }
 
+/// The delay to the next wall frame: the chosen rate, or 60 Hz when the rate is uncapped.
+fn frame(config: &Wall) -> Duration {
+    if config.fps == 0 {
+        return Duration::from_millis(16);
+    }
+    Duration::from_secs_f64(1.0 / f64::from(config.fps.max(1)))
+}
+
 /// One frame: re-read the settings on the slow beat, advance the clock while unpaused, and move the
 /// preset along when cycling is on. Returns whether the window must draw again.
-pub fn poll(s: &mut dyn WallHost, now: f64, _tx: &mut rune::Tx) -> bool {
+pub fn poll(s: &mut dyn WallHost, now: f64, tx: &mut rune::Tx) -> bool {
     let layer = s.wall_layer_mut();
     layer.now = now;
     let mut redraw = false;
@@ -51,9 +61,19 @@ pub fn poll(s: &mut dyn WallHost, now: f64, _tx: &mut rune::Tx) -> bool {
     let dt = layer.last.map_or(0.0, |last| (now - last).clamp(0.0, 0.25));
     layer.last = Some(now);
 
-    if wall::wall_on(&layer.config) && !layer.config.paused {
-        layer.elapsed += dt * layer.config.speed;
-        redraw = true;
+    if wall::wall_on(&layer.config) {
+        if layer.config.paused {
+            // Paused walls still re-read the store on the slow beat so a change on the settings page lands.
+            tx.wake_after(Duration::from_secs_f64((layer.refresh_at - now).max(0.05)));
+        } else {
+            layer.elapsed += dt * layer.config.speed;
+            redraw = true;
+            tx.wake_after(frame(&layer.config));
+        }
+    } else {
+        // Keep the slow beat alive while the wall is off so turning it on in settings lands without
+        // waiting for some other event to wake the window.
+        tx.wake_after(Duration::from_secs_f64((layer.refresh_at - now).max(0.05)));
     }
 
     if !layer.config.cycle {

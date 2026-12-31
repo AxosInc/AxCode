@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use opencode_ambience::{QUALITIES, RATES, RESOLUTIONS, Wall, PRESET_NAMES, PRESETS, grouped, mode_name, palette_for};
 use opencode_i18n::t;
 use opencode_ui::focus::FocusExt;
@@ -5,7 +7,7 @@ use opencode_ui::palette::Pal;
 use opencode_ui::popup::PopupHost;
 use rune::{Drag, El, ElementShader, Phase, ShaderSpec, TextStyle, Tx, col, el, row, text};
 
-use super::{BODY, NAME, ghost_button, page_with, rows, select};
+use super::{BODY, NAME, Page, ghost_button, page_with, rows, select};
 use crate::host::SettingsHost;
 use crate::{list, setting, switch};
 use rune_kit::TextInput;
@@ -282,12 +284,26 @@ fn preview(p: &Pal, wall: &Wall) -> Option<El> {
         el()
             .key("settings-background-preview")
             .w_full()
-            .h(220.0)
+            .aspect_ratio(16.0 / 9.0)
             .radius(16.0)
             .outline(1.0, 0.0, p.border_muted)
             .a11y_hidden()
             .shader(element),
     )
+}
+
+/// Keeps the settings preview clock moving while the background page shows a running draft wall.
+pub fn poll(s: &mut dyn SettingsHost, now: f64, tx: &mut Tx) -> bool {
+    let _ = now;
+    if !s.settings_open() || s.settings_pages().page != Page::Background {
+        return false;
+    }
+    let wall = draft(s);
+    if !opencode_ambience::wall::wall_on(&wall) || wall.paused {
+        return false;
+    }
+    tx.wake_after(Duration::from_millis(16));
+    false
 }
 
 fn mode_options() -> Vec<(String, String)> {

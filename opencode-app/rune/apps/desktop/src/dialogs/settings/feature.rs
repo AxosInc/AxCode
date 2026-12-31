@@ -273,6 +273,7 @@ impl Feature<App> for SettingsFeature {
         builder.schedule(stage::REACT_STATUS, "settings.project", |s, _, tx| pages::project::poll(s, tx));
         builder.schedule(stage::REACT_STATUS, "settings.about", |s, now, tx| pages::about::poll(s, now, tx));
         builder.schedule(stage::REACT_STATUS, "settings.theme_picker", |s, now, tx| pages::theme_picker::poll(s, now, tx));
+        builder.schedule(stage::REACT_STATUS, "settings.background", |s, now, tx| pages::background::poll(s, now, tx));
         builder.schedule(stage::REACT_STATUS, "settings.projects", |s, _, _| pages::projects::poll(s)).after("settings.project");
     }
 }
