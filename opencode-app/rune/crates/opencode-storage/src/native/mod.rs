@@ -5,6 +5,7 @@ pub(crate) mod lease;
 pub mod boot_record;
 pub mod import;
 pub mod journal;
+mod local_settings;
 mod schema;
 pub mod search;
 pub mod seed;

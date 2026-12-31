@@ -21,6 +21,7 @@ opencode-servers = { path = "../opencode-servers" }
 memmap2 = "0.9"
 zstd = { version = "0.13", default-features = false }
 opencode-kit = { path = "../opencode-kit" }
+rusty-leveldb = "4.0.2"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Threading"] }

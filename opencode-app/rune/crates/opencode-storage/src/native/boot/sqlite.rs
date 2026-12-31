@@ -130,11 +130,13 @@ pub(super) fn stage_b(
             let path = config.path.clone();
             let scratch_parent = config.path.parent().map_or_else(|| import.dir.clone(), Path::to_path_buf);
             let reopen = move || connect(&path).and_then(|(c, _)| configure(&c, true).map(|()| c));
-            let (summary, deferred, settled) = import::run(&mut conn, &reopen, import, &config.official, scratch_parent, flags, (config.clock)(), owe.seed.take());
+            let (summary, deferred, settled) = import::run(&mut conn, &reopen, import, &config.official, scratch_parent.clone(), flags, (config.clock)(), owe.seed.take());
             report.import = summary;
             if settled != flags {
                 schema::set_flags(&conn, settled)?;
             }
+            let data_dir = config.path.parent().map(Path::to_path_buf);
+            crate::native::local_settings::import(&mut conn, &config.official, data_dir.as_deref(), &scratch_parent);
             deferred
         }
         None => {
