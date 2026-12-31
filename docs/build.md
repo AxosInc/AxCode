@@ -26,7 +26,7 @@ The CLI embeds `packages/app/dist`, so a UI change needs this build before eithe
 `build-rune.ts` stages a CLI that is already built and the Tor and WARP helpers from `packages/desktop/resources` (`tor/Tor/tor.exe` and `bin/wireproxy.exe` on Windows, `bin/wireproxy-linux-x64` on Linux; they are not in git). Psiphon and Lantern are not shipped: the engine runs a `psiphon-tunnel-core.exe` / `lantern-radiance.exe` the user installs (`OPENCODE_PSIPHON_CORE` / `OPENCODE_LANTERN_CORE`, `PATH`, or `%LOCALAPPDATA%\Programs\Psiphon3` / `%LOCALAPPDATA%\Programs\Lantern`). URnetwork needs no staged helper: it is a hosted proxy, and the API creates the free account on first use. Build the web UI and the CLI first:
 
 ```bash
-export OPENCODE_CHANNEL=latest OPENCODE_VERSION=2.63.1
+export OPENCODE_CHANNEL=latest OPENCODE_VERSION=2.63.2
 (cd packages/app && bun run build)
 (cd packages/cli && bun run build --single --baseline)   # Linux: --single is enough for Rune
 bun script/build-rune.ts --profile release-thin --out dist/rune
@@ -44,8 +44,8 @@ On Windows, wrap the same zip into the setup (per-user install with Start menu a
 
 ```powershell
 $env:OPENCODE_RUNE_VERSION = "2.62.2"; $env:OPENCODE_RUNE_BUILD_CHANNEL = "latest"; $env:CARGO_TARGET_DIR = "C:\Temp\oc-rs-t"
-powershell -File rune\apps\installer\scripts\package.ps1 -Out dist\release-2.63.1\setup
-Copy-Item dist\release-2.63.1\setup\AxCode-Rune-2.63.1-windows-x64-setup.exe dist\release-2.63.1\publish\AxCode-Rune-Setup.exe
+powershell -File rune\apps\installer\scripts\package.ps1 -Out dist\release-2.0.2\setup
+Copy-Item dist\release-2.0.2\setup\OpenCode-Rune-2.63.2-windows-x64-setup.exe dist\release-2.0.2\publish\AxCode-Rune-Setup.exe
 ```
 
 ```bash

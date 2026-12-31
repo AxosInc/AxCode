@@ -2,7 +2,7 @@
 
 The Rune desktop is the native shell: the window, the tabs, the menus and the Infinite bar are drawn by Rust (`rune`), and the AxCode engine runs beside it as a bundled CLI sidecar on the loopback interface. There is no Chromium and no Electron runtime.
 
-- Current: **2.63.1** (release `v2.0.1`).
+- Current: **2.63.2** (release `v2.0.2`).
 - Windows: `AxCode-Rune-Setup.exe` (installer with in-app updates; about 500 MB installed).
 - Linux: `opencode-rune-linux-x64` (201 MB, portable).
 - macOS: not built; it needs a Mac to compile.
@@ -13,7 +13,7 @@ Looking for the Electron app instead? See [Electron](electron.md).
 ## Install
 
 1. Download the file for your system from the [latest release](https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest).
-2. Run it: on Windows `AxCode-Rune-Setup.exe` installs the app per user into `%LOCALAPPDATA%\Programs\OpenCode Rune` with Start menu and desktop shortcuts; on Linux `chmod +x opencode-rune-linux-x64` and then `./opencode-rune-linux-x64`.
+2. Run it: on Windows `AxCode-Rune-Setup.exe` installs the app per user into `%LOCALAPPDATA%\Programs\ai.axcode.desktop` (the Electron root, replaced in place) with AxCode Start menu and desktop shortcuts; on Linux `chmod +x opencode-rune-linux-x64` and then `./opencode-rune-linux-x64`.
 
 The Linux file carries the whole app: the window, the CLI sidecar, Tor and the WARP tunnel. The first start unpacks them into `~/.local/share/rune-opencode-portable/<version>`, which takes a few seconds; every start after that opens the app straight away. Nothing is installed system-wide and no administrator rights are needed. The app then copies the CLI into its data folder and starts it; that sidecar is what answers on the loopback interface.
 
@@ -89,13 +89,13 @@ configured; turning it back on needs no restart.
 
 | What | Where |
 |---|---|
-| App data, sessions, sidecar copy | `%APPDATA%\rune-opencode\` (Windows), `~/.local/share/rune-opencode/` (Linux) |
+| App data, sessions, sidecar copy | `%APPDATA%\ai.axcode.desktop\` (Windows), `~/.local/share/ai.axcode.desktop/` (Linux) |
 | Infinite settings and history | `infinite.json`, `infinite/infinite-history.json` in that folder |
 | Appearance and dialog size | `infinite/infinite-look.json` |
 | Auto JB toggle, active content, saved presets | `agents-md.json` in that folder |
 | Auto JB: your own dropped-in `.md` presets | `agents-md/custom/` in that folder |
 | Providers and API keys | the AxCode config directory (`axcode.json`, `auth.json`) |
-| Sidecar connection details | `service.json` in the AxCode config directory |
+| Sidecar connection details | `service-prod.json` in the AxCode state directory (`~/.local/state/axcode/`) |
 
 `auth.json`, `service.json` and the WARP registration contain credentials. Do not paste them into a bug report.
 
@@ -111,7 +111,7 @@ configured; turning it back on needs no restart.
 
 **WARP drops when both apps are open.** The Rune and Electron apps share the WARP tunnel port (40001) and the local gate (18120), so a WARP rotation in one restarts the other's tunnel. Run one app at a time, or put one of them on a mode other than WARP.
 
-**Nothing starts.** Check `%APPDATA%\rune-opencode\cli\` — the sidecar is unpacked there on first run. A stale `opencode-cli.exe` can be deleted; it is re-extracted on the next launch.
+**Nothing starts.** Check `%APPDATA%\ai.axcode.desktop\cli\` — the sidecar is unpacked there on first run. A stale `opencode-cli.exe` can be deleted; it is re-extracted on the next launch.
 
 ## Build
 

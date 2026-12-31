@@ -32,12 +32,12 @@ AxCode is a desktop coding agent built by **AxosInc**. When a free-tier model li
 
 | File | Size | SHA-256 | What it is |
 |---|---|---|---|
-| [`AxCode-Rune-Setup.exe`](https://github.com/AxosInc/AxCode/releases/latest/download/AxCode-Rune-Setup.exe) | 193.7 MB | `492db29625095ba2929808e7be3ccf965c3fc7f00b5ec3df2c14a586b0674639` | Windows x64 installer for the native Rune shell. Installs the app, CLI and bundled Blood sidecar together. |
-| [`AxCode-Rune-Setup.exe.blockmap`](https://github.com/AxosInc/AxCode/releases/latest/download/AxCode-Rune-Setup.exe.blockmap) | 208.4 KB | - | Differential update block map referenced by `latest.yml`. |
+| [`AxCode-Rune-Setup.exe`](https://github.com/AxosInc/AxCode/releases/latest/download/AxCode-Rune-Setup.exe) | 193.8 MB | `c1ca1b0e910ee50b8291e78c6794cf93b7ff46f397f1e2136ccb2bda0d53855b` | Windows x64 installer for the native Rune shell. Installs the app, CLI and bundled Blood sidecar together. |
+| [`AxCode-Rune-Setup.exe.blockmap`](https://github.com/AxosInc/AxCode/releases/latest/download/AxCode-Rune-Setup.exe.blockmap) | 208.7 KB | - | Differential update block map referenced by `latest.yml`. |
 | [`SHA256SUMS`](https://github.com/AxosInc/AxCode/releases/latest/download/SHA256SUMS) | - | - | Checksum for the setup. |
 | [`latest.yml`](https://github.com/AxosInc/AxCode/releases/latest/download/latest.yml) | - | - | Update feed. Existing Electron installs see the update and install this Rune release. |
 
-The setup installs per user to `%LOCALAPPDATA%\Programs\OpenCode Rune`. Updates replace the whole install folder, including the bundled sidecar and CLI, after stopping any running app or helper processes.
+The setup installs per user to `%LOCALAPPDATA%\Programs\ai.axcode.desktop`, replacing an existing Electron install in place: shortcuts, Apps & features entry, `axcode://` protocol and the profile (`sessions`, drafts, settings, providers) carry over. Updates replace the whole install folder, including the bundled sidecar and CLI, after stopping any running app or helper processes.
 
 Verify the download against `SHA256SUMS`. Nothing is code-signed, so the checksum is the only signature there is.
 
@@ -69,7 +69,7 @@ Need to build from source? See [Build from source](docs/build.md).
 
 ## Updating from Electron
 
-Electron builds read `latest.yml` from the latest GitHub release. That feed now points at `AxCode-Rune-Setup.exe`, so clicking install on an Electron install downloads and runs the Rune setup. The setup is silent-safe under the Electron updater (`--updated`, `/S`, `--force-run`) and starts Rune when the install finishes.
+Electron builds read `latest.yml` from the latest GitHub release. That feed now points at `AxCode-Rune-Setup.exe`, so clicking install on an Electron install downloads and runs the Rune setup. The setup is silent-safe under the Electron updater (`--updated`, `/S`, `--force-run`), replaces Electron at the same install root, keeps the existing profile and providers, and starts AxCode when the install finishes.
 
 ## Security and privacy
 

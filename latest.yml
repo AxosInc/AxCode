@@ -1,8 +1,8 @@
-version: 2.0.1
+version: 2.0.2
 files:
-  - url: https://github.com/AxosInc/AxCode/releases/latest/download/AxCode-Rune-Setup.exe
-    sha512: 4IFqT1u705fMjb01vDlF+Wxkeq0ksP3HEDlFPC/9lxqL91wVSIwIj7m0jpxzFtEnsr6S9JJ1nLnFT20vsL5kdg==
-    size: 203152384
-path: https://github.com/AxosInc/AxCode/releases/latest/download/AxCode-Rune-Setup.exe
-sha512: 4IFqT1u705fMjb01vDlF+Wxkeq0ksP3HEDlFPC/9lxqL91wVSIwIj7m0jpxzFtEnsr6S9JJ1nLnFT20vsL5kdg==
-releaseDate: '2026-12-30T19:58:17.141Z'
+  - url: AxCode-Rune-Setup.exe
+    sha512: //9tvwhgIoFAmoFBYy8/SigWq9rI8V+s6X5tm46XVNJK4AyMvvSnuXFR0CFIxBPlLM7hJJzDujOmX//mYtQUQQ==
+    size: 203234304
+path: AxCode-Rune-Setup.exe
+sha512: //9tvwhgIoFAmoFBYy8/SigWq9rI8V+s6X5tm46XVNJK4AyMvvSnuXFR0CFIxBPlLM7hJJzDujOmX//mYtQUQQ==
+releaseDate: '2026-12-31T13:04:50.016Z'
