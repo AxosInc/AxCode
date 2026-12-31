@@ -4130,6 +4130,7 @@ version = "0.0.1"
 dependencies = [
  "opencode-ambience",
  "opencode-i18n",
+ "opencode-ui",
  "rune",
 ]
 
@@ -4497,6 +4498,7 @@ dependencies = [
  "opencode-servers",
  "rune",
  "rusqlite",
+ "rusty-leveldb",
  "serde",
  "serde_json",
  "sha2",

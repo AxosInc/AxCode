@@ -313,15 +313,25 @@ fn shell(s: &App, cx: &mut Cx<App>) -> El {
         .children(touch_bar)
         .pb(foot_clear);
     let scene_size = cx.window_layout("window-main").map(|r| [r[2], r[3]]).unwrap_or([win_w, 0.0]);
-    let window = match crate::surfaces::scene::layer(p, scene_size).or_else(|| crate::surfaces::wall::layer(s)).or_else(|| crate::surfaces::infinite::background_layer(s)) {
-        Some(bg) if !crate::headless() && s.fixture_run.stage.is_none() => el()
+    // The scene stacks above the wall and the picture: props and HUD readouts do not replace
+    // the background, and a scene with no painted layers leaves the wall or picture showing.
+    let scene = crate::surfaces::scene::layer(p, scene_size);
+    let base = crate::surfaces::wall::layer(s).or_else(|| crate::surfaces::infinite::background_layer(s));
+    let window = if !crate::headless() && s.fixture_run.stage.is_none() && (base.is_some() || scene.is_some()) {
+        let mut host = el()
             .key("window-bg-host")
             .w_full()
             .h_full()
-            .fill(if wall { rune::Color::TRANSPARENT } else { p.bg_deep })
-            .child(bg)
-            .child(window),
-        _ => window,
+            .fill(if wall { rune::Color::TRANSPARENT } else { p.bg_deep });
+        if let Some(bg) = base {
+            host = host.child(bg);
+        }
+        if let Some(scene) = scene {
+            host = host.child(scene);
+        }
+        host.child(window)
+    } else {
+        window
     };
     let window = window.on_pointer_move_any(move |event, _tx| {
         crate::surfaces::scene::track_pointer(event, scene_size[0], scene_size[1]);
