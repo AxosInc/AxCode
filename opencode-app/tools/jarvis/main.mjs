@@ -4,6 +4,7 @@ import { loadConfig, USAGE, findSidecarService } from "./src/config.mjs"
 import { createBackend, resolveBackendName, commandExists } from "./src/backend.mjs"
 import { Assistant } from "./src/assistant.mjs"
 import { ConversationHistory } from "./src/history.mjs"
+import { startPanel } from "./src/panel.mjs"
 import {
   speak,
   transcribeFile,
@@ -215,11 +216,35 @@ async function runWake(config) {
   out("Bye.")
 }
 
+async function runPanel(config) {
+  const panel = await startPanel({ config, port: config.panelPort })
+  out("Jarvis HUD panel: " + panel.url)
+  out("  state dir: " + config.stateDir)
+  out("  backend:   " + panel.controller.backendInfo.description)
+  out("  tts:       " + panel.controller.effective().ttsProvider + " | stt: " + panel.controller.effective().sttProvider)
+  out("Press Ctrl+C to stop.")
+  await new Promise((resolve) => {
+    const stop = () => {
+      try {
+        panel.close()
+      } finally {
+        resolve()
+      }
+    }
+    process.once("SIGINT", stop)
+    process.once("SIGTERM", stop)
+  })
+}
+
 async function main() {
   const config = loadConfig(process.argv.slice(2), process.env)
 
   if (config.help) {
     out(USAGE)
+    return
+  }
+  if (config.mode === "panel") {
+    await runPanel(config)
     return
   }
   if (config.mode === "doctor") {

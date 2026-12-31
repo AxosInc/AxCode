@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -73,8 +73,8 @@ export function recognizeMic({ timeoutMs = 10000, culture = "en-US" }) {
   return must(runSpeech("stt", { timeoutMs, culture }, { timeoutMs: timeoutMs + 20000 }), "STT (SAPI)")
 }
 
-export function recordWav({ outFile, seconds = 6, sampleRate = 16000 }) {
-  return must(runSpeech("record", { outFile, seconds, sampleRate }, { timeoutMs: seconds * 1000 + 30000 }), "microphone capture")
+export function recordWav({ outFile, seconds = 6, sampleRate = 16000, device = -1 }) {
+  return must(runSpeech("record", { outFile, seconds, sampleRate, device }, { timeoutMs: seconds * 1000 + 30000 }), "microphone capture")
 }
 
 export function playWav(file) {
@@ -192,7 +192,239 @@ export async function speak(config, text, { outFile } = {}) {
   throw new Error("Unknown TTS provider: " + provider)
 }
 
-async function openaiTranscribe(config, wavPath) {
+export function listInputDevices() {
+  return runSpeech("devices")
+}
+
+// Async variants used by the panel server: they keep the event loop free and can be cancelled.
+export function runSpeechAsync(mode, payload = {}, { timeoutMs = 30000, signal } = {}) {
+  if (!hasWindowsSpeech()) return Promise.resolve({ ok: false, error: "Windows speech components need Windows." })
+  return new Promise((resolve) => {
+    const child = spawn(powershell(), ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", SCRIPT, "-Mode", mode], {
+      windowsHide: true,
+      stdio: ["pipe", "pipe", "pipe"],
+    })
+    let stdout = ""
+    let stderr = ""
+    let settled = false
+    let timer
+    const cleanup = () => {
+      clearTimeout(timer)
+      if (signal) signal.removeEventListener("abort", onAbort)
+    }
+    const finish = (value) => {
+      if (settled) return
+      settled = true
+      cleanup()
+      resolve(value)
+    }
+    const kill = () => {
+      try {
+        child.kill()
+      } catch {
+        // Already gone.
+      }
+    }
+    const onAbort = () => {
+      kill()
+      finish({ ok: false, error: "cancelled", cancelled: true })
+    }
+    timer = setTimeout(() => {
+      kill()
+      finish({ ok: false, error: "speech helper timed out" })
+    }, timeoutMs)
+    if (signal) {
+      if (signal.aborted) {
+        kill()
+        finish({ ok: false, error: "cancelled", cancelled: true })
+        return
+      }
+      signal.addEventListener("abort", onAbort, { once: true })
+    }
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk
+    })
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk
+    })
+    child.on("error", (error) => finish({ ok: false, error: error.message }))
+    child.on("close", (code) => {
+      const lines = String(stdout || "").trim().split(/\r?\n/).filter(Boolean)
+      for (let i = lines.length - 1; i >= 0; i--) {
+        try {
+          const parsed = JSON.parse(lines[i])
+          if (parsed && typeof parsed === "object") return finish(parsed)
+        } catch {
+          // Skip non-JSON chatter.
+        }
+      }
+      const detail = String(stderr || stdout || "").trim()
+      finish({ ok: false, error: detail || "speech helper returned no JSON (exit " + code + ")." })
+    })
+    child.stdin.end(JSON.stringify(payload))
+  })
+}
+
+function mustAsync(result, label) {
+  if (!result.ok) {
+    if (result.cancelled) {
+      const error = new Error("cancelled")
+      error.name = "AbortError"
+      error.cancelled = true
+      throw error
+    }
+    throw new Error(label + ": " + (result.error || "unknown error"))
+  }
+  return result
+}
+
+export async function listVoicesAsync() {
+  return runSpeechAsync("voices", {}, { timeoutMs: 30000 })
+}
+
+export async function listRecognizersAsync() {
+  return runSpeechAsync("recognizers", {}, { timeoutMs: 30000 })
+}
+
+export async function listInputDevicesAsync() {
+  return runSpeechAsync("devices", {}, { timeoutMs: 30000 })
+}
+
+export async function synthesizeToFileAsync({ text, outFile, voice, rate, signal }) {
+  return mustAsync(await runSpeechAsync("tts", { text, outFile, voice, rate }, { timeoutMs: 60000, signal }), "TTS (SAPI)")
+}
+
+export async function speakSapiAsync({ text, voice, rate, signal }) {
+  return mustAsync(await runSpeechAsync("tts", { text, voice, rate }, { timeoutMs: 120000, signal }), "TTS (SAPI)")
+}
+
+export async function recognizeWavAsync({ wavPath, culture = "en-US", signal }) {
+  return mustAsync(await runSpeechAsync("stt", { wavPath, culture }, { timeoutMs: 60000, signal }), "STT (SAPI)")
+}
+
+export async function recognizeMicAsync({ timeoutMs = 10000, culture = "en-US", signal }) {
+  return mustAsync(await runSpeechAsync("stt", { timeoutMs, culture }, { timeoutMs: timeoutMs + 20000, signal }), "STT (SAPI)")
+}
+
+export async function recordWavAsync({ outFile, seconds = 6, sampleRate = 16000, device = -1, signal }) {
+  return mustAsync(await runSpeechAsync("record", { outFile, seconds, sampleRate, device }, { timeoutMs: seconds * 1000 + 30000, signal }), "microphone capture")
+}
+
+export async function playWavAsync(file, { signal } = {}) {
+  return mustAsync(await runSpeechAsync("play-wav", { file }, { timeoutMs: 120000, signal }), "WAV playback")
+}
+
+export async function playMediaAsync(file, { signal, timeoutMs = 60000 } = {}) {
+  return runSpeechAsync("play-media", { file, timeoutMs }, { timeoutMs: timeoutMs + 15000, signal })
+}
+
+function combinedSignal(signal, ms) {
+  const timeout = AbortSignal.timeout(ms)
+  if (!signal) return timeout
+  return typeof AbortSignal.any === "function" ? AbortSignal.any([signal, timeout]) : signal
+}
+
+async function openaiTtsAsync(config, text, outFile, signal) {
+  if (!config.ttsConfig.apiKey) throw new Error("TTS (OpenAI) needs JARVIS_TTS_API_KEY or JARVIS_LLM_API_KEY.")
+  const response = await fetch(config.ttsConfig.baseUrl + "/audio/speech", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + config.ttsConfig.apiKey,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: config.ttsConfig.model,
+      input: text,
+      voice: config.voice || config.ttsConfig.voice,
+      response_format: "wav",
+    }),
+    signal: combinedSignal(signal, 120000),
+  })
+  if (!response.ok) throw new Error("TTS (OpenAI) failed: HTTP " + response.status + " " + (await response.text()).slice(0, 300))
+  const bytes = Buffer.from(await response.arrayBuffer())
+  if (outFile) {
+    writeFileSync(outFile, bytes)
+    return outFile
+  }
+  const dir = mkdtempSync(path.join(os.tmpdir(), "axcode-jarvis-tts-"))
+  const temp = path.join(dir, "speech.wav")
+  try {
+    writeFileSync(temp, bytes)
+    await playWavAsync(temp, { signal })
+    return temp
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+async function edgeTtsAsync(config, text, outFile, signal) {
+  const command = process.env.JARVIS_EDGE_TTS || "edge-tts"
+  const dir = outFile ? null : mkdtempSync(path.join(os.tmpdir(), "axcode-jarvis-edge-"))
+  const target = outFile || path.join(dir, "speech.mp3")
+  const exitCode = await new Promise((resolve, reject) => {
+    const child = spawn(command, ["--voice", config.voice || config.ttsConfig.edgeVoice, "--text", text, "--write-media", target], {
+      windowsHide: true,
+      shell: process.platform === "win32",
+      stdio: ["ignore", "ignore", "pipe"],
+    })
+    let stderr = ""
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk
+    })
+    const onAbort = () => {
+      try {
+        child.kill()
+      } catch {
+        // Already gone.
+      }
+    }
+    if (signal) {
+      if (signal.aborted) onAbort()
+      else signal.addEventListener("abort", onAbort, { once: true })
+    }
+    child.on("error", (error) => reject(new Error("TTS (edge-tts) failed (install edge-tts or set JARVIS_EDGE_TTS): " + error.message)))
+    child.on("close", (code) => {
+      if (signal) signal.removeEventListener("abort", onAbort)
+      if (code !== 0) reject(new Error("TTS (edge-tts) failed (install edge-tts or set JARVIS_EDGE_TTS): " + (stderr.trim() || "exit " + code)))
+      else resolve(code)
+    })
+  })
+  if (exitCode !== 0) return ""
+  if (outFile) return outFile
+  try {
+    const played = await playMediaAsync(target, { signal })
+    if (!played.ok) throw new Error("Could not play edge-tts output: " + (played.error || "playback failed"))
+    return target
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+// Cancellable equivalent of speak() used by the panel's "stop speaking" control.
+export async function speakAsync(config, text, { outFile, signal } = {}) {
+  const provider = resolveTts(config)
+  if (provider === "none") return { provider, spoken: false }
+  if (provider === "sapi") {
+    if (!hasWindowsSpeech()) throw new Error("TTS (SAPI) needs Windows.")
+    if (outFile) {
+      await synthesizeToFileAsync({ text, outFile, voice: config.voice, rate: config.rate, signal })
+      return { provider, spoken: false, outFile }
+    }
+    await speakSapiAsync({ text, voice: config.voice, rate: config.rate, signal })
+    return { provider, spoken: true }
+  }
+  if (provider === "openai") {
+    const file = await openaiTtsAsync(config, text, outFile, signal)
+    return { provider, spoken: !outFile, outFile: outFile || undefined, file }
+  }
+  if (provider === "edge") {
+    const file = await edgeTtsAsync(config, text, outFile, signal)
+    return { provider, spoken: !outFile, outFile: outFile || undefined, file }
+  }
+  throw new Error("Unknown TTS provider: " + provider)
+}
+
+async function openaiTranscribe(config, wavPath, signal) {
   if (!config.sttConfig.apiKey) throw new Error("STT (OpenAI) needs JARVIS_STT_API_KEY or JARVIS_LLM_API_KEY.")
   const form = new FormData()
   form.set("file", new Blob([readFileSync(wavPath)], { type: "audio/wav" }), path.basename(wavPath))
@@ -203,19 +435,20 @@ async function openaiTranscribe(config, wavPath) {
     method: "POST",
     headers: { Authorization: "Bearer " + config.sttConfig.apiKey },
     body: form,
+    signal: combinedSignal(signal, 120000),
   })
   if (!response.ok) throw new Error("STT (OpenAI) failed: HTTP " + response.status + " " + (await response.text()).slice(0, 300))
   const data = await response.json()
   return { text: String(data.text || "").trim(), confidence: undefined }
 }
 
-export async function transcribeFile(config, wavPath) {
+export async function transcribeFile(config, wavPath, { signal } = {}) {
   const provider = resolveStt(config)
   if (provider === "sapi") {
     return { text: String(recognizeWav({ wavPath, culture: config.sttConfig.culture }).text || "").trim(), provider }
   }
   if (provider === "openai") {
-    const result = await openaiTranscribe(config, wavPath)
+    const result = await openaiTranscribe(config, wavPath, signal)
     return { text: result.text, provider }
   }
   throw new Error("No STT provider is available. Use --stt sapi on Windows or configure an OpenAI-compatible STT endpoint.")

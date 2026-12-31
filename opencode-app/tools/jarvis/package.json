@@ -10,6 +10,7 @@
   },
   "scripts": {
     "start": "bun run main.mjs",
+    "panel": "bun run main.mjs --panel",
     "doctor": "bun run main.mjs --doctor",
     "test": "bun test",
     "smoke": "bun run smoke.mjs"

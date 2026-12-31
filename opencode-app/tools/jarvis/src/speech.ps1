@@ -1,6 +1,6 @@
 param(
   [Parameter(Mandatory = $true)]
-  [ValidateSet('voices', 'recognizers', 'tts', 'stt', 'record', 'play-wav', 'play-media')]
+  [ValidateSet('voices', 'recognizers', 'devices', 'tts', 'stt', 'record', 'play-wav', 'play-media')]
   [string]$Mode
 )
 
@@ -75,7 +75,38 @@ public static class JarvisMic
     [DllImport("winmm.dll")]
     private static extern int waveInClose(IntPtr hwi);
 
-    public static void Record(string path, int milliseconds, int sampleRate)
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct WAVEINCAPS
+    {
+        public ushort wMid;
+        public ushort wPid;
+        public uint vDriverVersion;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string szPname;
+        public uint dwFormats;
+        public ushort wChannels;
+        public ushort wReserved1;
+    }
+
+    [DllImport("winmm.dll")]
+    private static extern uint waveInGetNumDevs();
+    [DllImport("winmm.dll", CharSet = CharSet.Unicode)]
+    private static extern int waveInGetDevCapsW(UIntPtr uDeviceID, out WAVEINCAPS pwic, uint cbwic);
+
+    public static string[] ListDevices()
+    {
+        uint count = waveInGetNumDevs();
+        string[] names = new string[count];
+        for (uint i = 0; i < count; i++)
+        {
+            WAVEINCAPS caps;
+            int rc = waveInGetDevCapsW((UIntPtr)i, out caps, (uint)Marshal.SizeOf(typeof(WAVEINCAPS)));
+            names[i] = rc == 0 ? caps.szPname : ("Device " + i);
+        }
+        return names;
+    }
+
+    public static void Record(string path, int milliseconds, int sampleRate, int deviceIndex)
     {
         if (milliseconds < 200) milliseconds = 200;
         WAVEFORMATEX fmt = new WAVEFORMATEX();
@@ -86,8 +117,9 @@ public static class JarvisMic
         fmt.nBlockAlign = 2;
         fmt.nAvgBytesPerSec = (uint)(sampleRate * 2);
 
+        uint deviceId = deviceIndex < 0 ? 0xFFFFFFFFu : (uint)deviceIndex;
         IntPtr hwi;
-        int rc = waveInOpen(out hwi, 0xFFFFFFFFu, ref fmt, IntPtr.Zero, IntPtr.Zero, 0);
+        int rc = waveInOpen(out hwi, deviceId, ref fmt, IntPtr.Zero, IntPtr.Zero, 0);
         if (rc != 0) throw new InvalidOperationException("No microphone input device (waveInOpen error " + rc + ").");
 
         int maxBytes = (sampleRate * 2 * milliseconds) / 1000;
@@ -217,14 +249,24 @@ try {
         }
       } finally { if ($engine) { $engine.Dispose() } }
     }
+    'devices' {
+      Add-Type -TypeDefinition $micSource -Language CSharp
+      $names = @([JarvisMic]::ListDevices())
+      $devices = @()
+      for ($i = 0; $i -lt $names.Length; $i++) {
+        $devices += [pscustomobject]@{ index = $i; name = $names[$i] }
+      }
+      Emit @{ ok = $true; devices = $devices }
+    }
     'record' {
       $outFile = [string](Get-Opt 'outFile' '')
       if (-not $outFile) { throw 'No outFile for recording.' }
       $seconds = [double](Get-Opt 'seconds' 5)
       $sampleRate = [int](Get-Opt 'sampleRate' 16000)
+      $device = [int](Get-Opt 'device' -1)
       Add-Type -TypeDefinition $micSource -Language CSharp
-      [JarvisMic]::Record($outFile, [int]($seconds * 1000), $sampleRate)
-      Emit @{ ok = $true; outFile = $outFile; seconds = $seconds; sampleRate = $sampleRate }
+      [JarvisMic]::Record($outFile, [int]($seconds * 1000), $sampleRate, $device)
+      Emit @{ ok = $true; outFile = $outFile; seconds = $seconds; sampleRate = $sampleRate; device = $device }
     }
     'play-wav' {
       $file = [string](Get-Opt 'file' '')

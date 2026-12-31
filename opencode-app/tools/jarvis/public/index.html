@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JARVIS — Control Deck</title>
+<link rel="stylesheet" href="/panel.css">
+</head>
+<body>
+<div class="scanlines" aria-hidden="true"></div>
+<div class="grid-bg" aria-hidden="true"></div>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true"></span>
+    <div>
+      <h1>J.A.R.V.I.S.</h1>
+      <p class="brand-sub">LOCAL ASSISTANT CONTROL DECK · BEN</p>
+    </div>
+  </div>
+  <div class="topbar-meta">
+    <span class="badge" id="badge-backend" title="Active backend">BACKEND —</span>
+    <span class="badge" id="badge-latency" title="Last turn latency">LAT —</span>
+    <span class="badge" id="badge-turn" title="Turn counter">TURN 0</span>
+    <button class="btn btn-ghost" id="btn-refresh" type="button">REFRESH HARDWARE</button>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="core-column" aria-label="Status core">
+    <div class="reactor-wrap">
+      <div class="reactor" data-status="idle" id="reactor" role="img" aria-label="Status: idle">
+        <svg class="rings" viewBox="0 0 320 320" aria-hidden="true">
+          <defs>
+            <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#38e8ff"/>
+              <stop offset="55%" stop-color="#1f9fd6"/>
+              <stop offset="100%" stop-color="#ffb020"/>
+            </linearGradient>
+          </defs>
+          <circle class="ring ring-outer" cx="160" cy="160" r="150" fill="none" stroke="url(#ringGrad)" stroke-width="2"/>
+          <circle class="ring ring-mid" cx="160" cy="160" r="126" fill="none" stroke="#2a9cc4" stroke-width="1.5" stroke-dasharray="4 8"/>
+          <circle class="ring ring-inner" cx="160" cy="160" r="102" fill="none" stroke="#38e8ff" stroke-width="3" stroke-dasharray="150 30 220 40"/>
+          <circle class="ring ring-tick" cx="160" cy="160" r="82" fill="none" stroke="#ffb020" stroke-width="1" stroke-dasharray="2 12"/>
+        </svg>
+        <div class="reactor-core">
+          <div class="reactor-glow"></div>
+          <div class="reactor-hex"></div>
+        </div>
+      </div>
+      <div class="status-label" id="status-label">IDLE</div>
+      <p class="status-detail" id="status-detail">Awaiting operator input</p>
+    </div>
+
+    <div class="readouts">
+      <div class="readout">
+        <span class="readout-key">STT</span>
+        <span class="readout-val" id="readout-stt">—</span>
+      </div>
+      <div class="readout">
+        <span class="readout-key">TTS</span>
+        <span class="readout-val" id="readout-tts">—</span>
+      </div>
+      <div class="readout">
+        <span class="readout-key">VOICE</span>
+        <span class="readout-val" id="readout-voice">—</span>
+      </div>
+      <div class="readout">
+        <span class="readout-key">MIC</span>
+        <span class="readout-val" id="readout-mic">—</span>
+      </div>
+      <div class="readout">
+        <span class="readout-key">STATE DIR</span>
+        <span class="readout-val readout-path" id="readout-state">—</span>
+      </div>
+    </div>
+
+    <div class="control-cluster">
+      <button class="btn btn-ptt" id="btn-ptt" type="button">
+        <span class="ptt-dot" aria-hidden="true"></span>
+        <span id="ptt-label">PUSH TO TALK</span>
+      </button>
+      <div class="control-row">
+        <button class="btn" id="btn-stop" type="button">STOP SPEAKING</button>
+        <button class="btn" id="btn-mute" type="button" aria-pressed="false">MUTE</button>
+        <button class="btn btn-danger" id="btn-reset" type="button">RESET HISTORY</button>
+      </div>
+      <form class="text-form" id="text-form">
+        <label class="sr-only" for="text-input">Type a prompt</label>
+        <input id="text-input" name="text" type="text" autocomplete="off" placeholder="Type a prompt for Jarvis…" />
+        <button class="btn btn-primary" type="submit">SEND</button>
+      </form>
+    </div>
+  </section>
+
+  <section class="console-column" aria-label="Systems console">
+    <div class="panel-card">
+      <h2>Input Mode</h2>
+      <div class="segmented" role="group" aria-label="Input mode">
+        <button type="button" class="seg" data-input-mode="ptt">PUSH-TO-TALK</button>
+        <button type="button" class="seg" data-input-mode="wake">WAKE WORD</button>
+        <button type="button" class="seg" data-input-mode="text">TEXT ONLY</button>
+      </div>
+      <div class="field-grid">
+        <label class="field">
+          <span>Wake word</span>
+          <input data-setting="wakeWord" type="text" autocomplete="off" spellcheck="false" />
+        </label>
+        <label class="field">
+          <span>Push-to-talk key</span>
+          <input data-setting="pttKey" type="text" autocomplete="off" spellcheck="false" />
+        </label>
+        <label class="field">
+          <span>Language / culture</span>
+          <input data-setting="sttCulture" type="text" autocomplete="off" spellcheck="false" placeholder="en-US" />
+        </label>
+        <label class="field">
+          <span>Record seconds (OpenAI STT)</span>
+          <input data-setting="recordSeconds" type="number" min="1" max="30" step="1" />
+        </label>
+      </div>
+      <div class="wake-row">
+        <button class="btn" id="btn-wake" type="button" aria-pressed="false">ARM WAKE LISTENER</button>
+        <span class="hint" id="wake-hint">Wake listening runs from the panel server using the selected microphone.</span>
+      </div>
+    </div>
+
+    <div class="panel-card">
+      <h2>Microphone &amp; Speech Recognition</h2>
+      <div class="field-grid">
+        <label class="field field-wide">
+          <span>Recording device</span>
+          <select data-setting="microphone" id="select-microphone"></select>
+        </label>
+        <label class="field">
+          <span>STT engine</span>
+          <select data-setting="sttProvider">
+            <option value="auto">Auto</option>
+            <option value="sapi">Windows SAPI dictation</option>
+            <option value="openai">OpenAI-compatible endpoint</option>
+            <option value="none">Off (text only)</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>STT model</span>
+          <input data-setting="sttModel" type="text" autocomplete="off" spellcheck="false" placeholder="whisper-1" />
+        </label>
+        <label class="field field-wide">
+          <span>STT base URL (empty = uses LLM endpoint)</span>
+          <input data-setting="sttBaseUrl" type="text" autocomplete="off" spellcheck="false" placeholder="https://api.openai.com/v1" />
+        </label>
+      </div>
+      <p class="hint" id="hardware-hint">Loading devices, voices and recognizers…</p>
+    </div>
+
+    <div class="panel-card">
+      <h2>Assistant Backend</h2>
+      <div class="field-grid">
+        <label class="field">
+          <span>Backend</span>
+          <select data-setting="backend">
+            <option value="auto">Auto (sidecar → CLI → OpenAI → echo)</option>
+            <option value="sidecar">Local AxCode sidecar</option>
+            <option value="cli">opencode CLI</option>
+            <option value="openai">OpenAI-compatible API</option>
+            <option value="echo">Echo (offline)</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Sidecar agent</span>
+          <input data-setting="sidecarAgent" type="text" autocomplete="off" spellcheck="false" placeholder="build" />
+        </label>
+        <label class="field field-wide">
+          <span>Sidecar URL</span>
+          <input data-setting="sidecarUrl" type="text" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:13422" />
+        </label>
+        <label class="field field-wide">
+          <span>Sidecar password (stored locally in panel-settings.json)</span>
+          <input data-setting="sidecarPassword" type="password" autocomplete="off" placeholder="leave blank to keep current" />
+        </label>
+        <label class="field field-wide">
+          <span>LLM base URL</span>
+          <input data-setting="llmBaseUrl" type="text" autocomplete="off" spellcheck="false" placeholder="https://api.openai.com/v1" />
+        </label>
+        <label class="field">
+          <span>Model</span>
+          <input data-setting="llmModel" type="text" autocomplete="off" spellcheck="false" placeholder="gpt-4o-mini" />
+        </label>
+        <label class="field">
+          <span>CLI command</span>
+          <input data-setting="cliCmd" type="text" autocomplete="off" spellcheck="false" placeholder="opencode" />
+        </label>
+        <label class="field field-wide">
+          <span>CLI args template (optional, JSON or quoted; use {prompt})</span>
+          <input data-setting="cliArgs" type="text" autocomplete="off" spellcheck="false" placeholder='"run","--agent","build","{prompt}"' />
+        </label>
+        <label class="field">
+          <span>CLI agent</span>
+          <input data-setting="cliAgent" type="text" autocomplete="off" spellcheck="false" placeholder="build" />
+        </label>
+        <label class="field">
+          <span>CLI model</span>
+          <input data-setting="cliModel" type="text" autocomplete="off" spellcheck="false" />
+        </label>
+      </div>
+      <p class="hint" id="backend-hint">API keys come from environment variables (JARVIS_LLM_API_KEY, JARVIS_STT_API_KEY, JARVIS_TTS_API_KEY), never from this panel.</p>
+    </div>
+
+    <div class="panel-card">
+      <h2>Voice Output</h2>
+      <div class="field-grid">
+        <label class="field">
+          <span>TTS engine</span>
+          <select data-setting="ttsProvider">
+            <option value="auto">Auto</option>
+            <option value="sapi">Windows SAPI</option>
+            <option value="openai">OpenAI-compatible endpoint</option>
+            <option value="edge">edge-tts CLI</option>
+            <option value="none">Off</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>SAPI voice</span>
+          <select data-setting="sapiVoice" id="select-voice"></select>
+        </label>
+        <label class="field">
+          <span>Speech rate (-10 to 10)</span>
+          <input data-setting="ttsRate" type="number" min="-10" max="10" step="1" />
+        </label>
+        <label class="field checkbox-field">
+          <input data-setting="speak" type="checkbox" />
+          <span>Speak replies aloud</span>
+        </label>
+        <label class="field">
+          <span>OpenAI TTS model</span>
+          <input data-setting="ttsModel" type="text" autocomplete="off" spellcheck="false" placeholder="tts-1" />
+        </label>
+        <label class="field">
+          <span>OpenAI / edge voice</span>
+          <input data-setting="ttsVoice" type="text" autocomplete="off" spellcheck="false" placeholder="alloy / en-US-AriaNeural" />
+        </label>
+        <label class="field field-wide">
+          <span>edge-tts voice</span>
+          <input data-setting="edgeVoice" type="text" autocomplete="off" spellcheck="false" placeholder="en-US-AriaNeural" />
+        </label>
+      </div>
+      <div class="control-row">
+        <button class="btn" id="btn-test-voice" type="button">TEST VOICE</button>
+        <span class="hint">Runs a short SAPI / provider speech check.</span>
+      </div>
+    </div>
+  </section>
+
+  <aside class="feed-column" aria-label="Transcript feed">
+    <div class="panel-card feed-card">
+      <div class="feed-head">
+        <h2>Transcript Feed</h2>
+        <span class="hint" id="feed-count">0 entries</span>
+      </div>
+      <div class="feed" id="feed" role="log" aria-live="polite" aria-label="Conversation transcript">
+        <p class="feed-empty" id="feed-empty">No transmissions yet. Speak or type to begin.</p>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<script type="module" src="/panel.js"></script>
+</body>
+</html>

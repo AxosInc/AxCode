@@ -11,6 +11,7 @@ Usage:
   bun run tools/jarvis/main.mjs --say "hello"        TTS smoke: speak text (use --out file.wav to write a WAV)
   bun run tools/jarvis/main.mjs --transcribe x.wav   STT smoke: transcribe a WAV file
   bun run tools/jarvis/main.mjs --listen             STT smoke: one microphone utterance
+  bun run tools/jarvis/main.mjs --panel              serve the HUD control panel (default port 17420)
   bun run tools/jarvis/main.mjs --doctor             show resolved config and audio/backend availability
 
 Options:
@@ -24,6 +25,8 @@ Options:
   --no-speak                               print replies only
   --dry-run                                text-only: skip mic capture and speech output
   --timeout-ms N                           backend timeout in milliseconds
+  --panel                                  start the local HUD panel server (127.0.0.1)
+  --port N                                 panel port (default JARVIS_PANEL_PORT or 17420)
 
 Environment (all optional; nothing is hardcoded):
   JARVIS_BACKEND, JARVIS_TTS, JARVIS_STT, JARVIS_VOICE, JARVIS_TTS_RATE
@@ -33,7 +36,7 @@ Environment (all optional; nothing is hardcoded):
   JARVIS_STT_BASE_URL, JARVIS_STT_API_KEY, JARVIS_STT_MODEL, JARVIS_STT_CULTURE
   JARVIS_TTS_BASE_URL, JARVIS_TTS_API_KEY, JARVIS_TTS_MODEL, JARVIS_TTS_VOICE, JARVIS_EDGE_VOICE
   JARVIS_STATE_DIR, JARVIS_MAX_HISTORY, JARVIS_LISTEN_TIMEOUT_MS, JARVIS_RECORD_SECONDS
-  JARVIS_BACKEND_TIMEOUT_MS, JARVIS_WAKE_WORD
+  JARVIS_BACKEND_TIMEOUT_MS, JARVIS_WAKE_WORD, JARVIS_PANEL_PORT
 `
 
 function readFlag(argv, name) {
@@ -100,6 +103,7 @@ export function loadConfig(argv = process.argv.slice(2), env = process.env) {
     recordSeconds: parseNumber(env.JARVIS_RECORD_SECONDS, 6),
     maxHistory: parseNumber(env.JARVIS_MAX_HISTORY, 20),
     wakeWord: String(env.JARVIS_WAKE_WORD ?? "jarvis").toLowerCase(),
+    panelPort: parseNumber(readFlag(argv, "--port") ?? env.JARVIS_PANEL_PORT, 17420),
     systemPrompt:
       env.JARVIS_SYSTEM_PROMPT ||
       "You are Jarvis, a concise voice assistant. Answer in short spoken sentences and avoid markdown or lists.",
@@ -116,6 +120,7 @@ export function loadConfig(argv = process.argv.slice(2), env = process.env) {
     },
     cli: {
       cmd: env.JARVIS_CLI_CMD || "opencode",
+      args: env.JARVIS_CLI_ARGS || "",
       agent: env.JARVIS_CLI_AGENT || "",
       model: env.JARVIS_CLI_MODEL || "",
     },
@@ -149,6 +154,7 @@ export function loadConfig(argv = process.argv.slice(2), env = process.env) {
     config.mode = "transcribe"
     config.wavPath = transcribe
   }
+  if (boolFlag(argv, "--panel")) config.mode = "panel"
   if (boolFlag(argv, "--doctor")) config.mode = "doctor"
   if (boolFlag(argv, "--listen")) config.mode = "listen"
   if (boolFlag(argv, "--wake")) config.mode = "wake"

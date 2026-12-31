@@ -50,6 +50,30 @@ bun run tools/jarvis/main.mjs --text "hello" --dry-run --backend echo
 
 \`.\run.ps1\` in this folder is a convenience wrapper for the same commands.
 
+## HUD panel
+
+The voice stack also ships an Iron Man style local control deck:
+
+\`\`\`powershell
+cd opencode-app
+bun run tools/jarvis/main.mjs --panel          # http://127.0.0.1:17420/
+bun run tools/jarvis/main.mjs --panel --port 17421
+# or from this folder:
+bun run panel
+\`\`\`
+
+- Binds **127.0.0.1 only** (\`JARVIS_PANEL_PORT\` or \`--port\`, default \`17420\`; if the port is taken it probes upward). Live state is pushed over Server-Sent Events at \`/api/events\`; \`/api/state\` returns the same snapshot as JSON.
+- **Status core**: animated arc-reactor rings and cyan/amber orb the colour and speed follow the state — \`idle\` (cyan), \`listening\` (green), \`thinking\` (amber), \`speaking\` (blue). Ring and pulse animation is disabled under \`prefers-reduced-motion\`. Header badges show backend, last-turn latency and turn count.
+- **Input controls**: PTT / wake word / text-only segmented switch; wake word and push-to-talk key fields; STT engine (auto, SAPI, OpenAI-compatible, off), STT base URL/model and language/culture; microphone device picker populated from Windows \`winmm\` input devices (system default plus every enumerated device). The push-to-talk button (or the configured key outside a text field) captures one microphone utterance and runs the turn; \`Esc\` cancels. In text-only mode type in the composer.
+- **Backend controls**: auto / sidecar / CLI / OpenAI-compatible / echo, sidecar URL, password, agent, LLM base URL and model, CLI command, argument template, agent and model. API keys stay in environment variables (\`JARVIS_LLM_API_KEY\`, \`JARVIS_STT_API_KEY\`, \`JARVIS_TTS_API_KEY\`) and are never written to panel settings.
+- **Voice output**: TTS engine selector (auto, SAPI, OpenAI-compatible, edge-tts, off), installed SAPI voice picker, rate, speak toggle (same as mute), OpenAI TTS model/voice and edge voice. \`TEST VOICE\` speaks a short line with the current settings.
+- **Activity**: transcript feed with user/Jarvis/error/system entries, push-to-talk button, \`STOP SPEAKING\` (aborts the active TTS process or request), \`MUTE\` (speak toggle), \`RESET HISTORY\` (clears local history, server session and feed), \`REFRESH HARDWARE\` (re-enumerates devices, voices and recognizers).
+- **Persistence**: every control writes \`<stateDir>/panel-settings.json\` (default \`%LOCALAPPDATA%\\axcode-jarvis\`, overridable via \`JARVIS_STATE_DIR\` or \`--state-dir\`). Conversation history stays in \`<stateDir>/history.json\`; both use the existing config and history modules. The sidecar password is stored locally in that panel settings file so the panel can reconnect; it is redacted from every API response and never echoed back to the browser.
+- **Wake listener**: with input mode set to wake, \`ARM WAKE LISTENER\` (or selecting wake mode) starts a server-side listening loop: each captured utterance containing the wake word (e.g. \`jarvis what is on my plan\`) is sent as a turn; a bare wake word listens for the next utterance. Stop it with the same button or by switching input mode. Wake listening and PTT need the panel server process alive and Windows speech components.
+- **Testing hooks**: \`JARVIS_PANEL_SKIP_HARDWARE=1\` skips the Windows voice/device enumeration (tests use this plus \`--port 0\`); \`--port 0\` binds an ephemeral port. None of this touches the installed Electron/Rune apps.
+
+New panel environment variables: \`JARVIS_PANEL_PORT\` (default \`17420\`), \`JARVIS_PANEL_SKIP_HARDWARE\` (set to \`1\` to skip device/voice probing).
+
 ### Backend selection and configuration
 
 Nothing is hardcoded; all configuration is environment variables and flags. See \`--help\` for the full list.
@@ -100,10 +124,12 @@ Nothing is hardcoded; all configuration is environment variables and flags. See 
 - \`src/config.mjs\` — env/flag config and sidecar service discovery.
 - \`src/audio.mjs\` — provider wrappers; calls \`src/speech.ps1\` for SAPI TTS/STT, \`winmm\` recording, and playback; OpenAI/edge HTTP calls.
 - \`src/speech.ps1\` — Windows PowerShell helper. JSON on stdin, one JSON object on stdout: \`voices\`, \`recognizers\`, \`tts\`, \`stt\`, \`record\`, \`play-wav\`, \`play-media\`.
+- \`src/panel.mjs\` — panel HTTP server (\`Bun.serve\`), settings persistence, controller, SSE stream, API routes.
+- \`public/index.html\`, \`public/panel.css\`, \`public/panel.js\` — HUD interface (dark navy/cyan/amber, arc-reactor core, grid/scanlines, monospace controls, transcript).
 - \`src/backend.mjs\` — sidecar, OpenAI-compatible, CLI, and echo backends.
 - \`src/assistant.mjs\` — turn orchestration and history updates.
 - \`src/history.mjs\` — bounded JSON conversation history.
-- \`test/jarvis.test.mjs\` — unit and integration tests (temp dirs and local mock servers only).
+- \`test/jarvis.test.mjs\`, \`test/panel.test.mjs\` — unit and integration tests (temp dirs and local mock servers only).
 - \`smoke.mjs\` — standalone temp-dir smoke check (echo turn, SAPI voices/recognizers, TTS WAV, STT round-trip).
 - \`run.ps1\` — wrapper to launch from PowerShell.
 
