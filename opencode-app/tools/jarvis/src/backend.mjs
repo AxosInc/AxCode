@@ -2,6 +2,7 @@ import { spawn, spawnSync } from "node:child_process"
 import { existsSync } from "node:fs"
 import path from "node:path"
 import { findSidecarService } from "./config.mjs"
+import { clearSessionId, getSessionId, newSessionId, setSessionId } from "./sessions.mjs"
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -144,14 +145,25 @@ class SidecarBackend {
     this.name = "sidecar"
     this.url = service.url
     this.password = service.password
-    this.sessionId = undefined
+    this.sessionKey = "sidecar:" + this.url
+    this.sessionId = getSessionId(config.stateDir, this.sessionKey)
+    this.sessionVerified = false
     this.sessionModelKey = ""
+    this.instructionsKey = "jarvis"
+    this.instructionsApplied = ""
+    this.instructionsSession = undefined
+    this.instructionsUnsupported = false
   }
 
   describe() {
     const selection = modelSelection(this.config)
     const model = selection ? modelKey(selection) : ""
-    return "sidecar " + this.url + (model ? " model=" + model : "") + (this.service.source ? " (" + this.service.source + ")" : "")
+    const session = this.sessionId ? " session=" + this.sessionId : ""
+    return "sidecar " + this.url + (model ? " model=" + model : "") + session + (this.service.source ? " (" + this.service.source + ")" : "")
+  }
+
+  sessionInfo() {
+    return { id: this.sessionId || undefined, key: this.sessionKey, persistent: true, mode: "sidecar" }
   }
 
   headers(extra = {}) {
@@ -183,8 +195,30 @@ class SidecarBackend {
     return parsed
   }
 
+  async sessionExists(id) {
+    try {
+      await this.request("GET", "/api/session/" + encodeURIComponent(id), undefined, { timeoutMs: 10000 })
+      return true
+    } catch (error) {
+      // A persisted session that was deleted server-side is recreated; network errors surface on the next call.
+      if (/-> HTTP 404\b/.test(String(error?.message || error))) return false
+      return true
+    }
+  }
+
   async ensureSession() {
-    if (this.sessionId) return this.sessionId
+    if (this.sessionId) {
+      if (this.sessionVerified) return this.sessionId
+      if (await this.sessionExists(this.sessionId)) {
+        this.sessionVerified = true
+        return this.sessionId
+      }
+      this.sessionId = undefined
+      this.sessionModelKey = ""
+      this.instructionsApplied = ""
+      this.instructionsSession = undefined
+      clearSessionId(this.config.stateDir, this.sessionKey)
+    }
     const selection = modelSelection(this.config)
     const payload = {
       title: "Jarvis voice session",
@@ -195,8 +229,39 @@ class SidecarBackend {
     const id = created?.data?.id
     if (!id) throw new Error("Sidecar did not return a session id from POST /api/session.")
     this.sessionId = id
+    this.sessionVerified = true
     this.sessionModelKey = selection ? modelKey(selection) : ""
+    this.instructionsApplied = ""
+    this.instructionsSession = undefined
+    setSessionId(this.config.stateDir, this.sessionKey, id)
     return id
+  }
+
+  async applyInstructions(sessionId) {
+    if (this.instructionsUnsupported) return
+    const text = String(this.config.systemPrompt ?? "").trim()
+    if (this.instructionsSession === sessionId && this.instructionsApplied === text) return
+    const route =
+      "/api/experimental/session/" +
+      encodeURIComponent(sessionId) +
+      "/instructions/entries/" +
+      this.instructionsKey
+    try {
+      if (text) {
+        await this.request("PUT", route, { value: text }, { timeoutMs: 15000 })
+      } else if (this.instructionsApplied) {
+        await this.request("DELETE", route, undefined, { timeoutMs: 15000 })
+      }
+      this.instructionsApplied = text
+      this.instructionsSession = sessionId
+    } catch (error) {
+      const message = String(error?.message || error)
+      if (/-> HTTP (404|405|501)\b/.test(message)) {
+        this.instructionsUnsupported = true
+        return
+      }
+      throw error
+    }
   }
 
   async applyModel(sessionId) {
@@ -247,6 +312,7 @@ class SidecarBackend {
   async ask(prompt, { history = [] } = {}) {
     const sessionId = await this.ensureSession()
     await this.applyModel(sessionId)
+    await this.applyInstructions(sessionId)
     const deadline = Date.now() + this.config.timeoutMs
     const before = await this.listMessages(sessionId, 20000)
     const selection = modelSelection(this.config)
@@ -265,8 +331,20 @@ class SidecarBackend {
   }
 
   reset() {
+    const id = this.sessionId
     this.sessionId = undefined
+    this.sessionVerified = false
     this.sessionModelKey = ""
+    this.instructionsApplied = ""
+    this.instructionsSession = undefined
+    clearSessionId(this.config.stateDir, this.sessionKey)
+    if (id) {
+      fetch(this.url + "/api/session/" + encodeURIComponent(id), {
+        method: "DELETE",
+        headers: this.headers(),
+        signal: AbortSignal.timeout(5000),
+      }).catch(() => {})
+    }
   }
 }
 
@@ -295,8 +373,9 @@ class OpenAIBackend {
     if (!key && baseUrl === "https://api.openai.com/v1") {
       throw new Error("No API key. Set JARVIS_LLM_API_KEY or point JARVIS_LLM_BASE_URL at a local endpoint.")
     }
+    const system = String(this.config.systemPrompt ?? "").trim()
     const messages = [
-      { role: "system", content: this.config.systemPrompt },
+      ...(system ? [{ role: "system", content: system }] : []),
       ...history.filter((m) => m.role === "user" || m.role === "assistant").map((m) => ({ role: m.role, content: m.content })),
       { role: "user", content: prompt },
     ]
@@ -325,6 +404,10 @@ class OpenAIBackend {
         : ""
     if (!reply.trim()) throw new Error("OpenAI-compatible backend returned an empty reply.")
     return reply.trim()
+  }
+
+  sessionInfo() {
+    return { id: undefined, key: undefined, persistent: false, mode: "local-history" }
   }
 
   async listModels() {
@@ -383,6 +466,20 @@ class CliBackend {
   constructor(config) {
     this.config = config
     this.name = "cli"
+    this.sessionKey = "cli:" + config.cli.cmd + ":" + (config.cli.agent || "")
+    this.sessionId = getSessionId(config.stateDir, this.sessionKey)
+  }
+
+  ensureSessionId() {
+    if (!this.sessionId) {
+      this.sessionId = newSessionId()
+      setSessionId(this.config.stateDir, this.sessionKey, this.sessionId)
+    }
+    return this.sessionId
+  }
+
+  sessionInfo() {
+    return { id: this.sessionId || undefined, key: this.sessionKey, persistent: true, mode: "cli" }
   }
 
   modelName() {
@@ -398,8 +495,15 @@ class CliBackend {
   buildArgs(prompt) {
     const template = process.env.JARVIS_CLI_ARGS
     const model = this.modelName()
+    const system = String(this.config.systemPrompt ?? "").trim()
     if (template) {
-      const replace = (token) => token.replaceAll("{prompt}", prompt).replaceAll("{model}", model)
+      const session = template.includes("{session}") ? this.ensureSessionId() : ""
+      const replace = (token) =>
+        token
+          .replaceAll("{prompt}", prompt)
+          .replaceAll("{model}", model)
+          .replaceAll("{session}", session)
+          .replaceAll("{system}", system)
       if (template.trim().startsWith("[")) {
         return JSON.parse(template).map((token) => replace(String(token)))
       }
@@ -407,6 +511,7 @@ class CliBackend {
     }
     const args = ["run"]
     if (this.config.cli.agent) args.push("--agent", this.config.cli.agent)
+    args.push("--session", this.ensureSessionId())
     if (model) args.push("--model", model)
     args.push(prompt)
     return args
@@ -470,6 +575,11 @@ class CliBackend {
     return this.run(this.buildArgs(prompt))
   }
 
+  reset() {
+    clearSessionId(this.config.stateDir, this.sessionKey)
+    this.sessionId = undefined
+  }
+
   async listModels() {
     const output = await this.run(["models"], 12000)
     const models = []
@@ -494,8 +604,6 @@ class CliBackend {
     for (const model of models) if (!unique.has(model.ref)) unique.set(model.ref, model)
     return { models: [...unique.values()], providers: [] }
   }
-
-  reset() {}
 }
 
 class EchoBackend {
@@ -512,6 +620,10 @@ class EchoBackend {
   async ask(prompt) {
     if (/^ping[.!]?$/i.test(prompt.trim())) return "pong"
     return "Echo: " + prompt
+  }
+
+  sessionInfo() {
+    return { id: undefined, key: undefined, persistent: false, mode: "echo" }
   }
 
   reset() {}

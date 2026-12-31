@@ -79,6 +79,10 @@
         <span class="readout-val" id="readout-model">—</span>
       </div>
       <div class="readout">
+        <span class="readout-key">SESSION</span>
+        <span class="readout-val readout-path" id="readout-session">—</span>
+      </div>
+      <div class="readout">
         <span class="readout-key">MIC</span>
         <span class="readout-val" id="readout-mic">—</span>
       </div>
@@ -240,7 +244,7 @@
         </label>
         <label class="field field-wide">
           <span>CLI args template (optional, JSON or quoted; use {prompt}, {model})</span>
-          <input data-setting="cliArgs" type="text" autocomplete="off" spellcheck="false" placeholder='"run","--agent","build","{prompt}"' />
+          <input data-setting="cliArgs" type="text" autocomplete="off" spellcheck="false" placeholder='"run","--agent","build","--session","{session}","{prompt}"' />
         </label>
         <label class="field">
           <span>CLI agent</span>
@@ -249,6 +253,10 @@
         <label class="field">
           <span>CLI model</span>
           <input data-setting="cliModel" type="text" autocomplete="off" spellcheck="false" />
+        </label>
+        <label class="field field-wide">
+          <span>System instructions (sidecar instruction entry, OpenAI system message; CLI template token {system})</span>
+          <textarea data-setting="systemPrompt" id="input-system-prompt" rows="5" spellcheck="false"></textarea>
         </label>
       </div>
       <p class="hint" id="backend-hint">API keys come from environment variables (JARVIS_LLM_API_KEY, JARVIS_STT_API_KEY, JARVIS_TTS_API_KEY), never from this panel.</p>

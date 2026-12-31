@@ -120,7 +120,7 @@ test("sidecar backend creates a session, prompts, polls messages, and enforces a
       return
     }
     const url = req.url.split("?")[0]
-    const body = req.method === "POST" ? JSON.parse((await readBody(req)) || "{}") : undefined
+    const body = ["POST", "PUT", "PATCH"].includes(req.method) ? JSON.parse((await readBody(req)) || "{}") : undefined
     const json = (status, value) => {
       res.writeHead(status, { "Content-Type": "application/json" })
       res.end(JSON.stringify(value))
@@ -282,7 +282,7 @@ test("main.mjs --text runs end to end against a mock sidecar in a temp state dir
       return
     }
     const url = req.url.split("?")[0]
-    const body = req.method === "POST" ? JSON.parse((await readBody(req)) || "{}") : undefined
+    const body = ["POST", "PUT", "PATCH"].includes(req.method) ? JSON.parse((await readBody(req)) || "{}") : undefined
     const json = (value) => {
       res.writeHead(200, { "Content-Type": "application/json" })
       res.end(JSON.stringify(value))
@@ -388,11 +388,26 @@ test("cli backend passes model and thinking variant via --model provider/model#v
   }))
   const backend = createBackend(config)
   const args = backend.buildArgs("hello there")
-  expect(args).toEqual(["run", "--agent", "build", "--model", "mock/model-a#high", "hello there"])
+  expect(args.slice(0, 4)).toEqual(["run", "--agent", "build", "--session"])
+  expect(args[4]).toMatch(/^ses_[0-9A-Za-z]{26}$/)
+  expect(args.slice(5)).toEqual(["--model", "mock/model-a#high", "hello there"])
+  const sessionId = backend.sessionInfo().id
+  expect(sessionId).toBe(args[4])
+  const restarted = createBackend(config)
+  expect(restarted.buildArgs("again")[4]).toBe(sessionId)
+  restarted.reset()
+  const fresh = createBackend(config)
+  expect(fresh.buildArgs("fresh")[4]).not.toBe(sessionId)
   const originalArgs = process.env.JARVIS_CLI_ARGS
-  process.env.JARVIS_CLI_ARGS = JSON.stringify(["stub", "--model", "{model}", "{prompt}"])
+  process.env.JARVIS_CLI_ARGS = JSON.stringify(["stub", "--model", "{model}", "--session", "{session}", "--system", "{system}", "{prompt}"])
   try {
-    expect(backend.buildArgs("hi")).toEqual(["stub", "--model", "mock/model-a#high", "hi"])
+    const templated = fresh.buildArgs("hi")
+    expect(templated[0]).toBe("stub")
+    expect(templated[1]).toBe("--model")
+    expect(templated[2]).toBe("mock/model-a#high")
+    expect(templated[4]).toBe(fresh.sessionInfo().id)
+    expect(templated[6]).toContain("You are Jarvis")
+    expect(templated[7]).toBe("hi")
   } finally {
     if (originalArgs === undefined) delete process.env.JARVIS_CLI_ARGS
     else process.env.JARVIS_CLI_ARGS = originalArgs
@@ -438,7 +453,7 @@ test("sidecar backend discovers models and variants and sends model selection on
   const calls = { create: [], model: [], prompt: [] }
   const server = createServer(async (req, res) => {
     const url = req.url.split("?")[0]
-    const body = req.method === "POST" ? JSON.parse((await readBody(req)) || "{}") : undefined
+    const body = ["POST", "PUT", "PATCH"].includes(req.method) ? JSON.parse((await readBody(req)) || "{}") : undefined
     const json = (value) => {
       res.writeHead(200, { "Content-Type": "application/json" })
       res.end(JSON.stringify(value))
@@ -469,9 +484,26 @@ test("sidecar backend discovers models and variants and sends model selection on
       calls.create.push(body)
       return json({ data: { id: "ses_model" } })
     }
+    if (req.method === "GET" && url === "/api/session/ses_model") {
+      return json({ data: { id: "ses_model", agent: "build" } })
+    }
     if (req.method === "POST" && url === "/api/session/ses_model/model") {
       calls.model.push(body)
       return json({ data: true })
+    }
+    if (url === "/api/experimental/session/ses_model/instructions/entries/jarvis") {
+      calls.instructions = calls.instructions || []
+      calls.instructions.push({ method: req.method, value: body?.value })
+      if (req.method === "PUT") {
+        res.writeHead(204)
+        res.end()
+        return
+      }
+      if (req.method === "DELETE") {
+        res.writeHead(204)
+        res.end()
+        return
+      }
     }
     if (req.method === "POST" && url === "/api/session/ses_model/prompt") {
       calls.prompt.push(body)
@@ -510,14 +542,38 @@ test("sidecar backend discovers models and variants and sends model selection on
     expect(catalog.providers).toEqual([{ id: "mock", name: "Mock Provider", activation: undefined }])
 
     expect(await backend.ask("first")).toBe("model reply")
+    expect(calls.create.length).toBe(1)
     expect(calls.create[0].model).toEqual({ providerID: "mock", id: "alpha", variant: "high" })
     expect(calls.prompt[0]).toEqual({ text: "first", model: { providerID: "mock", id: "alpha", variant: "high" } })
     expect(calls.model.length).toBe(0)
+    expect(calls.instructions).toEqual([{ method: "PUT", value: config.systemPrompt }])
+    expect(backend.sessionInfo().id).toBe("ses_model")
 
     backend.config.thinkingLevel = "low"
     expect(await backend.ask("second")).toBe("model reply")
     expect(calls.model).toEqual([{ model: { providerID: "mock", id: "alpha", variant: "low" } }])
     expect(calls.prompt[1]).toEqual({ text: "second", model: { providerID: "mock", id: "alpha", variant: "low" } })
+    expect(calls.instructions.length).toBe(1)
+
+    backend.config.systemPrompt = "Speak like a pirate."
+    expect(await backend.ask("third")).toBe("model reply")
+    expect(calls.instructions[1]).toEqual({ method: "PUT", value: "Speak like a pirate." })
+
+    // A fresh backend process reuses the persisted sidecar session and its settings.
+    const restarted = createBackend(config)
+    expect(restarted.sessionInfo().id).toBe("ses_model")
+    expect(await restarted.ask("fourth")).toBe("model reply")
+    expect(calls.create.length).toBe(1)
+    expect(calls.prompt[3]).toEqual({ text: "fourth", model: { providerID: "mock", id: "alpha", variant: "low" } })
+
+    restarted.config.systemPrompt = ""
+    expect(await restarted.ask("fifth")).toBe("model reply")
+    expect(calls.instructions.at(-1)).toEqual({ method: "DELETE", value: undefined })
+
+    restarted.reset()
+    expect(restarted.sessionInfo().id).toBeUndefined()
+    const afterReset = createBackend(config)
+    expect(afterReset.sessionInfo().id).toBeUndefined()
   } finally {
     server.closeAllConnections?.()
     await new Promise((resolve) => server.close(resolve))

@@ -60,6 +60,7 @@ function envDefaults(config) {
     cliModel: config.cli.model || "",
     modelRef: config.modelRef || "",
     thinkingLevel: config.thinkingLevel || "",
+    systemPrompt: config.systemPrompt || "",
     localVoice: config.local?.voice || "",
     localSttModel: config.local?.sttModel || "",
     localDevice: config.local?.device || "auto",
@@ -102,6 +103,7 @@ const STRING_KEYS = [
   "cliModel",
   "modelRef",
   "thinkingLevel",
+  "systemPrompt",
   "localVoice",
   "localSttModel",
   "sapiVoice",
@@ -138,6 +140,7 @@ export function sanitizeSettings(input, base) {
   if (typeof next.wakeWord === "string") next.wakeWord = next.wakeWord.toLowerCase() || "jarvis"
   if (typeof next.pttKey === "string") next.pttKey = next.pttKey || "Space"
   if (typeof next.thinkingLevel === "string") next.thinkingLevel = normalizeThinking(next.thinkingLevel)
+  if (typeof next.systemPrompt === "string") next.systemPrompt = next.systemPrompt.slice(0, 16000)
   // Empty password means "keep whatever is already set" so redacted round-trips never wipe it.
   if (typeof input.sidecarPassword === "string" && input.sidecarPassword === "" && input.clearSidecarPassword !== true) {
     next.sidecarPassword = base.sidecarPassword || ""
@@ -166,6 +169,7 @@ export function buildPanelConfig(baseConfig, settings) {
     backend: settings.backend || "auto",
     modelRef: settings.modelRef || "",
     thinkingLevel: normalizeThinking(settings.thinkingLevel),
+    systemPrompt: settings.systemPrompt !== undefined ? String(settings.systemPrompt) : baseConfig.systemPrompt,
     tts: settings.ttsProvider || "auto",
     stt: settings.sttProvider || "auto",
     voice: settings.sapiVoice || baseConfig.voice,
@@ -399,6 +403,7 @@ export class PanelController {
       sttProvider: sttProvider(config),
       modelRef: config.modelRef || "",
       thinkingLevel: config.thinkingLevel || "",
+      systemPrompt: config.systemPrompt || "",
       voice: config.voice || "",
       localVoice: config.local?.voice || "",
       localSttModel: config.local?.sttModel || "",
@@ -427,11 +432,16 @@ export class PanelController {
     }
   }
 
+  sessionInfo() {
+    return this.backend?.sessionInfo?.() || { id: undefined, key: undefined, persistent: false, mode: "unavailable" }
+  }
+
   snapshot() {
     return {
       ok: true,
       platform: process.platform,
       stateDir: this.stateDir,
+      session: this.sessionInfo(),
       status: this.status,
       busy: this.busy,
       listening: this.listening,

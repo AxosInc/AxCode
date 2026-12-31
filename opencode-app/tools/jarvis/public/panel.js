@@ -34,6 +34,7 @@ const el = {
   readoutMic: $("#readout-mic"),
   readoutState: $("#readout-state"),
   readoutModel: $("#readout-model"),
+  readoutSession: $("#readout-session"),
   badgeModel: $("#badge-model"),
   ironCanvas: $("#ironman-canvas"),
   reactorFallback: $("#reactor-fallback"),
@@ -304,6 +305,13 @@ function renderState(next) {
   el.readoutVoice.textContent = effective.ttsProvider === "kokoro" || effective.ttsProvider === "piper"
     ? (effective.localVoice || "local default")
     : (effective.voice || "system default")
+  const session = next.session || {}
+  el.readoutSession.textContent = session.id
+    ? session.mode + " · " + session.id
+    : session.mode === "local-history"
+      ? "local history (no server session)"
+      : "not started"
+  el.readoutSession.title = session.id ? "Session " + session.id + (session.persistent ? " (persisted in state dir)" : "") : ""
   el.readoutState.textContent = next.stateDir || ""
 
   el.mute.setAttribute("aria-pressed", String(!settings.speak))
@@ -322,6 +330,8 @@ function renderState(next) {
   if (effective.hasLlmKey) flags.push("LLM key set")
   if (effective.sidecarTarget) flags.push("sidecar " + effective.sidecarTarget)
   if (effective.cliFound) flags.push("CLI found")
+  if (next.session?.id) flags.push("session " + next.session.id)
+  if (next.session?.mode === "local-history") flags.push("local history")
   if (effective.backendError) flags.push("error: " + effective.backendError)
   el.backendHint.textContent = backendLine + (flags.length ? " · " + flags.join(" · ") : "")
 

@@ -7,7 +7,8 @@ A small, self-contained voice assistant for this workspace:
 - **Pick a model and thinking level**: `--model provider/model#variant` / `--thinking low|medium|high`, or select from the live catalog in the HUD.
 - **Speak**: text-to-speech through Windows SAPI (`System.Speech`, built into Windows 11 via Windows PowerShell), optional OpenAI-compatible `/audio/speech` and `edge-tts`, or lightweight local ONNX models (Kokoro-82M int8, Piper).
 - **Local speech**: GPU/CPU friendly on-device STT/TTS installed into `<stateDir>/local/` with one command — no API key, nothing sent off the machine.
-- **Remember**: bounded conversation history stored as JSON in its own state directory, never in the AxCode app profile.
+- **Remember**: persistent sessions — sidecar sessions are reused across restarts, CLI runs continue one persisted session — plus bounded local history stored as JSON in its own state directory, never in the AxCode app profile.
+- **System instructions**: editable system prompt (`--system` / `JARVIS_SYSTEM_PROMPT` / HUD textarea). Sidecar sessions receive it as a durable instruction entry, OpenAI-compatible calls as a system message, CLI templates as `{system}`.
 - **Exit cleanly**: `/quit`, Ctrl+C, temp files cleaned up, history saved.
 
 It shares the repo toolchain (Bun/Node, zero npm dependencies) and lives beside `tools/parity` and `tools/blood`. The repo also has an audio pipeline in `packages/ai` (`@axcode/ai` experimental speech/transcription), a sidecar `voice` protocol group, and Windows voice-typing in `crates/infinite-core/src/dictate.rs`; Jarvis deliberately stays standalone and local at the microphone/speaker edge so it works without changing the app or its protocol.
@@ -46,6 +47,9 @@ bun run tools/jarvis/main.mjs --transcribe C:\Temp\jarvis-hello.wav
 
 # Show resolved config, voices/recognizers/backends, models and local provider readiness
 bun run tools/jarvis/main.mjs --doctor
+
+# Override system instructions
+bun run tools/jarvis/main.mjs --system "You are Ben, terse and exact." --text "hello"
 
 # Discover models from the configured backend (sidecar, OpenAI, or CLI)
 bun run tools/jarvis/main.mjs --models
@@ -88,6 +92,7 @@ bun run panel
 - **Status core (Iron Man 3D view)**: `public/ironman.js` draws a procedural arc reactor in raw WebGL with zero dependencies and zero network: a white-hot fresnel core, segmented spinning rings with per-ring tilt, orbital rings, pulsing core coils, a 760-particle field and pointer parallax. Colour, spin rate and energy envelope follow the live state — `idle` (cyan, slow), `listening` (green, ripple pulses), `thinking` (amber, fast spinner pulses), `speaking` (bright cyan, syllable-like amplitude cadence). The bottom caption shows the live output level. When WebGL is unavailable the original SVG/CSS reactor is shown instead; `prefers-reduced-motion` damps animation, parallax and spin without removing the colour state. Header badges show backend, model, last-turn latency and turn count.
 - **Input controls**: PTT / wake word / text-only segmented switch; wake word and push-to-talk key fields; STT engine (auto, SAPI, OpenAI-compatible, faster-whisper, Moonshine, off), STT base URL/model and language/culture; microphone device picker populated from Windows `winmm` input devices (system default plus every enumerated device). The push-to-talk button (or the configured key outside a text field) captures one microphone utterance and runs the turn; `Esc` cancels. In text-only mode type in the composer.
 - **Backend controls**: auto / sidecar / CLI / OpenAI-compatible / echo, sidecar URL, password, agent, LLM base URL and model, CLI command, argument template, agent and model. API keys stay in environment variables (`JARVIS_LLM_API_KEY`, `JARVIS_STT_API_KEY`, `JARVIS_TTS_API_KEY`) and are never written to panel settings. OpenAI-compatible local endpoints (for example Ollama/LM Studio) need no API key.
+- **Sessions + system instructions**: the HUD `SESSION` readout shows the active session id/mode; `RESET HISTORY` clears local history, deletes the sidecar session, and starts a fresh one next turn. The backend card has a multiline `System instructions` field persisted as `systemPrompt` in panel settings and applied on the next turn (sidecar: `PUT /api/experimental/session/:id/instructions/entries/jarvis` with `{value}`; empty removes the entry; OpenAI: system message).
 - **Model + thinking**: `MODEL` lists every chat model discovered from the active backend (`GET /api/model` + `GET /api/provider` for the sidecar, `/models` for OpenAI-compatible, `opencode models` for CLI); `THINKING` lists the selected model's declared variants (or off/low/medium/high/max as a fallback). `REFRESH MODELS` re-queries the backend (`POST /api/catalog/refresh`). The selection is applied to the sidecar session on create (`{model:{providerID,id,variant}}`) and on switch (`POST /api/session/:id/model`), passed with every prompt, sent as `reasoning_effort` to OpenAI-compatible endpoints, and passed as `--model provider/model#variant` to the CLI.
 - **Voice output**: TTS engine selector (auto, SAPI, OpenAI-compatible, edge-tts, Kokoro, Piper, off), installed SAPI voice picker, rate, speak toggle (same as mute), OpenAI TTS model/voice, edge voice and local voice/device fields. `TEST VOICE` speaks a short line with the current settings.
 - **Local speech panel**: `LOCAL SPEECH` shows readiness for Kokoro, Piper, faster-whisper and Moonshine (`GET /api/local`) with a `PREPARE`/`REPAIR` button per provider (`POST /api/local/prepare`) that creates the venv, installs the package and downloads only that provider's model files with live progress over SSE. Device selector: `auto` / `cpu` / `cuda` / `directml` (`ONNX_PROVIDER`).
@@ -112,6 +117,7 @@ Nothing is hardcoded; all configuration is environment variables and flags. See 
 | LLM endpoint | `JARVIS_LLM_BASE_URL`, `JARVIS_LLM_API_KEY`, `JARVIS_LLM_MODEL` | — | `https://api.openai.com/v1`, unset, `gpt-4o-mini` |
 | Model reference | `JARVIS_MODEL` | `--model` | backend default |
 | Thinking level | `JARVIS_THINKING` | `--thinking` | model default |
+| System instructions | `JARVIS_SYSTEM_PROMPT` | `--system` | built-in concise Jarvis prompt |
 | TTS provider | `JARVIS_TTS` | `--tts` | `auto` (`sapi` on Windows) |
 | TTS voice / rate | `JARVIS_VOICE`, `JARVIS_TTS_RATE` | `--voice`, `--rate` | system default, `0` |
 | OpenAI TTS | `JARVIS_TTS_BASE_URL`, `JARVIS_TTS_API_KEY`, `JARVIS_TTS_MODEL`, `JARVIS_TTS_VOICE` | — | LLM endpoint/key, `tts-1`, `alloy` |
@@ -132,9 +138,9 @@ Nothing is hardcoded; all configuration is environment variables and flags. See 
 
 **Auto backend order**: sidecar (if URL/service file resolves) → CLI (if the command exists on PATH) → OpenAI-compatible (if a key or custom base URL is set) → `echo` (offline deterministic, useful for smoke testing). Pick explicitly with `--backend`.
 
-**Sidecar calls** follow `tools/parity/CONTRACT.md`: HTTP Basic `opencode:<password>`, `GET /api/model` + `GET /api/provider` for the catalog, `POST /api/session` `{ title, agent, model? }`, `POST /api/session/:id/model` `{ model }` on selection change, `POST /api/session/:id/prompt` `{ text, model? }`, then `GET /api/session/:id/message` polled until an assistant text message (or a failed idle message) appears. The session lives on the sidecar; local history is still recorded in `history.json`. Sidecar discovery checks `JARVIS_SIDECAR_SERVICE_FILE`, `OPENCODE_DESKTOP_REUSE_SERVICE_FILE`, `AXCODE_STATE_DIR`, `~/.local/state/axcode/service[-prod].json` and `%LOCALAPPDATA%/axcode/service[-prod].json`; set `JARVIS_SIDECAR_DISCOVERY=0` to restrict it to the explicit URL/service file.
+**Sidecar calls** follow `tools/parity/CONTRACT.md`: HTTP Basic `opencode:<password>`, `GET /api/model` + `GET /api/provider` for the catalog, `POST /api/session` `{ title, agent, model? }`, `GET /api/session/:id` to verify a persisted session exists, `PUT/DELETE /api/experimental/session/:id/instructions/entries/jarvis` for system instructions, `POST /api/session/:id/model` `{ model }` on selection change, `POST /api/session/:id/prompt` `{ text, model? }`, then `GET /api/session/:id/message` polled until an assistant text message (or a failed idle message) appears. The session id is persisted in `<stateDir>/sessions.json` keyed by sidecar URL and reused across process restarts; `reset` deletes the remote session and clears the stored id. Local history is still recorded in `history.json`. Sidecar discovery checks `JARVIS_SIDECAR_SERVICE_FILE`, `OPENCODE_DESKTOP_REUSE_SERVICE_FILE`, `AXCODE_STATE_DIR`, `~/.local/state/axcode/service[-prod].json` and `%LOCALAPPDATA%/axcode/service[-prod].json`; set `JARVIS_SIDECAR_DISCOVERY=0` to restrict it to the explicit URL/service file.
 
-**CLI calls** run `opencode run --model provider/model#variant <prompt>` in the current directory. Supply `JARVIS_CLI_ARGS` (for example `'["run","--agent","build","--model","{model}","{prompt}"]'`) to change flags, or `JARVIS_CLI_CMD` to use a different executable. CLI mode is single-shot per turn unless the CLI itself keeps session state.
+**CLI calls** run `opencode run --agent X --session <id> --model provider/model#variant <prompt>` in the current directory. A session id (`ses_...`) is generated and persisted in `<stateDir>/sessions.json` per CLI command/agent so turns continue the same server-side session; `reset` clears it. Supply `JARVIS_CLI_ARGS` (for example `'["run","--agent","build","--session","{session}","--model","{model}","{prompt}"]'`) to change flags; tokens are `{prompt}`, `{model}`, `{session}`, `{system}`. System instructions are only sent to the CLI when the template includes `{system}` (or through the chosen agent). `JARVIS_CLI_CMD` selects a different executable.
 
 **Thinking levels** are normalized (`off`/`default` clear the variant) and parsed from `provider/model#variant`. Sidecar models carry their declared `variants[].id`; OpenAI-compatible endpoints accept `low`/`medium`/`high` as `reasoning_effort`.
 
@@ -193,7 +199,8 @@ Both use temp directories only; the mock sidecar/OpenAI servers bind loopback ep
 - Real microphone capture and live wake-word accuracy need physical mic hardware; CI/text mode and the WAV round-trip verify the pipeline without it.
 - SAPI recognition quality is modest (desktop dictation grammar); use an OpenAI-compatible or local STT model for better accuracy.
 - `edge-tts` playback through `PresentationCore` is best-effort and not exercised by the tests.
-- CLI mode does not maintain a server-side session by itself (one prompt per invocation).
+- CLI system instructions are only passed when the argument template includes `{system}`; the default `opencode run` has no system-prompt flag, so use an agent for persistent persona there.
+- Instruction-entry sync is skipped automatically on sidecars that do not expose the experimental instructions route (404/405/501), so system instructions then only apply to OpenAI-compatible backends.
 - Sidecar mode assumes the contract in `tools/parity/CONTRACT.md`; if a sidecar version changes message shapes, `extractMessageText` in `src/backend.mjs` is the single place to adapt.
 - Local models are downloaded on demand, not bundled. This machine (no NVIDIA GPU) passed Kokoro, Piper, faster-whisper and Moonshine smoke runs on CPU; `cuda`/`directml` device selection is wired through `ONNX_PROVIDER` but untested without a GPU.
 - Moonshine has `tiny`/`base` only (`base` is best-effort); recognition accuracy is below faster-whisper `small` but latency is lower.

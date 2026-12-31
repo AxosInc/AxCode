@@ -303,7 +303,7 @@ test("panel cancel and stop-speaking are safe when idle", async () => {
 
 
 test("panel model catalog, thinking level and local provider routes work against a mock sidecar", async () => {
-  const seen = { prompt: [] }
+  const seen = { prompt: [], instructions: [] }
   const server = createServer(async (req, res) => {
     const auth = req.headers.authorization
     if (auth !== "Basic " + Buffer.from("opencode:pw").toString("base64")) {
@@ -339,6 +339,17 @@ test("panel model catalog, thinking level and local provider routes work against
     }
     if (req.method === "GET" && url === "/api/provider") return json({ data: [{ id: "mock", name: "Mock" }] })
     if (req.method === "POST" && url === "/api/session") return json({ data: { id: "ses_panel_cat" } })
+    if (req.method === "GET" && url === "/api/session/ses_panel_cat") return json({ data: { id: "ses_panel_cat", agent: "build" } })
+    if (req.method === "POST" && url === "/api/session/ses_panel_cat/model") return json({ data: true })
+    if (url === "/api/experimental/session/ses_panel_cat/instructions/entries/jarvis") {
+      seen.instructions = seen.instructions || []
+      seen.instructions.push({ method: req.method, value: body?.value })
+      if (req.method === "PUT" || req.method === "DELETE") {
+        res.writeHead(204)
+        res.end()
+        return
+      }
+    }
     if (req.method === "POST" && url === "/api/session/ses_panel_cat/prompt") {
       seen.prompt.push(body)
       server.messages = [
@@ -377,6 +388,7 @@ test("panel model catalog, thinking level and local provider routes work against
         localDevice: "cpu",
         modelRef: "mock/mock-1",
         thinkingLevel: "high",
+        systemPrompt: "You are Ben, a terse voice assistant.",
       }),
     })).json()
     expect(switched.settings.ttsProvider).toBe("kokoro")
@@ -386,6 +398,8 @@ test("panel model catalog, thinking level and local provider routes work against
     expect(switched.effective.ttsProvider).toBe("kokoro")
     expect(switched.effective.sttProvider).toBe("faster-whisper")
     expect(switched.effective.modelRef).toBe("mock/mock-1")
+    expect(switched.settings.systemPrompt).toBe("You are Ben, a terse voice assistant.")
+    expect(switched.effective.systemPrompt).toBe("You are Ben, a terse voice assistant.")
 
     const refreshed = await (await fetch(panel.url + "/api/catalog/refresh", { method: "POST" })).json()
     expect(refreshed.ok).toBe(true)
@@ -403,6 +417,9 @@ test("panel model catalog, thinking level and local provider routes work against
     expect(turn.ok).toBe(true)
     expect(turn.reply).toBe("Catalog reply")
     expect(seen.prompt[0]).toEqual({ text: "use selected model", model: { providerID: "mock", id: "mock-1", variant: "high" } })
+    expect(seen.instructions[0]).toEqual({ method: "PUT", value: "You are Ben, a terse voice assistant." })
+    expect(turn.snapshot.session.id).toBe("ses_panel_cat")
+    expect(turn.snapshot.session.mode).toBe("sidecar")
 
     const thinkingChanged = await (await fetch(panel.url + "/api/settings", {
       method: "POST",
@@ -417,6 +434,7 @@ test("panel model catalog, thinking level and local provider routes work against
     })).json()
     expect(secondTurn.ok).toBe(true)
     expect(seen.prompt[1].model).toEqual({ providerID: "mock", id: "mock-1", variant: "low" })
+    expect(seen.instructions.at(-1)).toEqual({ method: "PUT", value: "You are Ben, a terse voice assistant." })
 
     const badLocal = await fetch(panel.url + "/api/local/prepare", {
       method: "POST",

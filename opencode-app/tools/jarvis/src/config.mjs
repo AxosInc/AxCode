@@ -2,6 +2,9 @@ import os from "node:os"
 import path from "node:path"
 import { existsSync, readFileSync } from "node:fs"
 
+export const DEFAULT_SYSTEM_PROMPT =
+  "You are Jarvis, a concise voice assistant. Answer in short spoken sentences and avoid markdown or lists."
+
 export const USAGE = `jarvis — local voice assistant
 
 Usage:
@@ -18,6 +21,7 @@ Options:
   --backend auto|sidecar|openai|cli|echo   assistant backend (default auto)
   --model REF                              selected model (provider/model for sidecar/CLI, model id for OpenAI)
   --thinking LEVEL                         thinking level / variant (e.g. low, medium, high)
+  --system TEXT                            system instructions for the assistant (empty string clears)
   --tts auto|sapi|openai|edge|kokoro|piper|none   text-to-speech provider
   --stt auto|sapi|openai|faster-whisper|moonshine|none   speech-to-text provider
   --voice NAME                             SAPI voice name (or OpenAI/edge/local voice)
@@ -113,8 +117,12 @@ export function loadConfig(argv = process.argv.slice(2), env = process.env) {
     wakeWord: String(env.JARVIS_WAKE_WORD ?? "jarvis").toLowerCase(),
     panelPort: parseNumber(readFlag(argv, "--port") ?? env.JARVIS_PANEL_PORT, 17420),
     systemPrompt:
-      env.JARVIS_SYSTEM_PROMPT ||
-      "You are Jarvis, a concise voice assistant. Answer in short spoken sentences and avoid markdown or lists.",
+      (() => {
+        const flag = readFlag(argv, "--system")
+        if (typeof flag === "string") return flag
+        if (env.JARVIS_SYSTEM_PROMPT !== undefined) return String(env.JARVIS_SYSTEM_PROMPT)
+        return DEFAULT_SYSTEM_PROMPT
+      })(),
     llm: {
       baseUrl: llmBaseUrl,
       key: llmKey,
