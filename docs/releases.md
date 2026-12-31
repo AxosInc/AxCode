@@ -27,13 +27,13 @@ The asset is a standard electron-updater manifest (`version`, `files` with `url`
 
 The Rune setup accepts those: `/S` makes it silent, `--updated` installs silently and launches Rune afterwards so the Electron handoff ends with Rune open, `--force-run` launches after a silent install, and unknown flags are ignored. The setup replaces the Electron install in place at the Electron root and adopts its shortcuts, Apps & features entry, URL scheme and profile, so the handoff ends with AxCode running.
 
-`version` in `latest.yml` is the release version (`2.0.2` for release `v2.0.2`). It stays above every released Electron version (`1.0.18` and earlier) so the update is offered.
+`version` in `latest.yml` is the release version (`2.0.3` for release `v2.0.3`). It stays above every released Electron version (`1.0.18` and earlier) so the update is offered.
 
 ## Install and update behavior
 
 - Default install folder: `%LOCALAPPDATA%\Programs\ai.axcode.desktop`, the Electron install root, with receipt `install.json`. The payload keeps `opencode-desktop.exe`; `AxCode.exe` is hardlinked to it so Electron pins and launch paths resolve to Rune.
 - The official build registers as AxCode: `AxCode.lnk` on the Start menu and desktop, publisher `AxCode`, URL scheme `axcode`, and the Apps & features entry under Electron's uninstall GUID so the old entry is replaced rather than duplicated. Legacy Rune shortcuts and the standalone Rune uninstall entry are removed.
-- On first launch the profile is `%APPDATA%\ai.axcode.desktop` (Electron's profile folder; Rune keeps its own `opencode.sqlite`), seeded from Electron's `drafts.sqlite` and `axcode.settings`: sessions, drafts, tabs, window state and zoom carry over. Providers and CLI state stay in the shared AxCode locations (`~/.config/axcode`, `~/.local/share/axcode`, `~/.local/state/axcode/service-prod.json`).
+- On first launch the profile is `%APPDATA%\ai.axcode.desktop` (Electron's profile folder; Rune keeps its own `opencode.sqlite`), seeded from Electron's `drafts.sqlite` and `axcode.settings`: sessions, drafts, tabs, window state and zoom carry over. Electron's localStorage look, background picture, animated wall, theme and ambience settings are imported too (one-shot, without overwriting values already changed in Rune). Providers and CLI state stay in the shared AxCode locations (`~/.config/axcode`, `~/.local/share/axcode`, `~/.local/state/axcode/service-prod.json`).
 - Before replacing files, both the setup and the Rune updater stop processes running from the install folder, plus helper images (`opencode-cli.exe`, `axcode-cli.exe`, `axcode-sidecar.exe`, `opencode-desktop.exe`, `opencode-desktop-thin.exe`, `AxCode.exe`, `Uninstall AxCode.exe`) running from the app-data folders where the staged CLI lives.
 - The update swaps the whole install folder, then registers shortcuts, Apps & features entry and URL scheme. A stale sidecar or CLI cannot survive an update.
 - Nothing is code-signed; the updater trusts the archive by its SHA-256 from the HTTPS feed.
@@ -48,6 +48,6 @@ The Rune setup accepts those: `/S` makes it silent, `--updated` installs silentl
 
 ## Versioning
 
-- The Rune desktop follows its own app version (`2.63.2` for `v2.0.2`); the release tag is `v2.0.2`.
+- The Rune desktop follows its own app version (`2.63.3` for `v2.0.3`); the release tag is `v2.0.3`.
 - The Electron desktop has its own line (`1.0.18` was the last Electron release), preserved read-only on `electron-archive`.
-- `latest.yml` reports the release version (`2.0.2` for `v2.0.2`), so Electron's updater sees a newer build and installs the Rune setup. The Rune app itself still reports its own version (`2.63.2`).
+- `latest.yml` reports the release version (`2.0.3` for `v2.0.3`), so Electron's updater sees a newer build and installs the Rune setup. The Rune app itself still reports its own version (`2.63.3`).

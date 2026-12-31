@@ -32,8 +32,8 @@ AxCode is a desktop coding agent built by **AxosInc**. When a free-tier model li
 
 | File | Size | SHA-256 | What it is |
 |---|---|---|---|
-| [`AxCode-Rune-Setup.exe`](https://github.com/AxosInc/AxCode/releases/latest/download/AxCode-Rune-Setup.exe) | 193.8 MB | `c1ca1b0e910ee50b8291e78c6794cf93b7ff46f397f1e2136ccb2bda0d53855b` | Windows x64 installer for the native Rune shell. Installs the app, CLI and bundled Blood sidecar together. |
-| [`AxCode-Rune-Setup.exe.blockmap`](https://github.com/AxosInc/AxCode/releases/latest/download/AxCode-Rune-Setup.exe.blockmap) | 208.7 KB | - | Differential update block map referenced by `latest.yml`. |
+| [`AxCode-Rune-Setup.exe`](https://github.com/AxosInc/AxCode/releases/latest/download/AxCode-Rune-Setup.exe) | 194.5 MB | `2187197f84644a0901ce5585970ca541614dbce85a14868fd36dca6da56def84` | Windows x64 installer for the native Rune shell. Installs the app, CLI and bundled Blood sidecar together. |
+| [`AxCode-Rune-Setup.exe.blockmap`](https://github.com/AxosInc/AxCode/releases/latest/download/AxCode-Rune-Setup.exe.blockmap) | 214.7 KB | - | Differential update block map referenced by `latest.yml`. |
 | [`SHA256SUMS`](https://github.com/AxosInc/AxCode/releases/latest/download/SHA256SUMS) | - | - | Checksum for the setup. |
 | [`latest.yml`](https://github.com/AxosInc/AxCode/releases/latest/download/latest.yml) | - | - | Update feed. Existing Electron installs see the update and install this Rune release. |
 

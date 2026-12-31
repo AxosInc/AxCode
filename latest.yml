@@ -1,8 +1,8 @@
-version: 2.0.2
+version: 2.0.3
 files:
   - url: AxCode-Rune-Setup.exe
-    sha512: //9tvwhgIoFAmoFBYy8/SigWq9rI8V+s6X5tm46XVNJK4AyMvvSnuXFR0CFIxBPlLM7hJJzDujOmX//mYtQUQQ==
-    size: 203234304
+    sha512: lqpR6ni5jHN1+kLPph/ix/7G+dTf+ciF/ZyhNTbL0NMNVhV7KjBYCRoxEw5kbratpVGq7Ba3ldm1jqZ/Yswi7Q==
+    size: 203943135
 path: AxCode-Rune-Setup.exe
-sha512: //9tvwhgIoFAmoFBYy8/SigWq9rI8V+s6X5tm46XVNJK4AyMvvSnuXFR0CFIxBPlLM7hJJzDujOmX//mYtQUQQ==
-releaseDate: '2026-12-31T13:04:50.016Z'
+sha512: lqpR6ni5jHN1+kLPph/ix/7G+dTf+ciF/ZyhNTbL0NMNVhV7KjBYCRoxEw5kbratpVGq7Ba3ldm1jqZ/Yswi7Q==
+releaseDate: '2026-12-31T16:51:09.512Z'
