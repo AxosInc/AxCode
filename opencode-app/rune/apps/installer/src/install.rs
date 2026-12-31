@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use win_install::{EXE, Product};
+use win_install::{AXCODE_EXE, EXE, Product};
 
 static PAYLOAD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/payload.bin"));
 
@@ -202,8 +202,13 @@ fn beside(root: &Path, what: &str) -> PathBuf {
     root.parent().unwrap_or(root).join(format!(".{name}.{what}"))
 }
 
+fn app_exe(root: &Path) -> PathBuf {
+    let axcode = root.join(AXCODE_EXE);
+    if axcode.is_file() { axcode } else { root.join(EXE) }
+}
+
 pub fn first_start(root: &Path, log: &Option<PathBuf>) -> std::thread::JoinHandle<()> {
-    let (exe, args) = (root.join(EXE), Args { log: log.clone(), ..Args::default() });
+    let (exe, args) = (app_exe(root), Args { log: log.clone(), ..Args::default() });
     std::thread::spawn(move || {
         let started = std::time::Instant::now();
         let child = Command::new(&exe).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(CREATE_SUSPENDED | CREATE_NO_WINDOW).spawn();
@@ -228,7 +233,7 @@ pub fn first_start(root: &Path, log: &Option<PathBuf>) -> std::thread::JoinHandl
         }    })
 }
 pub fn launch(root: &Path, args: &Args) -> i32 {
-    let exe = root.join(EXE);
+    let exe = app_exe(root);
     let home = std::env::var_os("USERPROFILE").map_or_else(|| root.to_path_buf(), PathBuf::from);
     match Command::new(&exe).current_dir(home).env_remove("__COMPAT_LAYER").creation_flags(DETACHED_PROCESS).spawn() {
         Ok(child) => {

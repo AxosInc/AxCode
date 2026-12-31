@@ -2,7 +2,7 @@
 use std::ffi::OsStr;
 use std::path::Path;
 
-use crate::EXE;
+use crate::{AXCODE_EXE, EXE};
 
 #[derive(Clone, Copy, Debug)]
 pub struct SchemeWrite<'a> {
@@ -15,11 +15,11 @@ pub struct SchemeWrite<'a> {
 }
 
 pub fn may_write_scheme(w: &SchemeWrite) -> bool {
-    w.exe_name.is_some_and(|n| n.eq_ignore_ascii_case(EXE))
+    w.exe_name.is_some_and(|n| n.eq_ignore_ascii_case(EXE) || n.eq_ignore_ascii_case(AXCODE_EXE))
         && w.dirs_root.is_none()
         && w.entry_root.is_some_and(|r| same_path(r, w.root))
         && w.exe_present
-        && w.command.is_none_or(|c| !command_is_current(c, &w.root.join(EXE)))
+        && w.command.is_none_or(|c| !command_is_current(c, &w.root.join(EXE)) && !command_is_current(c, &w.root.join(AXCODE_EXE)))
 }
 
 pub fn command_is_current(command: &str, exe: &Path) -> bool {

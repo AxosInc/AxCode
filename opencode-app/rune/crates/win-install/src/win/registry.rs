@@ -3,30 +3,44 @@ use std::path::{Path, PathBuf};
 
 use windows_registry::CURRENT_USER;
 
-use crate::product::FAMILY;
-use crate::{EXE, HOMEPAGE, OPENCODE_SCHEME, PUBLISHER, Product};
+use crate::product::{FAMILY, AXCODE_GUID};
+use crate::{AXCODE_EXE, EXE, OPENCODE_SCHEME, Product};
 
 pub const NOTIFICATION_ICON: &str = "notification-icon.png";
 
 const UNINSTALL: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
 
 fn entry_key(p: &Product) -> String {
-    format!(r"{UNINSTALL}\{}", p.id())
+    format!(r"{UNINSTALL}\{}", p.uninstall_id())
 }
 
 pub fn write_entry(p: &Product, root: &Path, size_kb: u32) -> Result<(), String> {
-    let key = CURRENT_USER.create(entry_key(p)).map_err(|e| format!("uninstall entry: {e}"))?;
-    let exe = root.join(EXE);
+    let key_name = entry_key(p);
+    // The official build replaces Electron's entry in place under the same GUID; drop the old
+    // string values (Comments, HelpLink, Readme, URLUpdateInfo) so no stale Electron metadata stays.
+    if p.official() {
+        // Replace Electron's entry in place when it shares this GUID; beta keeps its own id.
+        if key_name.ends_with(AXCODE_GUID) && CURRENT_USER.open(&key_name).is_ok() {
+            let _ = CURRENT_USER.remove_tree(&key_name);
+        }
+        // Remove the standalone Rune entry from earlier 2.63 installs so Apps & features lists one app.
+        let legacy = format!(r"{UNINSTALL}\{FAMILY}");
+        if CURRENT_USER.open(&legacy).is_ok() {
+            let _ = CURRENT_USER.remove_tree(&legacy);
+        }
+    }
+    let key = CURRENT_USER.create(&key_name).map_err(|e| format!("uninstall entry: {e}"))?;
+    let exe = root.join(p.exe());
     let exe = exe.to_string_lossy();
     let strings = [
         ("DisplayName", p.name().to_owned()),
         ("DisplayVersion", p.version().to_owned()),
         ("DisplayIcon", format!("{exe},0")),
-        ("Publisher", PUBLISHER.to_owned()),
+        ("Publisher", p.publisher().to_owned()),
         ("InstallLocation", root.to_string_lossy().into_owned()),
         ("UninstallString", format!("\"{exe}\" --uninstall")),
         ("QuietUninstallString", format!("\"{exe}\" --uninstall --quiet")),
-        ("URLInfoAbout", HOMEPAGE.to_owned()),
+        ("URLInfoAbout", p.homepage().to_owned()),
     ];
     for (name, value) in strings {
         key.set_string(name, value).map_err(|e| format!("uninstall entry {name}: {e}"))?;
@@ -48,7 +62,7 @@ pub fn entry_at(root: &Path) -> bool {
     let Ok(key) = CURRENT_USER.open(UNINSTALL) else { return false };
     let Ok(names) = key.keys() else { return false };
     names
-        .filter(|name| name == FAMILY || name.starts_with(&format!("{FAMILY}.")))
+        .filter(|name| name == FAMILY || name == AXCODE_GUID || name.starts_with(&format!("{FAMILY}.")))
         .any(|name| key.open(&name).and_then(|entry| entry.get_string("InstallLocation")).is_ok_and(|location| super::scheme::same_path(Path::new(&location), root)))
 }
 
@@ -111,7 +125,10 @@ pub fn hand_back_opencode() -> Option<String> {
     let path = format!(r"Software\Classes\{OPENCODE_SCHEME}");
     let command = CURRENT_USER.open(format!(r"{path}\shell\open\command")).ok()?.get_string("").ok()?;
     let program = PathBuf::from(command.trim_start().trim_start_matches('"').split('"').next().unwrap_or_default().trim());
-    let ours = program.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(EXE));
+    let ours = program.file_name().is_some_and(|n| {
+        let n = n.to_string_lossy();
+        n.eq_ignore_ascii_case(EXE) || n.eq_ignore_ascii_case(AXCODE_EXE)
+    });
     if !ours && program.is_file() {
         return None;
     }

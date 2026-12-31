@@ -101,7 +101,7 @@ fn uninstall(a: &Args) -> i32 {
         }
         return 0;
     }
-    let exe = root.join(win_install::EXE);
+    let exe = root.join(p.exe());
     if delete_data && let Err(why) = data_free(&exe) {
         a.log(&format!("{why}; nothing removed"));
         if !a.quiet {
@@ -190,7 +190,7 @@ struct Plan {
 }
 
 fn plan(root: &Path, caches: bool, delete_data: bool) -> Plan {
-    let exe = root.join(win_install::EXE);
+    let exe = root.join(crate::launch::product().exe());
     let mut plan = Plan { delete: std::iter::once(root.to_owned()).chain(updater_folders(root)).collect(), ..Plan::default() };
     if let Some(engine) = crate::dirs::engine() {
         plan.files.push(engine.cache().join(browser_pane::installer::socket_name_for(&exe, 0)));

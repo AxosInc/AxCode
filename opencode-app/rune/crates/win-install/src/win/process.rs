@@ -14,7 +14,7 @@ use windows::core::{BOOL, PWSTR};
 
 // Sidecar/helper images the app may have started from its install folder or app data.
 // Renaming the install folder or replacing a locked binary fails while any of them run.
-const HELPER_IMAGES: &[&str] = &["opencode-cli.exe", "axcode-cli.exe", "axcode-sidecar.exe", "opencode-desktop.exe", "opencode-desktop-thin.exe"];
+const HELPER_IMAGES: &[&str] = &["opencode-cli.exe", "axcode-cli.exe", "axcode-sidecar.exe", "opencode-desktop.exe", "opencode-desktop-thin.exe", "AxCode.exe", "Uninstall AxCode.exe"];
 
 fn normalized(path: &Path) -> String {
     path.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase()
@@ -34,7 +34,15 @@ fn app_data_roots() -> Vec<PathBuf> {
     for key in ["APPDATA", "LOCALAPPDATA"] {
         if let Some(base) = std::env::var_os(key).filter(|v| !v.is_empty()) {
             let base = PathBuf::from(base);
-            for name in ["rune-opencode", "rune-opencode.debug", "rune-opencode.stable", "rune-opencode.beta"] {
+            for name in [
+                "ai.axcode.desktop",
+                "ai.axcode.desktop.beta",
+                "ai.axcode.desktop.dev",
+                "rune-opencode",
+                "rune-opencode.debug",
+                "rune-opencode.stable",
+                "rune-opencode.beta",
+            ] {
                 roots.push(base.join(name));
             }
         }

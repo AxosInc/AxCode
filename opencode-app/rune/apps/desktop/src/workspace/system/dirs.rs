@@ -6,8 +6,8 @@ use rune::dirs::AppDirs;
 
 use crate::App;
 
-const APP_ID: &str = "rune-opencode";
-const DEBUG_APP_ID: &str = "rune-opencode.debug";
+const APP_ID: &str = "ai.axcode.desktop";
+const DEBUG_APP_ID: &str = "ai.axcode.desktop.debug";
 
 pub(crate) fn app() -> Option<&'static AppDirs> {
     static DIRS: OnceLock<Option<AppDirs>> = OnceLock::new();
@@ -30,7 +30,7 @@ fn pr_id() -> String {
     match option_env!("OPENCODE_RUNE_BUNDLE_ID").and_then(|id| id.strip_prefix("anomaly.opencode-rune.pr.")) {
         Some(n) if !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()) => format!("{APP_ID}.pr-{n}"),
         _ => match option_env!("OPENCODE_RUNE_BUILD_CHANNEL") {
-            Some(c @ ("stable" | "beta")) => format!("{APP_ID}.{c}"),
+            Some("beta") => format!("{APP_ID}.beta"),
             _ => APP_ID.to_owned(),
         },
     }
@@ -64,8 +64,8 @@ pub fn motion_log() -> Option<PathBuf> {
 pub fn updates() -> Option<PathBuf> {
     let app = app()?;
     let bundle = match option_env!("OPENCODE_RUNE_BUILD_CHANNEL") {
-        Some(c @ ("stable" | "beta")) => format!("anomaly.opencode-rune.{c}"),
-        _ => "anomaly.opencode-rune".to_owned(),
+        Some("beta") => "ai.axcode.desktop.beta".to_owned(),
+        _ => "ai.axcode.desktop".to_owned(),
     };
     let cache = if cfg!(target_os = "macos") { app.sibling(&bundle).cache().to_owned() } else { app.cache().to_owned() };
     Some(cache.join("Updates"))
@@ -73,7 +73,20 @@ pub fn updates() -> Option<PathBuf> {
 
 pub fn official() -> Vec<PathBuf> {
     let Some(app) = app() else { return Vec::new() };
-    ["ai.opencode.desktop", "ai.opencode.desktop.beta", "ai.opencode.desktop.dev"].iter().map(|n| app.sibling(n).config().to_owned()).collect()
+    let mut ids = vec![app.id().to_owned()];
+    for id in [
+        "ai.axcode.desktop",
+        "ai.axcode.desktop.beta",
+        "ai.axcode.desktop.dev",
+        "ai.opencode.desktop",
+        "ai.opencode.desktop.beta",
+        "ai.opencode.desktop.dev",
+    ] {
+        if !ids.iter().any(|known| known == id) {
+            ids.push(id.to_owned());
+        }
+    }
+    ids.iter().map(|n| app.sibling(n).config().to_owned()).collect()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
