@@ -241,6 +241,9 @@ pub trait ComposerHost: TimelineHost {
     fn composer_shell_mode(&self) -> bool {
         false
     }
+    fn composer_focus_ring(&self) -> bool {
+        false
+    }
     fn composer_docked_actions(&self) -> bool { false }
     fn composer_spellcheck(&self) -> bool {
         false
@@ -534,14 +537,13 @@ pub fn composer_in<S: ComposerHost>(s: &S, p: &Pal, scope: &str) -> El {
                                             .fill(composer_fill(p).alpha(0.92))
                                             .child(text(gt.to_owned()).font(TextStyle::new(12.0, 440.0).lh(18.0)).color(ghost_color(kind)).truncate())
                                     });
+                                    let prompt_input = crate::style::field(
+                                        s.composer_edit(),
+                                        if s.composer_shell_mode() { SHELL_PROMPT } else { PROMPT },
+                                    );
+                                    let prompt_input = if s.composer_focus_ring() { prompt_input } else { prompt_input.no_focus_ring() };
                                     col().key("editor-pad").w_full().pr(SCROLLBAR).child(
-                                        named_prompt(s, prompt_dir(
-                                            crate::style::field(
-                                                s.composer_edit(),
-                                                if s.composer_shell_mode() { SHELL_PROMPT } else { PROMPT },
-                                            ),
-                                            s.composer_shell_mode(),
-                                        )
+                                        named_prompt(s, prompt_dir(prompt_input, s.composer_shell_mode())
                                         .key("prompt"))
                                         .pl(16.0)
                                         .pr(12.0 - SCROLLBAR)

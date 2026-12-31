@@ -297,6 +297,7 @@ pub fn view<H: PetsHost + 'static>(s: &H, composer: Option<[f32; 4]>, lane: [f32
     let [_, cy, _, _] = composer?;
     let [left, span] = lane;
     let span = span.max(1.0);
+    let pal = opencode_ui::palette::pal(dark);
     let mut layer = el().key("pets-layer").absolute(left, cy - HEADROOM).size(span, HEADROOM);
     for slot in pets.slots() {
         let drawing = roster_pet(slot.critter.id);
@@ -306,7 +307,6 @@ pub fn view<H: PetsHost + 'static>(s: &H, composer: Option<[f32; 4]>, lane: [f32
         let x = (slot.critter.x as f32 * (span - w)).clamp(0.0, (span - w).max(0.0));
         let id = slot.critter.id;
         let glyph = draw::glyph(drawing, colors, slot.critter.mode);
-        let face = dark;
         let mut body = el()
             .key(format!("pets-{}", id.name()))
             .absolute(x, HEADROOM - h)
@@ -358,8 +358,10 @@ pub fn view<H: PetsHost + 'static>(s: &H, composer: Option<[f32; 4]>, lane: [f32
                         .center_y()
                         .center()
                         .radius(9.0)
-                        .fill(if face { rune::Color::BLACK.alpha(0.72) } else { rune::Color::WHITE.alpha(0.9) })
-                        .child(rune::text(line).font(rune::TextStyle::new(11.0, 440.0)).color(if face { rune::Color::WHITE } else { rune::Color::BLACK })),
+                        .fill(pal.layer1)
+                        .border(0.5, pal.border_muted)
+                        .box_shadow(rune::Shadow { y: 6.0, blur: 16.0, color: rune::Color::BLACK.alpha(0.28), ..Default::default() })
+                        .child(rune::text(line).font(rune::TextStyle::new(11.0, 440.0)).color(pal.text)),
                 );
             }
         }

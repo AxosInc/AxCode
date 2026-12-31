@@ -13,6 +13,7 @@ pub(crate) const NAV_HOME: &str = "shell-nav-home";
 pub(crate) const NAV_SEARCH: &str = "shell-nav-search";
 pub(crate) const NAV_NEW: &str = "shell-nav-new";
 pub(crate) const NAV_AUTOMATIONS: &str = "shell-nav-automations";
+pub(crate) const NAV_SETTINGS: &str = "shell-nav-settings";
 
 pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
     let chrome = chrome();
@@ -30,6 +31,7 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
         .direction(ui_direction());
     if !cfg!(any(target_os = "macos", target_arch = "wasm32")) {
         bar = bar.leading(crate::app_menu::button(s, p).motion(GLIDE));
+        bar = bar.leading(settings_button(s, p));
     }
     if chrome.narrow {
         let items = crate::plugin_host::titlebar_items(s, p);
@@ -120,6 +122,14 @@ fn home_button(s: &App, p: &Pal) -> El {
         .on_press_tx(|s: &mut App, tx: &mut Tx| {
             s.toggle_home(tx);
         })
+}
+
+fn settings_button(s: &App, p: &Pal) -> El {
+    let label = t!("sidebar.settings");
+    nav_button(p, "settings", label, &ic::SETTINGS_GEAR, s.settings_open())
+        .help(label).help_keys(crate::keymap::Bind::Settings.keycaps())
+        .matched(NAV_SETTINGS).matched_crop().motion(GLIDE)
+        .on_press(|s: &mut App| s.open_settings())
 }
 
 fn automations_button(s: &App, p: &Pal) -> El {

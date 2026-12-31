@@ -9,6 +9,7 @@ publish = false
 [dependencies]
 opencode-ambience = { path = "../../crates/ambience" }
 opencode-i18n = { path = "../../crates/opencode-i18n" }
+opencode-ui = { path = "../../crates/opencode-ui" }
 rune.workspace = true
 
 [lints]

@@ -188,6 +188,7 @@ impl session_view::dock::DockHost for App {
 }
 
 impl ComposerHost for App {
+    fn composer_focus_ring(&self) -> bool { self.settings.composer_focus_ring }
     fn composer_docked_actions(&self) -> bool { touch::mounted(self) }
     fn composer_active_option(&self) -> Option<String> {
         self.mention_active().map(|k| format!("mention-{k}")).or_else(|| self.slash_active().map(|id| format!("command-{id}")))

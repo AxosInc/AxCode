@@ -1,5 +1,6 @@
 
 #![forbid(unsafe_code)]
+#![recursion_limit = "256"]
 
 pub mod host;
 mod interface_mode;
@@ -105,6 +106,8 @@ pub struct Settings {
     pub wrap_code_blocks: bool,
     pub file_links: FileLinks,
     pub new_navigation: new_navigation::NavigationSettings,
+    pub composer_focus_ring: bool,
+    pub composer_typing_effect: bool,
 }
 
 impl Default for Settings {
@@ -166,6 +169,8 @@ impl Default for Settings {
             wrap_code_blocks: false,
             file_links: FileLinks::default(),
             new_navigation: new_navigation::NavigationSettings::default(),
+            composer_focus_ring: false,
+            composer_typing_effect: false,
         }
     }
 }
@@ -239,6 +244,8 @@ impl Settings {
             "wrapCodeBlocks": self.wrap_code_blocks,
             "fileLinks": self.file_links.name(),
             "navigation": self.new_navigation.to_json(),
+            "composerFocusRing": self.composer_focus_ring,
+            "composerTypingEffect": self.composer_typing_effect,
         })
     }
 
@@ -335,6 +342,8 @@ impl Settings {
             wrap_code_blocks: v["wrapCodeBlocks"].as_bool().unwrap_or(false),
             file_links: FileLinks::parse(v["fileLinks"].as_str()),
             new_navigation: new_navigation::NavigationSettings::from_json(&v["navigation"]),
+            composer_focus_ring: v["composerFocusRing"].as_bool().unwrap_or(false),
+            composer_typing_effect: v["composerTypingEffect"].as_bool().unwrap_or(false),
         }
     }
 

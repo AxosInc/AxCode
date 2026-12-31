@@ -94,6 +94,14 @@ fn pick_default_mode(s: &mut dyn SettingsHost, id: &str, _tx: &mut Tx) {
     change_settings(s, |x| x.default_mode = mode);
 }
 
+fn toggle_composer_focus_ring(s: &mut dyn SettingsHost) {
+    change_settings(s, |x| x.composer_focus_ring = !x.composer_focus_ring);
+}
+
+fn toggle_composer_typing_effect(s: &mut dyn SettingsHost) {
+    change_settings(s, |x| x.composer_typing_effect = !x.composer_typing_effect);
+}
+
 fn toggle_auto_accept(s: &mut dyn SettingsHost) {
     let on = !s.settings().auto_accept;
     s.set_auto_accept(on);
@@ -187,6 +195,26 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
     let other_enter = key_words(st.question_submit.other());
     let mut rows = interface_rows(s, p);
     rows.extend([
+        (
+            "settings-composer-focus-ring",
+            setting(
+                p,
+                "settings-composer-focus-ring",
+                t!("rune.settings.general.row.composerFocusRing.title"),
+                t!("rune.settings.general.row.composerFocusRing.description"),
+                switch(p, "composer-focus-ring-switch", st.composer_focus_ring).on_press(|s: &mut H| toggle_composer_focus_ring(s)),
+            ),
+        ),
+        (
+            "settings-composer-typing-effect",
+            setting(
+                p,
+                "settings-composer-typing-effect",
+                t!("rune.settings.general.row.composerTypingEffect.title"),
+                t!("rune.settings.general.row.composerTypingEffect.description"),
+                switch(p, "composer-typing-effect-switch", st.composer_typing_effect).on_press(|s: &mut H| toggle_composer_typing_effect(s)),
+            ),
+        ),
         (
             "settings-shared-side-panel",
             setting(

@@ -85,12 +85,8 @@ pub fn reasoning_at<S: TimelineHost>(s: &S, p: &Pal, key: &str, parts: &[Thought
         trigger.role("group")
     };
     let mut head = row().key("head").w_full().child(trigger);
-    if has_details {
-        head = head.fill(p.bg_base);
-    }
     if (open || closing) && has_details {
-        let soft = rune::Shadow { y: 10.0, blur: 20.0, color: p.bg_base, ..Default::default() };
-        head = head.sticky_top(sticky).stuck_shadow(soft);
+        head = head.sticky_top(sticky);
     }
     let mut c = col().w_full().child(head);
     if (open || closing) && has_details {

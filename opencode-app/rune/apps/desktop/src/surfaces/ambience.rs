@@ -74,7 +74,7 @@ pub fn effects(s: &App, p: &Pal, cx: &mut Cx<App>) -> El {
     let accent = opencode_ui::focus::color(p);
     let rev = weather.effects().rev();
     let keyed = (rev, composer.map(|r| r.map(f32::to_bits)), caret.map(|r| r.map(f32::to_bits)), accent.to_oklab().map(f32::to_bits));
-    let live = weather.enabled() && !weather.calm();
+    let live = s.settings.composer_typing_effect && weather.enabled() && !weather.calm();
     rune::region_with("ambience-effects", (live, keyed), || {
         opencode_feature_ambience::effects_layer(weather, accent).unwrap_or_else(|| rune::el().key("ambience-effects"))
     })

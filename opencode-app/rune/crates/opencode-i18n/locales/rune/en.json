@@ -524,5 +524,9 @@
   "settings.general.row.defaultMode.description": "Mode new sessions start in.",
   "settings.general.row.defaultMode.build": "Build",
   "settings.general.row.defaultMode.plan": "Plan",
-  "settings.general.row.defaultMode.auto": "Auto"
+  "settings.general.row.defaultMode.auto": "Auto",
+  "rune.settings.general.row.composerFocusRing.title": "Composer focus ring",
+  "rune.settings.general.row.composerFocusRing.description": "Show the accent ring around the prompt while you type in it.",
+  "rune.settings.general.row.composerTypingEffect.title": "Typing bubble effect",
+  "rune.settings.general.row.composerTypingEffect.description": "Draw the soft ring and glow around the caret as you type and while a response runs."
 }
