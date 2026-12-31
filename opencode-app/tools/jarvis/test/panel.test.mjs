@@ -21,9 +21,9 @@ afterAll(() => {
 function cleanEnv(extra = {}) {
   const base = { ...process.env }
   for (const key of Object.keys(base)) {
-    if (key.startsWith("JARVIS_") || key === "AXCODE_DEV_PROFILE_DIR") delete base[key]
+    if (key.startsWith("JARVIS_") || key.startsWith("AXCODE_") || key === "OPENCODE_DESKTOP_REUSE_SERVICE_FILE") delete base[key]
   }
-  return { ...base, ...extra }
+  return { ...base, JARVIS_SIDECAR_DISCOVERY: "0", ...extra }
 }
 
 function listen(server) {
@@ -90,7 +90,25 @@ test("panel server serves the HUD, state, settings, echo turn, reset and SSE", a
     expect(body).toContain("data-setting=\"wakeWord\"")
     expect(body).toContain("select-microphone")
     expect(body).toContain("btn-ptt")
+    expect(body).toContain("ironman-canvas")
+    expect(body).toContain("select-model")
+    expect(body).toContain("select-thinking")
+    expect(body).toContain("local-stt-list")
+    expect(body).toContain("local-tts-list")
     expect(body).not.toMatch(/[\u{1F300}-\u{1FAFF}]/u)
+
+    const iron = await fetch(panel.url + "/ironman.js")
+    expect(iron.status).toBe(200)
+    const ironJs = await iron.text()
+    expect(ironJs).toContain("getContext(\"webgl\"")
+    expect(ironJs).toContain("createReactorView")
+    expect(ironJs).toContain("prefers-reduced-motion")
+
+    const stateSnapshot = await (await fetch(panel.url + "/api/state")).json()
+    expect(stateSnapshot.catalog).toBeDefined()
+    expect(stateSnapshot.catalog.source).toBe("echo")
+    expect(stateSnapshot.local.providers.kokoro.ready).toBe(false)
+    expect(await (await fetch(panel.url + "/panel.js")).text()).toContain("/ironman.js")
 
     const css = await fetch(panel.url + "/panel.css")
     expect(css.status).toBe(200)
@@ -282,3 +300,139 @@ test("panel cancel and stop-speaking are safe when idle", async () => {
     panel.close()
   }
 })
+
+
+test("panel model catalog, thinking level and local provider routes work against a mock sidecar", async () => {
+  const seen = { prompt: [] }
+  const server = createServer(async (req, res) => {
+    const auth = req.headers.authorization
+    if (auth !== "Basic " + Buffer.from("opencode:pw").toString("base64")) {
+      res.writeHead(401, { "Content-Type": "application/json" })
+      res.end(JSON.stringify({ message: "Authentication required" }))
+      return
+    }
+    const url = req.url.split("?")[0]
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : undefined
+    const json = (value) => {
+      res.writeHead(200, { "Content-Type": "application/json" })
+      res.end(JSON.stringify(value))
+    }
+    if (req.method === "GET" && url === "/api/model") {
+      return json({
+        data: [
+          {
+            id: "mock-1",
+            modelID: "mock-1",
+            providerID: "mock",
+            name: "Mock One",
+            type: "chat",
+            enabled: true,
+            variants: [{ id: "low" }, { id: "high" }],
+            cost: [],
+            limit: { context: 100000 },
+            status: "active",
+          },
+        ],
+      })
+    }
+    if (req.method === "GET" && url === "/api/provider") return json({ data: [{ id: "mock", name: "Mock" }] })
+    if (req.method === "POST" && url === "/api/session") return json({ data: { id: "ses_panel_cat" } })
+    if (req.method === "POST" && url === "/api/session/ses_panel_cat/prompt") {
+      seen.prompt.push(body)
+      server.messages = [
+        ...(server.messages || []),
+        { id: "u" + seen.prompt.length, type: "user", text: body.text },
+        { id: "a" + seen.prompt.length, type: "assistant", content: [{ type: "text", text: "Catalog reply" }], finish: "stop" },
+      ]
+      return json({ data: { id: "inb" } })
+    }
+    if (req.method === "GET" && url === "/api/session/ses_panel_cat/message") return json({ data: server.messages || [] })
+    res.writeHead(404)
+    res.end("{}")
+  })
+  const sidecarUrl = await listen(server)
+  const dir = tempDir("jarvis-panel-catalog-")
+  const config = loadConfig([], cleanEnv({
+    JARVIS_STATE_DIR: dir,
+    JARVIS_BACKEND: "echo",
+    JARVIS_NO_SPEAK: "1",
+    JARVIS_SIDECAR_URL: sidecarUrl,
+    JARVIS_SIDECAR_PASSWORD: "pw",
+    JARVIS_BACKEND_TIMEOUT_MS: "5000",
+  }))
+  const panel = await startPanel({ config, port: 0, skipHardware: true })
+  try {
+    const switched = await (await fetch(panel.url + "/api/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        backend: "sidecar",
+        speak: false,
+        ttsProvider: "kokoro",
+        sttProvider: "faster-whisper",
+        localVoice: "af_sarah",
+        localSttModel: "tiny.en",
+        localDevice: "cpu",
+        modelRef: "mock/mock-1",
+        thinkingLevel: "high",
+      }),
+    })).json()
+    expect(switched.settings.ttsProvider).toBe("kokoro")
+    expect(switched.settings.sttProvider).toBe("faster-whisper")
+    expect(switched.settings.modelRef).toBe("mock/mock-1")
+    expect(switched.settings.thinkingLevel).toBe("high")
+    expect(switched.effective.ttsProvider).toBe("kokoro")
+    expect(switched.effective.sttProvider).toBe("faster-whisper")
+    expect(switched.effective.modelRef).toBe("mock/mock-1")
+
+    const refreshed = await (await fetch(panel.url + "/api/catalog/refresh", { method: "POST" })).json()
+    expect(refreshed.ok).toBe(true)
+    expect(refreshed.catalog.source).toBe("sidecar")
+    expect(refreshed.catalog.models.length).toBe(1)
+    expect(refreshed.catalog.models[0].ref).toBe("mock/mock-1")
+    expect(refreshed.catalog.models[0].variants).toEqual(["low", "high"])
+    expect(refreshed.snapshot.catalog.models[0].ref).toBe("mock/mock-1")
+
+    const turn = await (await fetch(panel.url + "/api/input", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "use selected model" }),
+    })).json()
+    expect(turn.ok).toBe(true)
+    expect(turn.reply).toBe("Catalog reply")
+    expect(seen.prompt[0]).toEqual({ text: "use selected model", model: { providerID: "mock", id: "mock-1", variant: "high" } })
+
+    const thinkingChanged = await (await fetch(panel.url + "/api/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ thinkingLevel: "Low!" }),
+    })).json()
+    expect(thinkingChanged.settings.thinkingLevel).toBe("low")
+    const secondTurn = await (await fetch(panel.url + "/api/input", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "lower" }),
+    })).json()
+    expect(secondTurn.ok).toBe(true)
+    expect(seen.prompt[1].model).toEqual({ providerID: "mock", id: "mock-1", variant: "low" })
+
+    const badLocal = await fetch(panel.url + "/api/local/prepare", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ provider: "not-a-provider" }),
+    })
+    expect(badLocal.status).toBe(400)
+    expect((await badLocal.json()).error).toContain("Unknown local provider")
+
+    const local = await (await fetch(panel.url + "/api/local")).json()
+    expect(local.ok).toBe(true)
+    expect(local.local.root.startsWith(dir)).toBe(true)
+    expect(local.snapshot.local.providers.moonshine.ready).toBe(false)
+    expect(existsSync(path.join(dir, "local"))).toBe(false)
+  } finally {
+    panel.close()
+    await new Promise((resolve) => server.close(resolve))
+  }
+}, 30000)

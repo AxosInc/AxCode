@@ -4,7 +4,8 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 
 import { findSidecarService } from "./config.mjs"
-import { createBackend, commandExists } from "./backend.mjs"
+import { createBackend, discoverCatalog, commandExists, normalizeThinking } from "./backend.mjs"
+import { localStatus, prepareLocal } from "./local.mjs"
 import { Assistant } from "./assistant.mjs"
 import { ConversationHistory } from "./history.mjs"
 import {
@@ -57,6 +58,11 @@ function envDefaults(config) {
     cliArgs: config.cli.args || "",
     cliAgent: config.cli.agent || "",
     cliModel: config.cli.model || "",
+    modelRef: config.modelRef || "",
+    thinkingLevel: config.thinkingLevel || "",
+    localVoice: config.local?.voice || "",
+    localSttModel: config.local?.sttModel || "",
+    localDevice: config.local?.device || "auto",
     ttsProvider: config.tts === "auto" ? "auto" : config.tts,
     speak: !config.noSpeak,
     sapiVoice: config.voice || "",
@@ -74,9 +80,10 @@ function envDefaults(config) {
 
 const ENUMS = {
   inputMode: ["ptt", "wake", "text"],
-  sttProvider: ["auto", "sapi", "openai", "none"],
+  sttProvider: ["auto", "sapi", "openai", "faster-whisper", "moonshine", "none"],
   backend: ["auto", "sidecar", "cli", "openai", "echo"],
-  ttsProvider: ["auto", "sapi", "openai", "edge", "none"],
+  ttsProvider: ["auto", "sapi", "openai", "edge", "kokoro", "piper", "none"],
+  localDevice: ["auto", "cpu", "cuda", "gpu", "directml", "dml"],
 }
 
 const STRING_KEYS = [
@@ -93,6 +100,10 @@ const STRING_KEYS = [
   "cliArgs",
   "cliAgent",
   "cliModel",
+  "modelRef",
+  "thinkingLevel",
+  "localVoice",
+  "localSttModel",
   "sapiVoice",
   "ttsBaseUrl",
   "ttsModel",
@@ -126,6 +137,7 @@ export function sanitizeSettings(input, base) {
   }
   if (typeof next.wakeWord === "string") next.wakeWord = next.wakeWord.toLowerCase() || "jarvis"
   if (typeof next.pttKey === "string") next.pttKey = next.pttKey || "Space"
+  if (typeof next.thinkingLevel === "string") next.thinkingLevel = normalizeThinking(next.thinkingLevel)
   // Empty password means "keep whatever is already set" so redacted round-trips never wipe it.
   if (typeof input.sidecarPassword === "string" && input.sidecarPassword === "" && input.clearSidecarPassword !== true) {
     next.sidecarPassword = base.sidecarPassword || ""
@@ -152,6 +164,8 @@ export function buildPanelConfig(baseConfig, settings) {
   const config = {
     ...baseConfig,
     backend: settings.backend || "auto",
+    modelRef: settings.modelRef || "",
+    thinkingLevel: normalizeThinking(settings.thinkingLevel),
     tts: settings.ttsProvider || "auto",
     stt: settings.sttProvider || "auto",
     voice: settings.sapiVoice || baseConfig.voice,
@@ -192,6 +206,13 @@ export function buildPanelConfig(baseConfig, settings) {
       voice: settings.ttsVoice || baseConfig.ttsConfig.voice,
       edgeVoice: settings.edgeVoice || baseConfig.ttsConfig.edgeVoice,
     },
+    local: {
+      ...(baseConfig.local || {}),
+      python: baseConfig.local?.python || "",
+      device: settings.localDevice || baseConfig.local?.device || "auto",
+      voice: settings.localVoice || baseConfig.local?.voice || "",
+      sttModel: settings.localSttModel || baseConfig.local?.sttModel || "",
+    },
   }
   return config
 }
@@ -230,12 +251,88 @@ export class PanelController {
     this.backendError = undefined
     this.assistant = undefined
     this.backendInfo = { name: "unavailable", description: "Not configured" }
+    this.catalog = { source: "", models: [], providers: [], loading: false, error: undefined, updatedAt: undefined }
+    this.local = undefined
+    this.localProgress = undefined
+    this.prepareRunning = undefined
     this.rebuild()
   }
 
   async init() {
     await this.refreshHardware()
     this.emit()
+    this.refreshCatalog().catch(() => {})
+    this.refreshLocal().catch(() => {})
+  }
+
+  async refreshCatalog() {
+    const backendName = this.backendInfo.name
+    this.catalog = { ...this.catalog, loading: true, error: undefined, source: backendName }
+    this.emit()
+    try {
+      const result = await discoverCatalog(this.config)
+      this.catalog = {
+        source: result.source || backendName,
+        models: result.models || [],
+        providers: result.providers || [],
+        loading: false,
+        error: undefined,
+        updatedAt: Date.now(),
+      }
+    } catch (error) {
+      this.catalog = {
+        ...this.catalog,
+        source: backendName,
+        loading: false,
+        error: error?.message || String(error),
+      }
+    }
+    this.emit()
+    return this.catalog
+  }
+
+  async refreshLocal() {
+    try {
+      this.local = await localStatus(this.config)
+    } catch (error) {
+      this.local = { error: error?.message || String(error), providers: {} }
+    }
+    this.emit()
+    return this.local
+  }
+
+  async prepareLocalProvider(provider, options = {}) {
+    const name = String(provider || "").trim()
+    if (!["kokoro", "piper", "faster-whisper", "moonshine"].includes(name)) {
+      throw new PanelError("Unknown local provider: " + name, 400)
+    }
+    if (this.prepareRunning) throw new PanelError("Local setup is already running for " + this.prepareRunning + ".", 409)
+    this.prepareRunning = name
+    this.localProgress = { provider: name, message: "Starting setup for " + name + " ...", at: Date.now() }
+    this.emit()
+    let lastEmit = 0
+    try {
+      await prepareLocal(this.config, name, {
+        ...options,
+        onProgress: (message) => {
+          this.localProgress = { provider: name, message: String(message).slice(0, 300), at: Date.now() }
+          if (Date.now() - lastEmit > 250) {
+            lastEmit = Date.now()
+            this.emit()
+          }
+        },
+      })
+      await this.refreshLocal()
+      this.appendEntry("system", "Local provider ready: " + name, { source: "local" })
+      return this.local
+    } catch (error) {
+      this.appendEntry("error", "Local setup (" + name + "): " + (error?.message || String(error)), { source: "local" })
+      throw new PanelError("Local setup (" + name + "): " + (error?.message || String(error)), 502)
+    } finally {
+      this.prepareRunning = undefined
+      this.localProgress = undefined
+      this.emit()
+    }
   }
 
   rebuild() {
@@ -300,7 +397,12 @@ export class PanelController {
       backendError: this.backendError,
       ttsProvider: ttsProvider(config),
       sttProvider: sttProvider(config),
+      modelRef: config.modelRef || "",
+      thinkingLevel: config.thinkingLevel || "",
       voice: config.voice || "",
+      localVoice: config.local?.voice || "",
+      localSttModel: config.local?.sttModel || "",
+      localDevice: config.local?.device || "auto",
       rate: config.rate,
       sttCulture: config.sttConfig.culture,
       llmBaseUrl: config.llm.baseUrl,
@@ -340,6 +442,9 @@ export class PanelController {
       backend: this.backendInfo,
       transcript: this.transcript.slice(-TRANSCRIPT_LIMIT),
       metrics: this.metrics,
+      catalog: this.catalog,
+      local: this.local,
+      localProgress: this.localProgress,
       windowsSpeech: hasWindowsSpeech(),
     }
   }
@@ -737,7 +842,7 @@ export function createPanelHandler(controller) {
       const file = path.join(PUBLIC_DIR, "index.html")
       return new Response(readFileSync(file), { headers: { "Content-Type": MIME[".html"], "Cache-Control": "no-store" } })
     }
-    if (method === "GET" && (route === "/panel.css" || route === "/panel.js")) {
+    if (method === "GET" && ["/panel.css", "/panel.js", "/ironman.js"].includes(route)) {
       const name = route.slice(1)
       const file = path.join(PUBLIC_DIR, name)
       return new Response(readFileSync(file), {
@@ -822,6 +927,22 @@ export function createPanelHandler(controller) {
       }
       if (method === "GET" && route === "/api/hardware") {
         return json({ ok: true, ...controller.hardware() })
+      }
+      if (method === "GET" && route === "/api/catalog") {
+        return json({ ok: true, catalog: controller.catalog })
+      }
+      if (method === "POST" && route === "/api/catalog/refresh") {
+        const catalog = await controller.refreshCatalog()
+        return json({ ok: !catalog.error, catalog, error: catalog.error, snapshot: controller.snapshot() })
+      }
+      if (method === "GET" && route === "/api/local") {
+        const local = await controller.refreshLocal()
+        return json({ ok: !local.error, local, error: local.error, snapshot: controller.snapshot() })
+      }
+      if (method === "POST" && route === "/api/local/prepare") {
+        const body = await readJson(req)
+        await controller.prepareLocalProvider(body.provider, { voice: body.voice, model: body.model })
+        return json(controller.snapshot())
       }
     } catch (error) {
       const status = error instanceof PanelError ? error.status : 502

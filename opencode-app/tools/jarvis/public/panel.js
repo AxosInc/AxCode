@@ -1,3 +1,5 @@
+import { createReactorView } from "/ironman.js"
+
 const $ = (selector) => document.querySelector(selector)
 const $$ = (selector) => [...document.querySelectorAll(selector)]
 
@@ -31,7 +33,21 @@ const el = {
   readoutVoice: $("#readout-voice"),
   readoutMic: $("#readout-mic"),
   readoutState: $("#readout-state"),
+  readoutModel: $("#readout-model"),
+  badgeModel: $("#badge-model"),
+  ironCanvas: $("#ironman-canvas"),
+  reactorFallback: $("#reactor-fallback"),
+  captionBottom: $("#reactor-caption-bottom"),
+  selectModel: $("#select-model"),
+  selectThinking: $("#select-thinking"),
+  refreshCatalog: $("#btn-refresh-catalog"),
+  catalogHint: $("#catalog-hint"),
+  localSttList: $("#local-stt-list"),
+  localTtsList: $("#local-tts-list"),
 }
+
+const reactorView = el.ironCanvas ? createReactorView(el.ironCanvas) : null
+if (reactorView) el.reactor.classList.add("gl-active")
 
 let state = null
 let busyLocal = false
@@ -151,6 +167,95 @@ function renderHardware(hardware) {
   el.readoutMic.textContent = currentMic === "" ? "system default" : (devices.find((d) => String(d.index) === currentMic)?.name || currentMic)
 }
 
+function modelShortName(ref, catalog) {
+  if (!ref) return "default"
+  const model = (catalog?.models || []).find((entry) => entry.ref === ref)
+  return model ? (model.name || model.id) : ref
+}
+
+function renderCatalog(next) {
+  const catalog = next.catalog || { models: [], providers: [] }
+  const models = catalog.models || []
+  const settings = next.settings || {}
+  const currentRef = settings.modelRef || ""
+  const currentThinking = settings.thinkingLevel || ""
+
+  const options = models.map((model) => ({
+    value: model.ref,
+    label: (model.providerName || model.providerID || "model") + " / " + (model.name || model.id) + (model.variants?.length ? " [" + model.variants.join("|") + "]" : ""),
+  }))
+  el.selectModel.dataset.emptyLabel = "Backend default"
+  fillSelect(el.selectModel, options, currentRef)
+
+  const selectedModel = models.find((model) => model.ref === currentRef)
+  const levels = []
+  for (const level of ["low", "medium", "high", "max"]) levels.push(level)
+  for (const variant of selectedModel?.variants || []) if (!levels.includes(variant)) levels.push(variant)
+  const levelOptions = levels.map((level) => ({ value: level, label: level.toUpperCase() }))
+  el.selectThinking.dataset.emptyLabel = "Model default"
+  fillSelect(el.selectThinking, levelOptions, currentThinking)
+
+  const parts = []
+  if (catalog.loading) parts.push("loading…")
+  parts.push((catalog.source || "backend") + ": " + models.length + " model" + (models.length === 1 ? "" : "s"))
+  if (selectedModel?.variants?.length) parts.push("variants: " + selectedModel.variants.join(", "))
+  if (catalog.error) parts.push("error: " + catalog.error)
+  el.catalogHint.textContent = parts.join(" · ")
+
+  const modelLabel = currentRef ? modelShortName(currentRef, catalog) + (currentThinking ? " #" + currentThinking : "") : (currentThinking ? "default #" + currentThinking : "default")
+  el.badgeModel.textContent = "MODEL " + modelLabel.toUpperCase()
+  el.badgeModel.title = catalog.source ? "Catalog source: " + catalog.source : ""
+  el.readoutModel.textContent = modelLabel
+}
+
+function localRow(provider, info) {
+  const row = document.createElement("div")
+  row.className = "local-row"
+  const box = document.createElement("div")
+  box.className = "local-info"
+  const name = document.createElement("span")
+  name.className = "local-name"
+  name.textContent = provider
+  const hint = document.createElement("span")
+  hint.className = "local-hint"
+  hint.textContent = info?.hint || "Not checked yet"
+  box.append(name, hint)
+  const state = document.createElement("span")
+  state.className = "local-state " + (info?.ready ? "ready" : "missing")
+  state.textContent = info?.ready ? "READY" : "SETUP"
+  const button = document.createElement("button")
+  button.type = "button"
+  button.className = "btn"
+  button.dataset.prepareLocal = provider
+  button.textContent = info?.ready ? "REPAIR" : "PREPARE"
+  button.disabled = Boolean(stateBusyPrepare)
+  const right = document.createElement("div")
+  right.className = "control-row"
+  right.append(state, button)
+  row.append(box, right)
+  return row
+}
+
+let stateBusyPrepare = undefined
+function renderLocal(next) {
+  const local = next.local || {}
+  const providers = local.providers || {}
+  const progress = next.localProgress
+  for (const [container, names] of [[el.localTtsList, ["kokoro", "piper"]], [el.localSttList, ["faster-whisper", "moonshine"]]]) {
+    if (!container) continue
+    const fragment = document.createDocumentFragment()
+    for (const provider of names) fragment.append(localRow(provider, providers[provider]))
+    if (progress && names.includes(progress.provider)) {
+      const line = document.createElement("p")
+      line.className = "local-progress"
+      line.textContent = progress.message
+      fragment.append(line)
+    }
+    container.replaceChildren(fragment)
+  }
+  if (local.error) el.hint.textContent = (el.hint.textContent ? el.hint.textContent + " · " : "") + "local: " + local.error
+}
+
 function statusCopy(status) {
   if (status === "listening") return ["LISTENING", "Capturing microphone audio"]
   if (status === "thinking") return ["THINKING", "Waiting for assistant backend"]
@@ -190,10 +295,15 @@ function renderState(next) {
     button.setAttribute("aria-pressed", String(button.dataset.inputMode === settings.inputMode))
   }
   renderHardware(next.hardware)
+  renderCatalog(next)
+  renderLocal(next)
+  reactorView?.setStatus(next.status || "idle")
 
   el.readoutStt.textContent = effective.sttProvider + " · " + effective.sttCulture
   el.readoutTts.textContent = effective.ttsProvider + (effective.ttsProvider === "sapi" ? " · rate " + effective.rate : "")
-  el.readoutVoice.textContent = effective.voice || "system default"
+  el.readoutVoice.textContent = effective.ttsProvider === "kokoro" || effective.ttsProvider === "piper"
+    ? (effective.localVoice || "local default")
+    : (effective.voice || "system default")
   el.readoutState.textContent = next.stateDir || ""
 
   el.mute.setAttribute("aria-pressed", String(!settings.speak))
@@ -414,6 +524,48 @@ el.refresh.addEventListener("click", async () => {
     showToast(error.message, true)
   }
 })
+
+el.refreshCatalog?.addEventListener("click", async () => {
+  el.refreshCatalog.disabled = true
+  try {
+    const data = await api("/api/catalog/refresh", {})
+    if (data.snapshot) renderState(data.snapshot)
+    showToast(data.ok === false ? "Model catalog: " + (data.error || "unavailable") : "Model catalog refreshed")
+  } catch (error) {
+    showToast(error.message, true)
+  } finally {
+    el.refreshCatalog.disabled = false
+  }
+})
+
+for (const container of [el.localTtsList, el.localSttList]) {
+  container?.addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-prepare-local]")
+    if (!button || button.disabled) return
+    const provider = button.dataset.prepareLocal
+    stateBusyPrepare = provider
+    if (state) renderState(state)
+    showToast("Preparing " + provider + " — this downloads the model files with progress")
+    try {
+      const data = await api("/api/local/prepare", { provider })
+      renderState(data)
+      showToast("Local provider ready: " + provider)
+    } catch (error) {
+      showToast(error.message, true)
+      const snapshot = await api("/api/state").catch(() => undefined)
+      if (snapshot) renderState(snapshot)
+    } finally {
+      stateBusyPrepare = undefined
+      if (state) renderState(state)
+    }
+  })
+}
+
+setInterval(() => {
+  if (!el.captionBottom) return
+  const level = reactorView?.getLevel() ?? 0
+  el.captionBottom.textContent = "OUTPUT " + Math.round(Math.max(0, Math.min(1, level)) * 100) + "%"
+}, 120)
 
 el.testVoice.addEventListener("click", async () => {
   el.testVoice.disabled = true

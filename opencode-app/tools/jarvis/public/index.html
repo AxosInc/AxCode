@@ -20,6 +20,7 @@
   </div>
   <div class="topbar-meta">
     <span class="badge" id="badge-backend" title="Active backend">BACKEND —</span>
+    <span class="badge" id="badge-model" title="Selected model and thinking level">MODEL —</span>
     <span class="badge" id="badge-latency" title="Last turn latency">LAT —</span>
     <span class="badge" id="badge-turn" title="Turn counter">TURN 0</span>
     <button class="btn btn-ghost" id="btn-refresh" type="button">REFRESH HARDWARE</button>
@@ -30,22 +31,30 @@
   <section class="core-column" aria-label="Status core">
     <div class="reactor-wrap">
       <div class="reactor" data-status="idle" id="reactor" role="img" aria-label="Status: idle">
-        <svg class="rings" viewBox="0 0 320 320" aria-hidden="true">
-          <defs>
-            <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stop-color="#38e8ff"/>
-              <stop offset="55%" stop-color="#1f9fd6"/>
-              <stop offset="100%" stop-color="#ffb020"/>
-            </linearGradient>
-          </defs>
-          <circle class="ring ring-outer" cx="160" cy="160" r="150" fill="none" stroke="url(#ringGrad)" stroke-width="2"/>
-          <circle class="ring ring-mid" cx="160" cy="160" r="126" fill="none" stroke="#2a9cc4" stroke-width="1.5" stroke-dasharray="4 8"/>
-          <circle class="ring ring-inner" cx="160" cy="160" r="102" fill="none" stroke="#38e8ff" stroke-width="3" stroke-dasharray="150 30 220 40"/>
-          <circle class="ring ring-tick" cx="160" cy="160" r="82" fill="none" stroke="#ffb020" stroke-width="1" stroke-dasharray="2 12"/>
-        </svg>
-        <div class="reactor-core">
-          <div class="reactor-glow"></div>
-          <div class="reactor-hex"></div>
+        <canvas id="ironman-canvas" class="ironman-canvas" aria-hidden="true"></canvas>
+        <div class="reactor-fallback" id="reactor-fallback" aria-hidden="true">
+          <svg class="rings" viewBox="0 0 320 320">
+            <defs>
+              <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#38e8ff"/>
+                <stop offset="55%" stop-color="#1f9fd6"/>
+                <stop offset="100%" stop-color="#ffb020"/>
+              </linearGradient>
+            </defs>
+            <circle class="ring ring-outer" cx="160" cy="160" r="150" fill="none" stroke="url(#ringGrad)" stroke-width="2"/>
+            <circle class="ring ring-mid" cx="160" cy="160" r="126" fill="none" stroke="#2a9cc4" stroke-width="1.5" stroke-dasharray="4 8"/>
+            <circle class="ring ring-inner" cx="160" cy="160" r="102" fill="none" stroke="#38e8ff" stroke-width="3" stroke-dasharray="150 30 220 40"/>
+            <circle class="ring ring-tick" cx="160" cy="160" r="82" fill="none" stroke="#ffb020" stroke-width="1" stroke-dasharray="2 12"/>
+          </svg>
+          <div class="reactor-core">
+            <div class="reactor-glow"></div>
+            <div class="reactor-hex"></div>
+          </div>
+        </div>
+        <div class="reactor-vignette" aria-hidden="true"></div>
+        <div class="reactor-caption" aria-hidden="true">
+          <span id="reactor-caption-top">ARC REACTOR</span>
+          <span id="reactor-caption-bottom">OUTPUT 0%</span>
         </div>
       </div>
       <div class="status-label" id="status-label">IDLE</div>
@@ -64,6 +73,10 @@
       <div class="readout">
         <span class="readout-key">VOICE</span>
         <span class="readout-val" id="readout-voice">—</span>
+      </div>
+      <div class="readout">
+        <span class="readout-key">MODEL</span>
+        <span class="readout-val" id="readout-model">—</span>
       </div>
       <div class="readout">
         <span class="readout-key">MIC</span>
@@ -115,7 +128,7 @@
           <input data-setting="sttCulture" type="text" autocomplete="off" spellcheck="false" placeholder="en-US" />
         </label>
         <label class="field">
-          <span>Record seconds (OpenAI STT)</span>
+          <span>Record seconds (capture window)</span>
           <input data-setting="recordSeconds" type="number" min="1" max="30" step="1" />
         </label>
       </div>
@@ -123,6 +136,25 @@
         <button class="btn" id="btn-wake" type="button" aria-pressed="false">ARM WAKE LISTENER</button>
         <span class="hint" id="wake-hint">Wake listening runs from the panel server using the selected microphone.</span>
       </div>
+    </div>
+
+    <div class="panel-card">
+      <h2>Model &amp; Thinking</h2>
+      <div class="field-grid">
+        <label class="field field-wide">
+          <span>Model</span>
+          <select data-setting="modelRef" id="select-model"></select>
+        </label>
+        <label class="field">
+          <span>Thinking level</span>
+          <select data-setting="thinkingLevel" id="select-thinking"></select>
+        </label>
+        <div class="field field-action">
+          <span>&nbsp;</span>
+          <button class="btn" id="btn-refresh-catalog" type="button">REFRESH MODELS</button>
+        </div>
+      </div>
+      <p class="hint" id="catalog-hint">Discovering models from the active backend…</p>
     </div>
 
     <div class="panel-card">
@@ -138,6 +170,8 @@
             <option value="auto">Auto</option>
             <option value="sapi">Windows SAPI dictation</option>
             <option value="openai">OpenAI-compatible endpoint</option>
+            <option value="faster-whisper">faster-whisper (local, int8)</option>
+            <option value="moonshine">Moonshine ONNX (local, tiny)</option>
             <option value="none">Off (text only)</option>
           </select>
         </label>
@@ -149,8 +183,22 @@
           <span>STT base URL (empty = uses LLM endpoint)</span>
           <input data-setting="sttBaseUrl" type="text" autocomplete="off" spellcheck="false" placeholder="https://api.openai.com/v1" />
         </label>
+        <label class="field">
+          <span>Local STT model</span>
+          <input data-setting="localSttModel" type="text" autocomplete="off" spellcheck="false" placeholder="tiny.en / moonshine/tiny" />
+        </label>
+        <label class="field">
+          <span>Local device</span>
+          <select data-setting="localDevice">
+            <option value="auto">Auto (GPU if present)</option>
+            <option value="cpu">CPU (ONNX Runtime)</option>
+            <option value="cuda">CUDA (NVIDIA)</option>
+            <option value="directml">DirectML (Windows GPU)</option>
+          </select>
+        </label>
       </div>
       <p class="hint" id="hardware-hint">Loading devices, voices and recognizers…</p>
+      <div class="local-list" id="local-stt-list"></div>
     </div>
 
     <div class="panel-card">
@@ -183,7 +231,7 @@
           <input data-setting="llmBaseUrl" type="text" autocomplete="off" spellcheck="false" placeholder="https://api.openai.com/v1" />
         </label>
         <label class="field">
-          <span>Model</span>
+          <span>LLM default model</span>
           <input data-setting="llmModel" type="text" autocomplete="off" spellcheck="false" placeholder="gpt-4o-mini" />
         </label>
         <label class="field">
@@ -191,7 +239,7 @@
           <input data-setting="cliCmd" type="text" autocomplete="off" spellcheck="false" placeholder="opencode" />
         </label>
         <label class="field field-wide">
-          <span>CLI args template (optional, JSON or quoted; use {prompt})</span>
+          <span>CLI args template (optional, JSON or quoted; use {prompt}, {model})</span>
           <input data-setting="cliArgs" type="text" autocomplete="off" spellcheck="false" placeholder='"run","--agent","build","{prompt}"' />
         </label>
         <label class="field">
@@ -216,6 +264,8 @@
             <option value="sapi">Windows SAPI</option>
             <option value="openai">OpenAI-compatible endpoint</option>
             <option value="edge">edge-tts CLI</option>
+            <option value="kokoro">Kokoro-82M (local ONNX)</option>
+            <option value="piper">Piper (local ONNX)</option>
             <option value="none">Off</option>
           </select>
         </label>
@@ -243,10 +293,15 @@
           <span>edge-tts voice</span>
           <input data-setting="edgeVoice" type="text" autocomplete="off" spellcheck="false" placeholder="en-US-AriaNeural" />
         </label>
+        <label class="field">
+          <span>Local voice (Kokoro / Piper)</span>
+          <input data-setting="localVoice" type="text" autocomplete="off" spellcheck="false" placeholder="af_sarah / en_US-amy-medium" />
+        </label>
       </div>
+      <div class="local-list" id="local-tts-list"></div>
       <div class="control-row">
         <button class="btn" id="btn-test-voice" type="button">TEST VOICE</button>
-        <span class="hint">Runs a short SAPI / provider speech check.</span>
+        <span class="hint">Runs a short speech check with the selected TTS engine.</span>
       </div>
     </div>
   </section>

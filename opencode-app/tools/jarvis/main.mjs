@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 import readline from "node:readline"
 import { loadConfig, USAGE, findSidecarService } from "./src/config.mjs"
-import { createBackend, resolveBackendName, commandExists } from "./src/backend.mjs"
+import { createBackend, discoverCatalog, resolveBackendName, commandExists, modelWithThinking } from "./src/backend.mjs"
+import { findSystemPython, localStatus, prepareLocal, piperVoiceName, kokoroVoiceName, localSttModel } from "./src/local.mjs"
 import { Assistant } from "./src/assistant.mjs"
 import { ConversationHistory } from "./src/history.mjs"
 import { startPanel } from "./src/panel.mjs"
@@ -61,6 +62,58 @@ async function doctor(config) {
   out("  sidecar:       " + (sidecar ? sidecar.url + " from " + sidecar.source : "not configured"))
   out("  cli command:   " + config.cli.cmd + (commandExists(config.cli.cmd) ? " (found)" : " (not found)"))
   out("  llm endpoint:  " + config.llm.baseUrl + " model=" + config.llm.model + (config.llm.key ? " (key set)" : " (no key)"))
+  out("  model ref:     " + (modelWithThinking(config.modelRef, config.thinkingLevel) || "(backend default)"))
+  out("  python:        " + (findSystemPython(config) || "not found"))
+  try {
+    const local = await localStatus(config)
+    for (const [name, info] of Object.entries(local.providers || {})) {
+      out("  local " + name.padEnd(17) + (info.ready ? "ready" : "not ready") + " — " + info.hint)
+    }
+  } catch (error) {
+    out("  local models:  " + (error?.message || String(error)))
+  }
+}
+
+async function runModels(config) {
+  try {
+    const catalog = await discoverCatalog(config)
+    out("model catalog source: " + catalog.source)
+    if (!catalog.models.length) {
+      out("(no models reported)")
+      return
+    }
+    for (const model of catalog.models) {
+      const context = model.context ? " [" + model.context + " ctx]" : ""
+      out(model.ref + context + (model.variants.length ? "  variants: " + model.variants.join(", ") : ""))
+    }
+  } catch (error) {
+    err("models: " + (error?.message || String(error)))
+    process.exitCode = 1
+  }
+}
+
+async function runSetupLocal(config) {
+  const provider = config.setupLocalProvider
+  const target = config.setupLocalTarget
+  const options = {}
+  if (provider === "piper") options.voice = target || piperVoiceName(config)
+  else if (provider === "faster-whisper" || provider === "moonshine") options.model = target || localSttModel(config, provider)
+  else if (provider === "kokoro" && target) {
+    config.local = { ...config.local, voice: target }
+    options.voice = target
+  }
+  out("Setting up local provider " + provider + (target ? " (" + target + ")" : "") + " in " + config.stateDir + " ...")
+  try {
+    const status = await prepareLocal(config, provider, {
+      ...options,
+      onProgress: (message) => out("[local] " + message),
+    })
+    const info = status.providers?.[provider]
+    out((info?.ready ? "Ready: " : "Finished: ") + provider + (info?.hint ? " — " + info.hint : ""))
+  } catch (error) {
+    err("setup-local: " + (error?.message || String(error)))
+    process.exitCode = 1
+  }
 }
 
 async function runOneShot(config) {
@@ -221,6 +274,7 @@ async function runPanel(config) {
   out("Jarvis HUD panel: " + panel.url)
   out("  state dir: " + config.stateDir)
   out("  backend:   " + panel.controller.backendInfo.description)
+  out("  model:     " + (modelWithThinking(panel.controller.config.modelRef, panel.controller.config.thinkingLevel) || "(backend default)"))
   out("  tts:       " + panel.controller.effective().ttsProvider + " | stt: " + panel.controller.effective().sttProvider)
   out("Press Ctrl+C to stop.")
   await new Promise((resolve) => {
@@ -249,6 +303,14 @@ async function main() {
   }
   if (config.mode === "doctor") {
     await doctor(config)
+    return
+  }
+  if (config.mode === "models") {
+    await runModels(config)
+    return
+  }
+  if (config.mode === "setup-local") {
+    await runSetupLocal(config)
     return
   }
   if (config.mode === "say") {

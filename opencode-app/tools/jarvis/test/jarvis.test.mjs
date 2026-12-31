@@ -9,8 +9,9 @@ import { fileURLToPath } from "node:url"
 import { loadConfig, findSidecarService } from "../src/config.mjs"
 import { ConversationHistory } from "../src/history.mjs"
 import { Assistant } from "../src/assistant.mjs"
-import { createBackend, extractMessageText, resolveBackendName } from "../src/backend.mjs"
+import { createBackend, discoverCatalog, extractMessageText, resolveBackendName, parseModelRef, modelWithThinking, normalizeThinking } from "../src/backend.mjs"
 import { speak, transcribeFile, ttsProvider, sttProvider, listRecognizers, listVoices, hasWindowsSpeech } from "../src/audio.mjs"
+import { localStatus, piperVoiceUrl, piperVoiceName, kokoroVoiceName } from "../src/local.mjs"
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const TOOL = path.dirname(HERE)
@@ -41,9 +42,9 @@ function readBody(req) {
 function cleanEnv(extra = {}) {
   const base = { ...process.env }
   for (const key of Object.keys(base)) {
-    if (key.startsWith("JARVIS_") || key === "AXCODE_DEV_PROFILE_DIR") delete base[key]
+    if (key.startsWith("JARVIS_") || key.startsWith("AXCODE_") || key === "OPENCODE_DESKTOP_REUSE_SERVICE_FILE") delete base[key]
   }
-  return { ...base, ...extra }
+  return { ...base, JARVIS_SIDECAR_DISCOVERY: "0", ...extra }
 }
 
 test("config parses flags and env, flags override env", () => {
@@ -361,3 +362,188 @@ test.skipIf(!windowsSpeech)("Windows SAPI STT transcribes the synthesized WAV", 
   expect(result.provider).toBe("sapi")
   expect(result.text.length).toBeGreaterThan(0)
 }, 30000)
+
+test("model references parse provider/model#variant and normalize thinking levels", () => {
+  expect(parseModelRef("openai/gpt-5#high")).toEqual({ ref: "openai/gpt-5", providerID: "openai", id: "gpt-5", variant: "high" })
+  expect(parseModelRef("local-only")).toEqual({ ref: "local-only", id: "local-only", providerID: "", variant: undefined })
+  expect(parseModelRef("")).toBeUndefined()
+  expect(modelWithThinking("anthropic/claude", "high")).toBe("anthropic/claude#high")
+  expect(modelWithThinking("anthropic/claude#low", "high")).toBe("anthropic/claude#high")
+  expect(modelWithThinking("anthropic/claude#low", "")).toBe("anthropic/claude#low")
+  expect(modelWithThinking("", "high")).toBe("")
+  expect(normalizeThinking(" High! ")).toBe("high")
+  expect(normalizeThinking("off")).toBe("")
+  expect(normalizeThinking("default")).toBe("")
+})
+
+test("cli backend passes model and thinking variant via --model provider/model#variant", () => {
+  const dir = tempDir("jarvis-cli-args-")
+  const config = loadConfig([], cleanEnv({
+    JARVIS_BACKEND: "cli",
+    JARVIS_CLI_CMD: "opencode",
+    JARVIS_CLI_AGENT: "build",
+    JARVIS_MODEL: "mock/model-a",
+    JARVIS_THINKING: "high",
+    JARVIS_STATE_DIR: dir,
+  }))
+  const backend = createBackend(config)
+  const args = backend.buildArgs("hello there")
+  expect(args).toEqual(["run", "--agent", "build", "--model", "mock/model-a#high", "hello there"])
+  const originalArgs = process.env.JARVIS_CLI_ARGS
+  process.env.JARVIS_CLI_ARGS = JSON.stringify(["stub", "--model", "{model}", "{prompt}"])
+  try {
+    expect(backend.buildArgs("hi")).toEqual(["stub", "--model", "mock/model-a#high", "hi"])
+  } finally {
+    if (originalArgs === undefined) delete process.env.JARVIS_CLI_ARGS
+    else process.env.JARVIS_CLI_ARGS = originalArgs
+  }
+})
+
+test("openai-compatible backend sends the selected model and reasoning effort", async () => {
+  let seen
+  const server = createServer(async (req, res) => {
+    if (req.url === "/v1/models") {
+      res.writeHead(200, { "Content-Type": "application/json" })
+      res.end(JSON.stringify({ data: [{ id: "local-b" }, { id: "local-a" }] }))
+      return
+    }
+    const body = JSON.parse(await readBody(req))
+    seen = { url: req.url, body }
+    res.writeHead(200, { "Content-Type": "application/json" })
+    res.end(JSON.stringify({ choices: [{ message: { role: "assistant", content: "ok" } }] }))
+  })
+  const base = await listen(server)
+  try {
+    const config = loadConfig([], cleanEnv({
+      JARVIS_BACKEND: "openai",
+      JARVIS_LLM_BASE_URL: base + "/v1",
+      JARVIS_MODEL: "local-a",
+      JARVIS_THINKING: "medium",
+      JARVIS_STATE_DIR: tempDir("jarvis-openai-reason-"),
+    }))
+    const backend = createBackend(config)
+    expect(await backend.ask("hi")).toBe("ok")
+    expect(seen.url).toBe("/v1/chat/completions")
+    expect(seen.body.model).toBe("local-a")
+    expect(seen.body.reasoning_effort).toBe("medium")
+    const catalog = await discoverCatalog(config)
+    expect(catalog.source).toBe("openai")
+    expect(catalog.models.map((m) => m.id)).toEqual(["local-a", "local-b"])
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+  }
+})
+
+test("sidecar backend discovers models and variants and sends model selection on prompt and switch", async () => {
+  const calls = { create: [], model: [], prompt: [] }
+  const server = createServer(async (req, res) => {
+    const url = req.url.split("?")[0]
+    const body = req.method === "POST" ? JSON.parse((await readBody(req)) || "{}") : undefined
+    const json = (value) => {
+      res.writeHead(200, { "Content-Type": "application/json" })
+      res.end(JSON.stringify(value))
+    }
+    if (req.method === "GET" && url === "/api/model") {
+      return json({
+        data: [
+          {
+            id: "alpha",
+            modelID: "alpha",
+            providerID: "mock",
+            name: "Alpha",
+            type: "chat",
+            enabled: true,
+            variants: [{ id: "low" }, { id: "high" }],
+            cost: [],
+            limit: { context: 128000 },
+            status: "active",
+          },
+          { id: "beta", providerID: "mock", name: "Beta", type: "chat", enabled: true, variants: [], cost: [{ input: 1, output: 2 }], limit: { context: 64000 }, status: "active" },
+          { id: "off", providerID: "mock", name: "Disabled", type: "chat", enabled: false, variants: [], cost: [], limit: { context: 64000 }, status: "active" },
+          { id: "img", providerID: "mock", name: "Image", type: "image", enabled: true, variants: [], cost: [], limit: { context: 0 }, status: "active" },
+        ],
+      })
+    }
+    if (req.method === "GET" && url === "/api/provider") return json({ data: [{ id: "mock", name: "Mock Provider" }] })
+    if (req.method === "POST" && url === "/api/session") {
+      calls.create.push(body)
+      return json({ data: { id: "ses_model" } })
+    }
+    if (req.method === "POST" && url === "/api/session/ses_model/model") {
+      calls.model.push(body)
+      return json({ data: true })
+    }
+    if (req.method === "POST" && url === "/api/session/ses_model/prompt") {
+      calls.prompt.push(body)
+      server.messages = [
+        ...(server.messages || []),
+        { id: "u" + calls.prompt.length, type: "user", text: body.text },
+        { id: "a" + calls.prompt.length, type: "assistant", content: [{ type: "text", text: "model reply" }], finish: "stop" },
+      ]
+      return json({ data: { id: "inb" } })
+    }
+    if (req.method === "GET" && url === "/api/session/ses_model/message") return json({ data: server.messages || [] })
+    res.writeHead(404)
+    res.end("{}")
+  })
+  const url = await listen(server)
+  try {
+    const config = loadConfig([], cleanEnv({
+      JARVIS_BACKEND: "sidecar",
+      JARVIS_SIDECAR_URL: url,
+      JARVIS_SIDECAR_PASSWORD: "pw",
+      JARVIS_MODEL: "mock/alpha",
+      JARVIS_THINKING: "high",
+      JARVIS_STATE_DIR: tempDir("jarvis-sidecar-model-"),
+      JARVIS_BACKEND_TIMEOUT_MS: "5000",
+    }))
+    const backend = createBackend(config)
+    const catalog = await discoverCatalog(config)
+    expect(catalog.source).toBe("sidecar")
+    expect(catalog.models.map((m) => m.ref)).toEqual(["mock/alpha", "mock/beta"])
+    const alpha = catalog.models.find((m) => m.ref === "mock/alpha")
+    expect(alpha.providerName).toBe("Mock Provider")
+    expect(alpha.variants).toEqual(["low", "high"])
+    expect(alpha.free).toBe(true)
+    expect(alpha.context).toBe(128000)
+    expect(catalog.models.find((m) => m.ref === "mock/beta").free).toBe(false)
+    expect(catalog.providers).toEqual([{ id: "mock", name: "Mock Provider", activation: undefined }])
+
+    expect(await backend.ask("first")).toBe("model reply")
+    expect(calls.create[0].model).toEqual({ providerID: "mock", id: "alpha", variant: "high" })
+    expect(calls.prompt[0]).toEqual({ text: "first", model: { providerID: "mock", id: "alpha", variant: "high" } })
+    expect(calls.model.length).toBe(0)
+
+    backend.config.thinkingLevel = "low"
+    expect(await backend.ask("second")).toBe("model reply")
+    expect(calls.model).toEqual([{ model: { providerID: "mock", id: "alpha", variant: "low" } }])
+    expect(calls.prompt[1]).toEqual({ text: "second", model: { providerID: "mock", id: "alpha", variant: "low" } })
+  } finally {
+    server.closeAllConnections?.()
+    await new Promise((resolve) => server.close(resolve))
+  }
+}, 30000)
+
+test("local audio providers resolve without API keys and report model readiness in a temp state dir", async () => {
+  const dir = tempDir("jarvis-local-status-")
+  const base = cleanEnv({ JARVIS_STATE_DIR: dir })
+  expect(ttsProvider(loadConfig([], { ...base, JARVIS_TTS: "kokoro" }))).toBe("kokoro")
+  expect(ttsProvider(loadConfig([], { ...base, JARVIS_TTS: "piper" }))).toBe("piper")
+  expect(sttProvider(loadConfig([], { ...base, JARVIS_STT: "faster-whisper" }))).toBe("faster-whisper")
+  expect(sttProvider(loadConfig([], { ...base, JARVIS_STT: "moonshine" }))).toBe("moonshine")
+  const status = await localStatus(loadConfig([], base))
+  expect(typeof status.root).toBe("string")
+  expect(status.root.startsWith(dir)).toBe(true)
+  expect(status.venv).toBe(false)
+  expect(status.providers.kokoro.ready).toBe(false)
+  expect(status.providers.piper.ready).toBe(false)
+  expect(status.providers["faster-whisper"].ready).toBe(false)
+  expect(status.providers.moonshine.ready).toBe(false)
+  expect(status.providers.kokoro.hint).toContain("venv")
+  expect(piperVoiceName(loadConfig([], { ...base, JARVIS_LOCAL_VOICE: "en_US-amy-medium" }))).toBe("en_US-amy-medium")
+  expect(piperVoiceName(loadConfig([], { ...base, JARVIS_LOCAL_VOICE: "af_sarah" }))).toBe("en_US-amy-medium")
+  expect(kokoroVoiceName(loadConfig([], { ...base, JARVIS_LOCAL_VOICE: "af_sarah" }))).toBe("af_sarah")
+  expect(piperVoiceUrl("en_US-amy-medium", "onnx")).toContain("/en/en_US/amy/medium/en_US-amy-medium.onnx")
+  expect(() => piperVoiceUrl("bad voice", "onnx")).toThrow("Invalid Piper voice")
+})
+

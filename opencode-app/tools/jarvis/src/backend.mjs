@@ -7,7 +7,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 export function commandExists(cmd) {
   if (!cmd) return false
-  if (path.isAbsolute(cmd) || cmd.includes("/") || cmd.includes("\\\\")) return existsSync(cmd)
+  if (path.isAbsolute(cmd) || cmd.includes("/") || cmd.includes("\\")) return existsSync(cmd)
   const probe = process.platform === "win32" ? spawnSync("where", [cmd], { windowsHide: true }) : spawnSync("which", [cmd], { windowsHide: true })
   return probe.status === 0
 }
@@ -44,6 +44,99 @@ function messageError(message) {
   return undefined
 }
 
+export function parseModelRef(value) {
+  const text = String(value ?? "").trim()
+  if (!text) return undefined
+  const hash = text.indexOf("#")
+  const base = hash >= 0 ? text.slice(0, hash) : text
+  const variant = hash >= 0 ? text.slice(hash + 1) : ""
+  const slash = base.indexOf("/")
+  if (slash <= 0 || slash === base.length - 1) {
+    return { ref: base, id: base, providerID: "", variant: variant || undefined }
+  }
+  return {
+    ref: base,
+    providerID: base.slice(0, slash),
+    id: base.slice(slash + 1),
+    variant: variant || undefined,
+  }
+}
+
+export function normalizeThinking(value) {
+  const text = String(value ?? "").trim().toLowerCase()
+  if (!text || text === "auto" || text === "default" || text === "off" || text === "none") return ""
+  return text.replace(/[^a-z0-9._-]/g, "").slice(0, 32)
+}
+
+export function modelWithThinking(ref, thinking) {
+  const base = String(ref ?? "").trim().split("#")[0]
+  if (!base) return ""
+  const level = normalizeThinking(thinking) || normalizeThinking(String(ref ?? "").split("#")[1] || "")
+  return level ? base + "#" + level : base
+}
+
+export function modelSelection(config) {
+  const parsed = parseModelRef(config.modelRef)
+  if (!parsed || !parsed.providerID || !parsed.id) return undefined
+  const variant = normalizeThinking(config.thinkingLevel) || parsed.variant
+  return {
+    providerID: parsed.providerID,
+    id: parsed.id,
+    ...(variant ? { variant } : {}),
+  }
+}
+
+function modelKey(selection) {
+  if (!selection) return ""
+  return selection.providerID + "/" + selection.id + (selection.variant ? "#" + selection.variant : "")
+}
+
+function normalizeModelList(payload, providers = []) {
+  const rawModels = Array.isArray(payload?.data) ? payload.data : Array.isArray(payload) ? payload : []
+  const providerNames = new Map()
+  const providerList = Array.isArray(providers?.data) ? providers.data : Array.isArray(providers) ? providers : []
+  for (const provider of providerList) {
+    if (!provider || typeof provider !== "object") continue
+    if (typeof provider.id === "string") providerNames.set(provider.id, typeof provider.name === "string" ? provider.name : provider.id)
+  }
+  const models = []
+  for (const model of rawModels) {
+    if (!model || typeof model !== "object") continue
+    const providerID = String(model.providerID || model.provider || "")
+    const id = String(model.id || model.modelID || "")
+    if (!providerID || !id) continue
+    if (model.enabled === false) continue
+    const type = String(model.type || "chat")
+    if (type !== "chat") continue
+    const variants = Array.isArray(model.variants)
+      ? model.variants
+          .map((variant) => (typeof variant === "string" ? variant : variant && typeof variant === "object" ? variant.id : ""))
+          .filter((variant) => typeof variant === "string" && variant.length > 0)
+      : []
+    const limit = model.limit && typeof model.limit === "object" ? model.limit : {}
+    models.push({
+      ref: providerID + "/" + id,
+      id,
+      providerID,
+      name: typeof model.name === "string" ? model.name : id,
+      providerName: providerNames.get(providerID) || providerID,
+      variants,
+      context: Number.isFinite(limit.context) ? limit.context : undefined,
+      status: typeof model.status === "string" ? model.status : undefined,
+      free: Array.isArray(model.cost) && model.cost.every((entry) => Number(entry?.input ?? 0) === 0 && Number(entry?.output ?? 0) === 0),
+    })
+  }
+  models.sort((a, b) => a.providerName.localeCompare(b.providerName) || a.name.localeCompare(b.name))
+  const providersOut = providerList
+    .filter((provider) => provider && typeof provider === "object" && typeof provider.id === "string")
+    .map((provider) => ({
+      id: provider.id,
+      name: typeof provider.name === "string" ? provider.name : provider.id,
+      activation: provider.activation,
+    }))
+  return { models, providers: providersOut }
+}
+
 class SidecarBackend {
   constructor(config, service) {
     this.config = config
@@ -52,10 +145,13 @@ class SidecarBackend {
     this.url = service.url
     this.password = service.password
     this.sessionId = undefined
+    this.sessionModelKey = ""
   }
 
   describe() {
-    return "sidecar " + this.url + (this.service.source ? " (" + this.service.source + ")" : "")
+    const selection = modelSelection(this.config)
+    const model = selection ? modelKey(selection) : ""
+    return "sidecar " + this.url + (model ? " model=" + model : "") + (this.service.source ? " (" + this.service.source + ")" : "")
   }
 
   headers(extra = {}) {
@@ -89,14 +185,27 @@ class SidecarBackend {
 
   async ensureSession() {
     if (this.sessionId) return this.sessionId
-    const created = await this.request("POST", "/api/session", {
+    const selection = modelSelection(this.config)
+    const payload = {
       title: "Jarvis voice session",
       agent: this.config.sidecar.agent,
-    })
+    }
+    if (selection) payload.model = selection
+    const created = await this.request("POST", "/api/session", payload)
     const id = created?.data?.id
     if (!id) throw new Error("Sidecar did not return a session id from POST /api/session.")
     this.sessionId = id
+    this.sessionModelKey = selection ? modelKey(selection) : ""
     return id
+  }
+
+  async applyModel(sessionId) {
+    const selection = modelSelection(this.config)
+    if (!selection) return
+    const desired = modelKey(selection)
+    if (desired === this.sessionModelKey) return
+    await this.request("POST", "/api/session/" + encodeURIComponent(sessionId) + "/model", { model: selection }, { timeoutMs: 30000 })
+    this.sessionModelKey = desired
   }
 
   async listMessages(sessionId, timeoutMs) {
@@ -137,14 +246,27 @@ class SidecarBackend {
 
   async ask(prompt, { history = [] } = {}) {
     const sessionId = await this.ensureSession()
+    await this.applyModel(sessionId)
     const deadline = Date.now() + this.config.timeoutMs
     const before = await this.listMessages(sessionId, 20000)
-    await this.request("POST", "/api/session/" + encodeURIComponent(sessionId) + "/prompt", { text: prompt }, { timeoutMs: 30000 })
+    const selection = modelSelection(this.config)
+    const payload = { text: prompt }
+    if (selection) payload.model = selection
+    await this.request("POST", "/api/session/" + encodeURIComponent(sessionId) + "/prompt", payload, { timeoutMs: 30000 })
     return this.collectReply(sessionId, before.length, deadline)
+  }
+
+  async listModels() {
+    const [modelsResponse, providersResponse] = await Promise.all([
+      this.request("GET", "/api/model", undefined, { timeoutMs: 15000 }),
+      this.request("GET", "/api/provider", undefined, { timeoutMs: 15000 }).catch(() => ({ data: [] })),
+    ])
+    return normalizeModelList(modelsResponse, providersResponse)
   }
 
   reset() {
     this.sessionId = undefined
+    this.sessionModelKey = ""
   }
 }
 
@@ -154,8 +276,18 @@ class OpenAIBackend {
     this.name = "openai"
   }
 
+  modelName() {
+    return String(this.config.modelRef || this.config.llm.model || "").trim()
+  }
+
   describe() {
-    return "openai-compatible " + this.config.llm.baseUrl + " model=" + this.config.llm.model
+    return "openai-compatible " + this.config.llm.baseUrl + " model=" + this.modelName() + (normalizeThinking(this.config.thinkingLevel) ? " thinking=" + normalizeThinking(this.config.thinkingLevel) : "")
+  }
+
+  authHeaders(extra = {}) {
+    const headers = { ...extra }
+    if (this.config.llm.key) headers.Authorization = "Bearer " + this.config.llm.key
+    return headers
   }
 
   async ask(prompt, { history = [] } = {}) {
@@ -168,12 +300,13 @@ class OpenAIBackend {
       ...history.filter((m) => m.role === "user" || m.role === "assistant").map((m) => ({ role: m.role, content: m.content })),
       { role: "user", content: prompt },
     ]
-    const headers = { "Content-Type": "application/json" }
-    if (key) headers.Authorization = "Bearer " + key
+    const body = { model: this.modelName() || model, messages, stream: false }
+    const thinking = normalizeThinking(this.config.thinkingLevel)
+    if (thinking) body.reasoning_effort = thinking
     const response = await fetch(baseUrl + "/chat/completions", {
       method: "POST",
-      headers,
-      body: JSON.stringify({ model, messages, stream: false }),
+      headers: this.authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify(body),
       signal: AbortSignal.timeout(this.config.timeoutMs),
     })
     const text = await response.text()
@@ -193,6 +326,43 @@ class OpenAIBackend {
     if (!reply.trim()) throw new Error("OpenAI-compatible backend returned an empty reply.")
     return reply.trim()
   }
+
+  async listModels() {
+    const response = await fetch(this.config.llm.baseUrl + "/models", {
+      method: "GET",
+      headers: this.authHeaders(),
+      signal: AbortSignal.timeout(15000),
+    })
+    const text = await response.text()
+    if (!response.ok) throw new Error("GET /models -> HTTP " + response.status + ": " + text.slice(0, 200))
+    let parsed
+    try {
+      parsed = JSON.parse(text)
+    } catch {
+      throw new Error("Model catalog returned non-JSON.")
+    }
+    const raw = Array.isArray(parsed?.data) ? parsed.data : Array.isArray(parsed) ? parsed : []
+    const models = raw
+      .map((entry) => {
+        if (typeof entry === "string") return entry
+        return entry && typeof entry === "object" ? String(entry.id || entry.name || "") : ""
+      })
+      .filter(Boolean)
+      .sort()
+      .map((id) => ({
+        ref: id,
+        id,
+        providerID: "openai",
+        name: id,
+        providerName: "OpenAI-compatible",
+        variants: [],
+        context: undefined,
+        free: undefined,
+      }))
+    return { models, providers: [{ id: "openai", name: "OpenAI-compatible" }] }
+  }
+
+  reset() {}
 }
 
 function quoteWinArg(arg) {
@@ -215,93 +385,128 @@ class CliBackend {
     this.name = "cli"
   }
 
+  modelName() {
+    const base = this.config.modelRef || this.config.cli.model || ""
+    return modelWithThinking(base, this.config.thinkingLevel)
+  }
+
   describe() {
-    return "cli " + this.config.cli.cmd
+    const model = this.modelName()
+    return "cli " + this.config.cli.cmd + (model ? " model=" + model : "")
   }
 
   buildArgs(prompt) {
     const template = process.env.JARVIS_CLI_ARGS
+    const model = this.modelName()
     if (template) {
+      const replace = (token) => token.replaceAll("{prompt}", prompt).replaceAll("{model}", model)
       if (template.trim().startsWith("[")) {
-        return JSON.parse(template).map((token) => String(token).replaceAll("{prompt}", prompt))
+        return JSON.parse(template).map((token) => replace(String(token)))
       }
-      return tokenizeTemplate(template).map((token) => token.replaceAll("{prompt}", prompt))
+      return tokenizeTemplate(template).map(replace)
     }
     const args = ["run"]
     if (this.config.cli.agent) args.push("--agent", this.config.cli.agent)
-    if (this.config.cli.model) args.push("--model", this.config.cli.model)
+    if (model) args.push("--model", model)
     args.push(prompt)
     return args
   }
 
-  ask(prompt) {
+  run(args, timeoutMs) {
     const { cmd } = this.config.cli
-    const args = this.buildArgs(prompt)
-    const deadline = this.config.timeoutMs
+    const deadline = timeoutMs ?? this.config.timeoutMs
     const isWindows = process.platform === "win32"
     const directExe = isWindows && /\.(exe|com)$/i.test(cmd)
-    const run = () =>
-      new Promise((resolve, reject) => {
-        let child
-        if (isWindows && !directExe) {
-          const line = [cmd, ...args].map(quoteWinArg).join(" ")
-          child = spawn(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", '"' + line + '"'], {
-            windowsHide: true,
-            windowsVerbatimArguments: true,
-            stdio: ["ignore", "pipe", "pipe"],
-          })
-        } else {
-          child = spawn(cmd, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] })
-        }
-        const stdout = []
-        const stderr = []
-        let bytes = 0
-        const cap = 4 * 1024 * 1024
-        const timer = setTimeout(() => {
-          child.kill()
-          reject(new Error("CLI backend timed out after " + deadline + "ms."))
-        }, deadline)
-        child.stdout.on("data", (chunk) => {
-          if (bytes > cap) return
-          bytes += chunk.length
-          stdout.push(chunk)
+    return new Promise((resolve, reject) => {
+      let child
+      if (isWindows && !directExe) {
+        const line = [cmd, ...args].map(quoteWinArg).join(" ")
+        child = spawn(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", '"' + line + '"'], {
+          windowsHide: true,
+          windowsVerbatimArguments: true,
+          stdio: ["ignore", "pipe", "pipe"],
         })
-        child.stderr.on("data", (chunk) => {
-          if (stderr.length < 200) stderr.push(chunk)
-        })
-        child.on("error", (error) => {
-          clearTimeout(timer)
-          reject(new Error("CLI backend could not start '" + cmd + "': " + error.message))
-        })
-        child.on("close", (code) => {
-          clearTimeout(timer)
-          const out = Buffer.concat(stdout).toString("utf8").trim()
-          if (code !== 0) {
-            const err = Buffer.concat(stderr).toString("utf8").trim()
-            reject(new Error("CLI backend exited with code " + code + ": " + (err || out).slice(0, 400)))
-            return
-          }
-          if (!out) {
-            const err = Buffer.concat(stderr).toString("utf8").trim()
-            reject(new Error("CLI backend returned no output." + (err ? " " + err.slice(0, 200) : "")))
-            return
-          }
-          resolve(out)
-        })
+      } else {
+        child = spawn(cmd, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] })
+      }
+      const stdout = []
+      const stderr = []
+      let bytes = 0
+      const cap = 4 * 1024 * 1024
+      const timer = setTimeout(() => {
+        child.kill()
+        reject(new Error("CLI backend timed out after " + deadline + "ms."))
+      }, deadline)
+      child.stdout.on("data", (chunk) => {
+        if (bytes > cap) return
+        bytes += chunk.length
+        stdout.push(chunk)
       })
-    return run()
+      child.stderr.on("data", (chunk) => {
+        if (stderr.length < 200) stderr.push(chunk)
+      })
+      child.on("error", (error) => {
+        clearTimeout(timer)
+        reject(new Error("CLI backend could not start '" + cmd + "': " + error.message))
+      })
+      child.on("close", (code) => {
+        clearTimeout(timer)
+        const out = Buffer.concat(stdout).toString("utf8").trim()
+        const err = Buffer.concat(stderr).toString("utf8").trim()
+        if (code !== 0) {
+          reject(new Error("CLI backend exited with code " + code + ": " + (err || out).slice(0, 400)))
+          return
+        }
+        if (!out) {
+          reject(new Error("CLI backend returned no output." + (err ? " " + err.slice(0, 200) : "")))
+          return
+        }
+        resolve(out)
+      })
+    })
+  }
+
+  ask(prompt) {
+    return this.run(this.buildArgs(prompt))
+  }
+
+  async listModels() {
+    const output = await this.run(["models"], 12000)
+    const models = []
+    for (const rawLine of output.split(/\r?\n/)) {
+      const line = rawLine.replace(/\x1b\[[0-9;]*m/g, "").trim()
+      if (!line) continue
+      const first = line.split(/\s+/)[0]
+      const parsed = parseModelRef(first)
+      if (!parsed || !parsed.providerID) continue
+      models.push({
+        ref: parsed.ref,
+        id: parsed.id,
+        providerID: parsed.providerID,
+        name: parsed.ref,
+        providerName: parsed.providerID,
+        variants: parsed.variant ? [parsed.variant] : [],
+        context: undefined,
+        free: undefined,
+      })
+    }
+    const unique = new Map()
+    for (const model of models) if (!unique.has(model.ref)) unique.set(model.ref, model)
+    return { models: [...unique.values()], providers: [] }
   }
 
   reset() {}
 }
 
 class EchoBackend {
-  constructor() {
+  constructor(config) {
+    this.config = config
     this.name = "echo"
   }
 
   describe() {
-    return "echo (offline deterministic reply)"
+    const model = this.config?.modelRef ? " model=" + modelWithThinking(this.config.modelRef, this.config.thinkingLevel) : ""
+    return "echo (offline deterministic reply)" + model
   }
 
   async ask(prompt) {
@@ -337,7 +542,26 @@ export function createBackend(config) {
   }
   if (name === "openai") return new OpenAIBackend(config)
   if (name === "cli") return new CliBackend(config)
-  return new EchoBackend()
+  return new EchoBackend(config)
+}
+
+export async function discoverCatalog(config) {
+  const name = resolveBackendName(config)
+  if (name === "sidecar") {
+    const service = findSidecarService(config)
+    if (!service) throw new Error("No sidecar service registration found.")
+    const catalog = await new SidecarBackend(config, service).listModels()
+    return { source: "sidecar", ...catalog }
+  }
+  if (name === "openai") {
+    const catalog = await new OpenAIBackend(config).listModels()
+    return { source: "openai", ...catalog }
+  }
+  if (name === "cli") {
+    const catalog = await new CliBackend(config).listModels()
+    return { source: "cli", ...catalog }
+  }
+  return { source: "echo", models: [], providers: [] }
 }
 
 export { SidecarBackend, OpenAIBackend, CliBackend, EchoBackend }

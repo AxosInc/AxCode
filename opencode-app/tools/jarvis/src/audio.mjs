@@ -3,8 +3,14 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
+import { kokoroVoiceName, piperVoiceName, synthesizeLocalWavAsync, transcribeLocalWavAsync } from "./local.mjs"
 
 const SCRIPT = fileURLToPath(new URL("./speech.ps1", import.meta.url))
+const DEFAULT_OPENAI_BASE = "https://api.openai.com/v1"
+
+function needsOpenAiKey(baseUrl) {
+  return !baseUrl || baseUrl === DEFAULT_OPENAI_BASE
+}
 
 function powershell() {
   return process.env.JARVIS_POWERSHELL || "powershell.exe"
@@ -85,15 +91,11 @@ export function playMedia(file) {
   return runSpeech("play-media", { file, timeoutMs: 60000 }, { timeoutMs: 75000 })
 }
 
-function audioBase(config) {
-  return { baseUrl: config.ttsConfig.baseUrl, apiKey: config.ttsConfig.apiKey }
-}
-
 function resolveTts(config) {
   const choice = config.tts
   if (choice && choice !== "auto") return choice
   if (hasWindowsSpeech()) return "sapi"
-  if (config.ttsConfig.apiKey) return "openai"
+  if (config.ttsConfig.apiKey || (config.ttsConfig.baseUrl && config.ttsConfig.baseUrl !== DEFAULT_OPENAI_BASE)) return "openai"
   return "none"
 }
 
@@ -101,8 +103,16 @@ function resolveStt(config) {
   const choice = config.stt
   if (choice && choice !== "auto") return choice
   if (hasWindowsSpeech()) return "sapi"
-  if (config.sttConfig.apiKey) return "openai"
+  if (config.sttConfig.apiKey || (config.sttConfig.baseUrl && config.sttConfig.baseUrl !== DEFAULT_OPENAI_BASE)) return "openai"
   return "none"
+}
+
+function speechVoice(config, provider) {
+  if (provider === "edge") return config.ttsConfig.edgeVoice
+  if (provider === "openai") return config.ttsConfig.voice
+  if (provider === "kokoro") return kokoroVoiceName(config)
+  if (provider === "piper") return piperVoiceName(config)
+  return config.voice
 }
 
 export function ttsProvider(config) {
@@ -114,17 +124,18 @@ export function sttProvider(config) {
 }
 
 async function openaiTts(config, text, outFile) {
-  if (!config.ttsConfig.apiKey) throw new Error("TTS (OpenAI) needs JARVIS_TTS_API_KEY or JARVIS_LLM_API_KEY.")
+  if (!config.ttsConfig.apiKey && needsOpenAiKey(config.ttsConfig.baseUrl)) {
+    throw new Error("TTS (OpenAI) needs JARVIS_TTS_API_KEY or JARVIS_LLM_API_KEY.")
+  }
+  const headers = { "Content-Type": "application/json" }
+  if (config.ttsConfig.apiKey) headers.Authorization = "Bearer " + config.ttsConfig.apiKey
   const response = await fetch(config.ttsConfig.baseUrl + "/audio/speech", {
     method: "POST",
-    headers: {
-      Authorization: "Bearer " + config.ttsConfig.apiKey,
-      "Content-Type": "application/json",
-    },
+    headers,
     body: JSON.stringify({
       model: config.ttsConfig.model,
       input: text,
-      voice: config.voice || config.ttsConfig.voice,
+      voice: speechVoice(config, "openai"),
       response_format: "wav",
     }),
   })
@@ -151,7 +162,7 @@ async function edgeTts(config, text, outFile) {
   const target = outFile || path.join(dir, "speech.mp3")
   const result = spawnSync(
     command,
-    ["--voice", config.voice || config.ttsConfig.edgeVoice, "--text", text, "--write-media", target],
+    ["--voice", speechVoice(config, "edge"), "--text", text, "--write-media", target],
     { encoding: "utf8", windowsHide: true, timeout: 120000, shell: process.platform === "win32" },
   )
   if (result.error || result.status !== 0) {
@@ -189,7 +200,21 @@ export async function speak(config, text, { outFile } = {}) {
     const file = await edgeTts(config, text, outFile)
     return { provider, spoken: !outFile, outFile: outFile || undefined, file }
   }
+  if (provider === "kokoro" || provider === "piper") return localTts(config, provider, text, outFile)
   throw new Error("Unknown TTS provider: " + provider)
+}
+
+async function localTts(config, provider, text, outFile, { signal } = {}) {
+  const dir = outFile ? null : mkdtempSync(path.join(os.tmpdir(), "axcode-jarvis-local-tts-"))
+  const target = outFile || path.join(dir, "speech.wav")
+  try {
+    await synthesizeLocalWavAsync(config, provider, text, target, { rate: config.rate, signal, voice: speechVoice(config, provider) })
+    if (outFile) return { provider, spoken: false, outFile, file: outFile }
+    await playWavAsync(target, { signal })
+    return { provider, spoken: true, file: target }
+  } finally {
+    if (dir) rmSync(dir, { recursive: true, force: true })
+  }
 }
 
 export function listInputDevices() {
@@ -325,17 +350,18 @@ function combinedSignal(signal, ms) {
 }
 
 async function openaiTtsAsync(config, text, outFile, signal) {
-  if (!config.ttsConfig.apiKey) throw new Error("TTS (OpenAI) needs JARVIS_TTS_API_KEY or JARVIS_LLM_API_KEY.")
+  if (!config.ttsConfig.apiKey && needsOpenAiKey(config.ttsConfig.baseUrl)) {
+    throw new Error("TTS (OpenAI) needs JARVIS_TTS_API_KEY or JARVIS_LLM_API_KEY.")
+  }
+  const headers = { "Content-Type": "application/json" }
+  if (config.ttsConfig.apiKey) headers.Authorization = "Bearer " + config.ttsConfig.apiKey
   const response = await fetch(config.ttsConfig.baseUrl + "/audio/speech", {
     method: "POST",
-    headers: {
-      Authorization: "Bearer " + config.ttsConfig.apiKey,
-      "Content-Type": "application/json",
-    },
+    headers,
     body: JSON.stringify({
       model: config.ttsConfig.model,
       input: text,
-      voice: config.voice || config.ttsConfig.voice,
+      voice: speechVoice(config, "openai"),
       response_format: "wav",
     }),
     signal: combinedSignal(signal, 120000),
@@ -362,7 +388,7 @@ async function edgeTtsAsync(config, text, outFile, signal) {
   const dir = outFile ? null : mkdtempSync(path.join(os.tmpdir(), "axcode-jarvis-edge-"))
   const target = outFile || path.join(dir, "speech.mp3")
   const exitCode = await new Promise((resolve, reject) => {
-    const child = spawn(command, ["--voice", config.voice || config.ttsConfig.edgeVoice, "--text", text, "--write-media", target], {
+    const child = spawn(command, ["--voice", speechVoice(config, "edge"), "--text", text, "--write-media", target], {
       windowsHide: true,
       shell: process.platform === "win32",
       stdio: ["ignore", "ignore", "pipe"],
@@ -421,19 +447,24 @@ export async function speakAsync(config, text, { outFile, signal } = {}) {
     const file = await edgeTtsAsync(config, text, outFile, signal)
     return { provider, spoken: !outFile, outFile: outFile || undefined, file }
   }
+  if (provider === "kokoro" || provider === "piper") return localTts(config, provider, text, outFile, { signal })
   throw new Error("Unknown TTS provider: " + provider)
 }
 
 async function openaiTranscribe(config, wavPath, signal) {
-  if (!config.sttConfig.apiKey) throw new Error("STT (OpenAI) needs JARVIS_STT_API_KEY or JARVIS_LLM_API_KEY.")
+  if (!config.sttConfig.apiKey && needsOpenAiKey(config.sttConfig.baseUrl)) {
+    throw new Error("STT (OpenAI) needs JARVIS_STT_API_KEY or JARVIS_LLM_API_KEY.")
+  }
   const form = new FormData()
   form.set("file", new Blob([readFileSync(wavPath)], { type: "audio/wav" }), path.basename(wavPath))
   form.set("model", config.sttConfig.model)
   const language = String(config.sttConfig.culture || "").split("-")[0].toLowerCase()
   if (language) form.set("language", language)
+  const headers = {}
+  if (config.sttConfig.apiKey) headers.Authorization = "Bearer " + config.sttConfig.apiKey
   const response = await fetch(config.sttConfig.baseUrl + "/audio/transcriptions", {
     method: "POST",
-    headers: { Authorization: "Bearer " + config.sttConfig.apiKey },
+    headers,
     body: form,
     signal: combinedSignal(signal, 120000),
   })
@@ -451,7 +482,11 @@ export async function transcribeFile(config, wavPath, { signal } = {}) {
     const result = await openaiTranscribe(config, wavPath, signal)
     return { text: result.text, provider }
   }
-  throw new Error("No STT provider is available. Use --stt sapi on Windows or configure an OpenAI-compatible STT endpoint.")
+  if (provider === "faster-whisper" || provider === "moonshine") {
+    const result = await transcribeLocalWavAsync(config, provider, wavPath, { culture: config.sttConfig.culture, signal })
+    return { text: String(result.text || "").trim(), provider }
+  }
+  throw new Error("No STT provider is available. Use --stt sapi on Windows, faster-whisper, moonshine, or configure an OpenAI-compatible STT endpoint.")
 }
 
 export async function listenOnce(config) {
@@ -461,14 +496,18 @@ export async function listenOnce(config) {
     const result = recognizeMic({ timeoutMs: config.listenTimeoutMs, culture: config.sttConfig.culture })
     return { text: String(result.text || "").trim(), provider, confidence: result.confidence }
   }
-  if (provider === "openai") {
+  if (provider === "openai" || provider === "faster-whisper" || provider === "moonshine") {
     if (!hasWindowsSpeech()) throw new Error("Microphone capture needs Windows (winmm).")
     const dir = mkdtempSync(path.join(os.tmpdir(), "axcode-jarvis-stt-"))
     const wav = path.join(dir, "mic.wav")
     try {
       recordWav({ outFile: wav, seconds: config.recordSeconds })
-      const result = await openaiTranscribe(config, wav)
-      return { text: result.text, provider }
+      if (provider === "openai") {
+        const result = await openaiTranscribe(config, wav)
+        return { text: result.text, provider }
+      }
+      const result = await transcribeLocalWavAsync(config, provider, wav, { culture: config.sttConfig.culture })
+      return { text: String(result.text || "").trim(), provider }
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
