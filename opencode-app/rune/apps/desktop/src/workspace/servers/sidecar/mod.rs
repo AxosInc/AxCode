@@ -386,8 +386,25 @@ fn lookup_env(env: Option<&BTreeMap<String, String>>, key: &str) -> Option<std::
         .map(std::ffi::OsString::from)
 }
 
+fn channel_service_name(channel: &str) -> String {
+    match channel {
+        "latest" | "dev" | "beta" | "next" => "service.json".to_owned(),
+        other => {
+            let sanitized: String = other
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') { c } else { '-' })
+                .collect();
+            format!("service-{sanitized}.json")
+        }
+    }
+}
+
 fn custom_channel_service_name(version: &str) -> Option<String> {
-    let rest = version.strip_prefix("0.0.0-")?;
+    // Released AxCode CLIs (1.x, prod channel) register under service-prod.json; the preview
+    // channel versions keep their 0.0.0-<channel>-<timestamp> naming.
+    let Some(rest) = version.strip_prefix("0.0.0-") else {
+        return Some(channel_service_name("prod"));
+    };
     let (channel, ts) = rest.rsplit_once('-')?;
     if ts.len() != 12 || !ts.bytes().all(|b| b.is_ascii_digit()) {
         return None;
@@ -395,11 +412,7 @@ fn custom_channel_service_name(version: &str) -> Option<String> {
     if channel.is_empty() || channel == "dev" || channel.starts_with("dev-") {
         return None;
     }
-    let sanitized: String = channel
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') { c } else { '-' })
-        .collect();
-    Some(format!("service-{sanitized}.json"))
+    Some(channel_service_name(channel))
 }
 
 fn registration_file(
@@ -413,18 +426,34 @@ fn registration_file(
         if let Some(custom) = var("OPENCODE_DESKTOP_REUSE_SERVICE_FILE").filter(|v| !v.is_empty()) {
             return Some(PathBuf::from(custom));
         }
-        return service::state_dir_with(var).map(|d| d.join("opencode").join("service.json"));
+        return service::state_dir_with(var).map(|d| {
+            for rel in ["axcode/service-prod.json", "axcode/service.json", "opencode/service-prod.json", "opencode/service.json"] {
+                let candidate = d.join(rel);
+                if candidate.is_file() {
+                    return candidate;
+                }
+            }
+            d.join("axcode").join("service.json")
+        });
     }
     let state = if isolated { crate::dirs::data()? } else { service::state_dir_with(var)? };
+    let dir = state.join("axcode");
     let local = var("OPENCODE_DESKTOP_SERVER_CHANNEL").is_some_and(|v| v == "local");
     let name = if local {
         "service-local.json".to_owned()
-    } else if !isolated && let Some(custom) = bundled_version.and_then(custom_channel_service_name) {
+    } else if let Some(custom) = bundled_version.and_then(custom_channel_service_name) {
         custom
     } else {
-        "service.json".to_owned()
+        // Probes pass no version. Pick an existing registration before falling back, so a running
+        // released CLI (service-prod.json) is found without starting a second service.
+        ["service-prod.json", "service.json"]
+            .into_iter()
+            .map(|name| dir.join(name))
+            .find(|path| path.is_file())
+            .and_then(|path| path.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .unwrap_or_else(|| "service.json".to_owned())
     };
-    Some(state.join("opencode").join(name))
+    Some(dir.join(name))
 }
 
 fn ensure_service(mode: ConnectMode, disposed: &AtomicBool) -> Result<HttpBase, String> {

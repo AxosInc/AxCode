@@ -282,14 +282,17 @@ fn collect_bundle(dir: &Path, snap: &snapshot::Snapshot) -> Result<SeedBundle, S
     let has_blobs = snap.has_table("blob");
 
     let mut notes = Vec::new();
-    let settings_val: Value = match read_capped(&dir.join("opencode.settings"), MAX_SETTINGS_JSON_BYTES) {
-        Ok(Some(raw)) => serde_json::from_str(&raw).unwrap_or(Value::Null),
-        Ok(None) => Value::Null,
-        Err(e) => {
-            notes.push(format!("skipped opencode.settings: {e}"));
-            Value::Null
+    let mut settings_val: Value = Value::Null;
+    for name in ["axcode.settings", "opencode.settings"] {
+        match read_capped(&dir.join(name), MAX_SETTINGS_JSON_BYTES) {
+            Ok(Some(raw)) => {
+                settings_val = serde_json::from_str(&raw).unwrap_or(Value::Null);
+                break;
+            }
+            Ok(None) => {}
+            Err(e) => notes.push(format!("skipped {name}: {e}")),
         }
-    };
+    }
 
     let mut global_rows: Vec<(String, String, String)> = Vec::new();
     let mut window_rows: Vec<(String, String, String)> = Vec::new();

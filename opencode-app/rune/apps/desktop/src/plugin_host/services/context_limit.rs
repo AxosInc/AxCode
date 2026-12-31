@@ -2,6 +2,14 @@ use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
 fn path() -> Option<PathBuf> {
+    // The bundled AxCode CLI keeps this beside its own data (~/.local/share/axcode), not in the
+    // desktop profile; rooted test runs stay inside their scratch tree.
+    if !crate::dirs::rooted() {
+        let home = crate::dirs::home();
+        if !home.is_empty() {
+            return Some(PathBuf::from(home).join(".local").join("share").join("axcode").join("context-limit.json"));
+        }
+    }
     crate::dirs::data().map(|d| d.join("context-limit.json"))
 }
 
